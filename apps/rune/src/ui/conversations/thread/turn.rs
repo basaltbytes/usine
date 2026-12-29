@@ -543,7 +543,7 @@ fn action_buttons(
             })
             .control_size(ControlSize::Small)
             .disabled(busy)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.run_command(call.clone(), tx);
             })
             .build(&theme.kit)

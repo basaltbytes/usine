@@ -145,6 +145,8 @@ If credentials are missing, paste the contents of your saved `github-app.json` i
 
 If every worker is local, select **Use personal GitHub account** to use your local `gh` login or `USINE_GITHUB_TOKEN`. If the login is unavailable, fix the reported problem and select **Check again**.
 
+On the personal-login card, select **Create a GitHub App instead** to act on GitHub as an App. If the instance has no usable App credentials, setup then shows the form in [Create a GitHub App](#create-a-github-app). If it has them, setup continues with that App.
+
 A token without the `workflow` scope can still sign in, but GitHub rejects pushes that change files in `.github/workflows`. For a `gh` login, run `gh auth refresh --scopes workflow`. For `USINE_GITHUB_TOKEN`, update the token's permissions. See [Use your GitHub login](/guides/use-your-github-login/).
 
 ### Connect model providers and activate the factory
@@ -190,7 +192,7 @@ While tabs are off, a click with **Command** or **Ctrl** and a click with the mi
 
 The rest of this section describes the app with tabs on. The app opens pages in tabs at the top of the window. The path moves to the first row of the page and has only the pages above it, such as **Core › Tasks** for a task. A page without a page above it, such as **Overview** or **Board**, has no path.
 
-One tab at a time can be the _temporary tab_: the next page that you open with a click takes its place. Every other tab is a normal tab, which keeps its page until you close it.
+One tab at a time can be the _temporary tab_: the next page that you open with a click takes its place. Its title is in italics. Every other tab is a normal tab, which keeps its page until you close it.
 
 - To open an item in the temporary tab, select it with a click, or press **Space** while it has the keyboard focus. An item is a row, a card, an entry of the sidebar, or a link to a page. The temporary tab moves to the right of the current tab. If the item is on the page of the temporary tab, that page stays in a normal tab, and the item opens in a new temporary tab after it.
 - To open an item in a normal tab, double-click it, select it with the middle mouse button, or press **Enter** while it has the keyboard focus. You can also right-click it and select **Open in new tab**.
@@ -348,6 +350,8 @@ Changes to `settings.web_pages` apply live without restarting the app. See [Esse
 
 If you see **No project access**, ask an instance admin to grant you a role. You can still open **Tokens** to manage your tokens and **Connections…** to switch instances, even in essential mode.
 
+If the app can't read the operations of the plugins, **Plugin operations** on **Tokens** shows the error. Select **Try again** to read them again.
+
 ## Reopen tasks and runs
 
 Rest the pointer on a board card, task row, or run entry for 150 milliseconds to start loading its details. If you open it while it loads, the app uses the same request. The heading shows information from the list while the rest of the page loads.
@@ -388,6 +392,7 @@ Open a task from **Board** or **Tasks**. If the project has several repositories
 
 - On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. The app marks outputs removed by the retention policy as **Pruned**.
 - If the server returned only part of an issue or pull request description, select **The rest is on GitHub** to read the full text.
+- Under **History** on **Result**, each succeeded run shows the first paragraph of its result. To read the rest, select **Details**. If a result can't be read, select **Retry**.
 - On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed. Text in tables wraps. Scroll sideways to see the rest of a table or diagram that is wider than its card.
 - On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits. The checks of the pull request have the color of their state here and on **Result**: green for passed, red for failed.
 
@@ -787,7 +792,7 @@ Select **Attach files**, paste a screenshot or copied files, or drop files onto 
 
 While the supervisor replies, the status shows the latest reasoning line the harness provides. Expand a summary to read the reasoning and tool calls in order. A task lookup shows the task number, and a board move shows the destination lane. If the supervisor can't reopen its saved session, a line above the turn says that it started a new one and whether the [earlier messages were sent again](/guides/ask-the-supervisor/#continue-after-a-new-session).
 
-The header shows cumulative token usage, reported cost, and the change since the preceding usage report. Select the token count for a breakdown. When the harness reports context usage, hover over **Context window** to see how many tokens the latest request used and the window size.
+The header shows cumulative token usage, reported cost, and the change since the preceding usage report. Select the token count for a breakdown. When the harness reports context usage, a small ring below the message box, at the right end of the line with the **Send** and **New line** keys, shows how much of the context window the latest request used. To see the token count and the window size, hover over the ring or move the keyboard focus to it.
 
 The unread count refreshes when the desktop window regains focus, including after you read a thread in the web UI. For more about access, file limits, and permission requests, see [Ask the supervisor](/guides/ask-the-supervisor/).
 

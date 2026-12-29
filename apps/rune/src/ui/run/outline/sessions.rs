@@ -440,7 +440,7 @@ fn resume_popover_body(
                         .icon(&icons::COPY)
                         .variant(ButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        .on_press(move |s: &mut AppState, tx: &mut Tx| {
                             tx.copy(copy_cmd.clone());
                             s.push_toast("Copied resume command", false);
                         })

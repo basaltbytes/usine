@@ -10,7 +10,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     Callout, Pill, described_label_chip, empty_state, keep_scroll, label_pill, mono_chip,
-    standard_card, status_badge, tone_pill,
+    page_frame, standard_card, status_badge, tone_pill,
 };
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{LoopsViewMode, open_loop_drawer, open_new_loop_modal};
@@ -24,7 +24,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         .map(|cfg| project_quarantined(cfg, project_id))
         .unwrap_or_default();
 
-    let mut content = col().w_full().px(24.0).pb(20.0).gap(20.0);
+    let mut content = page_frame(col(), theme);
 
     if loops.is_empty() && quarantined.is_empty() {
         content = content.child(empty_state(

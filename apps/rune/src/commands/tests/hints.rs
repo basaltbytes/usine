@@ -17,7 +17,7 @@ use crate::ui::tests_layout::mount_scene;
 
 /// Which of the controls `keys` show ⌘J.
 fn marked<const N: usize>(rt: &Runtime<AppState>, keys: [&str; N]) -> [bool; N] {
-    let label = json!(chord("mod+j").label());
+    let label = chord("mod+j").label();
     keys.map(|key| shortcut_of(rt, key) == label)
 }
 
@@ -318,7 +318,7 @@ fn the_filter_menus_offer_only_keys_with_cmd_ctrl_or_alt() {
             for keys in taken {
                 let case = format!("{scene}: {call} on {keys}");
                 let (rt, _sent) = open(scene, json!({ keys: call }));
-                assert_eq!(shortcut_of(&rt, row), Value::Null, "{case}");
+                assert!(shortcut_of(&rt, row).is_null(), "{case}");
                 let (mut rt, _sent) = open(scene, json!({ keys: call, "mod+j": call }));
                 assert_eq!(marked(&rt, [row]), [true], "{case}, then mod+j");
                 runs(&mut rt, shortcut('j'), &case);

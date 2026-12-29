@@ -123,7 +123,7 @@ fn open_url_btn(label: &str, url: String, key: impl Into<String>, theme: &UsineT
         .icon(&icons::EXTERNAL)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+        .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
         .build(&theme.kit)
         .key(key.into())
 }
@@ -223,7 +223,7 @@ fn github_identity_section(
             append_personal_identity(card, state, setup_view, theme)
         }
         "PersonalReady" | "PersonalUnavailable" => {
-            append_personal_identity(card, state, setup_view, theme)
+            append_personal_identity(card, state, setup_view, theme).child(app_instead_btn(theme))
         }
         "MissingKey" => {
             let msg = setup_view
@@ -524,6 +524,22 @@ fn append_personal_identity(
     card
 }
 
+/// Leaves the personal login that the configuration sets. Setup then offers a new App.
+fn app_instead_btn(theme: &UsineTheme) -> El {
+    row().child(
+        Button::new("Create a GitHub App instead")
+            .variant(ButtonVariant::Outline)
+            .control_size(ControlSize::Regular)
+            .on_press(|s: &mut AppState| {
+                s.send(AppCommand::SaveSetupIdentity {
+                    identity: "app".to_owned(),
+                });
+            })
+            .build(&theme.kit)
+            .key("setup-app-instead-btn"),
+    )
+}
+
 fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
     let mut card = nested_standard_card(theme)
         .key("setup-first-member-card")
@@ -601,8 +617,9 @@ fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &Usin
 mod tests {
     use std::path::PathBuf;
 
+    use rune::rune_json::Value;
     use rune::{Cx, El, Env, Runtime, TextEdit, col};
-    use serde_json::{Value, json};
+    use serde_json::json;
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{SetupIdentityRefusedRepo, SetupStateView};
     use usine_rune_core::commands::{
@@ -1140,6 +1157,28 @@ mod tests {
             cmd,
             AppCommand::SaveSetupIdentity { ref identity } if identity == "personal"
         ));
+    }
+
+    /// Catches a personal login that setup can't leave when its token doesn't work, and a second
+    /// way to an App beside the form that creates one.
+    #[test]
+    fn the_personal_login_of_the_configuration_can_give_way_to_a_github_app() {
+        for raw in [
+            json!({"_tag":"PersonalReady","login":"alice","source":"gh"}),
+            json!({"_tag":"PersonalUnavailable","message":"GitHub refused the token."}),
+        ] {
+            let (mut rt, mut rx) = build_setup_runtime(|s| s.setup = Some(SetupStateView { raw }));
+            let texts = visible_texts(&rt);
+            assert!(texts.iter().any(|t| t == "Create a GitHub App instead"));
+            assert_setup_invariants(&rt, "Personal login");
+            click(&mut rt, "setup-app-instead-btn");
+            assert!(matches!(
+                rx.try_recv().expect("SaveSetupIdentity command"),
+                AppCommand::SaveSetupIdentity { ref identity } if identity == "app"
+            ));
+        }
+        let (rt, _rx) = build_setup_runtime(|s| s.setup = Some(no_app_setup()));
+        assert!(rt.find("setup-app-instead-btn").is_none());
     }
 
     #[test]

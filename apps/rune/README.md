@@ -14,7 +14,7 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 [Factory setup](../docs/src/content/docs/guides/use-the-desktop-app.md#set-up-a-local-instance) suggests the GitHub App owner, lists fixes for each access problem, and lets you recheck GitHub access. It warns when a personal token lacks workflow access and shows supervisor readiness above the optional form.
 
-Inspect the setup flow with `--scene setup-access-problems`, `setup-workflows-withheld`, `setup-supervisor-ready`, or `setup-supervisor-not-ready`. The owner hints use `setup-no-owner`, `setup-organization`, `setup-user`, `setup-unknown-owner`, `setup-missing-owner`, and `setup-several-owners`.
+Inspect the setup flow with `--scene setup-access-problems`, `setup-workflows-withheld`, `setup-personal-unavailable`, `setup-supervisor-ready`, or `setup-supervisor-not-ready`. The owner hints use `setup-no-owner`, `setup-organization`, `setup-user`, `setup-unknown-owner`, `setup-missing-owner`, and `setup-several-owners`.
 
 [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
@@ -36,7 +36,7 @@ A right click on a row opens the [menu of its item](../docs/src/content/docs/gui
 
 ## Task details
 
-On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages. Use `task-merge-check-failed` for a merge check that failed.
+On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages. Use `task-merge-check-failed` for a merge check that failed, and `task-results-loading` for the history before the results of its runs arrive.
 
 On **Files**, select line numbers and choose **+** to [comment on a diff](../docs/src/content/docs/guides/use-the-desktop-app.md#comment-on-lines-of-a-diff). Use these debug scenes to inspect it:
 
@@ -77,7 +77,7 @@ On **Overview** and in the notification tray, a pending action disables the othe
 
 ## Member access
 
-Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation.
+Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation. Use `--scene tokens-operations-unread` to inspect a failed read of the operations of the plugins.
 
 A member who can't move a card can't drag it, and its menu has no **Move to**. A member who can't merge sees **Merge** disabled with the reason.
 
@@ -164,7 +164,7 @@ The second press of a double click keeps the tab in which the first one opened a
 
 Rune forgets the position of a scrolling area that leaves the screen. `page_scroll` keeps it with the tab. After another page takes the tab, only the pages in `Route::is_list` open at their last position again. Pass any other scrolling area of a page to `keep_scroll` before you add its scroll bar, and add it to `every_scrolling_area_of_a_page_comes_back_in_place` in `src/state/workspace/tests/scrolling.rs`. The diff on **Files** reports no offset, so the tab keeps the row at its top instead, one for each pull request and each attempt you compare, and saves them as `rows`.
 
-Rune's `TabItem` has no option for an italic title, so the strip shows no difference between the temporary tab and a normal one. Its own pinned tabs show no title. The strip therefore gives a pinned tab of the app the status that `TabStrip::busy_indicator` draws, which is the pin here. Inspect the strip with `--scene tabs`, `tabs-temporary`, `tabs-pinned`, `tabs-many`, `tabs-list`, `tabs-recent`, `tabs-menu`, or `tabs-unsaved`, and the breadcrumbs with `tabs-breadcrumbs`.
+The strip draws the title of the temporary tab in italics. Rune's own pinned tabs show no title. The strip therefore gives a pinned tab of the app the status that `TabStrip::busy_indicator` draws, which is the pin here. Inspect the strip with `--scene tabs`, `tabs-temporary`, `tabs-pinned`, `tabs-many`, `tabs-list`, `tabs-recent`, `tabs-menu`, or `tabs-unsaved`, and the breadcrumbs with `tabs-breadcrumbs`.
 
 ### Page layout
 
@@ -198,7 +198,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Switch between views, or one of a few options | `SegmentedControl`. The segments wrap to more rows where they don't fit in one. | `controls`, `loops`, `agent-detail` |
 | One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
 | One of many options, all in view | `OptionList` | `controls` |
-| Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
+| Tabs of a page | `page_tabs`, `page_tab`. Use `page_tabs_beside` where the row of the tabs has other content at its end. | `controls`, `instance-settings`, `task-walkthrough` |
 | Tabs of the window | `rune_kit::shell::TabStrip`, in `src/ui/shell/tabs.rs` | `controls`, `tabs`, `tabs-pinned`, `tabs-many` |
 | Menu | `rune_kit::Menu`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. If an item opens a page, use `mount_with_pages`, so that a middle click opens it in a tab behind. `MenuItemExt::chord` shows the key of an item. | `board-menu-lanes`, `loops-menu`, `task-menu-run` |
 | Entry of a menu with an icon or an ID at its end, or that asks before it acts | `MenuRow`, with `Menu::custom` | `run-header-menu`, `run-header-menu-confirm` |
@@ -216,6 +216,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | GitHub label | `project_label_chip`, `described_label_chip`, `github_label_chip`, `label_pill` | `controls`, `board` |
 | State or capacity without a word | `state_dot`, `tone_dot`, `slot_bars` | `controls` |
 | How much of a whole is done or used | `ProgressBar` | `controls`, `overview-stats`, `task-walkthrough` |
+| The same, in a line of text or keys | `ProgressRing`. Give it a tooltip with the numbers. | `controls`, `conversations-context-low` |
 | Wait for something that has no measure | `usine_mark_running_el`, beside the words that say what the app waits for | `controls`, `sidebar` |
 | Mark of usine, a repository, or a provider | `usine_mark_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
 | Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help` | `controls`, `task-palette` |

@@ -32,7 +32,7 @@ import { type Scenario, type SessionScenario, Tape, Transcript } from "./transcr
 
 export type Provider = "claude" | "codex" | "pi";
 /** Every harness whose contract scenarios a replay suite records. */
-export type RecordedHarness = Provider | "opencode";
+export type RecordedHarness = Provider | "opencode" | "antigravity";
 /** The harnesses that run as a process behind a recorded transport. */
 export const providers: ReadonlyArray<Exclude<Provider, "pi">> = ["claude", "codex"];
 export const scenarios: ReadonlyArray<SessionScenario> = [

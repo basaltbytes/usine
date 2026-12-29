@@ -403,7 +403,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .icon(&icons::PLUG)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
                     s.follow_link_at_once(ids::NAV_PLUGINS, tx);
                 })
                 .build(&theme.kit)

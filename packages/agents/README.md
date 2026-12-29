@@ -1,6 +1,6 @@
 # @usine/agents
 
-Agent harness layer for [usine](https://github.com/basaltbytes/usine). It defines the platform-free harness catalog, role admission rules, prompt assembly, preflight checks, and child backends for Claude Code, Codex, OpenCode, and Pi.
+Agent harness layer for [usine](https://github.com/basaltbytes/usine). It defines the platform-free harness catalog, role admission rules, prompt assembly, preflight checks, and child backends for Claude Code, Codex, OpenCode, Pi, and Antigravity.
 
 APIs in 0.x can change between minor releases.
 
@@ -58,10 +58,11 @@ export const openSession = (spec: SessionSpec, prompt: string) =>
 | `@usine/agents/continuation` | Recovery and continuation helpers (`childContinuation`, `continuationPolicy`, `continuationPlan`, `taskTurn`, `operatorTurn`). |
 | `@usine/agents/runtime` | Platform-free `ChildBackend`, `ChildRequest`, `RunningSession`, `ChildSessionJournal`, `HostLoginLock`, `RestartState`, and typed session errors. |
 | `@usine/agents/prompt` | Parent and child prompt builders (`assemblePrompt`, `assembleChildPrompt`). |
-| `@usine/agents/preflight` | `preflight` readiness check and Codex CLI version helpers. |
+| `@usine/agents/preflight` | `preflight` readiness check and CLI version helpers. |
 | `@usine/agents/supervisor` | `runSupervisorTurn`, `SupervisorTurn`, `SupervisorSeat`, `SupervisorPlacement`, and host tool sets. |
 | `@usine/agents/child-host` | `ChildHost` targets (`LocalProcess`, `RemoteShell`, `ExecShell`), shell quoting, stdin secret transport, and remote stop scripts. |
 | `@usine/agents/child-host/owner` | Child process lifecycle helpers (`startChildProcess`, `stopChildProcess`, `ChildProcessLost`). |
+| `@usine/agents/antigravity` | Antigravity runtime, child layer, and ACP server service (`antigravityRuntime`, `antigravityChildLayer`, `AntigravityAcpServer`, `antigravityAcpServerLive`). |
 | `@usine/agents/claude` | Claude Code runtime, child layer, and SDK service (`claudeRuntime`, `claudeChildLayer`, `ClaudeSdk`, `claudeSdkLive`). |
 | `@usine/agents/codex` | Codex runtime, child layer, and app-server service (`codexRuntime`, `codexChildLayer`, `CodexAppServer`, `codexAppServerLive`). |
 | `@usine/agents/pi` | Pi runtime, child layer, and SDK service (`piRuntime`, `piChildLayer`, `PiSdk`, `piSdkLive`). |

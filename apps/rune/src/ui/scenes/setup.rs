@@ -58,6 +58,14 @@ pub(super) fn workflows_withheld(state: &mut AppState) {
     });
 }
 
+/// The configuration sets the personal login, and its token doesn't work.
+pub(super) fn personal_unavailable(state: &mut AppState) {
+    scene_setup(state);
+    state.setup = Some(SetupStateView {
+        raw: json!({"_tag":"PersonalUnavailable","message":"GitHub refused the token from gh. Run gh auth login to sign in again."}),
+    });
+}
+
 fn supervisor(state: &mut AppState, reason: Option<&str>) {
     scene_instance_settings(state);
     let settings = std::mem::take(&mut state.entity_editor);

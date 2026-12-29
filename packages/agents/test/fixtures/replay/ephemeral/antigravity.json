@@ -1,0 +1,87 @@
+{
+  "protocol": "antigravity-acp",
+  "harnessVersion": "1.6.5",
+  "model": "gemini-4-neon",
+  "scenario": "ephemeral",
+  "environment": {
+    "HOME": "$AGY_HOME",
+    "GEMINI_API_KEY": "usine-replay-key",
+    "GOOGLE_GEMINI_BASE_URL": "http://llm.replay.test/google",
+    "USINE_ANTIGRAVITY_HOME": "$AGY_HOME"
+  },
+  "entries": [
+    {
+      "type": "expect_outbound",
+      "port": "process:1",
+      "payload": {
+        "command": "$NODE",
+        "args": [
+          "-e",
+          "$CHILD_LIFELINE",
+          "",
+          "",
+          "agy",
+          "--no-server",
+          "--mode",
+          "plan",
+          "--output-format",
+          "json",
+          "--json-schema",
+          "{\"type\":\"object\",\"properties\":{\"status\":{\"type\":\"string\"},\"count\":{\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991}},\"required\":[\"status\",\"count\"],\"additionalProperties\":false}",
+          "--model",
+          "gemini-4-neon",
+          "--effort",
+          "high",
+          "--settings",
+          "{\"modelProvider\":\"gemini\"}",
+          "--print=Return the verdict as JSON."
+        ],
+        "cwd": "$WORKTREE",
+        "env": {
+          "HOME": "$AGY_HOME",
+          "GEMINI_API_KEY": "usine-replay-key",
+          "GOOGLE_GEMINI_BASE_URL": "http://llm.replay.test/google",
+          "USINE_ANTIGRAVITY_HOME": "$AGY_HOME"
+        }
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "eof": true
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "status": "SUCCESS",
+        "response": "{\"count\":42,\"status\":\"ok\"}\n",
+        "structured_output": {
+          "status": "ok",
+          "count": 42
+        },
+        "usage": {
+          "input_tokens": 320,
+          "output_tokens": 40,
+          "thinking_tokens": 0,
+          "cache_read_tokens": 20,
+          "total_tokens": 380
+        }
+      }
+    },
+    {
+      "type": "runtime_exit",
+      "port": "process:1/stdout",
+      "code": 0,
+      "error": null
+    },
+    {
+      "type": "runtime_exit",
+      "port": "process:1/exit",
+      "code": 0,
+      "error": null
+    }
+  ]
+}

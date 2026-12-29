@@ -321,7 +321,7 @@ pub(super) fn identity_and_repos_card(
                             .icon(&icons::GEAR)
                             .variant(ButtonVariant::Ghost)
                             .control_size(ControlSize::Small)
-                            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                            .on_press(|s: &mut AppState, tx: &mut Tx| {
                                 s.follow_link(ids::NAV_SETTINGS, tx);
                             })
                             .build(&theme.kit)
@@ -565,7 +565,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
             .icon(&icons::CHEVRON_RIGHT)
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
-            .on_press_tx({
+            .on_press({
                 let command = command.clone();
                 move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(command.clone(), tx);

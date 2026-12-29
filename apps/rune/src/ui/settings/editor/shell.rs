@@ -16,7 +16,7 @@ use crate::commands::{OpensPage, before_fields, history_target, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::code_lines::syntax_theme;
-use crate::ui::components::{loading_skeleton_panel, standard_card};
+use crate::ui::components::{loading_skeleton_panel, nested_standard_card, standard_card};
 use crate::ui::markdown::sanitize_key_segment;
 
 pub(super) fn source_language(kind: &str) -> &'static str {
@@ -197,6 +197,7 @@ pub fn entity_editor_shell(
     let slot = config.slot;
     let ed = state.editor(slot);
     let safe_id = config.safe_id();
+    let in_card = matches!(layout, EditorLayout::InCard(_));
 
     // 1. Loading & fatal load-error states (when editing an existing entity).
     // When read-only (`!config.can_edit`) and a `read_body` derived from `state.configuration`
@@ -268,7 +269,7 @@ pub fn entity_editor_shell(
                 .icon(&icons::HISTORY)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
-                .on_press_tx({
+                .on_press({
                     let history = history.clone();
                     move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(history.clone(), tx);
@@ -453,7 +454,12 @@ pub fn entity_editor_shell(
             root = before_fields(root, [ids::EDITOR_SAVE]);
         }
 
-        let mut footer = standard_card(theme).key(format!("entity-save-bar-{safe_id}"));
+        let card = if in_card {
+            nested_standard_card(theme)
+        } else {
+            standard_card(theme)
+        };
+        let mut footer = card.key(format!("entity-save-bar-{safe_id}"));
 
         if ed.saving {
             footer = footer.child(save_progress(state, config, theme));
@@ -481,7 +487,7 @@ pub fn entity_editor_shell(
                             .variant(ButtonVariant::Ghost)
                             .control_size(ControlSize::Regular)
                             .disabled(ed.saving)
-                            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                                 discard(s, slot);
                                 // Tabs can wait for the end of these edits.
                                 s.sync_workspace(tx);

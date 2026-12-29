@@ -61,7 +61,7 @@ pub(super) fn diff_panel_el(
                 .control_size(ControlSize::Small)
                 .label("Copy diff")
                 .help("Copy diff")
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     tx.copy(copy_text.clone());
                     s.push_toast("Copied diff to clipboard", false);
                 })
@@ -364,7 +364,7 @@ pub fn code_panel_el(
                 .control_size(ControlSize::Small)
                 .label("Copy")
                 .help("Copy")
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     tx.copy(copy_text.clone());
                     s.push_toast("Copied to clipboard", false);
                 })

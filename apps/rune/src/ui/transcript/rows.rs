@@ -417,7 +417,7 @@ pub fn update_navigation_el(
         .key(pill_key)
         .wheel_passes_below()
         .cursor(Cursor::Pointer)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             if is_drawer && let Some(drawer) = s.run_drawer.as_mut() {
                 drawer.at_bottom = true;
                 drawer.unread_count = 0;

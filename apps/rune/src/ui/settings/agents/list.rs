@@ -57,7 +57,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .focusable(true)
             .hover(theme.colors.hover_subtle)
             .opens_page(ids::AGENT_OPEN.on(target_name.as_str()))
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::AGENT_OPEN.on(target_name.as_str()), tx);
             })
             .child(status_pill("Not loaded", theme.colors.run_failed, theme))
@@ -148,7 +148,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                 .focusable(true)
                 .hover_fill(theme.colors.hover_subtle)
                 .opens_page(ids::AGENT_OPEN.on(target.as_str()))
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::AGENT_OPEN.on(target.as_str()), tx);
                 }),
             [

@@ -30,11 +30,11 @@ use usine_rune_core::api::types::{
 };
 
 use self::detail::{
-    scene_conversation_restarted, scene_conversation_turn_failed,
-    scene_conversation_waiting_computer, scene_conversations, scene_loops, scene_loops_drawer,
-    scene_loops_label_edit, scene_loops_list, scene_notification_tray, scene_run, scene_run_drawer,
-    scene_run_tools, scene_setup, scene_task, scene_task_files, scene_task_palette,
-    scene_task_walkthrough, scene_walkthrough_tables,
+    scene_conversation_context_high, scene_conversation_context_low, scene_conversation_restarted,
+    scene_conversation_turn_failed, scene_conversation_waiting_computer, scene_conversations,
+    scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list,
+    scene_notification_tray, scene_run, scene_run_drawer, scene_run_tools, scene_setup, scene_task,
+    scene_task_files, scene_task_palette, scene_task_walkthrough, scene_walkthrough_tables,
 };
 use self::factory::Moment;
 use self::full::{
@@ -93,6 +93,7 @@ static SCENES: &[SceneEntry] = &[
     ("task-from-card", reads::task_from_card),
     ("task-failed", reads::task_failed),
     ("task-loading", reads::task_loading),
+    ("task-results-loading", detail::scene_task_results_loading),
     ("task-palette", scene_task_palette),
     ("task-multi-repo", reads::multi_repository_task),
     ("task-truncated", reads::truncated_description),
@@ -237,6 +238,11 @@ static SCENES: &[SceneEntry] = &[
     ("loops-list", scene_loops_list),
     ("conversations", scene_conversations),
     ("conversations-chip-menu", row_menus::chip),
+    ("conversations-context-low", scene_conversation_context_low),
+    (
+        "conversations-context-high",
+        scene_conversation_context_high,
+    ),
     ("conversations-turn-failed", scene_conversation_turn_failed),
     ("conversations-restarted", scene_conversation_restarted),
     (
@@ -283,6 +289,7 @@ static SCENES: &[SceneEntry] = &[
     ("setup-supervisor-ready", setup::supervisor_ready),
     ("setup-supervisor-not-ready", setup::supervisor_not_ready),
     ("setup-workflows-withheld", setup::workflows_withheld),
+    ("setup-personal-unavailable", setup::personal_unavailable),
     ("setup-access-problems", setup::access_problems),
     ("setup-no-owner", setup::no_owner),
     ("setup-organization", setup::organization),
@@ -319,6 +326,10 @@ static SCENES: &[SceneEntry] = &[
     ("history", scene_history),
     ("members", scene_members),
     ("tokens", scene_tokens),
+    (
+        "tokens-operations-unread",
+        full::scene_tokens_operations_unread,
+    ),
     ("connections", desktop::scene_connections),
     ("browser-sign-in", desktop::scene_browser_sign_in),
     ("version-mismatch", desktop::scene_version_mismatch),

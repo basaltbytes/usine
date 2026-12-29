@@ -51,7 +51,7 @@ fn no_projects(state: &AppState) -> El {
         .icon(&icons::PLUS)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::PROJECT_NEW, tx);
         })
         .build(&theme.kit)

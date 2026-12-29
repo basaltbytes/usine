@@ -697,7 +697,7 @@ fn render_node_card(
         let target = target_ref.clone();
         card = card
             .cursor(Cursor::Pointer)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 jump_to_section(s, target.clone(), tx);
             });
     }

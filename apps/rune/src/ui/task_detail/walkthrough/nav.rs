@@ -108,7 +108,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
             .control_size(ControlSize::Small)
             .disabled(next_target.is_none());
         if let Some(target) = next_target {
-            b = b.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            b = b.on_press(move |s: &mut AppState, tx: &mut Tx| {
                 jump_to_section(s, target.clone(), tx);
             });
         }
@@ -276,7 +276,7 @@ fn render_nav_leaf(
         .gap(6.0)
         .center_y()
         .cursor(Cursor::Pointer)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             jump_to_section(s, jump_id.clone(), tx);
         });
 

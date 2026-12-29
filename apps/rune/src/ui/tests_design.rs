@@ -4,6 +4,7 @@ mod alignment;
 mod controls;
 mod menus;
 mod names;
+mod pages;
 mod settings_tabs;
 mod surfaces;
 mod switches;
@@ -14,8 +15,9 @@ pub(super) use surfaces::check_light;
 use std::collections::BTreeMap;
 
 use rune::motion_gate::{Sampler, check::paint::S_BORDER};
+use rune::render::Kind;
+use rune::rune_json::Value;
 use rune::{ElementInfo, Pixels, Runtime};
-use serde_json::Value;
 
 use super::tests_layout::mount_scene;
 use crate::state::{AppState, scenes};
@@ -198,7 +200,7 @@ fn check_top_corners(
     let fill = paint
         .instances
         .iter()
-        .find(|i| i.params[1] == rune::render::KIND_RECT && i.fill[3] > 0.0)
+        .find(|i| i.kind() == Some(Kind::Rect) && i.fill[3] > 0.0)
         .unwrap_or_else(|| panic!("{context} missing fill for {}", child.path));
     for (corner, gap) in gaps.into_iter().enumerate() {
         if gap.abs() <= NEAR_EDGE {
@@ -217,7 +219,7 @@ fn check_top_corners(
 // Rune stores per-side widths in the rectangle instance in top/right/bottom/left order.
 fn drawn_edges(rt: &Runtime<AppState>, el: &ElementInfo) -> [bool; 4] {
     for inst in &rt.instances {
-        if inst.params[1] == rune::render::KIND_RECT
+        if inst.kind() == Some(Kind::Rect)
             && inst.params[0] > 0.0
             && inst.uv != [0.0; 4]
             && inst

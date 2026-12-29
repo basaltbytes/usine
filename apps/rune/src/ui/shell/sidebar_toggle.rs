@@ -46,7 +46,7 @@ pub(super) fn button(state: &AppState, inset: f32, end: f32, motion: PaneMotion)
     let button = button
         .build(kit)
         .expanded(open)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::SIDEBAR_TOGGLE, tx);
         })
         .key("sidebar-toggle")

@@ -188,7 +188,7 @@ fn loop_row(state: &AppState, name: &str, theme: &UsineTheme) -> El {
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
         .opens_page(command.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(command.clone(), tx);
         })
 }

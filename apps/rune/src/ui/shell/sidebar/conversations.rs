@@ -20,7 +20,7 @@ pub(super) fn section(state: &AppState) -> El {
             .control_size(ControlSize::Small)
             .label("New conversation")
             .help("New conversation")
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.run_command(ids::CONVERSATION_NEW_INSTANCE, tx);
             })
             .build(&theme.kit)

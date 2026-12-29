@@ -125,7 +125,7 @@ pub fn stall_action_button(
             .min_w(0.0)
             .role("none")
             .cursor(Cursor::Default)
-            .on_press_tx_any(|tx| tx.live_only())
+            .on_press(|_: &mut AppState, tx: &mut Tx| tx.live_only())
             .focusable(false)
             .child(button),
     )
@@ -167,7 +167,7 @@ pub(crate) fn render_notice_action_button(
                     .icon(&icons::EXTERNAL)
                     .variant(ButtonVariant::Neutral)
                     .control_size(ControlSize::Small)
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                         s.trigger_operation_action(action.clone(), tx);
                     })
                     .build(&theme.kit)
@@ -220,7 +220,7 @@ pub(crate) fn render_notice_action_button(
             };
             btn = match (takes, command) {
                 (Takes::Yes, Some((command, title))) => btn.page_press(command, title, press),
-                (Takes::Yes, None) => btn.on_press_tx(press),
+                (Takes::Yes, None) => btn.on_press(press),
                 (Takes::Held, Some((command, _))) => {
                     page::held(command);
                     btn.disabled(true)

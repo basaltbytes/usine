@@ -2,7 +2,11 @@
 import { createServer } from "node:http";
 import { catalog } from "@usine/agents/harness";
 import type { ModelId } from "@usine/core/agent/brain";
-import type { ModelProviderCatalog, SlotTarget } from "@usine/core/agent/provider";
+import {
+  type ModelProviderCatalog,
+  type SlotTarget,
+  upstreamSearch,
+} from "@usine/core/agent/provider";
 import { SupervisorLimits } from "@usine/core/worker";
 import { CALLER_CREDENTIAL_HEADERS } from "@usine/gateway/admin";
 import { Effect, Option, Result, Schema, Stream } from "effect";
@@ -37,6 +41,7 @@ const relayedRoute = (providers: ModelProviderCatalog, path: string): Option.Opt
 
 const requestOnlyHeaders: ReadonlySet<string> = new Set([
   ...CALLER_CREDENTIAL_HEADERS,
+  ...catalog.providers.keyHeaders,
   "host",
   "connection",
   "keep-alive",
@@ -49,13 +54,31 @@ const refusal = (status: number, message: string) =>
 const decodeModel = Schema.decodeUnknownResult(
   Schema.fromJsonString(Schema.Struct({ model: Schema.String })),
 );
+const decodeJsonObject = Schema.decodeUnknownResult(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const GOOGLE_MODEL_ACTION = /^\/v1beta\/models\/([^/:]+):/u;
+
+/** Extracts the requested model ID from a Google path (`/v1beta/models/<model>:<action>`) or JSON body. */
+const requestedModelOf = (forward: SlotTarget, body: string): Option.Option<string> => {
+  const protocol = forward.provider.protocolFor(forward.rest);
+  if (Option.isSome(protocol) && protocol.value.protocol === "google-generate-content") {
+    const match = GOOGLE_MODEL_ACTION.exec(forward.rest);
+    if (match?.[1] !== undefined && Result.isSuccess(decodeJsonObject(body)))
+      return Option.some(match[1]);
+    return Option.none();
+  }
+  const parsed = decodeModel(body);
+  return Result.isSuccess(parsed) ? Option.some(parsed.success.model) : Option.none();
+};
 
 /** Forwards bounded requests for the configured model without caller credentials. */
 export const relayModelRequest = Effect.fn("SupervisorModelRelay.request")(
   function* (route: ModelRoute, model: ModelId, limits = SupervisorLimits.make({})) {
     const maxBodyBytes = limits.modelRequestMib * 1024 ** 2;
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const path = new URL(request.url, "http://model-relay").pathname;
+    const parsedUrl = new URL(request.url, "http://model-relay");
+    const path = parsedUrl.pathname;
     const forward =
       request.method === "POST" ? relayedRoute(catalog.providers, path) : Option.none();
     if (Option.isNone(forward)) {
@@ -86,16 +109,16 @@ export const relayModelRequest = Effect.fn("SupervisorModelRelay.request")(
       );
     }
     const body = Buffer.concat(chunks).toString("utf8");
-    const parsed = decodeModel(body);
-    if (Result.isFailure(parsed)) {
+    const requestedModel = requestedModelOf(forward.value, body);
+    if (Option.isNone(requestedModel)) {
       yield* Effect.logWarning("The supervisor model relay refused an invalid JSON model request", {
         bytes,
       });
       return refusal(400, "Expected a JSON model request");
     }
-    if (parsed.success.model !== model) {
+    if (requestedModel.value !== model) {
       yield* Effect.logWarning("The supervisor model relay refused another model", {
-        requestedModel: parsed.success.model,
+        requestedModel: requestedModel.value,
         model,
       });
       return refusal(403, "The model relay serves the configured supervisor model only");
@@ -103,9 +126,14 @@ export const relayModelRequest = Effect.fn("SupervisorModelRelay.request")(
     const headers = Object.fromEntries(
       Object.entries(request.headers).filter(([name]) => !requestOnlyHeaders.has(name)),
     );
+    const protocol = forward.value.provider.protocolFor(forward.value.rest);
+    const search =
+      Option.isSome(protocol) && protocol.value.protocol === "google-generate-content"
+        ? upstreamSearch(parsedUrl.search)
+        : "";
     const response = yield* route.request(
       forward.value.provider.slot,
-      forward.value.rest,
+      `${forward.value.rest}${search}`,
       body,
       headers,
     );

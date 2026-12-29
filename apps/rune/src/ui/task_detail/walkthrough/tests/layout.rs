@@ -1,6 +1,6 @@
 //! What fits, wraps, and scrolls in the blocks of a walkthrough.
 
-use rune::render::{KIND_GLYPH, KIND_RECT};
+use rune::render::Kind;
 use rune::{ElementInfo, Runtime, ScrollBars};
 use serde_json::{Value, json};
 
@@ -354,9 +354,15 @@ fn inline_code_leaves_space_around_its_background() {
     let elements = rt.elements();
     let text = text_in(&elements, "walkthrough-sections-scroll", "?after=<seq>");
     let paint = rt.paint_subtree_at_scale(&text.path, SCALE).expect("paint");
-    let mut rects = paint.instances.iter().filter(|i| i.params[1] == KIND_RECT);
+    let mut rects = paint
+        .instances
+        .iter()
+        .filter(|i| i.kind() == Some(Kind::Rect));
     let code = rects.find(|i| i.fill[3] > 0.0).expect("a background").rect;
-    let glyphs = paint.instances.iter().filter(|i| i.params[1] == KIND_GLYPH);
+    let glyphs = paint
+        .instances
+        .iter()
+        .filter(|i| i.kind() == Some(Kind::Glyph));
     let words = glyphs.map(|i| i.rect).filter(|glyph| {
         let y = glyph[1] + glyph[3] / 2.0;
         (code[1]..=code[1] + code[3]).contains(&y)

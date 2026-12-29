@@ -5,7 +5,7 @@ use crate::commands::{OpensPage, ids, task_target};
 use crate::state::{AppState, TaskPreview};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::{Column, data_table, section_heading};
+use crate::ui::components::{Column, compact_empty_state, data_table, section_heading};
 use crate::ui::run::parts::short_loop_name;
 use crate::ui::stall::{StallActionAppearance, resolve_harness_label, stall_action_button};
 
@@ -19,15 +19,12 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
 
     if stalled.is_empty() {
         let polled = state.desk.polls.iter().any(|p| p.polled_at.is_some());
-        return section.child(
-            text(if polled {
-                "Nothing stalled"
-            } else {
-                "Not checked yet"
-            })
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.text_muted),
-        );
+        let message = if polled {
+            "Nothing stalled"
+        } else {
+            "Not checked yet"
+        };
+        return section.child(compact_empty_state(message, theme));
     }
 
     let lookup = &state.overview_origins.get(state);
@@ -86,7 +83,7 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .opens_page(command.clone())
-                .on_press_tx({
+                .on_press({
                     let on_run = run_id.is_some();
                     let repo = repo.clone();
                     move |s: &mut AppState, tx: &mut Tx| {

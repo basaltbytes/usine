@@ -1,5 +1,6 @@
+import { ChangeNotice } from "@usine/api/changes";
 import type { ApiErrorCode, ApiErrorData } from "@usine/api/errors";
-import { GitHubUserId, ProjectScope } from "@usine/core/access";
+import { GitHubUserId, PermissionGrant, ProjectScope } from "@usine/core/access";
 import { AgentName } from "@usine/core/agent";
 import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
@@ -75,12 +76,23 @@ import { DateTime, Option, Schema } from "effect";
 export const conversationProject = ProjectScope.make({
   project: ProjectId.make("basaltbytes-usine"),
 });
+/** The grants of a member who can talk to the supervisor in `conversationProject`. */
+export const conversationOperator = (["read", "operate"] as const).map((permission) =>
+  PermissionGrant.make({ permission, scope: conversationProject }),
+);
 export const ada = TurnMember.make({ id: GitHubUserId.make(7), login: OperatorLogin.make("ada") });
 export const grace = TurnMember.make({
   id: GitHubUserId.make(8),
   login: OperatorLogin.make("grace"),
 });
 export const conversationId = ConversationId.make("c-1");
+/** The notice that `conversationId` changed. */
+export const conversationNotice = (revision: number) =>
+  ChangeNotice.make({
+    revision,
+    reset: false,
+    changes: [{ kind: "conversation", id: conversationId }],
+  });
 
 const signedIn = (harness: string, signIn: string, models: Readonly<Record<string, string>>) =>
   HarnessReport.make({

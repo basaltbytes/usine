@@ -1,6 +1,6 @@
 //! The tabs in the toolbar row, the menu of one of them, and the list of all of them.
 
-use rune::{Cx, El, Key, KeyEvent, PointerPress, Tx, icon, row, text};
+use rune::{Cx, El, Key, KeyEvent, PointerPress, Tx, el, icon, row, text};
 use rune_kit::shell::{
     TabItem, TabItemStatus, TabOrientation, TabOverflow, TabReorder, TabStrip, TabWords,
 };
@@ -18,6 +18,8 @@ use crate::ui::components::with_shortcut_help;
 
 pub(crate) const STRIP: &str = "tabs";
 const LIST: &str = "tab-list";
+/// The part of a tab of Rune Kit that has its name and takes the focus.
+pub(crate) const PILL: &str = "pill";
 /// The width of a tab before the strip scrolls.
 const MIN_WIDTH: f32 = 120.0;
 const OVERFLOW: TabOverflow = TabOverflow::ShrinkThenScroll {
@@ -33,16 +35,16 @@ const ADD_WIDTH: f32 = 28.0;
 /// Between the button of the list and **+**.
 const BUTTON_GAP: f32 = 4.0;
 const MAX_LIST_WIDTH: f32 = 320.0;
-/// The gaps of the toolbar row between the strip, the free area, and the controls on the right.
-const GAPS: f32 = 16.0;
 
 /// The tabs, across the space that the controls on the right leave.
 pub(super) fn strip(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> El {
     let start = cx.layout_in("toolbar", "leading").map(|[x, ..]| x);
     let end = cx.layout_in("toolbar", "trailing").map(|[x, ..]| x);
+    // The slot on the right starts with the space between the strip and the controls. A strip that
+    // is too wide narrows that slot a little, and whole points keep the strip from following it.
     let width = start
         .zip(end)
-        .map(|(start, end)| (end - start - GAPS).max(0.0));
+        .map(|(start, end)| (end - start).max(0.0).floor());
     state.workspace.set_strip_width(width.unwrap_or_default());
 
     let workspace = &state.workspace;
@@ -54,7 +56,7 @@ pub(super) fn strip(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> 
             .control_size(ControlSize::Small)
             .label("New tab")
             .help("New tab")
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.run_command(ids::TAB_NEW, tx);
             })
             .build(&theme.kit)
@@ -105,6 +107,7 @@ pub(crate) fn styled<'a>(width: Option<f32>, theme: &UsineTheme) -> TabStrip<'a,
         .viewport_width(width)
         .overflow(OVERFLOW)
         .gap(GAP)
+        .tab_radius(theme.kit.radius.sm)
         .fill(theme.kit.c.bg_base)
         .close_icon(&icons::CLOSE)
         // RUNE-PIN: the kit's pinned tabs show no title. This is the one mark in the place of the
@@ -122,31 +125,23 @@ fn item(state: &AppState, tab: &Tab) -> TabItem<'static, AppState> {
     let lit = state.workspace.menu.is_some_and(|(open, _)| open == id);
     let title = state.tab_title(id);
     let label = tab.is_temporary().then(|| format!("{title}, temporary"));
-    // RUNE-PIN: the kit has no italics for the title of the temporary tab, so only its label tells.
     let item = TabItem::new(id.to_string(), title)
         .icon(state.tab_icon(id))
+        .italic(tab.is_temporary())
         .status(tab.is_pinned().then_some(TabItemStatus::Busy))
         .closable(several && !tab.is_pinned())
         .pulse(tab.rings)
         .marked(lit)
-        // The strip gives the focus to the element that this returns, so it can't be a wrapper.
-        .decorate(move |el, _| {
-            let el = match label {
-                Some(label) => el.label(label),
-                None => el,
-            };
-            el.press_on_return()
-                .chain_on_key(move |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
-                    if ev.key == Key::Enter && tx.key_on_focused() {
-                        run_on(s, ids::TAB_KEEP, &id.to_string(), tx);
-                    }
-                    // The key also selects the tab.
-                    false
-                })
-                .on_secondary_press(move |s: &mut AppState, at: PointerPress, _: &mut Tx| {
-                    s.close_menus();
-                    s.workspace.menu = Some((id, at));
-                })
+        .on_secondary_press(move |s: &mut AppState, at: PointerPress, _: &mut Tx| {
+            s.close_menus();
+            s.workspace.menu = Some((id, at));
+        })
+        .decorate(move |mut slot, _| {
+            let mut parts = slot.children.iter_mut();
+            if let Some(pill) = parts.find(|part| part.key_ref() == Some(PILL)) {
+                *pill = with_keys(std::mem::replace(pill, el()), id, label);
+            }
+            slot
         });
     if state.tab_unsaved(id) {
         item.help_detail("Unsaved changes")
@@ -155,13 +150,32 @@ fn item(state: &AppState, tab: &Tab) -> TabItem<'static, AppState> {
     }
 }
 
+/// Lets Enter select tab `id` and keep it open, and names the tab `label`.
+///
+/// RUNE-PIN: the kit has no option for either, so this changes the part of a built tab that takes
+/// the focus.
+fn with_keys(pill: El, id: TabId, label: Option<String>) -> El {
+    let pill = match label {
+        Some(label) => pill.label(label),
+        None => pill,
+    };
+    pill.press_on_return()
+        .chain_on_key(move |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
+            if ev.key == Key::Enter && tx.key_on_focused() {
+                run_on(s, ids::TAB_KEEP, &id.to_string(), tx);
+            }
+            // The key also selects the tab.
+            false
+        })
+}
+
 /// The pin in the place of the close button. A press unpins the tab under the pointer.
 fn pin(kit: &Kit) -> El {
     IconButton::from_el_with(|ink| icon(&icons::PIN, 12.0).color(ink))
         .control_size(ControlSize::Small)
         .variant(IconButtonVariant::GhostMuted)
         .label("Unpin")
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             if let Some(id) = s.workspace.drag.hovered().map(str::to_owned) {
                 run_on(s, ids::TAB_UNPIN, &id, tx);
             }

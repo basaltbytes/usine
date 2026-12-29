@@ -65,7 +65,7 @@ Deploy a gateway so real GitHub and model credentials stay off private SSH worke
    usine login chatgpt
    ```
 
-   Pass `--target usine-gateway` when multiple gateways exist, or `--api-key` for masked API-key input (for example, `usine login opencode-go --api-key`). usine transfers credentials over SSH to the gateway admin API, saves them with mode `0600`, and updates the workers' `llm_providers` automatically. Use **Replace** or **Disconnect** on the provider row (or `usine logout claude` / `usine logout chatgpt`) to rotate or remove a credential.
+   Pass `--target usine-gateway` when multiple gateways exist, or `--api-key` for masked API-key input (for example, `usine login google --api-key` or `usine login opencode-go --api-key`). usine transfers credentials over SSH to the gateway admin API, saves them with mode `0600`, and updates the workers' `llm_providers` automatically. Use **Replace** or **Disconnect** on the provider row (or `usine logout claude` / `usine logout chatgpt` / `usine logout google`) to rotate or remove a credential.
 
    Claude subscription tokens from `claude setup-token` expire after one year without automatic refresh (the info icon shows **Not included with token** for expiry); ChatGPT OAuth logins refresh automatically and report both expiry and last refresh.
 
@@ -73,7 +73,7 @@ Deploy a gateway so real GitHub and model credentials stay off private SSH worke
 
 Confirm that worker preflight passes and connects to the gateway admin API. Run a test attempt and verify it uses `git.gw.internal` and `llm.gw.internal` with a caller token, and that the run page attributes usage to the configured API key or subscription plan.
 
-Omit `LocalForward` from the `usine-gateway` SSH alias, because the executor manages its own tunnel. Each provider has one gateway slot configured in `gateway.llm_providers`: `anthropic-messages`, `openai-responses`, or `opencode-go`. See [Workers](/reference/configuration/workers/#gateway) for slot fields, [Connect Boat to a gateway](/guides/connect-boat-to-a-gateway/) for Boat workers, and [Home worker on a Mac](/guides/add-an-ssh-worker/#home-worker-on-a-mac) for fixed workers outside the private network.
+Omit `LocalForward` from the `usine-gateway` SSH alias, because the executor manages its own tunnel. Each provider has one gateway slot configured in `gateway.llm_providers`: `anthropic-messages`, `openai-responses`, `google`, or `opencode-go`. See [Workers](/reference/configuration/workers/#gateway) for slot fields, [Connect Boat to a gateway](/guides/connect-boat-to-a-gateway/) for Boat workers, and [Home worker on a Mac](/guides/add-an-ssh-worker/#home-worker-on-a-mac) for fixed workers outside the private network.
 
 ## Upgrade the gateway
 
@@ -101,4 +101,4 @@ When the instance has SSH workers with a gateway, the supervisor routes model re
 
 ## Manual credential configuration
 
-You can also set credentials in `/etc/usine-gateway/secrets.env` (`ANTHROPIC_API_KEY` or `USINE_GATEWAY_ANTHROPIC_SUBSCRIPTION_TOKEN`, `OPENAI_API_KEY` or `USINE_GATEWAY_CHATGPT_AUTH_FILE`, and `OPENCODE_GO_API_KEY`), update `llm_providers` on your workers, and reload the gateway service. Generate a Claude token with `claude setup-token`; for ChatGPT, run `codex login --device-auth` with a fresh `CODEX_HOME`, copy `auth.json` to the gateway (`0600`, owned by the gateway user), and remove the temporary copy so the refresh token has one owner. Managed connections from **Provider connections** take precedence over environment variables. See [usine-gateway](/reference/cli/#usine-gateway) for all gateway variables.
+You can also set credentials in `/etc/usine-gateway/secrets.env` (`ANTHROPIC_API_KEY` or `USINE_GATEWAY_ANTHROPIC_SUBSCRIPTION_TOKEN`, `OPENAI_API_KEY` or `USINE_GATEWAY_CHATGPT_AUTH_FILE`, `GEMINI_API_KEY`, and `OPENCODE_GO_API_KEY`), update `llm_providers` on your workers, and reload the gateway service. Generate a Claude token with `claude setup-token`; for ChatGPT, run `codex login --device-auth` with a fresh `CODEX_HOME`, copy `auth.json` to the gateway (`0600`, owned by the gateway user), and remove the temporary copy so the refresh token has one owner. Managed connections from **Provider connections** take precedence over environment variables. See [usine-gateway](/reference/cli/#usine-gateway) for all gateway variables.

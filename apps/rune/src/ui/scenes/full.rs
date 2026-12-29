@@ -9,7 +9,9 @@ mod statistics;
 use crate::state::{AppState, EntityEditorState, Route};
 use crate::ui::scenes::attention::removed_worker;
 use crate::ui::scenes::seed_ready_base;
-pub(crate) use access::{scene_access, scene_members, scene_project_access, scene_tokens};
+pub(crate) use access::{
+    scene_access, scene_members, scene_project_access, scene_tokens, scene_tokens_operations_unread,
+};
 pub(super) use configuration::demo_color_mark;
 use configuration::{
     demo_capabilities, demo_configuration, demo_members, demo_plain_mark, demo_workers,

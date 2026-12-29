@@ -586,7 +586,7 @@ fn main_content(
                 .child(
                     Button::new("Finish setup")
                         .control_size(ControlSize::Small)
-                        .on_press_tx(|state: &mut AppState, tx| {
+                        .on_press(|state: &mut AppState, tx: &mut Tx| {
                             state.run_command(ids::NAV_SETUP, tx);
                         })
                         .build(&theme.kit)
@@ -695,7 +695,7 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
         .icon(&icons::SEARCH)
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
-        .on_press_tx(|s: &mut AppState, tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::PALETTE_OPEN, tx);
         });
     let chord = state.chord(ids::PALETTE_OPEN);
@@ -739,7 +739,7 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
             .cursor(Cursor::Pointer)
             .label(label.clone())
             .help(label)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.run_command(ids::SUPERVISOR_TOGGLE, tx);
             })
             .child(icon(&icons::CONVERSATIONS, 15.0).color(if active {
@@ -768,7 +768,7 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
         .control_size(ControlSize::Regular)
         .label("Refresh")
         .help("Refresh factory state")
-        .on_press_tx(|s: &mut AppState, tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::VIEW_REFRESH, tx);
         })
         .build(&theme.kit)
@@ -785,7 +785,7 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
             .control_size(ControlSize::Regular)
             .label("Open in browser")
             .help("Open web interface in browser")
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.run_command(ids::BROWSER_OPEN, tx);
             })
             .build(&theme.kit)

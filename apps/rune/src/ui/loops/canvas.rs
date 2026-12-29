@@ -427,7 +427,7 @@ fn hud_outline_btn(
         .label(tip)
         .help(tip)
         .opens_page(command.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(command.clone(), tx);
         })
         .child(icon(glyph, 14.0).color(theme.colors.text_secondary));

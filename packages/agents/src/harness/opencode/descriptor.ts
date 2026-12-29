@@ -1,5 +1,5 @@
 import { Harness } from "@usine/core/agent/brain";
-import { openai, opencodeGo } from "@usine/core/agent/provider";
+import { google, openai, opencodeGo } from "@usine/core/agent/provider";
 import { Option } from "effect";
 import { CapabilityProfile, Lacking } from "../capability.ts";
 import {
@@ -28,6 +28,9 @@ export const OPENCODE_OPENAI_BASE_URL = "USINE_OPENCODE_OPENAI_BASE_URL";
 
 /** The variable with the base URL of the gateway's OpenCode Go slot. */
 export const OPENCODE_GO_BASE_URL = "USINE_OPENCODE_GO_BASE_URL";
+
+/** The variable with the base URL of the gateway's Google slot. */
+export const OPENCODE_GOOGLE_BASE_URL = "USINE_OPENCODE_GOOGLE_BASE_URL";
 
 export const opencodeToolNameRule = (group: string) => ({
   maxLength: 64 - `${group}_`.length,
@@ -63,6 +66,7 @@ export const opencode = HarnessDescriptor.make({
           [openai.id]: SlotVariable.make({ variable: OPENCODE_OPENAI_BASE_URL, path: "/v1" }),
           // OpenCode appends each protocol's path to the plan's one base URL.
           [opencodeGo.id]: SlotVariable.make({ variable: OPENCODE_GO_BASE_URL, path: "" }),
+          [google.id]: SlotVariable.make({ variable: OPENCODE_GOOGLE_BASE_URL, path: "/v1beta" }),
         },
         // OpenCode has no sandbox placement, so the Cloudflare image doesn't install it.
         cloudflare: CredentialWiring.make({
@@ -74,11 +78,12 @@ export const opencode = HarnessDescriptor.make({
       }),
     ),
   }),
-  // A bare model ID is OpenAI's; `opencode-go/<model>` selects the plan.
-  providers: [openai, opencodeGo],
+  // A bare model ID is OpenAI's; `opencode-go/<model>` and `google/<model>` select those providers.
+  providers: [openai, opencodeGo, google],
   modelNotation: "provider/model",
-  // The plan's protocols have different upstreams, so an attempt API key reaches OpenAI only.
-  gatewayOnly: [opencodeGo.id],
+  // OpenCode's direct attempt API-key wiring carries only OPENAI_API_KEY, so other providers reach
+  // OpenCode through a gateway that holds their key.
+  gatewayOnly: [opencodeGo.id, google.id],
   capabilities: [
     CapabilityProfile.make({
       placements: ["local", "ssh", "container"],
@@ -114,7 +119,7 @@ export const opencode = HarnessDescriptor.make({
   placementReason:
     "OpenCode runs on a worker behind its bridge, which the sandbox image doesn't install",
   credentialReason:
-    "OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go key held by the gateway; it uses no login of its own",
+    "OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go or Google key held by the gateway; it uses no login of its own",
   pools: [HarnessPool.make({ pool: apiKeys, routes: ["gateway-api-key", "api-key"] })],
   // OpenCode reports each step's cost from its own catalog, so usine keeps no price table.
   prices: Option.none(),

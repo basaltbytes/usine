@@ -18,7 +18,7 @@ fn settings_tab_button(
     let command = command.into();
     page_tab(key, label, active, theme)
         .opens_page(command.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(command.clone(), tx);
         })
 }
@@ -39,7 +39,6 @@ pub fn project_settings_tabs(state: &AppState, project: &str, theme: &UsineTheme
     let on_history = matches!(&state.route, Route::ProjectHistory { project: p } if p == project);
 
     let mut bar = page_tabs(format!("project-settings-tabs-{safe_project}"), theme)
-        .w_full()
         .child(settings_tab_button(
             format!("project-tab-general-{safe_project}"),
             "General",
@@ -83,7 +82,7 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
     );
     let on_history = matches!(&state.route, Route::InstanceHistory);
 
-    let mut bar = page_tabs("instance-settings-tabs", theme).w_full();
+    let mut bar = page_tabs("instance-settings-tabs", theme);
 
     if state.is_admin() {
         bar = bar.child(settings_tab_button(

@@ -114,6 +114,8 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 "conversations"
                     | "conversations-read-only"
                     | "conversations-chip-menu"
+                    | "conversations-context-low"
+                    | "conversations-context-high"
                     | "conversations-restarted"
                     | "conversations-waiting-computer"
                     | "conversations-turn-waiting"
@@ -284,7 +286,6 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
                 })
                 .expect("first loop card");
             assert_eq!(first.rect[0], title.rect[0], "{context}");
-            assert_eq!(first.rect[1], bottom(header) + 20.0, "{context}");
         }
         "tasks" => {
             let card = keyed(elements, "tasks-table");

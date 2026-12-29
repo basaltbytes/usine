@@ -439,7 +439,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                     .focusable(true)
                     .hover_fill(theme.colors.hover_subtle)
                     .opens_page(command.clone())
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(command.clone(), tx);
                     }),
                 [
@@ -521,7 +521,7 @@ mod tests {
         let group = accessibility_node(rt, group);
         let segment = find_node(&group, segment).expect(segment);
         let states = segment["states"].as_array();
-        states.is_some_and(|states| states.contains(&json!("checked")))
+        states.is_some_and(|states| states.contains(&"checked".into()))
     }
 
     fn make_access_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {

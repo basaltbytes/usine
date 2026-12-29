@@ -31,6 +31,7 @@ import {
   type CodexConnection,
 } from "../src/harness/codex/app-server.ts";
 import { Harnesses, harnessesLayer, ProbeTarget } from "../src/harness/node.ts";
+import { AntigravityAcpServer } from "../src/harness/antigravity/antigravity.ts";
 import { OpenCodeServer } from "../src/harness/opencode/server.ts";
 import { PiSdk } from "../src/harness/pi/sdk.ts";
 import { CODEX_CLI_VERSION } from "../src/preflight/preflight.ts";
@@ -200,6 +201,7 @@ const preflight = (harness: Harness, answers: Answers, credential: CredentialRou
   const services = Layer.mergeAll(
     installed,
     Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect }),
+    Layer.mock(AntigravityAcpServer)({}),
     Layer.mock(OpenCodeServer)({}),
     unusedPi,
     Layer.succeed(ClaudeSdk)({
@@ -290,6 +292,7 @@ const scriptedCodex = (answer: (request: Request) => ServerAnswer) => {
             Layer.mergeAll(
               spawner,
               Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect }),
+              Layer.mock(AntigravityAcpServer)({}),
               Layer.mock(OpenCodeServer)({}),
               unusedPi,
               Layer.succeed(ClaudeSdk)({ open: () => assert.fail("unexpected Claude session") }),
@@ -351,6 +354,7 @@ const claudeProcess = (
             spawner,
             claudeSdkLive,
             Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect }),
+            Layer.mock(AntigravityAcpServer)({}),
             Layer.mock(OpenCodeServer)({}),
             Layer.mock(CodexAppServer)({}),
             unusedPi,

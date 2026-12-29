@@ -351,8 +351,9 @@ impl Engine {
 
     /// Runs the timers and promises that are due. Returns whether there were any.
     ///
-    /// RUNE-PIN: the engine limits each callback, and not the whole poll. The caller limits that,
-    /// with [`PluginHost::call_in_frame`](super::PluginHost::call_in_frame).
+    /// RUNE-PIN: the engine limits each callback, and its `PollBudget` for a whole poll only puts
+    /// off the callbacks that are left. The caller ends a script that takes too long, with
+    /// [`PluginHost::call_in_frame`](super::PluginHost::call_in_frame).
     pub fn poll(&self, now: f64, tx: &mut Tx) -> Result<bool, Limit> {
         let entered = enter(self.watchdog.as_deref(), self.version.id().as_str());
         let ran = self.script.poll(now, tx);

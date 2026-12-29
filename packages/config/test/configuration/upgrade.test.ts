@@ -869,7 +869,7 @@ workers:
         {
           model: "anthropic/claude-x",
           reason:
-            'OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
+            'OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go, google as <provider>/<model>; a model ID without a provider is openai\'s.',
         },
         { model: "openai/", reason: 'The model "openai/" names no model after its provider' },
       ];

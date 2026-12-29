@@ -113,7 +113,7 @@ fn ci_wait_line_el(run: &RunView, theme: &UsineTheme) -> El {
         .py(2.0)
         .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &checks_url, tx))
+        .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &checks_url, tx))
         .child(
             text("Waiting for CI")
                 .font(theme.kit.ty.ui_medium)
@@ -154,7 +154,7 @@ fn ci_handoff_line_el(run: &RunView, theme: &UsineTheme) -> El {
                 .cursor(Cursor::Pointer)
                 .prefetch_run(&fix_run_id)
                 .opens_page(ids::RUN_OPEN.on(fix_run_id.as_str()))
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::RUN_OPEN.on(fix_run_id.as_str()), tx);
                 })
                 .child(

@@ -116,7 +116,7 @@ impl<'a> SwitchRow<'a> {
             return row;
         }
         row.cursor(Cursor::Pointer)
-            .on_press_tx(toggle)
+            .on_press(toggle)
             // The switch is the one control that the keyboard and assistive technology reach.
             .role("group")
             .focusable(false)

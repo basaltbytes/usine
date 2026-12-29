@@ -22,9 +22,7 @@ impl Checkbox {
     pub fn new(name: impl Into<String>, checked: bool) -> Self {
         let name = name.into();
         Self {
-            kit: rune_kit::Checkbox::new(checked)
-                .label(name.clone())
-                .hide_label(),
+            kit: rune_kit::Checkbox::new(checked).label(name.clone()),
             name,
             code: String::new(),
             detail: String::new(),
@@ -86,8 +84,7 @@ impl Checkbox {
                     .child(name)
                     .children(code),
             )
-            .children(detail)
-            .a11y_hidden();
+            .children(detail);
         let kit = if self.disabled {
             self.kit.state(State::Disabled)
         } else {
@@ -95,16 +92,11 @@ impl Checkbox {
         };
         let mut look = theme.kit.clone();
         look.c.border_weak = theme.colors.border_input;
-        // Rune Kit puts an empty column between the box and the label, with a gap on each side.
         let checkbox = kit
-            .build(&look)
-            .gap(4.0)
-            .child(theme.kit.disabled_dim(label, self.disabled));
-        let checkbox = if more.is_empty() {
-            checkbox
-        } else {
-            checkbox.description(more)
-        };
+            .description(more)
+            .gap(8.0)
+            .content(theme.kit.disabled_dim(label, self.disabled))
+            .build(&look);
         if self.disabled {
             checkbox
         } else {

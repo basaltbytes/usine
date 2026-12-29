@@ -26,16 +26,17 @@ oxc_ast_visit = "0.159"
 oxc_parser = { version = "0.159", default-features = false }
 oxc_semantic = "0.159"
 oxc_span = "0.159"
-rune = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", features = [
+rune = { git = "https://github.com/anomalyco/rune", rev = "ef8aafd3d218935f9fcfbe1bb697804f3c95f39a", features = [
   "native-file-dialog",
 ] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", features = [
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "ef8aafd3d218935f9fcfbe1bb697804f3c95f39a", features = [
   "markdown",
   "mermaid",
 ] }
-rune-mac = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
-rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", default-features = false, features = [
+rune-mac = { git = "https://github.com/anomalyco/rune", rev = "ef8aafd3d218935f9fcfbe1bb697804f3c95f39a" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ef8aafd3d218935f9fcfbe1bb697804f3c95f39a" }
+rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "ef8aafd3d218935f9fcfbe1bb697804f3c95f39a", default-features = false, features = [
+  "compiler",
   "runtime",
   "serde",
 ] }
@@ -52,22 +53,10 @@ uuid = { version = "1", features = ["v4"] }
 winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", features = [
+rune = { git = "https://github.com/anomalyco/rune", rev = "ef8aafd3d218935f9fcfbe1bb697804f3c95f39a", features = [
   "test-support",
 ] }
 tempfile = "3"
-
-# Rune's patched transitive crates (Cargo requires the root workspace to repeat [patch.crates-io]).
-[patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da" }
 
 # Keep dev builds lean in RAM (matches anomalyco/rune's workspace profile).
 [profile.dev]

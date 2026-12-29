@@ -36,10 +36,10 @@ node scripts/ci/rune-controls.mjs
 node scripts/ci/rust-module-shape.mjs
 ```
 
-Run Rune's static pitfall audit against the pinned Cargo checkout (`950ac58`):
+Run Rune's static pitfall audit against the pinned Cargo checkout (`ef8aafd`):
 
 ```sh
-RUNE=$(echo ~/.cargo/git/checkouts/rune-*/950ac58)
+RUNE=$(echo ~/.cargo/git/checkouts/rune-*/ef8aafd)
 "$RUNE/scripts/app-audit" apps/rune
 ```
 
@@ -80,12 +80,12 @@ rm -rf "$SMOKE_DIR"
 
 ## Pin hygiene
 
-`apps/rune/Cargo.toml` pins `anomalyco/rune` at `950ac58a169ed6e65730475acd431e6c81af31da`. Every Rune dependency (`rune`, `rune-kit`, `rune-mac`, `rune-notify`, `rune-psychoscript`, dev-dep `rune`) and all 9 `[patch.crates-io]` entries must use the exact same git URL and `rev`.
+`apps/rune/Cargo.toml` pins `anomalyco/rune` at `ef8aafd3d218935f9fcfbe1bb697804f3c95f39a`. Every Rune dependency (`rune`, `rune-kit`, `rune-mac`, `rune-notify`, `rune-psychoscript`, dev-dep `rune`) must use the exact same git URL and `rev`. Rune needs no `[patch.crates-io]` entries.
 
-Bump the pin in a dedicated PR, update the pinned rev in `.agents/skills/rune/SKILL.md` and this file, and verify zero unused-patch warnings and full pin alignment (requires Python 3.11+):
+Bump the pin in a dedicated PR, update the pinned rev in the files of `.agents/skills/rune/` and in this file, and verify full pin alignment (requires Python 3.11+):
 
 ```sh
-RUNE=$(echo ~/.cargo/git/checkouts/rune-*/950ac58)
+RUNE=$(echo ~/.cargo/git/checkouts/rune-*/ef8aafd)
 python3 "$RUNE/scripts/check_rune_pins.py" \
   --rune-manifest "$RUNE/Cargo.toml" \
   --manifest apps/rune/Cargo.toml \

@@ -44,7 +44,7 @@ fn breadcrumb_parent(page: CommandCall, state: &AppState) -> El {
         .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .opens_page(page.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link_at_once(page.clone(), tx);
         })
 }
@@ -112,7 +112,7 @@ fn run_crumb(run_id: &str, state: &AppState) -> El {
         .hover(theme.colors.hover_subtle)
         .hover_group()
         .cursor(Cursor::Pointer)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| s.copy_run_id(&copies, CONTROL, tx))
+        .on_press(move |s: &mut AppState, tx: &mut Tx| s.copy_run_id(&copies, CONTROL, tx))
         .child(
             text(label)
                 .font(theme.kit.ty.ui_medium)

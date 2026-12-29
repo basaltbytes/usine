@@ -17,21 +17,16 @@ import {
   ConfigurationRevisionNumber,
 } from "@usine/config/configuration";
 import { ConfigurationCapabilitiesView } from "@usine/api/configuration";
-import { WORKER_KINDS } from "@usine/core/worker";
-
+import { WORKER_KINDS, WorkerName } from "@usine/core/worker";
 import { LoopName } from "@usine/core/loop";
 import { RETIRED_OUTCOME_LABELS_MESSAGE } from "@usine/config/parser";
-import { WorkerName } from "@usine/core/worker";
-
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import { GitHubIdentity } from "@usine/github/identity";
-
 import { StreamCatalog } from "@usine/config/stream";
 import { Environment, TypeReference, Variable } from "@usine/core/expression";
 import { StreamName } from "@usine/core/plugin";
 import { shippedStreamCatalog } from "../../../../packages/orchestrator/test/support/shipped-plugins.ts";
 import { Effect, Exit, Layer, Option, Ref, Schema } from "effect";
-
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { harness, agentText, loopText, unused } from "./support.ts";
 
@@ -892,6 +887,7 @@ it("serves installation repositories, live labels and supported harnesses, and r
             { id: "apiKeys", label: "API keys", billing: "metered", windows: "none" },
             { id: "claudePlan", label: "Claude plan", billing: "plan", windows: "separately" },
             { id: "chatgptPlan", label: "ChatGPT plan", billing: "plan", windows: "together" },
+            { id: "antigravityPlan", label: "Antigravity plan", billing: "plan", windows: "none" },
           ],
         },
       });
@@ -920,7 +916,7 @@ it("lists at GET /capabilities the supervisor harnesses that saving settings.sup
           )(body),
         ),
       );
-      expect(capabilities.supervisorHarnesses).toEqual(["claude", "codex", "pi"]);
+      expect(capabilities.supervisorHarnesses).toEqual(["claude", "codex", "pi", "antigravity"]);
       const Revision = Schema.Struct({ number: Schema.Int });
       const saved = yield* request("GET", "/entities/settings/instance").pipe(
         Effect.flatMap(({ body }) =>

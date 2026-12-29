@@ -312,7 +312,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         .icon(&icons::GEAR)
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Regular)
-        .on_press_tx({
+        .on_press({
             let configure = configure.clone();
             move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link_at_once(configure.clone(), tx);
@@ -595,7 +595,7 @@ pub fn detail_view(
                         .icon(&icons::HISTORY)
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Regular)
-                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                        .on_press(|s: &mut AppState, tx: &mut Tx| {
                             s.follow_link_at_once(ids::NAV_HISTORY, tx);
                         })
                         .build(&theme.kit)

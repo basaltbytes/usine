@@ -314,7 +314,7 @@ pub fn run_again_line_el(run: &RunView, theme: &UsineTheme) -> Option<El> {
                     .cursor(Cursor::Pointer)
                     .prefetch_run(&source_run_id)
                     .opens_page(ids::RUN_OPEN.on(source_run_id.as_str()))
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(ids::RUN_OPEN.on(source_run_id.as_str()), tx);
                     })
                     .child(

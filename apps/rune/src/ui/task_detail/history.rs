@@ -1,5 +1,5 @@
 //! `TaskHistory`: `TaskMerges` banners, lane-grouped timeline stages, per-step `RunVerdict` /
-//! `RunWho` / lazy `Details` (`LoadRunText`) / `RunEffects` / overflow `⋯` menu + inline edit
+//! `RunWho` / result paragraph (`LoadRunText`) + `Details` / `RunEffects` / overflow `⋯` menu + inline edit
 //! and cancel confirmation, and `Load more runs` pagination.
 
 mod menu;
@@ -18,6 +18,7 @@ use crate::state::{AppState, Pending, TaskState, day_time_label, full_time_label
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{Pill, empty_state, item_mark_el, open_external_url, section_heading};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
+pub(crate) use step::dispatch_run_result_text;
 use step::render_step;
 
 /// Consecutive runs of a task triggered from the same board lane, newest first.
@@ -308,7 +309,7 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                                 .build(theme)
                                 .cursor(Cursor::Pointer)
                                 .help("View merge commit on GitHub")
-                                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                                     open_external_url(s, &commit_url, tx);
                                 }),
                         ),

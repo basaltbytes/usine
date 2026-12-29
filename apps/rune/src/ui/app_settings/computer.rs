@@ -151,7 +151,7 @@ fn button(
     let button = Button::new(label)
         .variant(variant)
         .control_size(ControlSize::Small)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(call.clone(), tx);
         })
         .build(&theme.kit)
@@ -490,7 +490,7 @@ fn command_el(command: &str, harness: &str, theme: &UsineTheme) -> El {
         .control_size(ControlSize::Small);
     let call = ids::COMPUTER_COPY_COMMAND.on(harness);
     let copy = copy
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(call.clone(), tx);
         })
         .build(&theme.kit)
@@ -580,7 +580,7 @@ fn computer_row(state: &AppState, computer: &ComputerView, theme: &UsineTheme) -
         let keep = Button::new("Keep computer")
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.run_command(ids::COMPUTER_KEEP, tx);
             })
             .build(&theme.kit)

@@ -10,9 +10,20 @@ env:
   TURBO_RUN_SUMMARY: true
 
 jobs:
+  # The organization can run 5 macOS jobs at once. A CI run starts at most 3: these two legs and
+  # rune-macos.
   macos:
+    name: macos (${{ matrix.leg }})
     runs-on: macos-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: server
+            filters: --filter=@usine/server
+          - leg: executor-agents
+            filters: --filter=@usine/executor --filter=@usine/agents
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,17 +35,18 @@ jobs:
           check-latest: true
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @usine/server exec playwright install chromium
-      - run: >-
-          pnpm turbo run test --filter=@usine/agents --filter=@usine/executor
-          --filter=@usine/server --concurrency=1
+      - if: matrix.leg == 'server'
+        run: pnpm --filter @usine/server exec playwright install chromium
+      - run: pnpm turbo run test --concurrency=1 ${{ matrix.filters }}
       # The oldest releases that a member's computer can run, `minimumVersion` of each harness. The
       # tests start their own model API, so the CLIs need no sign-in.
       - name: Install the oldest supported Claude Code and Codex
+        if: matrix.leg == 'executor-agents'
         run: >-
           npm install --prefix "$RUNNER_TEMP/clis" --no-audit --no-fund
           @anthropic-ai/claude-code@2.1.311 @openai/codex@0.164.0
       - name: Test the limits of a member's computer with both CLIs
+        if: matrix.leg == 'executor-agents'
         run: >-
           PATH="$RUNNER_TEMP/clis/node_modules/.bin:$PATH"
           pnpm --filter @usine/agents test:integration:scripted

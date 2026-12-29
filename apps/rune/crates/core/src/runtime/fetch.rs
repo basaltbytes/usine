@@ -578,13 +578,12 @@ impl FetchCtx {
     }
 
     pub async fn fetch_plugin_operations(&self) {
-        match self.client.plugin_operations().await {
-            Ok(ops) => self.emit(BackendEvent::PluginOperationsLoaded(ops)),
-            Err(err) => {
-                self.observe_api_error(&err);
-                debug!(error = %err, "Failed to fetch /api/operations");
-            }
-        }
+        let result = self.client.plugin_operations().await.map_err(|err| {
+            self.observe_api_error(&err);
+            info!(error = %err, "Failed to fetch /api/operations");
+            err.to_string()
+        });
+        self.emit(BackendEvent::PluginOperationsLoaded(result));
     }
 
     pub async fn fetch_conversation_status(&self) -> bool {

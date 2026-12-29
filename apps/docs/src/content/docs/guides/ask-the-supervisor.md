@@ -62,9 +62,9 @@ The figures appear after the first usage report. Prices appear only when the har
 
 ## Check the context window
 
-The **Context** gauge in the message box shows how much of the model's full context window the latest request used. Hover over the gauge to see the input token count and the window size. The input count includes cache reads and writes. The percentage can decrease when the harness compacts the conversation.
+The small ring beside the send button of the message box shows how much of the model's full context window the latest request used. It fills clockwise. To see the input token count and the window size, hover over the ring or move the keyboard focus to it. In the desktop app, the ring is below the message box, at the right end of the line with the **Send** and **New line** keys. The input count includes cache reads and writes. The used share can decrease when the harness compacts the conversation.
 
-The gauge appears only when the latest usage report includes both counts.
+The ring appears only when the latest usage report includes both counts.
 
 ## Post from a script
 

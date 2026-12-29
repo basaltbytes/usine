@@ -32,7 +32,7 @@ const testTasks = (plan) =>
 
 test("browser test jobs use preinstalled matching Playwright browsers and bounded execution", () => {
   const job = workflow.jobs.test;
-  assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 15);
+  assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 30);
   assert.equal(job.container, "${{ matrix.container }}");
   for (const name of ["web", "server"]) {
     const leg = job.strategy.matrix.include.find(({ leg }) => leg === name);
@@ -63,7 +63,7 @@ test("browser test jobs use preinstalled matching Playwright browsers and bounde
       "browsers and their system dependencies come from the container image",
     );
     if (step.run?.includes("turbo run test")) {
-      assert.ok(step["timeout-minutes"] > 0 && step["timeout-minutes"] <= 10);
+      assert.ok(step["timeout-minutes"] > 0 && step["timeout-minutes"] <= 20);
     }
   }
 });

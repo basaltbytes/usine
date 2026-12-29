@@ -1,6 +1,6 @@
 //! Agent and worker pages: content in the middle, properties in the inspector.
 
-use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime};
+use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime, rune_json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{Can, ConfigurationEntityCan, Message};
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
@@ -188,7 +188,7 @@ fn dragging_an_inspector_that_the_window_squeezes_moves_its_edge_at_once() {
     let start = width(&rt, "inspector");
     assert!(start < 320.0, "{start}");
     let reported = |rt: &Runtime<AppState>| {
-        fn find(node: &serde_json::Value) -> Option<f64> {
+        fn find(node: &rune_json::Value) -> Option<f64> {
             if node["name"] == "Resize inspector" {
                 return node["range"][0].as_f64();
             }
@@ -330,7 +330,7 @@ fn read_only_worker_facts_do_not_overlap() {
 fn segmented_switches_report_their_selection() {
     let (rt, _rx) = build_scene_runtime("agent-detail");
     let mut selected = Vec::new();
-    fn collect(node: &serde_json::Value, out: &mut Vec<String>) {
+    fn collect(node: &rune_json::Value, out: &mut Vec<String>) {
         if node["role"] == "radio-button"
             && node["states"]
                 .as_array()
@@ -380,7 +380,7 @@ fn used_by_names_the_project_and_opens_the_loop() {
 }
 
 /// The accessible names of the images in the tree.
-fn image_names(node: &serde_json::Value, out: &mut Vec<String>) {
+fn image_names(node: &rune_json::Value, out: &mut Vec<String>) {
     if node["role"] == "image" {
         out.push(node["name"].as_str().unwrap_or_default().to_owned());
     }

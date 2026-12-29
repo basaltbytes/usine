@@ -244,7 +244,7 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
             );
         });
     } else {
-        frame = frame.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        frame = frame.on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(command.clone(), tx);
         });
     }

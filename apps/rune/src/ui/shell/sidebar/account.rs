@@ -183,7 +183,7 @@ fn dismiss(state: &mut AppState) {
 
 #[cfg(test)]
 mod tests {
-    use rune::render::KIND_RECT;
+    use rune::render::Kind;
     use rune::{Key, KeyEvent, Runtime};
     use serde_json::json;
     use usine_rune_core::commands::BackendEvent;
@@ -242,7 +242,7 @@ mod tests {
                 let paint = rt.paint_subtree_at_scale(&item.path, 1.0);
                 let mut rects = paint.expect("painted").instances.into_iter();
                 rects.any(|i| {
-                    i.params[1] == KIND_RECT && i.fill[3] > 0.0 && i.rect[2] == item.rect[2]
+                    i.kind() == Some(Kind::Rect) && i.fill[3] > 0.0 && i.rect[2] == item.rect[2]
                 })
             });
             filled.filter_map(|item| item.label).collect::<Vec<_>>()

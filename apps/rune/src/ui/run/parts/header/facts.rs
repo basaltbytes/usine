@@ -209,7 +209,7 @@ impl RunHeader<'_> {
                     .label(label)
                     .help(handoff.reason.clone())
                     .opens_page(page.clone())
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(page.clone(), tx);
                     });
                 Some(with_shortcut_help(fact, chord))
@@ -268,7 +268,7 @@ impl RunHeader<'_> {
                 .radius(theme.kit.radius.xs)
                 .hover_group()
                 .cursor(Cursor::Pointer)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+                .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
                 .child(
                     icon(item_state_icon("pr", &pull.state), ICON)
                         .color(tone)
@@ -305,7 +305,7 @@ impl RunHeader<'_> {
                 .radius(theme.kit.radius.xs)
                 .hover_group()
                 .cursor(Cursor::Pointer)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+                .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
                 .child(icon(&icons::ISSUE, ICON).color(muted).a11y_hidden())
                 .child(underlined(words, muted))
         };

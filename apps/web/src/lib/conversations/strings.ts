@@ -120,7 +120,7 @@ export const noArgumentsLabel = "No arguments";
 
 const count = new Intl.NumberFormat("en");
 
-export const contextLabel = "Context";
+export const contextLabel = "Context window";
 export const contextDetail = ({ used, window }: ContextUsage) =>
   `${count.format(used)} of ${count.format(window)} tokens in the context window`;
 

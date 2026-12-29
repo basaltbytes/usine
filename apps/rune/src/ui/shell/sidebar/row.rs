@@ -263,7 +263,7 @@ impl TreeRow {
                         chevron(open, theme)
                             .key(format!("nav-fold-{key}"))
                             .label(label)
-                            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                                 set_open(s, &key, !open, tx);
                             })
                             .role("button")
@@ -317,7 +317,7 @@ impl TreeRow {
                         }
                     })),
             )
-            .on_press_tx(on_press)
+            .on_press(on_press)
             .role("listitem")
     }
 }
@@ -353,7 +353,7 @@ pub(super) fn full_width_row(
     } else {
         line
     };
-    line.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+    line.on_press(move |s: &mut AppState, tx: &mut Tx| {
         s.run_command(command.clone(), tx);
     })
     .opens_page(page)
@@ -584,7 +584,7 @@ impl Section {
             .children(unread.then(|| unread_dot(theme)))
             .child(el().grow(1.0))
             .children(self.actions)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| set_open(s, key, !open, tx))
+            .on_press(move |s: &mut AppState, tx: &mut Tx| set_open(s, key, !open, tx))
             .role("button")
             .focusable(true)
             .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
