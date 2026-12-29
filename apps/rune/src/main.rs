@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+//! CI measurement for issue 2111.
 //! Native cross-platform Rust + Rune desktop client for usine.
 
 use std::path::PathBuf;
