@@ -450,6 +450,7 @@ it("replaces a turn only from the state and the run that the writer read", () =>
     [true, true, true, true],
   );
   assert.isFalse(canReplace(first, queued("t1", 1), first), "the turn already started");
+  assert.isFalse(canReplace(end, first, again), "the ended turn would run again");
   assert.isFalse(canReplace(second, first, end), "the turn runs again");
   assert.isFalse(canReplace(canceling, first, again), "the canceled run would start again");
 });

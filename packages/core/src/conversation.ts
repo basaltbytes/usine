@@ -624,8 +624,7 @@ export const cancelTurn = (
  * canceled can't be queued again.
  */
 export const canReplace = (stored: Turn, from: Turn, to: Turn): boolean => {
-  if (stored.state._tag !== from.state._tag) return false;
-  if (!isRunning(stored) || !isRunning(from)) return true;
+  if (!isRunning(stored) || !isRunning(from)) return stored.state._tag === from.state._tag;
   if ((stored.state.cuts ?? 0) !== (from.state.cuts ?? 0)) return false;
   return stored.state.canceledBy === undefined || !isPending(to);
 };
