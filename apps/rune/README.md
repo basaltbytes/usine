@@ -59,7 +59,7 @@ The scenes `run-header-*` and `run-drawer-header-*` show the header in each stat
 
 ## Status bar and app settings
 
-The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows the cost and tokens so far of the running runs. Use `--scene status-bar-usage`, `status-bar-usage-partial`, or `status-bar-usage-tokens` to inspect an estimate, a run without a price, and tokens alone. The `app-settings` and `app-settings-focus` scenes open the **Settings** dialog with the badge switch on every platform, although the app hides that switch on Linux. `app-settings-all`, `app-settings-login-off-in-system`, and `app-settings-no-tray` show its other switches and the lines under them. `app-settings-experimental` shows it with tabs on.
+The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows the cost and tokens so far of the running runs. Use `--scene status-bar-usage`, `status-bar-usage-partial`, or `status-bar-usage-tokens` to inspect an estimate, a run without a price, and tokens alone. The `app-settings` and `app-settings-focus` scenes open the page **App settings** with the badge switch on every platform, although the app hides that switch on Linux. `app-settings-all`, `app-settings-login-off-in-system`, and `app-settings-no-tray` show its other switches and the lines under them. `app-settings-experimental` shows it with tabs on, and `app-settings-sign-in` in place of the sign-in screen.
 
 ## Menu bar and system tray
 
@@ -142,7 +142,7 @@ A control that opens a page also opens it in a normal tab on a middle click and 
 
 ### Themes
 
-A theme is a set of `UsineColors` under a stable ID. To add one, copy the file of a theme in `src/theme/palettes/`, declare its module in `src/theme/palettes.rs`, and list its `preset()` in `first_party`. The theme then shows in **Settings…** and in the command palette. The tests in `palettes.rs` check its contrast, and `src/ui/tests_design/surfaces.rs` renders every scene in it. `AppState::register_theme` adds a theme for an owner other than the app. `init.js` and plugins can't add one yet.
+A theme is a set of `UsineColors` under a stable ID. To add one, copy the file of a theme in `src/theme/palettes/`, declare its module in `src/theme/palettes.rs`, and list its `preset()` in `first_party`. The theme then shows in **App settings** and in the command palette. The tests in `palettes.rs` check its contrast, and `src/ui/tests_design/surfaces.rs` renders every scene in it. `AppState::register_theme` adds a theme for an owner other than the app. `init.js` and plugins can't add one yet.
 
 In a view, use the tokens of `theme.colors`. A color literal, or a branch on `theme.kit.dark`, looks wrong in other themes.
 
@@ -152,7 +152,7 @@ Give a detail that the operator reads, such as a time, a count, or a line number
 
 ### Experimental features
 
-`src/config/experimental.rs` in `usine-rune-core` lists the features that the operator turns on under **Experimental** in **Settings…** or under `experimental` in `config.json`. To add one, add a line to `flags!`: the switch, the reading, and the saving follow the list. Ask with `AppState::is_on(flag)`. Mark the commands of the feature with `Command::experimental`, so that no key, palette row, or script runs them while it is off. In content that is memoized, read the flags with `rune::provided::<Experimental>()`.
+`src/config/experimental.rs` in `usine-rune-core` lists the features that the operator turns on under **Experimental** in **App settings** or under `experimental` in `config.json`. To add one, add a line to `flags!`: the switch, the reading, and the saving follow the list. Ask with `AppState::is_on(flag)`. Mark the commands of the feature with `Command::experimental`, so that no key, palette row, or script runs them while it is off. In content that is memoized, read the flags with `rune::provided::<Experimental>()`.
 
 ### Tabs
 
@@ -193,7 +193,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Button | `rune_kit::Button`, `rune_kit::IconButton` | `controls` |
 | Button that asks before it deletes | `two_step_danger_button` | `controls` |
 | Switch | `Switch`. Pass the text of its label as the name for screen readers. | `controls` |
-| Setting in a dialog, moved by a command | `SwitchRow` | `controls`, `app-settings` |
+| Setting moved by a command | `SwitchRow` | `controls`, `app-settings` |
 | Checkbox | `Checkbox`, which shows its name beside the box | `controls`, `tokens`, `loops-drawer` |
 | Switch between views, or one of a few options | `SegmentedControl`. The segments wrap to more rows where they don't fit in one. | `controls`, `loops`, `agent-detail` |
 | One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
