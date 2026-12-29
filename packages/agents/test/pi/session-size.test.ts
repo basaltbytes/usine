@@ -8,7 +8,7 @@ import { AgentSessionId, HarnessSession, HarnessSessionId } from "@usine/core/ag
 import { ContainerScratchMib, WorkerName } from "@usine/core/worker";
 import { Effect, FileSystem, Layer, Option } from "effect";
 import { Toolkit } from "effect/ai";
-import { ExecShell } from "../../src/child-host/child-host.ts";
+import { ExecShell, LocalProcess } from "../../src/child-host/child-host.ts";
 import { HarnessCatalog } from "../../src/harness/harness.ts";
 import { pi } from "../../src/harness/pi/descriptor.ts";
 import { piRuntime } from "../../src/harness/pi/pi.ts";
@@ -34,7 +34,20 @@ describe("Pi supervisor turn", () => {
   const SIZE_ERROR =
     "The conversation's saved sessions use 2 MiB, more than supervisor_limits.conversation_size_mib (1 MiB). Start a new conversation, or raise the limit and restart usine.";
   const container = { runtime: "docker", name: "test-container" };
-  const limitOf = (mib: number) => Option.some(ContainerScratchMib.make(mib));
+  /** The fields of a sandbox seat, which always has a limit: here, 1 MiB. */
+  const sandboxSeat = {
+    host: Object.assign(
+      ExecShell.make({
+        destination: container.name,
+        container,
+        transport: { run: () => Effect.die("The scripted session runs no command") },
+      }),
+      { container },
+    ),
+    conversationSizeMib: Option.some(ContainerScratchMib.make(1)),
+  };
+  /** The fields of a seat on the orchestrator host, which leaves the limit out. */
+  const hostSeat = { host: LocalProcess.make(), tools: "all" as const };
 
   const sessionsOf = (directory: string) => `${directory}/.usine/pi/sessions`;
 
@@ -59,12 +72,12 @@ describe("Pi supervisor turn", () => {
       })),
     ).pipe(Layer.provide(NodeFileSystem.layer));
 
-  /** Runs a turn that reopens the saved session `id` in `directory`. */
-  const resumedTurn = (options: {
+  /** Runs a turn in `directory` that reopens the session `saved`, or starts one without it. */
+  const boundedTurn = (options: {
     readonly directory: string;
-    readonly id: string;
+    readonly saved: Option.Option<string>;
     readonly model: ModelId;
-    readonly limit: Option.Option<ContainerScratchMib>;
+    readonly seat: typeof sandboxSeat | typeof hostSeat;
     readonly sdk: Layer.Layer<PiSdk>;
     readonly files: Layer.Layer<FileSystem.FileSystem>;
   }) => {
@@ -82,24 +95,16 @@ describe("Pi supervisor turn", () => {
           effort: Effort.make("medium"),
         }),
         seat: SupervisorSeat.make({
-          host: Object.assign(
-            ExecShell.make({
-              destination: container.name,
-              container,
-              transport: { run: () => Effect.die("The scripted session runs no command") },
-            }),
-            { container },
-          ),
+          ...options.seat,
           worker: WorkerName.make("supervisor"),
-          conversationSizeMib: options.limit,
           cwd: WorkingDirectory.make(options.directory),
           environment: {},
           credential: "host-login",
-          restored: true,
+          restored: Option.isSome(options.saved),
         }),
-        saved: Option.some(
+        saved: Option.map(options.saved, (id) =>
           HarnessSession.make({
-            id: HarnessSessionId.make(options.id),
+            id: HarnessSessionId.make(id),
             cwd: options.directory,
             home: Option.some(sessionsOf(options.directory)),
           }),
@@ -181,31 +186,35 @@ describe("Pi supervisor turn", () => {
     return scripted;
   };
 
+  const toolResult = {
+    name: "a tool result",
+    store: ({ storeMessage }: Scripted) =>
+      storeMessage({
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "read",
+        content: [{ type: "text", text: LOG }],
+        isError: false,
+        timestamp: 0,
+      }),
+  };
+  const customEntry = {
+    name: "an entry other than a message",
+    store: ({ saved, publish }: Scripted) => {
+      const entry = saved.getEntry(saved.appendCustomEntry("test", LOG));
+      assert(entry !== undefined);
+      publish({ type: "entry_appended", entry });
+    },
+  };
+
   // Each entry arrives while the check of the first message runs, after it read the file's size.
-  for (const { name, store } of [
-    {
-      name: "a tool result",
-      store: ({ storeMessage }: Scripted) =>
-        storeMessage({
-          role: "toolResult",
-          toolCallId: "call-1",
-          toolName: "read",
-          content: [{ type: "text", text: LOG }],
-          isError: false,
-          timestamp: 0,
-        }),
-    },
-    {
-      name: "an entry other than a message",
-      store: ({ saved, publish }: Scripted) => {
-        const entry = saved.getEntry(saved.appendCustomEntry("test", LOG));
-        assert(entry !== undefined);
-        publish({ type: "entry_appended", entry });
-      },
-    },
+  for (const { turn, name, store } of [
+    { turn: "first", ...toolResult },
+    { turn: "resumed", ...toolResult },
+    { turn: "resumed", ...customEntry },
   ])
     it.live(
-      `fails a resumed turn when ${name} passes the conversation size limit`,
+      `fails a ${turn} turn when ${name} passes the conversation size limit`,
       () =>
         Effect.gen(function* () {
           const directory = yield* temporaryDirectory;
@@ -217,11 +226,11 @@ describe("Pi supervisor turn", () => {
             // The turn never ends by itself, so only the limit can stop it.
             return run(Effect.never);
           });
-          const failure = yield* resumedTurn({
+          const failure = yield* boundedTurn({
             directory,
-            id: scripted.saved.getSessionId(),
+            saved: turn === "resumed" ? Option.some(scripted.saved.getSessionId()) : Option.none(),
             model: scripted.model,
-            limit: limitOf(1),
+            seat: sandboxSeat,
             sdk: scripted.sdk,
             files: watchedFiles(() => {
               checks += 1;
@@ -235,7 +244,7 @@ describe("Pi supervisor turn", () => {
     );
 
   it.live(
-    "completes a turn of any size when the seat sets no limit",
+    "completes a turn of any size on the orchestrator host",
     () =>
       Effect.gen(function* () {
         const directory = yield* temporaryDirectory;
@@ -252,9 +261,11 @@ describe("Pi supervisor turn", () => {
             }),
           );
         });
-        // A sparse file, larger than the sandbox's default limit.
+        // A sparse file in a copied source tree, larger than the sandbox's default limit.
         const fs = yield* FileSystem.FileSystem;
-        const sparse = `${directory}/older.jsonl`;
+        const source = `${directory}/basaltbytes/usine`;
+        yield* fs.makeDirectory(source, { recursive: true });
+        const sparse = `${source}/recording.bin`;
         yield* fs.writeFileString(sparse, "");
         yield* fs.truncate(sparse, 1024 ** 3);
         const files = Layer.effect(
@@ -267,11 +278,11 @@ describe("Pi supervisor turn", () => {
             },
           })),
         ).pipe(Layer.provide(NodeFileSystem.layer));
-        const reply = yield* resumedTurn({
+        const reply = yield* boundedTurn({
           directory,
-          id: scripted.saved.getSessionId(),
+          saved: Option.some(scripted.saved.getSessionId()),
           model: scripted.model,
-          limit: Option.none(),
+          seat: hostSeat,
           sdk: scripted.sdk,
           files,
         });
@@ -335,11 +346,11 @@ describe("Pi supervisor turn", () => {
           // The retry after the compaction never answers, so Pi stores no further message.
           () => run(Effect.never),
         ]);
-        const failure = yield* resumedTurn({
+        const failure = yield* boundedTurn({
           directory,
-          id: saved.getSessionId(),
+          saved: Option.some(saved.getSessionId()),
           model: ModelId.make(`${faux.provider.id}/${faux.getModel().id}`),
-          limit: limitOf(1),
+          seat: sandboxSeat,
           sdk: piSdkLayer({
             agentDir: () => directory,
             modelRuntime: () => Promise.resolve(modelRuntime),
