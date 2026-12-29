@@ -821,6 +821,59 @@ fn the_context_ring_joins_the_end_of_the_line_of_keys_without_moving_the_compose
     }
 }
 
+/// Whether the ring has the accent color at `turn`, a part of the circle clockwise from the top.
+fn ring_is_filled_at(rt: &mut Runtime<AppState>, turn: f32) -> bool {
+    let [accent, track] = [rt.state.theme.colors.accent, rt.state.theme.colors.surface]
+        .map(|color| color.premul_srgb(1.0));
+    let pixels = rt.capture_subtree_pixels("conversation-context").unwrap();
+    let (width, _) = pixels.size();
+    let center = width as f32 / 2.0;
+    // The ring is 18 points wide, and the middle of its line is 7.75 points from the center.
+    let radius = width as f32 * 7.75 / 18.0;
+    let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+    let [x, y] = [center + radius * sin, center - radius * cos].map(|at| at as u32);
+    let i = ((y * width + x) * 4) as usize;
+    let drawn = &pixels.rgba()[i..i + 3];
+    let distance = |color: [f32; 4]| -> f32 {
+        let channels = drawn.iter().zip(color);
+        channels
+            .map(|(a, b)| (f32::from(*a) / 255.0 - b).abs())
+            .sum()
+    };
+    distance(accent) < distance(track)
+}
+
+#[test]
+fn the_context_ring_fills_clockwise_with_the_used_share_up_to_the_whole_ring() {
+    let (mut rt, _rx) = supervisor_runtime();
+    rt.set_viewport((1360.0, 860.0), 4.0);
+    for (used, share, eighths) in [
+        (0, 0.0, 0),
+        (128, 0.25, 2),
+        (384, 0.75, 6),
+        (512, 1.0, 8),
+        (768, 1.0, 8),
+    ] {
+        report_context(&mut rt, json!({"used": used, "window": 512}));
+        let filled: [bool; 8] =
+            std::array::from_fn(|eighth| ring_is_filled_at(&mut rt, (eighth as f32 + 0.5) / 8.0));
+        let expected = std::array::from_fn(|eighth| eighth < eighths);
+        assert_eq!(filled, expected, "{used} of 512");
+        let range = &accessibility_node(&rt, "conversation-context")["range"];
+        assert_eq!(*range, json!([share, 0.0, 1.0, null]), "{used} of 512");
+    }
+
+    // The ring draws at least 2% of a used window, and says the share as it is.
+    report_context(&mut rt, json!({"used": 1, "window": 512}));
+    assert!(ring_is_filled_at(&mut rt, 0.01));
+    assert!(!ring_is_filled_at(&mut rt, 0.04));
+    let range = &accessibility_node(&rt, "conversation-context")["range"];
+    assert_eq!(*range, json!([1.0 / 512.0, 0.0, 1.0, null]));
+
+    report_context(&mut rt, json!({"used": 10, "window": 0}));
+    assert!(rt.find("conversation-context").is_none());
+}
+
 #[test]
 fn the_context_ring_has_a_name_and_says_its_tokens_on_hover_and_keyboard_focus() {
     let (mut rt, _rx) = supervisor_runtime();
@@ -836,22 +889,42 @@ fn the_context_ring_has_a_name_and_says_its_tokens_on_hover_and_keyboard_focus()
     rt.frame(1.0);
     rt.frame(1.0 / 60.0);
     assert_eq!(tooltip(&rt).as_deref(), Some(detail));
+    click(&mut rt, "conversation-context");
+    assert_eq!(rt.presented_focus_key(), None, "a click should not focus");
     rt.pointer_move(1.0, 1.0);
     rt.frame(1.0);
     assert_eq!(tooltip(&rt), None);
 
-    for _ in 0..100 {
-        if rt.presented_focus_key() != Some("conversation-context") {
-            rt.key(rune::KeyEvent::from(rune::Key::Tab));
-            rt.frame(1.0 / 60.0);
+    let tab_to_ring = |rt: &mut Runtime<AppState>| {
+        for _ in 0..100 {
+            if rt.presented_focus_key() != Some("conversation-context") {
+                rt.key(rune::KeyEvent::from(rune::Key::Tab));
+                rt.frame(1.0 / 60.0);
+            }
         }
-    }
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.presented_focus_key(), Some("conversation-context"));
-    assert_eq!(tooltip(&rt).as_deref(), Some(detail));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.presented_focus_key(), Some("conversation-context"));
+        assert_eq!(tooltip(rt).as_deref(), Some(detail));
+    };
+    tab_to_ring(&mut rt);
     rt.key(rune::KeyEvent::from(rune::Key::Tab));
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
+    assert_eq!(tooltip(&rt), None);
+
+    // A click beside a dialog closes it and gives the focus back to the ring, without the tooltip.
+    tab_to_ring(&mut rt);
+    rt.update(|s, _| s.app_settings_open = true);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    rt.pointer_move(5.0, 800.0);
+    rt.pointer_down(5.0, 800.0);
+    rt.pointer_up(5.0, 800.0);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    rt.frame(1.0);
+    assert!(!rt.state.app_settings_open);
+    assert_eq!(rt.presented_focus_key(), Some("conversation-context"));
     assert_eq!(tooltip(&rt), None);
 }
 
