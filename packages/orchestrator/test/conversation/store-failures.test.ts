@@ -292,6 +292,71 @@ describe("a conversation store that fails while a turn runs", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("runs a turn that a member posts while the end of the turn before it is retried", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { first, record } = yield* recordingEnds;
+      const { layer } = yield* conversations(
+        guardingEnds(store, (kind, turn) =>
+          Effect.andThen(
+            record(kind),
+            kind === "answer" && turn.message === 1 ? full : Effect.void,
+          ),
+        ),
+        { scripts: [script("lost"), script("second")] },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("First"), as(ada));
+        yield* first;
+        yield* TestClock.adjust("500 millis");
+        yield* service.post(conversation.id, message("Second"), as(ada));
+        yield* TestClock.adjust("1 minute");
+        const { turns } = yield* service.read(conversation.id);
+        assert.deepStrictEqual(states(turns), ["Running", "Succeeded"]);
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("runs the turns that a store outage left queued once the stuck turn is canceled", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const down = yield* Ref.make(false);
+      const { first, record } = yield* recordingEnds;
+      const refusing = Effect.flatMap(Ref.get(down), (is) => (is ? full : Effect.void));
+      const { layer } = yield* conversations(
+        changing(store, (stored) => ({
+          answer: (from, to, reply) =>
+            Effect.gen(function* () {
+              if (from.message === 1) yield* Ref.set(down, true);
+              yield* record("answer");
+              yield* refusing;
+              return yield* stored.answer(from, to, reply);
+            }),
+          transition: (from, to) => Effect.andThen(refusing, stored.transition(from, to)),
+        })),
+        { scripts: [script("lost"), script("second")] },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation, turns } = yield* service.start(request("First"), as(ada));
+        const [turn] = turns;
+        if (turn === undefined) return assert.fail("The conversation has no turn");
+        yield* first;
+        yield* service.post(conversation.id, message("Second"), as(ada));
+        yield* TestClock.adjust("1 minute");
+        const stuck = yield* service.read(conversation.id);
+        assert.deepStrictEqual(states(stuck.turns), ["Running", "Queued"]);
+
+        yield* Ref.set(down, false);
+        yield* service.cancel(conversation.id, turn.id, grace.login);
+        yield* TestClock.adjust("1 minute");
+        const after = yield* service.read(conversation.id);
+        assert.deepStrictEqual(states(after.turns), ["Canceled", "Succeeded"]);
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("ends a session that waits to offer an event when its events can't be stored", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
@@ -410,6 +475,13 @@ describe("a conversation that can't be saved after its answer", () => {
       events: ["Checking…", "Done\n"],
       answer: "Done",
       texts: ["Checking…", "Done\n"],
+      failure: unsaved,
+    },
+    {
+      session: "its answer as a text without the answer's last line break",
+      events: ["Done"],
+      answer: "Done\n",
+      texts: ["Done"],
       failure: unsaved,
     },
     {

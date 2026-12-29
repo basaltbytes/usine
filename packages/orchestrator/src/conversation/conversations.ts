@@ -685,27 +685,33 @@ export const conversationsLayer = Layer.effect(
       }
     });
 
+    /** Runs the conversation's worker, and runs it again when it fails after something woke it. */
+    const work = (id: ConversationId): Effect.Effect<void> =>
+      drain(id).pipe(
+        Effect.onError((cause) =>
+          Effect.gen(function* () {
+            if (Cause.hasInterruptsOnly(cause))
+              return yield* SynchronizedRef.update(workers, without(id));
+            const stopped = yield* rest(id);
+            yield* Effect.logError("Conversation worker stopped", {
+              conversation: id,
+              restarts: !stopped,
+              ...causeFields(cause),
+            });
+            if (!stopped) yield* work(id);
+          }),
+        ),
+        Effect.forkIn(scope),
+        Effect.asVoid,
+      );
+
     /** Starts the conversation's worker, or tells its running worker to look again. */
     const wake = (id: ConversationId) =>
       SynchronizedRef.updateEffect(workers, (all) => {
         const worker = all.get(id);
         if (worker !== undefined)
           return Effect.succeed(new Map(all).set(id, { ...worker, pending: true }));
-        return drain(id).pipe(
-          Effect.onError((cause) =>
-            Effect.andThen(
-              Cause.hasInterruptsOnly(cause)
-                ? Effect.void
-                : Effect.logError("Conversation worker stopped", {
-                    conversation: id,
-                    ...causeFields(cause),
-                  }),
-              SynchronizedRef.update(workers, without(id)),
-            ),
-          ),
-          Effect.forkIn(scope),
-          Effect.as(new Map(all).set(id, { pending: false, active: Option.none() })),
-        );
+        return Effect.as(work(id), new Map(all).set(id, { pending: false, active: Option.none() }));
       });
 
     /** Has the turns that wait for a computer look again whether it can take them. */
@@ -813,6 +819,8 @@ export const conversationsLayer = Layer.effect(
       if (Option.isNone(canceled)) return Option.none<Turn>();
       yield* notify(conversation);
       yield* followUp(canceled.value);
+      // The worker that left the turn as running can have left queued turns too.
+      yield* wake(conversation.id);
       return canceled;
     });
 
