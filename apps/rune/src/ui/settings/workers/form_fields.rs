@@ -294,7 +294,8 @@ pub(super) fn provisioner_timings_section(
         .child(
             text("Provisioner timings (optional, seconds)")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text_secondary),
+                .color(theme.colors.text_secondary)
+                .wrap(),
         )
         .child(
             row()
