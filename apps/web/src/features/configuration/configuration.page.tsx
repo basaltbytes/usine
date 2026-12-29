@@ -1,12 +1,13 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { type ErrorComponentProps, Outlet, useRouter } from "@tanstack/react-router";
 import { ErrorAlert } from "~/components/error-alert";
 import { Page } from "~/components/page";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { usePauseLoop } from "~/features/configuration/queries";
-import { useRetryOnReconnect } from "~/hooks/use-retry-on-reconnect";
+import { usePageRecovery } from "~/hooks/use-page-recovery";
 import { rejectionMessage } from "~/lib/api";
+import { connectionQuery } from "~/lib/changes";
 import { overviewQuery } from "~/lib/overview";
 
 export const ConfigurationSection = () => <Outlet />;
@@ -30,7 +31,7 @@ type ConfigurationUnavailableProps = Readonly<ErrorComponentProps>;
 
 export const ConfigurationUnavailable = ({ error }: ConfigurationUnavailableProps) => {
   const router = useRouter();
-  useRetryOnReconnect();
+  usePageRecovery(useQuery(connectionQuery()).data === "connected");
   return (
     <Page width="full">
       <ErrorAlert title="Could not load the configuration" message={rejectionMessage(error)} />

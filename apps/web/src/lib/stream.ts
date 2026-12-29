@@ -1,10 +1,11 @@
 import { ChangeNotice } from "@usine/api/changes";
+import { VersionMismatch } from "@usine/api/errors";
 import { ApiVersionHeader } from "@usine/api/versions";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { Sse } from "effect/encoding";
 import { apiUrls } from "./api";
 import { clientConfig, clientFetch } from "./client";
-import { webRelease } from "./version";
+import { versionHandshake, webRelease } from "./version";
 
 export interface ChangeStream {
   readonly connect: (on: {
@@ -13,6 +14,7 @@ export interface ChangeStream {
   }) => () => void;
 }
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(ChangeNotice));
+const decodeMismatch = Schema.decodeUnknownOption(VersionMismatch);
 
 export const changeStream: ChangeStream = {
   connect(on) {
@@ -39,6 +41,13 @@ export const changeStream: ChangeStream = {
         if (response.status === 401) {
           stopped = true;
           clientConfig().onUnauthorized();
+          return;
+        }
+        if (response.status === VersionMismatch.status) {
+          const refusal = decodeMismatch(await response.json());
+          if (Option.isNone(refusal)) return;
+          stopped = true;
+          versionHandshake.mismatch(refusal.value.data.server);
           return;
         }
         if (!response.ok || response.body === null) return;
