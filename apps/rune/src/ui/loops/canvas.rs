@@ -424,6 +424,7 @@ fn hud_outline_btn(
         .border(1.0, theme.colors.border_input)
         .hover(theme.colors.surface)
         .cursor(Cursor::Pointer)
+        .label(tip)
         .help(tip)
         .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {

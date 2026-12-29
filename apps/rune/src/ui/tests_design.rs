@@ -3,6 +3,7 @@
 mod alignment;
 mod controls;
 mod menus;
+mod names;
 mod settings_tabs;
 mod surfaces;
 mod switches;
