@@ -449,7 +449,7 @@ export const conversationsLayer = Layer.effect(
       const startedAt = yield* now;
       const running = startTurn(pending, startedAt, ranOn);
       const stored = yield* transitioned(pending, running);
-      if (!stored) return Option.none<RunningTurn>();
+      if (!stored) return yield* Effect.die("stopped");
       yield* notify(conversation);
       yield* Effect.logInfo("Supervisor turn started", {
         conversation: conversation.id,
