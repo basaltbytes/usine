@@ -10,6 +10,7 @@ use crate::commands::{BackendEvent, ServerPhase};
 use crate::config::{MovedConnection, normalize_origin, same_origin};
 use crate::keychain::{SecretStore, SecretStoreError};
 use crate::runtime::actor::RuntimeActor;
+use crate::runtime::browser_auth::RedactedToken;
 use crate::runtime::connections::ActiveTarget;
 
 /// The JSON value of a secret-store item. An item of another form, such as the token alone, is never
@@ -27,13 +28,13 @@ fn key(connection_id: &str) -> String {
 
 impl RuntimeActor {
     /// Returns the token to sign in to `origin` with as connection `id`, if there is one.
-    pub(super) fn saved_remote_token(&mut self, id: &str, origin: &str) -> Option<String> {
+    pub(super) fn saved_remote_token(&mut self, id: &str, origin: &str) -> Option<RedactedToken> {
         if self.secret_store.status().is_available() {
             self.snapshot.phase = ServerPhase::CheckingSavedSignIn;
             self.emit_snapshot();
         }
         match self.token_for(id, origin) {
-            Ok(token) => token,
+            Ok(token) => token.map(RedactedToken::new),
             Err(err) => {
                 warn!(connection_id = %id, error = %err, "Failed to read remote token from secret store");
                 self.emit_connections_updated();

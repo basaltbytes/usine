@@ -10,6 +10,7 @@ mod invalidation;
 mod lifecycle;
 mod mutations;
 mod reads;
+mod reconnect;
 mod refresh;
 mod setup_flow;
 mod smoke;

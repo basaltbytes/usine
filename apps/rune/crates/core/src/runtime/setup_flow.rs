@@ -12,7 +12,7 @@ use crate::auth_flow::{
 };
 use crate::commands::{AppCommand, BackendEvent, SetupManifestState};
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
-use crate::runtime::browser_auth::RedactedUrl;
+use crate::runtime::browser_auth::{RedactedToken, RedactedUrl};
 use crate::runtime::fetch::InternalEvent;
 use crate::runtime::refresh::{RefreshSlot, SlotOptions};
 use crate::version_gate::{VersionGateState, evaluate_versions};
@@ -25,7 +25,7 @@ pub(super) struct PendingSetupManifest {
 
 pub(super) enum PreflightError {
     Blocked { versions: Option<ApiVersions> },
-    Error(String),
+    Error(ApiError),
     Interrupted(BootOutcome),
 }
 
@@ -56,13 +56,13 @@ impl RuntimeActor {
     pub(super) async fn preflight_remote(
         &mut self,
         origin: &str,
-        saved_token: Option<String>,
+        saved_token: Option<&RedactedToken>,
         cli_token: Option<String>,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
     ) -> Result<RemotePreflight, PreflightError> {
         let public = self
             .build_public_client(origin)
-            .map_err(|err| PreflightError::Error(err.to_string()))?;
+            .map_err(PreflightError::Error)?;
         self.set_version_gate(VersionGateState::Checking);
 
         if let Some(token) = saved_token {
@@ -81,7 +81,7 @@ impl RuntimeActor {
         let session = if let Some(token) = cli_token {
             let client = public
                 .with_device_token(token)
-                .map_err(|err| PreflightError::Error(err.to_string()))?;
+                .map_err(PreflightError::Error)?;
             let result = self.boot_request(client.verify_session(), cmd_rx).await?;
             Some((client, result))
         } else {
@@ -97,7 +97,7 @@ impl RuntimeActor {
         &mut self,
         origin: &str,
         public: UsineClient,
-        token: String,
+        token: &RedactedToken,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
     ) -> Result<RemotePreflight, PreflightError> {
         // Use the embedded fingerprint until /versions identifies a release-only server.
@@ -107,13 +107,13 @@ impl RuntimeActor {
                 .to_owned()
         });
         let client = public
-            .with_device_token(token)
-            .map_err(|err| PreflightError::Error(err.to_string()))?
+            .with_device_token(token.as_str())
+            .map_err(PreflightError::Error)?
             .with_client_version(header.clone());
         let info_client = self
             .remote_pool
             .public_client(origin)
-            .map_err(|err| PreflightError::Error(err.to_string()))?
+            .map_err(PreflightError::Error)?
             .with_client_version(header.clone());
 
         let mut info = Box::pin(async move { info_client.auth_info().await });
@@ -188,7 +188,7 @@ impl RuntimeActor {
     ) -> Result<Option<ApiVersions>, PreflightError> {
         let public_client = match self.build_public_client(base_url) {
             Ok(client) => client,
-            Err(err) => return Err(PreflightError::Error(err.to_string())),
+            Err(err) => return Err(PreflightError::Error(err)),
         };
 
         self.set_version_gate(VersionGateState::Checking);
@@ -264,7 +264,7 @@ impl RuntimeActor {
                 self.set_version_gate(VersionGateState::Compatible);
                 Ok(None)
             }
-            Err(err) => Err(PreflightError::Error(err.to_string())),
+            Err(err) => Err(PreflightError::Error(err)),
         }
     }
 
@@ -537,7 +537,7 @@ pub(super) async fn boot_preconnected_local_for_test(
             return BootOutcome::Failed;
         }
         Err(PreflightError::Error(err)) => {
-            actor.enter_terminal_error(err, 0);
+            actor.enter_terminal_error(err.to_string(), 0);
             return BootOutcome::Failed;
         }
         Err(PreflightError::Interrupted(outcome)) => return outcome,

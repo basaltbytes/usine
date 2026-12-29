@@ -49,6 +49,7 @@ type SceneEntry = (&'static str, fn(&mut AppState));
 static SCENES: &[SceneEntry] = &[
     ("boot", desktop::scene_boot),
     ("boot-error", desktop::scene_boot_error),
+    ("boot-reconnecting", desktop::scene_boot_reconnecting),
     ("controls", controls::page),
     ("overview", attention::overview),
     ("needs-attention", attention::needs_attention),

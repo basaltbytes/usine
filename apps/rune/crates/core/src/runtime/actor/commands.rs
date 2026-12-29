@@ -750,6 +750,7 @@ impl RuntimeActor {
                         });
                     });
                 } else {
+                    self.cancel_reconnect();
                     self.disconnect_active();
                     self.snapshot.member_login = None;
                     self.emit_snapshot();

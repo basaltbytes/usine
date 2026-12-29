@@ -117,6 +117,8 @@ pub enum ServerPhase {
     Bootstrapping,
     Starting,
     CheckingSavedSignIn,
+    /// Connecting again to a remote instance that doesn't answer, as while it restarts.
+    Reconnecting,
     Ready,
     Restarting,
     Error,
@@ -130,6 +132,7 @@ impl ServerPhase {
             Self::Bootstrapping => "Preparing workspace",
             Self::Starting => "Starting local server",
             Self::CheckingSavedSignIn => "Checking saved sign-in",
+            Self::Reconnecting => "Reconnecting",
             Self::Ready => "Running",
             Self::Restarting => "Restarting server",
             Self::Error => "Needs attention",

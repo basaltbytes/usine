@@ -32,7 +32,7 @@ impl RuntimeActor {
             }
             InternalEvent::RestartDue { generation } if generation == current => {
                 let attempt = self.snapshot.restart_attempt;
-                info!(attempt, "Executing scheduled server restart after backoff");
+                info!(attempt, "Running the scheduled boot after its delay");
                 return self.boot_loop(attempt, cmd_rx).await;
             }
             InternalEvent::RunSeqObserved {

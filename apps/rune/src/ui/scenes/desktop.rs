@@ -71,6 +71,16 @@ pub(super) fn scene_boot_error(state: &mut AppState) {
     });
 }
 
+/// A remote instance that doesn't answer while it restarts.
+pub(super) fn scene_boot_reconnecting(state: &mut AppState) {
+    state.mark_scene_fixture();
+    state.server = remote_server_snapshot(ServerPhase::Reconnecting, None);
+    state.server.restart_attempt = 2;
+    state.overview = None;
+    state.connections = demo_saved_connections();
+    state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());
+}
+
 pub(crate) fn ready_server(dir: &str) -> ServerSnapshot {
     ServerSnapshot {
         phase: ServerPhase::Ready,
