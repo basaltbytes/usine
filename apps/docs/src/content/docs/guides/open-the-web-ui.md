@@ -77,7 +77,7 @@ Choose a writable **Destination lane** to apply its labels at creation and start
 
 ## Board layout and live updates
 
-Open screens subscribe to live change notices over `/api/changes` (server-sent events) and refresh only the affected data. The footer status indicator displays **Live** when connected and **Idle** when disconnected, falling back to a one-minute poll until the stream reconnects. When serving the UI behind a reverse proxy, disable response buffering for `/api/changes` and allow long-lived connections.
+Open screens subscribe to live change notices over `/api/changes` (server-sent events) and refresh only the affected data. The footer status indicator displays **Live** when connected and **Idle** when disconnected, falling back to a one-minute poll until the stream reconnects. A page that couldn't load during a restart of the instance loads again when the stream reconnects. When serving the UI behind a reverse proxy, disable response buffering for `/api/changes` and allow long-lived connections.
 
 On a project board, each lane appears in one row:
 
