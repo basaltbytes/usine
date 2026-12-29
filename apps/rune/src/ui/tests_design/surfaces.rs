@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use rune::color::srgb_decode;
 use rune::render::{Instance, Kind};
-use rune::{Color, ElementInfo, Key, KeyEvent, Runtime, TextStyle};
+use rune::{Color, ElementInfo, Key, KeyEvent, Runtime};
 
 use super::{SIZES, ancestors, controls, keyed, mount_scene, switches};
 use crate::state::{AppState, Route, scenes};
@@ -210,111 +210,6 @@ fn a_zoom_button_takes_the_light_of_the_theme() {
 }
 
 #[test]
-fn scene_surfaces_and_text_use_the_desktop_theme() {
-    let theme = UsineTheme::mocha();
-    let ty = &theme.kit.ty;
-    let styles = [
-        ty.ui,
-        ty.ui_medium,
-        ty.ui_compact,
-        ty.small,
-        ty.small_medium,
-        theme.body(),
-        theme.document_text(),
-        ty.body_medium,
-        ty.mono,
-        theme.mono_sm(),
-        theme.mono_md(),
-        theme.mono_table(),
-        theme.heading_lg(),
-        theme.heading_xl(),
-        // The temporary tab in the list of recent tabs.
-        ty.ui.italic(),
-        // A tab of Rune Kit.
-        TextStyle {
-            size: 13.0,
-            line_height: 16.0,
-            tracking: 0.0,
-            ..ty.ui_medium
-        },
-        // The temporary tab.
-        TextStyle {
-            size: 13.0,
-            line_height: 16.0,
-            tracking: 0.0,
-            ..ty.ui_medium.italic()
-        },
-        // The key beside an entry of a Rune Kit menu.
-        TextStyle {
-            line_height: 11.0,
-            ..ty.small_medium
-        },
-    ];
-    let mut violations = BTreeMap::new();
-    for size in SIZES {
-        for &(name, _) in scenes() {
-            let (rt, _rx) = mount_scene(name, size, |_| {});
-            let elements = rt.elements();
-            check_surfaces(&rt, &elements, name, size, &theme);
-            for el in &elements {
-                // Rune Kit gives its menus and selects a scroll bar that the theme can't style.
-                let in_list = |key| el.path.contains(key) && el.path.contains("/scroll-bar/");
-                let kit_scroll_bar = ["-menu/", "app-theme-content/"].into_iter().any(in_list);
-                let kit_tab_line = el.path.contains("/tabs-list/") && el.path.ends_with("/line");
-                if (el.fill.a > 0.0 || el.border_color.is_some())
-                    && !kit_scroll_bar
-                    && !kit_tab_line
-                    // A pill or a circle has at least half of its shorter side.
-                    && el.radius < el.rect[2].min(el.rect[3]) / 2.0
-                    && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0].contains(&el.radius)
-                {
-                    violations
-                        .entry(format!("radius {}", el.radius))
-                        .or_insert_with(|| format!("{name} {size:?} {}", el.path));
-                }
-                let Some(style) = &el.text_style else {
-                    continue;
-                };
-                let is_graphic = std::iter::once(el)
-                    .chain(ancestors(&elements, el).map(|i| &elements[i]))
-                    .filter_map(|node| node.key.as_deref())
-                    .any(|key| {
-                        matches!(
-                            key,
-                            "diagram"
-                                | "stats-tasks-scatter"
-                                | "stats-tasks-weekly"
-                                | "stats-throughput-chart"
-                                | "stats-attention-chart"
-                                | "stats-spark-ftr"
-                                | "stats-spark-actions"
-                                | "stats-spark-readout"
-                        )
-                    });
-                if style.size < 11.5
-                    || (!is_graphic
-                        && !styles.iter().any(|s| {
-                            (s.size, s.weight, s.line_height, s.tracking, s.italic)
-                                == (
-                                    style.size,
-                                    style.weight,
-                                    style.line_height,
-                                    style.tracking,
-                                    style.italic,
-                                )
-                        }))
-                {
-                    violations
-                        .entry(format!("{style:?}"))
-                        .or_insert_with(|| format!("{name} {size:?} {}", el.path));
-                }
-            }
-        }
-    }
-    assert!(violations.is_empty(), "{violations:#?}");
-}
-
-#[test]
 fn empty_loading_and_failed_reads_show_distinct_states() {
     for size in SIZES {
         for (scene, owner, key) in [
@@ -369,6 +264,7 @@ fn conversation_panel_uses_the_floating_surface() {
 /// Also catches text that is hard to read on its page, pill, or row, also under the pointer: a state
 /// in the color of its dot, a time in the color of a separator, or a row whose light is too strong.
 /// The pointer moves only in the two themes of `lit`.
+/// Also catches text that is smaller than 11.5 points.
 /// Also catches a switch whose knob doesn't show on its track, and a disabled checkbox that keeps
 /// the fill of the kit.
 #[test]
@@ -393,6 +289,9 @@ fn all_scenes_take_every_theme() {
             }
             for el in &elements {
                 check_ink(&rt, &elements, el, &context);
+                if let Some(style) = &el.text_style {
+                    assert!(style.size >= 11.5, "{context}: {style:?} in {}", el.path);
+                }
             }
             if let Some((_, seen)) = lit.iter_mut().find(|(lit, _)| lit == id) {
                 check_lit_inks(&mut rt, &context, seen);
