@@ -17,10 +17,12 @@ import {
   as,
   conversations,
   grace,
+  holdingReads,
   memoryStore,
   message,
   operator,
   request,
+  staleRead,
   until,
 } from "./fixture.ts";
 import { available, script, seat } from "./harness.ts";
@@ -411,12 +413,16 @@ describe("a conversation store that fails while a turn runs", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("stops the run that recovers a turn while a member cancels its earlier run", () =>
+  it.effect.each([
+    // Catches a Stop that stores the canceled end while the recovered run goes on.
+    { worker: "no worker", idle: true },
+    // Catches a Stop that waits for the recovered run, which its refused cancellation never stops.
+    { worker: "the new worker", idle: false },
+  ])("stops a turn's second run when the Stop read its first and found $worker", ({ idle }) =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
       const never = yield* Deferred.make<void>();
-      const scanning = yield* Deferred.make<void>();
-      const scan = yield* Deferred.make<void>();
+      const earlier = yield* staleRead(2);
       const reopened = yield* Deferred.make<void>();
       const live = yield* Ref.make(0);
       const opened = yield* Ref.make(0);
@@ -435,18 +441,18 @@ describe("a conversation store that fails while a turn runs", () => {
           Effect.map(ConversationStore, (stored) =>
             ConversationStore.of({
               ...stored,
-              // Holds the usage scan of the cancel, and no later one.
+              // Holds the usage scan of the Stop, and no later one.
               events: (...page) =>
                 Effect.gen(function* () {
                   if (yield* Ref.getAndSet(holding, false)) {
-                    yield* Deferred.succeed(scanning, undefined);
-                    yield* Deferred.await(scan);
+                    yield* Deferred.succeed(earlier.reached, undefined);
+                    yield* Deferred.await(earlier.release);
                   }
                   return yield* stored.events(...page);
                 }),
             }),
           ),
-        ).pipe(Layer.provideMerge(guarded)),
+        ).pipe(Layer.provideMerge(holdingReads(guarded))),
         {
           scripts: [script("lost"), script("never sent", Option.some(never)), script("second")],
           sandbox: {
@@ -474,8 +480,9 @@ describe("a conversation store that fails while a turn runs", () => {
         const tried = yield* writes;
         assert.lengthOf(tried, 4, "no worker runs the turn any more");
         yield* Ref.set(refusing, false);
-        yield* Ref.set(holding, true);
-        const canceling = yield* service.cancel(conversation.id, turn.id, grace.login).pipe(
+        yield* Ref.set(holding, idle);
+        const stop = service.cancel(conversation.id, turn.id, grace.login);
+        const canceling = yield* (idle ? stop : earlier.during(stop)).pipe(
           Effect.andThen((canceled) =>
             Effect.all({
               canceled: Effect.succeed(canceled),
@@ -485,17 +492,64 @@ describe("a conversation store that fails while a turn runs", () => {
           ),
           Effect.forkChild({ startImmediately: true }),
         );
-        yield* Deferred.await(scanning);
+        yield* Deferred.await(earlier.reached);
         yield* service.post(conversation.id, message("Second"), as(ada));
         yield* Deferred.await(reopened);
-        yield* Deferred.succeed(scan, undefined);
-        const stopped = yield* Fiber.join(canceling);
+        yield* Deferred.succeed(earlier.release, undefined);
+        const stopped = yield* Fiber.join(canceling).pipe(
+          Effect.timeout("10 seconds"),
+          TestClock.withLive,
+        );
         assert.strictEqual(stopped.canceled.state._tag, "Canceled");
         assert.isAtMost(stopped.live, stopped.opened - 2, "the second run ended its session");
         const after = yield* TestClock.withLive(
           until(conversation.id, (all) => all[1]?.state._tag === "Succeeded"),
         );
         assert.deepStrictEqual(states(after.turns), ["Canceled", "Succeeded"]);
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  // Catches a Stop that goes on before the run that it stopped has ended: it would cancel the run
+  // again, and return the store's error although the first cancellation holds.
+  it.effect("waits for the end of the run that it stopped, and cancels the run once", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const never = yield* Deferred.make<void>();
+      const ending = yield* Deferred.make<void>();
+      const end = yield* Deferred.make<void>();
+      const canceled = yield* Ref.make(false);
+      const { layer } = yield* conversations(
+        changing(store, (stored) => ({
+          cancel: (turn, by) =>
+            Effect.flatMap(Ref.getAndSet(canceled, true), (again) =>
+              again ? full : stored.cancel(turn, by),
+            ),
+          transition: (from, to) =>
+            to.state._tag !== "Canceled"
+              ? stored.transition(from, to)
+              : Deferred.succeed(ending, undefined).pipe(
+                  Effect.andThen(Deferred.await(end)),
+                  Effect.andThen(stored.transition(from, to)),
+                ),
+        })),
+        { scripts: [script("never sent", Option.some(never))] },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation, turns } = yield* service.start(request("Question"), as(ada));
+        const [turn] = turns;
+        if (turn === undefined) return assert.fail("The conversation has no turn");
+        yield* TestClock.withLive(
+          until(conversation.id, ([first]) => first?.state._tag === "Running"),
+        );
+        const stopping = yield* service
+          .cancel(conversation.id, turn.id, grace.login)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(ending);
+        yield* Deferred.succeed(end, undefined);
+        const stopped = yield* Fiber.join(stopping);
+        assert.strictEqual(stopped.state._tag, "Canceled");
       }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
