@@ -1,16 +1,16 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const timingFixture = (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "timing-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   for (const dir of ["apps", "tooling"]) mkdirSync(join(cwd, dir));
-  /** Creates a package that runs Vitest and returns its folder. */
+  /** Creates a package that runs Vitest, in a folder without the scope of `name`, and returns it. */
   const addPackage = (name) => {
-    const pkg = join(cwd, "packages", name);
+    const pkg = join(cwd, "packages", basename(name));
     mkdirSync(join(pkg, "test"), { recursive: true });
     symlinkSync(
       new URL("../../packages/core/node_modules", import.meta.url),

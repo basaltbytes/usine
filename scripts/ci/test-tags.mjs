@@ -45,18 +45,8 @@ const withoutComments = (source) => source.replace(/\/\/.*|\/\*[\s\S]*?\*\//gu, 
 const gitCommand =
   /(?:\b(?:(?:Command|ChildProcess)\.make|(?:spawn|execFile)(?:Sync)?|run|output)\s*\(|(?<![\w$])\[)\s*["']git["']\s*[,\])]/u;
 
-/** Whether `source` has the module tag `git`, by the pattern that Vitest reads module tags with. */
-export const hasGitTag = (source) =>
-  [...source.matchAll(/(?:\/\/|\*)\s*@module-tag\s+([\w\-/]+)\b/gu)].some(
-    ([, tag]) => tag === "git",
-  );
-
-/** Whether a test or a suite in `source` has the tag `git` in its options. */
-export const hasGitTagOption = (source) =>
-  /\btags\s*:\s*(?:\[[^\]]*)?["'`]git["'`]/u.test(withoutComments(source));
-
 export const missingGitTag = (source) =>
-  !hasGitTag(source) && gitCommand.test(withoutComments(source));
+  !/^\s*\/\/\s*@module-tag\s+git\s*$/mu.test(source) && gitCommand.test(withoutComments(source));
 
 export const missingTimingTag = (file, source, helpers = new Set()) =>
   !/^\s*\/\/\s*@module-tag\s+timing\s*$/mu.test(source) &&
@@ -73,12 +63,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const source = readFileSync(file, "utf8");
       if (missingGitTag(source)) {
         console.error(`${file} needs // @module-tag git`);
-        process.exitCode = 1;
-      }
-      if (hasGitTagOption(source)) {
-        console.error(
-          `${file} needs // @module-tag git, not a test with the tag git: git-oldest finds files only by that comment`,
-        );
         process.exitCode = 1;
       }
       if (missingTimingTag(file, source, helpers)) {

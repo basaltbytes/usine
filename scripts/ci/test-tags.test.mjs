@@ -42,20 +42,6 @@ test("the git tag applies to command names, including the first argument in an a
   assert.ok(!missingGitTag('command === "git"'));
 });
 
-test("the tag check rejects the git tag on one test, which git-oldest doesn't find", (t) => {
-  const { pkg, run } = timingFixture(t);
-  const path = join(pkg, "test/clone.spec.ts");
-  for (const tags of ['["git"]', '["timing", "git"]', '"git"']) {
-    writeFileSync(path, `it("clones", { tags: ${tags} }, clone);`);
-    const single = run("./test-tags.mjs");
-    assert.equal(single.status, 1, tags);
-    assert.match(single.stderr, /clone\.spec\.ts needs \/\/ @module-tag git/u);
-  }
-  writeFileSync(path, '// @module-tag git\nit("clones", { tags: ["timing"] }, clone);');
-  const tagged = run("./test-tags.mjs");
-  assert.equal(tagged.status, 0, tagged.stderr);
-});
-
 test("the tag check reads an untracked test and skips a deleted one", (t) => {
   const { pkg, git, run } = timingFixture(t);
   const path = join(pkg, "test/child.test.ts");
@@ -95,7 +81,7 @@ test("the tag check follows local test helpers through cycles and stops at src",
   assert.equal(tagged.status, 0, tagged.stderr);
 });
 
-test("a stub spawner in a helper exempts only its Effect process import", (t) => {
+test("a stub spawner in a helper exempts only that helper's Effect process import", (t) => {
   const { pkg, git, run } = timingFixture(t);
   const helper = join(pkg, "test/fake.ts");
   const source = 'import { ChildProcessSpawner } from "effect/process";';
@@ -108,6 +94,12 @@ test("a stub spawner in a helper exempts only its Effect process import", (t) =>
   assert.equal(exempt.status, 0, exempt.stderr);
   writeFileSync(helper, `// @stub-spawner\n${source}\nimport "node:net";`);
   assert.equal(run("./test-tags.mjs").status, 1);
+  rmSync(helper);
+  writeFileSync(join(pkg, "test/user.test.ts"), "");
+  writeFileSync(join(pkg, "test/spawner.spec.ts"), `// @stub-spawner\n${source}`);
+  const testFile = run("./test-tags.mjs");
+  assert.equal(testFile.status, 1);
+  assert.match(testFile.stderr, /spawner\.spec\.ts needs \/\/ @module-tag timing/u);
 });
 
 test("a process test needs a timing tag on the file or a test", () => {

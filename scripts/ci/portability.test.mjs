@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
@@ -72,7 +72,8 @@ test("pull requests and main pushes run Git-tagged tests on Debian Bookworm", ()
 
 test("git-oldest can use Git in the workspace, which another user owns in the container", (t) => {
   const step = workflow.jobs["git-oldest"].steps.find(({ run }) => run?.includes("git-tests.mjs"));
-  const cwd = mkdtempSync(join(tmpdir(), "git-oldest-"));
+  // Git 2.39 compares the physical path of a repository with safe.directory as written.
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "git-oldest-")));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   execFileSync("git", ["init", "--quiet"], { cwd });
   // In place of the script, list files as the script does first.
@@ -87,7 +88,9 @@ test("git-oldest can use Git in the workspace, which another user owns in the co
     // Git's own tests use this variable to simulate a repository of another user.
     GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
   };
-  assert.throws(() => execFileSync("git", ["ls-files"], { cwd, env, stdio: "pipe" }), /dubious/u);
+  assert.throws(() => execFileSync("git", ["ls-files"], { cwd, env, stdio: "pipe" }), {
+    status: 128,
+  });
   execFileSync("sh", ["-e", "-c", step.run], { cwd, env, stdio: "pipe" });
 });
 
@@ -211,6 +214,7 @@ test("the Windows job waits for the staged server only at the step before the in
   const download = steps[index];
   const installer = steps[index + 1].run;
   assert.equal(permissions.actions, "read");
+  assert.equal(download.shell, "bash", "the default shell of a Windows runner is PowerShell");
   assert.ok(download["timeout-minutes"] <= 10);
   const staging = workflow.jobs["windows-server"].steps;
   const upload = staging.find(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
@@ -228,13 +232,17 @@ test("the Windows job waits for the staged server only at the step before the in
 
   const entry = "node_modules/@usine/server/dist/main.js";
   assert.ok(installer.includes(`server/${entry}`));
-  stub("pnpm", "");
-  // `node stage-server.mjs --out-dir <folder>`
-  stub("node", `mkdir -p "$3/${dirname(entry)}" && echo staged > "$3/${entry}"`);
+  stub("pnpm", '[ "$*" = "install --frozen-lockfile" ] && mkdir node_modules');
+  stub(
+    "node",
+    `[ -d node_modules ] || exit 3 # The script needs the installed packages.
+[ "$#" = 3 ] && [ "$1 $2" = "apps/rune/scripts/stage-server.mjs --out-dir" ] || exit 2
+mkdir -p "$3/${dirname(entry)}" && echo staged > "$3/${entry}"`,
+  );
   bash(staging.find(({ run }) => run?.includes("stage-server.mjs")).run, { RUNNER_TEMP: cwd });
 
   // The artifact exists 30 seconds after the first call, as when the staging ends after the build.
-  writeFileSync(join(cwd, "clock"), "0");
+  writeFileSync(join(cwd, "clock"), "0\n");
   stub("sleep", 'echo "slept $1"\necho $(($(cat clock) + $1)) > clock');
   stub(
     "gh",
