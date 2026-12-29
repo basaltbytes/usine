@@ -245,6 +245,8 @@ fn on_wide_walkthrough(state: &mut AppState) {
         {"b": "mermaid", "source": format!("kanban\n  todo[{}]", wide.trim())},
         {"b": "files", "paths": [PATH]},
         {"b": "files", "paths": [PATH]},
+        {"b": "mermaid", "source": "sequenceDiagram\n  One->>Two: a\n  Two->>Three: b\n  \
+            Three->>Four: c\n  Four->>Five: d\n  Five->>Six: e"},
     ]);
     let diff = format!("@@ -1,2 +1,2 @@ {wide}\n-old {wide}\n+new {wide}\n\\ {wide}");
     let payload = json!({
@@ -287,8 +289,8 @@ fn the_wide_blocks_of_a_walkthrough_come_back_in_place() {
         .filter(|e| !e.exiting && e.scroll_axes[0] && e.path.contains(&within))
         .map(|e| e.key.unwrap_or_else(|| panic!("no key at {}", e.path)))
         .collect();
-    // Nine blocks, the unified diff, and the header, both sides, and the note of the split one.
-    assert_eq!(areas.len(), 14, "{areas:?}");
+    // Ten blocks, the unified diff, and the header, both sides, and the note of the split one.
+    assert_eq!(areas.len(), 15, "{areas:?}");
     for area in &areas {
         let start = texts(&rt, area);
         wheel_both(&mut rt, area, [60.0, 0.0]);
