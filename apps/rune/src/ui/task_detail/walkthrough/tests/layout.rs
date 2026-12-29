@@ -40,6 +40,12 @@ fn right(e: &ElementInfo) -> f32 {
     e.rect[0] + e.rect[2]
 }
 
+/// The right edge of the text `e`, also when a line is wider than its box.
+fn drawn_right(e: &ElementInfo) -> f32 {
+    let [width, _] = e.text_size.expect("a text");
+    e.rect[0] + e.rect[2].max(width)
+}
+
 fn bottom(e: &ElementInfo) -> f32 {
     e.rect[1] + e.rect[3]
 }
@@ -105,6 +111,13 @@ fn a_table_that_fits_wraps_its_text() {
 }
 
 const HEADS: [&str; 3] = ["Authentication", "Backward compatible", "Rate"];
+/// Headings whose no-break spaces keep each of them on one line.
+const JOINED_HEADS: [&str; 4] = [
+    "Role",
+    "Read\u{a0}access",
+    "Write\u{a0}access",
+    "Merge\u{a0}changes",
+];
 const LONG_PATH: &str = "packages/orchestrator/src/internal/reconciliation/supervisors.ts";
 const LONG_NOTE: &str =
     "settings.authentication.providers.github.appPrivateKeyDescription.helpText";
@@ -128,22 +141,27 @@ fn wide_tables() -> Runtime<AppState> {
             {"b": "fields", "rows": [{"name": "field", "kind": "u64", "badges": [], "tags": [],
                 "note": [code]}]},
             {"b": "table", "head": vec![["Rate"]; 10], "rows": [[["one"]]]},
+            {"b": "matrix", "head": JOINED_HEADS,
+                "rows": [{"label": "Guest", "cells": [true, false, true]}]},
         ]),
     )
 }
 
-/// Catches a heading or a long word that runs into the next column.
+/// Catches a heading, also one with a no-break space, or a long word that runs into the next
+/// column.
 #[test]
 fn the_words_of_a_table_stay_in_their_columns() {
     let elements = wide_tables().elements();
-    let heads = texts_in(&elements, "wt-block-0-0");
-    let heads: Vec<_> = heads
-        .into_iter()
-        .filter(|e| HEADS.contains(&e.text.as_deref().unwrap_or_default()))
-        .collect();
+    let heads_in = |block, names: &[&str]| {
+        let mut heads = texts_in(&elements, block);
+        heads.retain(|e| names.contains(&e.text.as_deref().unwrap_or_default()));
+        heads
+    };
+    let heads = heads_in("wt-block-0-0", &HEADS);
+    let joined = heads_in("wt-block-0-5", &JOINED_HEADS);
     let cells = texts_in(&elements, "wt-block-0-1");
-    assert_eq!((heads.len(), cells.len()), (12, 8));
-    for row in [&heads, &cells] {
+    assert_eq!((heads.len(), joined.len(), cells.len()), (12, 4, 8));
+    for row in [&heads, &joined, &cells] {
         for pair in row.windows(2) {
             assert!(right(pair[0]) <= pair[1].rect[0], "{pair:?}");
         }
@@ -151,7 +169,7 @@ fn the_words_of_a_table_stay_in_their_columns() {
     let note = text_in(&elements, "wt-block-0-2", LONG_NOTE);
     let language = text_in(&elements, "wt-block-0-2", "Language");
     assert!(right(note) <= language.rect[0], "{note:?}");
-    for text in heads.into_iter().chain(cells.iter().copied()).chain([note]) {
+    for text in [&heads, &joined, &cells, &vec![note]].into_iter().flatten() {
         assert_fits(text);
     }
     for text in cells.into_iter().chain([note]) {
@@ -170,11 +188,12 @@ fn a_wide_table_scrolls_to_its_last_column() {
         "wt-block-0-2-table-scroll",
         "wt-block-0-3-scroll",
         "wt-block-0-4-scroll",
+        "wt-block-0-5-scroll",
     ] {
         let end = |rt: &Runtime<AppState>| {
             let elements = rt.elements();
             let texts = texts_in(&elements, area).into_iter();
-            texts.map(right).fold(0.0, f32::max) - right(keyed(&elements, area))
+            texts.map(drawn_right).fold(0.0, f32::max) - right(keyed(&elements, area))
         };
         assert!(end(&rt) > 0.0, "{area} has to scroll");
         scroll_to_end(&mut rt, area);

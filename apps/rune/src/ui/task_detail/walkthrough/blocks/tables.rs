@@ -22,11 +22,14 @@ pub(super) fn render_matrix(
 ) -> El {
     let theme = ctx.theme;
     let head_font = theme.kit.ty.small_medium;
-    // A heading wraps between words, so its longest word is the least that its column can take.
+    // Laid out at no width, a heading is as wide as its longest part that `wrap` keeps on a line.
     let cell_min_w = head
         .iter()
-        .flat_map(|title| title.split_whitespace())
-        .map(|word| rune::text::measure(word, &[], head_font, None).0.ceil())
+        .map(|title| {
+            rune::text::measure(title, &[], head_font, Some(0.0))
+                .0
+                .ceil()
+        })
         .fold(MATRIX_CELL_MIN_W, f32::max);
     let mut header = row()
         .w_full()
