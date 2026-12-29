@@ -93,6 +93,7 @@ static SCENES: &[SceneEntry] = &[
     ("task-from-card", reads::task_from_card),
     ("task-failed", reads::task_failed),
     ("task-loading", reads::task_loading),
+    ("task-results-loading", detail::scene_task_results_loading),
     ("task-palette", scene_task_palette),
     ("task-multi-repo", reads::multi_repository_task),
     ("task-truncated", reads::truncated_description),

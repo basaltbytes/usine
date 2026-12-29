@@ -74,6 +74,8 @@ impl AppState {
                 }
                 if ready && !was_ready {
                     self.load_task_review();
+                    self.forget_unread_results();
+                    self.load_run_results();
                     tx.instant();
                 }
             }

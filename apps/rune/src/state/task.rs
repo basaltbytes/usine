@@ -634,7 +634,40 @@ impl AppState {
                     self.load_task_review();
                 }
             }
-            TaskTab::Result | TaskTab::Issue => {}
+            TaskTab::Result => self.load_run_results(),
+            TaskTab::Issue => {}
+        }
+    }
+
+    /// Reads the result of each succeeded run in the history, if the page shows the history. Asks
+    /// once per run: a read that failed starts again only when the operator asks.
+    pub(crate) fn load_run_results(&mut self) {
+        let Some(active) = self.active_task.as_ref() else {
+            return;
+        };
+        let Some(task) = active.task.as_ref() else {
+            return;
+        };
+        let tab = crate::ui::task_detail::resolve_active_tab(task, active.active_tab);
+        if tab != TaskTab::Result {
+            return;
+        }
+        let unread: Vec<String> = task
+            .runs
+            .iter()
+            .filter(|run| run.state == "Succeeded" && !active.run_texts.contains_key(&run.id))
+            .map(|run| run.id.clone())
+            .collect();
+        if unread.is_empty() {
+            return;
+        }
+        tracing::info!(
+            page = ?active.key,
+            runs = unread.len(),
+            "Reading the results of the runs in the history"
+        );
+        for run_id in unread {
+            crate::ui::task_detail::history::dispatch_run_result_text(self, run_id);
         }
     }
 }
