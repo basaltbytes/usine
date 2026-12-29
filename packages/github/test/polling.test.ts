@@ -898,7 +898,9 @@ describe("GitHubPolling", () => {
       assert(captured !== undefined);
       const body = yield* requestBody(captured);
       assert.match(String(body.query), /reviewThreads\(first: 50\)/u);
-      assert.match(String(body.query), /reviews\(last: 20\)/u);
+      // The fields of a review, whose own objects have one level, include its URL.
+      const reviewUrl = /reviews\(last: 20\) \{\s*totalCount\s*nodes \{([^{}]|\{[^{}]*\})*\burl\b/u;
+      assert.match(String(body.query), reviewUrl);
       assert.match(String(body.query), /statusCheckRollup \{ state \}/u);
     }).pipe(Effect.provide(pollingLayer(client)));
   });

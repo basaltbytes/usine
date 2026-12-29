@@ -24,8 +24,8 @@ import { adminAccess } from "~/lib/testing/access";
 import { WithRouter } from "~/lib/testing/memory-router";
 import "~/index.css";
 
-// Catches an entry that hides how much its pull request grew, one that calls less than half more
-// lines growth, and one without a size that shows an empty comparison.
+// Catches an entry that hides how much its pull request grew, one that calls half more lines or
+// fewer growth, and one without a size that shows an empty comparison or hides its latest review.
 it("shows the growth of a pull request at its cycle budget and links the latest review", async () => {
   const size = (additions: number, deletions: number, head: string) =>
     PullRequestSize.make({
@@ -66,6 +66,7 @@ it("shows the growth of a pull request at its cycle budget and links the latest 
     });
   };
   const review = "https://github.com/approval/project/pull/2099#pullrequestreview-7";
+  const olderReview = "https://github.com/approval/project/pull/2103#pullrequestreview-3";
   const needs = [
     budget("2099", {
       growth: PullRequestGrowth.between(size(412, 30, "a"), size(1303, 116, "b")),
@@ -76,6 +77,12 @@ it("shows the growth of a pull request at its cycle budget and links the latest 
       latestReviewUrl: null,
     }),
     budget("2101", { growth: null, latestReviewUrl: null }),
+    budget("2102", {
+      growth: PullRequestGrowth.between(size(400, 30, "a"), size(599, 41, "b")),
+      latestReviewUrl: null,
+    }),
+    // A cycle whose first run opened before usine recorded sizes.
+    budget("2103", { growth: null, latestReviewUrl: olderReview }),
   ];
   const host = document.createElement("div");
   document.body.append(host);
@@ -113,6 +120,16 @@ it("shows the growth of a pull request at its cycle budget and links the latest 
     const unmeasured = row("2101");
     await expect.element(unmeasured).toBeVisible();
     await expect.element(unmeasured.getByText("→")).not.toBeInTheDocument();
+
+    const belowHalf = row("2102");
+    await expect.element(belowHalf.getByText("+400 −30 → +599 −41", { exact: true })).toBeVisible();
+    await expect.element(belowHalf.getByText("×")).not.toBeInTheDocument();
+
+    const legacy = row("2103");
+    await expect
+      .element(legacy.getByRole("link", { name: "Latest review" }))
+      .toHaveAttribute("href", olderReview);
+    await expect.element(legacy.getByText("→")).not.toBeInTheDocument();
 
     await grown.getByRole("button", { name: /^Actions for/ }).click();
     await page.getByRole("menuitem", { name: "Details", exact: true }).click();

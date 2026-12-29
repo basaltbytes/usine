@@ -245,7 +245,7 @@ pub(super) fn needs_attention(state: &mut AppState) {
 }
 
 /// The used-up cycle budgets of a pull request whose added lines more than tripled, of one that grew
-/// less than half, and of an issue.
+/// by half, of one that grew by less, of one whose first run recorded no size, and of an issue.
 pub(super) fn cycle_budgets(state: &mut AppState) {
     overview(state);
     state.deterministic_now_ms = Some(1_796_766_360_000);
@@ -269,7 +269,11 @@ pub(super) fn cycle_budgets(state: &mut AppState) {
         }
         NeedView::from_raw(need)
     };
-    let size = |additions: u64, deletions: u64| json!({"additions":additions, "deletions":deletions, "changedFiles":9});
+    let size = |additions: u64, deletions: u64, head: &str| {
+        json!({
+            "additions":additions, "deletions":deletions, "changedFiles":9, "head":head.repeat(40)
+        })
+    };
     let review =
         |number: u64| format!("https://github.com/acme/core/pull/{number}#pullrequestreview-2");
     let needs = vec![
@@ -277,7 +281,7 @@ pub(super) fn cycle_budgets(state: &mut AppState) {
             139,
             "pull",
             json!({
-                "growth":{"first":size(412, 30), "current":size(1303, 116), "factor":3.2},
+                "growth":{"first":size(412, 30, "a"), "current":size(1303, 116, "b"), "factor":3.2},
                 "latestReviewUrl":review(139),
             }),
         ),
@@ -285,10 +289,21 @@ pub(super) fn cycle_budgets(state: &mut AppState) {
             141,
             "pull",
             json!({
-                "growth":{"first":size(400, 12), "current":size(600, 20), "factor":null},
+                "growth":{"first":size(400, 12, "a"), "current":size(600, 20, "b"), "factor":null},
                 "latestReviewUrl":review(141),
             }),
         ),
+        budget(
+            143,
+            "pull",
+            json!({
+                "growth":{
+                    "first":size(400, 12, "a"), "current":size(599, 20, "b"), "factor":null
+                },
+                "latestReviewUrl":review(143),
+            }),
+        ),
+        budget(145, "pull", json!({"latestReviewUrl":review(145)})),
         budget(135, "issues", json!({})),
     ];
     if let Some(overview) = &mut state.overview {

@@ -60,6 +60,16 @@ describe("gitHubPullRequest", () => {
     );
   });
 
+  // GitHub lists reviews from oldest to newest, and its times have no fraction of a second.
+  it("links the last of two reviews submitted in the same second", () => {
+    const at = "2026-12-29T12:00:00Z";
+    const reading = read([review(4, at), review(5, at)]);
+    assert.strictEqual(
+      Option.getOrNull(Option.flatMap(reading, ({ latestReview }) => latestReview))?.href,
+      "https://github.com/acme/project/pull/7#pullrequestreview-5",
+    );
+  });
+
   it("reads nothing from an issue", () => {
     assert.isTrue(Option.isNone(read([], "issue")));
   });

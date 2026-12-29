@@ -401,7 +401,7 @@ fn a_used_up_cycle_budget_shows_the_servers_message() {
 }
 
 /// Catches a used-up cycle budget that hides how much its pull request grew, that calls out growth
-/// of half or less, or that opens another page than the newest review.
+/// of half or less, that hides the newest review without a size, or that opens another page.
 #[test]
 fn a_used_up_cycle_budget_shows_how_much_its_pull_request_grew() {
     for compact in [false, true] {
@@ -417,17 +417,18 @@ fn a_used_up_cycle_budget_shows_how_much_its_pull_request_grew() {
         assert_eq!(
             sizes,
             [
-                "+412", "−30", "→", "+1,303", "−116", "+400", "−12", "→", "+600", "−20"
+                "+412", "−30", "→", "+1,303", "−116", "+400", "−12", "→", "+600", "−20", "+400",
+                "−12", "→", "+599", "−20"
             ]
         );
-        for number in [139, 141] {
+        for number in [139, 141, 143, 145] {
             rt.click(&format!("{prefix}-budget-{number}-latest-review"));
             let url = format!("https://github.com/acme/core/pull/{number}#pullrequestreview-2");
             assert_eq!(rt.take_url_requests(), [url]);
         }
         let paths = rt.elements().into_iter().map(|el| el.path);
         let reviews = paths.filter(|path| path.ends_with("latest-review")).count();
-        assert_eq!(reviews, 2, "the entry of the issue has no review");
+        assert_eq!(reviews, 4, "the entry of the issue has no review");
     }
 }
 

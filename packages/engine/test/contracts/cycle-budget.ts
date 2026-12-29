@@ -18,6 +18,7 @@ import { RunId } from "@usine/core/run";
 import { StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, Option, Result } from "effect";
+import { TestClock } from "effect/testing";
 
 import { CycleBudgets } from "../../src/cycle-budget/cycle-budget.ts";
 import { CycleBudgetReset } from "../../src/cycle-budget/model.ts";
@@ -257,7 +258,8 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
     );
 
     // Catches a queued run that records the size from before the previous run's push, a run that
-    // never started counted as the first, and sizes of an earlier cycle.
+    // never started counted as the first, runs in another order than they started, and sizes of
+    // an earlier cycle or of another item.
     it.effect("records the pull request's size when each run of the cycle opens", () =>
       withPersistence(
         adapter,
@@ -273,10 +275,10 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
               changedFiles: 4,
               head: CommitSha.make(head.repeat(40)),
             });
-          const observe = (seen: PullRequestSize) =>
+          const observe = (seen: PullRequestSize, observed = itemKey) =>
             items.upsert(
               ItemProjection.make({
-                itemKey,
+                itemKey: observed,
                 repository: Option.none(),
                 source: PluginName.make("test"),
                 stream: StreamName.make("test.pr"),
@@ -285,9 +287,12 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
                 payload: { size: { ...seen } },
               }),
             );
+          // Each run starts a second after the previous one.
+          const start = (runId: RunId) =>
+            TestClock.adjust("1 second").pipe(Effect.andThen(begin(runId)));
           const finish = (runId: RunId) =>
             Effect.gen(function* () {
-              const attempt = yield* begin(runId);
+              const attempt = yield* start(runId);
               yield* store.finishAttempt(
                 attempt,
                 Result.succeed(done),
@@ -295,10 +300,20 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
                 noGreenLabels,
               );
             });
-          const [canceled, first, second, third] = ["canceled", "first", "second", "third"].map(
-            (id) => RunId.make(id),
+          const canceled = RunId.make("canceled");
+          const other = RunId.make("other");
+          // The IDs sort in the reverse of the order in which the runs start.
+          const first = RunId.make("run-3");
+          const second = RunId.make("run-2");
+          const third = RunId.make("run-1");
+
+          const otherItem = ItemKey.make("other-item");
+          yield* observe(size(50, "e"), otherItem);
+          yield* store.recordAndClaim(
+            Submission.make({ ...cycle(other, 3), itemKey: otherItem }),
+            other,
           );
-          assert(canceled && first && second && third);
+          yield* finish(other);
 
           yield* observe(size(100, "a"));
           yield* store.recordAndClaim(cycle(canceled, 3), canceled);
@@ -308,7 +323,7 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           yield* finish(first);
           yield* observe(size(900, "c"));
           yield* store.recordAndClaim(cycle(second, 3), second);
-          const attempt = yield* begin(second);
+          const attempt = yield* start(second);
           yield* store.recordAndClaim(cycle(third, 3), third);
           yield* store.finishAttempt(
             attempt,
@@ -332,6 +347,10 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
             { runId: first, size: Option.some(size(412, "b")) },
             { runId: second, size: Option.some(size(900, "c")) },
             { runId: third, size: Option.some(size(1303, "d")) },
+          ]);
+          const recordedForOther = yield* budgets.runSizes(otherItem);
+          assert.deepStrictEqual(recordedForOther, [
+            { runId: other, size: Option.some(size(50, "e")) },
           ]);
 
           const blocked = yield* store.recordAndClaim(cycle("fourth", 3), RunId.make("fourth"));
