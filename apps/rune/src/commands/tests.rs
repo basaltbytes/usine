@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Runtime, TextEdit};
+use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Runtime, TextEdit, rune_json};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{FactoryOverview, NeedView};
@@ -71,8 +71,8 @@ fn refreshed(sent: &mut Sent) -> bool {
     sent.any(|cmd| matches!(cmd, AppCommand::RefreshAll))
 }
 
-fn shortcut_of(rt: &Runtime<AppState>, key: &str) -> Value {
-    fn find<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
+fn shortcut_of(rt: &Runtime<AppState>, key: &str) -> rune_json::Value {
+    fn find<'a>(node: &'a rune_json::Value, key: &str) -> Option<&'a rune_json::Value> {
         if node["key"] == key {
             return Some(node);
         }
@@ -108,7 +108,7 @@ fn an_unbound_default_does_nothing_and_shows_no_hint() {
     assert!(!refreshed(&mut sent));
     press(&mut rt, shortcut('n'));
     assert_ne!(rt.state.route, Route::Conversations);
-    assert_eq!(shortcut_of(&rt, "nav-new-conversation"), Value::Null);
+    assert!(shortcut_of(&rt, "nav-new-conversation").is_null());
 }
 
 /// Catches a typo that drops the whole keymap, takes the default away from its chord, or goes
@@ -215,7 +215,7 @@ fn hints_show_the_chord_that_runs_the_command_now() {
         "f5": "view.refresh",
     });
     let (mut rt, _sent) = open("agent-detail-unsaved", keymap);
-    let label = |chord: &str| Value::from(chord.parse::<rune::Chord>().expect("chord").label());
+    let label = |chord: &str| chord.parse::<rune::Chord>().expect("chord").label();
     for (key, chord) in [
         ("toolbar-palette", "mod+j"),
         ("nav-new-conversation", "mod+shift+n"),

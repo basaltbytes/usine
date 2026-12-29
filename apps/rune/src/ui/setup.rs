@@ -123,7 +123,7 @@ fn open_url_btn(label: &str, url: String, key: impl Into<String>, theme: &UsineT
         .icon(&icons::EXTERNAL)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+        .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
         .build(&theme.kit)
         .key(key.into())
 }
@@ -617,8 +617,9 @@ fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &Usin
 mod tests {
     use std::path::PathBuf;
 
+    use rune::rune_json::Value;
     use rune::{Cx, El, Env, Runtime, TextEdit, col};
-    use serde_json::{Value, json};
+    use serde_json::json;
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{SetupIdentityRefusedRepo, SetupStateView};
     use usine_rune_core::commands::{

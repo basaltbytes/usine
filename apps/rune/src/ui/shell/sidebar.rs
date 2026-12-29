@@ -136,7 +136,7 @@ fn brand_row(state: &AppState, theme: &UsineTheme) -> El {
         .justify_between()
         .radius(theme.kit.radius.md)
         .opens_page(ids::NAV_OVERVIEW)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::NAV_OVERVIEW, tx);
         })
         .child(

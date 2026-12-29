@@ -269,7 +269,7 @@ fn a_control_is_disabled_while_the_command_that_replaced_its_own_cannot_run() {
         let states = &accessibility_node(rt, key)["states"];
         !states
             .as_array()
-            .is_some_and(|s| s.contains(&json!("disabled")))
+            .is_some_and(|s| s.contains(&"disabled".into()))
     };
     let said = Said::default();
     let (mut rt, mut sent) = super::presses::open_approvals();

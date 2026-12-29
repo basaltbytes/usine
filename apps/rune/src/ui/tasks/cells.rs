@@ -229,7 +229,7 @@ pub(super) fn render_task_row(
             .cursor(Cursor::Pointer)
             .opens_page(command.clone())
             .row_menu(of)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(command.clone(), tx);
             }),
         [
@@ -347,7 +347,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             .help(handoff.reason.clone())
             .prefetch_run(&fix_id)
             .opens_page(ids::RUN_OPEN.on(fix_id.as_str()))
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(fix_id.as_str()), tx);
             })
             .child(

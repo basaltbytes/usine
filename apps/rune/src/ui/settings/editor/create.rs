@@ -55,7 +55,7 @@ pub fn create_entity_panel(
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
                 .disabled(probing)
-                .on_press_tx(on_cancel)
+                .on_press(on_cancel)
                 .build(&theme.kit)
                 .key(format!("create-entity-cancel-{safe_kind}"));
             let cancel = match cancel_page {

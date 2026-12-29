@@ -82,7 +82,7 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                     .center_y()
                     .cursor(Cursor::Pointer)
                     .help(href.clone())
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                         open_external_url(s, &href, tx);
                     })
                     .child(icon(&icons::EXTERNAL, 12.0).color(ctx.theme.colors.accent))

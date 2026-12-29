@@ -67,7 +67,7 @@ pub(crate) fn version_gate_update_action(
                 .icon(glyph)
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
                     s.run_command(ids::UPDATES_OPEN, tx);
                 })
                 .build(&theme.kit)
@@ -412,7 +412,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 .icon(&icons::EXTERNAL)
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &url, tx);
                 })
                 .build(k)
@@ -469,7 +469,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                     .icon(&icons::COPY)
                     .variant(ButtonVariant::Neutral)
                     .control_size(ControlSize::Regular)
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                         tx.copy(copy_value.clone());
                         s.push_toast_tx("Copied upgrade command", false, tx);
                     })
@@ -641,7 +641,7 @@ fn release_notes_button(url: &str, theme: &UsineTheme) -> El {
         .icon(&icons::EXTERNAL)
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Regular)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             open_external_url(s, &owned, tx);
         })
         .build(&theme.kit)
@@ -708,8 +708,8 @@ fn format_checked_at(iso: &str, deterministic: bool) -> String {
 mod tests {
     use std::path::PathBuf;
 
+    use rune::rune_json::Value;
     use rune::{Cursor, Env, Key, KeyEvent, Runtime, TextEdit, Tx};
-    use serde_json::Value;
     use tokio::sync::mpsc;
     use usine_rune_core::commands::{AppCommand, BackendEvent};
     use usine_rune_core::updater::{

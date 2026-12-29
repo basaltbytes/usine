@@ -31,7 +31,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
         Button::new("New rule")
             .variant(ButtonVariant::Outline)
             .disabled(busy)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RULE_NEW, tx);
             })
             .build(&theme.kit)
@@ -91,7 +91,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
                     Button::new("View history")
                         .variant(ButtonVariant::GhostMuted)
                         .disabled(busy)
-                        .on_press_tx({
+                        .on_press({
                             let history = history.clone();
                             move |s: &mut AppState, tx: &mut Tx| {
                                 s.follow_link(history.clone(), tx);
@@ -105,7 +105,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
                     Button::new("Edit")
                         .variant(ButtonVariant::Outline)
                         .disabled(busy)
-                        .on_press_tx({
+                        .on_press({
                             let open = open.clone();
                             move |s: &mut AppState, tx: &mut Tx| {
                                 s.follow_link(open.clone(), tx);
@@ -161,7 +161,7 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
                 Button::new("Back to instance settings")
                     .variant(ButtonVariant::GhostMuted)
                     .disabled(ed.saving)
-                    .on_press_tx(back)
+                    .on_press(back)
                     .build(&theme.kit)
                     .opens_page(ids::NAV_SETTINGS)
                     .key("rule-back"),

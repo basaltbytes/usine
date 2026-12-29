@@ -81,13 +81,13 @@ pub(crate) fn mount_leave_guard_dialog(
         Button::new("Keep editing")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .on_press_tx(keep)
+            .on_press(keep)
             .build(&theme.kit)
             .key("leave-guard-stay-btn"),
         Button::new("Discard")
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.discard_and_leave();
                 s.sync_workspace(tx);
                 tx.instant();
@@ -301,7 +301,7 @@ pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: 
         Button::new(stay)
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.run_command(ids::APP_KEEP_RUNNING, tx);
             })
             .build(&theme.kit)
@@ -311,7 +311,7 @@ pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: 
         Button::new(quit)
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| s.quit_anyway(to, tx))
+            .on_press(move |s: &mut AppState, tx: &mut Tx| s.quit_anyway(to, tx))
             .build(&theme.kit)
             .key("quit-confirm-btn"),
     ]);

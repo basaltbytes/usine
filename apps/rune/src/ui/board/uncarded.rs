@@ -106,7 +106,7 @@ pub fn view(runs: &[&RunSummaryView], state: &AppState, theme: &UsineTheme) -> E
             .cursor(Cursor::Pointer)
             .prefetch_run(&run_id_row)
             .opens_page(ids::RUN_OPEN.on(run_id_row.as_str()))
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(run_id_row.as_str()), tx);
             })
             .child(
@@ -145,7 +145,7 @@ pub fn view(runs: &[&RunSummaryView], state: &AppState, theme: &UsineTheme) -> E
                         .variant(IconButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
                         .label(format!("Open run {}", run.id))
-                        .on_press_tx({
+                        .on_press({
                             let open_run = open_run.clone();
                             move |s: &mut AppState, tx: &mut Tx| {
                                 s.follow_link(open_run.clone(), tx);

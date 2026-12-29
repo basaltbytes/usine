@@ -113,7 +113,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
         .opens_page(ids::WORKER_OPEN.on(nav_name.as_str()))
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::WORKER_OPEN.on(nav_name.as_str()), tx);
         });
 

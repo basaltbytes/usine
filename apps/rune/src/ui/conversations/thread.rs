@@ -372,7 +372,7 @@ fn thread_header(
                 .cursor(Cursor::Pointer)
                 .prefetch_run(reference)
                 .opens_page(ids::RUN_OPEN.on(run_id.as_str()))
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
                 });
             badge = with_shortcut_help(badge, state.chord(ids::RUN_OPEN.on(reference)));
@@ -493,7 +493,7 @@ fn jump_to_latest_pill(
         })
         .wheel_passes_below()
         .cursor(Cursor::Pointer)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.conversation_ui.at_bottom = true;
             s.conversation_ui.unread_updates = 0;
             tx.scroll_to_bottom(&scroll_key);

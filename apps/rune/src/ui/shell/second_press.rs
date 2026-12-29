@@ -1,6 +1,6 @@
 //! The place where the second press of a double click does nothing.
 
-use rune::{El, PointerButton, Runtime, el};
+use rune::{El, PointerButton, Runtime, Tx, el};
 
 use crate::state::{AppState, REACH};
 
@@ -13,7 +13,7 @@ pub(super) fn dead_spot([x, y]: [f32; 2]) -> El {
         // Invisible. Rune gives no press to an element that is fully transparent.
         .opacity(0.01)
         .raise()
-        .on_background_press_tx(|_: &mut AppState, tx| tx.live_only())
+        .on_background_press(|_: &mut AppState, tx: &mut Tx| tx.live_only())
         .on_secondary_press(|_: &mut AppState, _, tx| tx.live_only())
         .pointer_buttons([PointerButton::Middle])
         .preserve_focus_on_press(true)

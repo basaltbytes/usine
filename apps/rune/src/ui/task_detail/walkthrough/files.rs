@@ -400,7 +400,7 @@ fn render_entry_row(
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .help("Jump to section")
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     jump_to_section(s, target.clone(), tx);
                 })
                 .child(icon(&icons::LINK, 12.0).color(theme.colors.accent)),

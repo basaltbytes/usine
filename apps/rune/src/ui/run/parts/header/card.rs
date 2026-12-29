@@ -146,7 +146,7 @@ impl RunHeader<'_> {
             .center_y()
             .radius(theme.kit.radius.xs)
             .hover(theme.colors.hover_subtle)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| s.copy_run_id(&id, control, tx))
+            .on_press(move |s: &mut AppState, tx: &mut Tx| s.copy_run_id(&id, control, tx))
             .child(
                 text(short_prefix(&self.detail.run.id, 8))
                     .font(theme.kit.ty.mono)

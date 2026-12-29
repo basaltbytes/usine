@@ -328,7 +328,7 @@ fn task_cell(
         .min_w(0.0)
         .prefetch_task(&repo, number)
         .opens_page(command.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             if s.follow_link(command.clone(), tx) {
                 s.supply_task_preview(&repo, number, preview.clone());
             }

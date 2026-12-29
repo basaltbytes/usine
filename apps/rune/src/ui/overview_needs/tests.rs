@@ -201,7 +201,7 @@ fn buttons(rt: &Runtime<AppState>) -> Vec<(String, bool)> {
     let tree = rt.accessibility_tree();
     let nodes = tree.nodes.iter().map(|(_, node)| node);
     nodes
-        .filter(|node| node.role() == rune::accesskit::Role::Button)
+        .filter(|node| node.role() == rune::rune_a11y::Role::Button)
         .filter_map(|node| Some((node.label()?.to_owned(), node.is_disabled())))
         .collect()
 }

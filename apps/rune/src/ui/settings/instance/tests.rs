@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use rune::accesskit::Role;
+use rune::rune_a11y::Role;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -608,7 +608,7 @@ fn space_and_enter_move_the_supervisor_switch() {
     };
     let has_state = |rt: &Runtime<AppState>, state: &str| {
         let states = &accessibility_node(rt, switch)["states"];
-        states.as_array().expect("states").contains(&json!(state))
+        states.as_array().expect("states").contains(&state.into())
     };
     let before = supervised(&rt);
     assert_eq!(has_state(&rt, "checked"), before);

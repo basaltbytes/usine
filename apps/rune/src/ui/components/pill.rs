@@ -328,7 +328,7 @@ pub fn external_pill(pill: Pill, href: String, theme: &UsineTheme) -> El {
     .build(theme)
     .role("button")
     .cursor(Cursor::Pointer)
-    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
+    .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
 }
 
 /// The pill that returns to the end of a live transcript, with the number of unread updates.

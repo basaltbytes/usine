@@ -8,9 +8,9 @@ mod smallest_window;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use rune::render::KIND_GLYPH;
+use rune::render::Kind;
+use rune::rune_json::Value;
 use rune::{Cx, El, ElementInfo, Env, Runtime, ScrollSpec, col, el, text};
-use serde_json::Value;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{BoardLaneView, ItemEntryView, PermissionScope};
 use usine_rune_core::commands::{AppCommand, ServerPhase, TokenView};
@@ -965,7 +965,10 @@ fn long_unbroken_text_stays_inside_alerts() {
             .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with(key)))
             .expect(key);
         let paint = rt.paint_subtree_at_scale(&alert.path, 1.0).expect(key);
-        let glyphs = paint.instances.iter().filter(|i| i.params[1] == KIND_GLYPH);
+        let glyphs = paint
+            .instances
+            .iter()
+            .filter(|i| i.kind() == Some(Kind::Glyph));
         let right = glyphs.map(|i| i.rect[0] + i.rect[2]).fold(0.0, f32::max);
         assert!(right > 0.0, "{key} has no text");
         assert!(right < alert.rect[2], "{key}: {right} of {}", alert.rect[2]);
@@ -978,7 +981,8 @@ fn long_unbroken_text_stays_inside_a_reply() {
     let path = format!("/home/usine/{}.ext4", "c0cc57b9704af56f".repeat(12));
     let reply = |state: &mut AppState| {
         let conversation = state.active_conversation.as_mut().expect("conversation");
-        conversation.messages[1].body = Value::String(format!("#139 could not mount {path}."));
+        conversation.messages[1].body =
+            serde_json::Value::String(format!("#139 could not mount {path}."));
     };
     let (mut rt, _rx) = mount_scene("conversations", (900.0, 620.0), reply);
     let mut elements = rt.elements().into_iter();
@@ -988,7 +992,10 @@ fn long_unbroken_text_stays_inside_a_reply() {
     let paint = rt
         .paint_subtree_at_scale(&message.path, 1.0)
         .expect("paint");
-    let glyphs = paint.instances.iter().filter(|i| i.params[1] == KIND_GLYPH);
+    let glyphs = paint
+        .instances
+        .iter()
+        .filter(|i| i.kind() == Some(Kind::Glyph));
     let right = glyphs.map(|i| i.rect[0] + i.rect[2]).fold(0.0, f32::max);
     assert!(right > 0.0, "the reply has no text");
     // A line that breaks inside a word can end exactly at the edge.

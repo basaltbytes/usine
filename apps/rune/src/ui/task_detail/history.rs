@@ -309,7 +309,7 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                                 .build(theme)
                                 .cursor(Cursor::Pointer)
                                 .help("View merge commit on GitHub")
-                                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                                     open_external_url(s, &commit_url, tx);
                                 }),
                         ),

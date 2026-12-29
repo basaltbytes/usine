@@ -32,7 +32,7 @@ pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &
             .icon(&icons::SIGN_OUT)
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Small)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.connections_modal_open = false;
                 s.renaming_connection_id = None;
                 s.run_command(ids::ACCOUNT_SIGN_OUT, tx);
@@ -133,7 +133,7 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::FOLDER)
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
-        .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
+        .on_press(|state: &mut AppState, tx: &mut Tx| {
             pick_instance_folder(state, tx, |s, path, tx| {
                 s.connections_modal_open = false;
                 s.add_remote_error = None;
@@ -330,7 +330,7 @@ fn saved_connection_row(
             .label(format!("Switch to connection {}", conn.name))
             .cursor(Cursor::Pointer)
             .hover(theme.colors.hover_subtle)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.connections_modal_open = false;
                 s.add_remote_error = None;
                 s.renaming_connection_id = None;
@@ -366,7 +366,7 @@ fn saved_connection_row(
         })
         .disabled(!can_remove);
     if can_remove {
-        remove_btn = remove_btn.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        remove_btn = remove_btn.on_press(move |s: &mut AppState, tx: &mut Tx| {
             if s.is_active_or_running_connection(&remove_id) {
                 let id = remove_id.clone();
                 s.request_connection_switch(PendingConnectionSwitch::RemoveConnection { id }, tx);
@@ -436,7 +436,7 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::PLUS)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .on_press_tx(submit_add_remote)
+        .on_press(submit_add_remote)
         .build(&theme.kit)
         .key("connections-add-remote-btn");
 

@@ -9,18 +9,18 @@ Engineering rules for Rust GPU UI code built on `anomalyco/rune` (`wgpu` / Metal
 
 ## Version pin and Source-First Rule
 
-This workspace pins `anomalyco/rune` to commit `950ac58a169ed6e65730475acd431e6c81af31da` (short rev `950ac58`). Because Rune evolves rapidly on `dev`, never guess API names, builder methods, or defaults from memory.
+This workspace pins `anomalyco/rune` to commit `ef8aafd3d218935f9fcfbe1bb697804f3c95f39a` (short rev `ef8aafd`). Because Rune evolves rapidly on `dev`, never guess API names, builder methods, or defaults from memory.
 
 Locate the pinned Cargo checkout before writing or reviewing Rune code:
 
 ```sh
-RUNE=$(echo ~/.cargo/git/checkouts/rune-*/950ac58)
+RUNE=$(echo ~/.cargo/git/checkouts/rune-*/ef8aafd)
 ```
 
 Verify signatures and behavior directly in the pinned checkout:
 
-- **Core APIs and re-exports:** `$RUNE/crates/rune/src/lib.rs`, `$RUNE/crates/rune/src/el/`, `$RUNE/crates/rune-core/src/`
-- **Components and shell:** `$RUNE/crates/rune-kit/src/` and `$RUNE/crates/rune-kit/README.md`
+- **Core APIs and re-exports:** `$RUNE/crates/rune/src/lib.rs`, `$RUNE/crates/rune-el/src/`, `$RUNE/crates/rune-core/src/`, and the index `$RUNE/docs/api-index.md`
+- **Components and shell:** `$RUNE/crates/rune-kit-core/src/`, `$RUNE/crates/rune-kit/README.md`, and the index `$RUNE/docs/kit-api-index.md`
 - **Architecture and performance idioms:** `$RUNE/crates/rune/README.md`, `$RUNE/ARCHITECTURE.md`, `$RUNE/site/src/FastApps.tsx`
 - **Audit and tooling scripts:** `$RUNE/scripts/`
 
@@ -61,7 +61,8 @@ If this skill and the pinned checkout disagree, the pinned checkout wins. Update
 - **Sanitize dynamic keys:** Pass dynamic IDs through `sanitize_key_segment` (`crate::ui::markdown::sanitize_key_segment`) before embedding them in `.key(...)` whenever `Tx::scroll_into_view_in` targets them, because Rune splits key paths on `'/'`.
 - **Bound grown scroll containers:** `.grow(1.0)` sets `flex-basis: 0`. Give an ancestor a bounded height (`.h(..)` or `.h_full()`) and set `.min_h(0.0)` on every intermediate flex column above `.scroll(...)` so the viewport does not collapse to 0 pt or expand unbounded.
 - **Code quality and file caps:** Enforce `#![forbid(unsafe_code)]`, zero non-test `.unwrap()` / `.expect()`, and keep Rust source files under 800 non-test lines (1,500-line hard cap). Model multi-phase flows with `rune::machine` enums rather than boolean clusters.
-- **Pin hygiene:** Keep every `anomalyco/rune` dependency and all 9 `[patch.crates-io]` entries (`wgpu-hal`, `naga`, `winit`, `sctk-adwaita`, `parley_engine`, `accesskit_windows`, `accesskit_atspi_common`, `accesskit_unix`, `accesskit_macos`) at the exact same git URL and `rev`.
+- **Pin hygiene:** Keep every `anomalyco/rune` dependency at the exact same git URL and `rev`. Rune needs no `[patch.crates-io]` entries.
+- **Press handlers:** `on_press` and `on_background_press` take `Fn(&mut S)` or `Fn(&mut S, &mut Tx)`. Annotate both parameters of a closure: `|s: &mut AppState, tx: &mut Tx|`. A closure with `&mut Tx` alone compiles with `Tx` as the state, and panics when it runs.
 
 ## References
 

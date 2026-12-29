@@ -141,7 +141,7 @@ fn option_el(label: &str, mark: El, selected: bool, theme: &UsineTheme) -> El {
 
 #[cfg(test)]
 mod tests {
-    use rune::accesskit::Role;
+    use rune::rune_a11y::Role;
     use rune::{Key, KeyEvent, TextEdit, el};
 
     use super::OptionList;

@@ -160,7 +160,7 @@ fn completed_file_change_uses_each_path_despite_the_kind_in_the_title() {
                     "id": "call-edit",
                     "status": "completed",
                     "changes": [
-                        {"path": "notes.unknown", "kind": {"type": "add"}, "diff": "@@ -0,0 +1 @@\n+let x = 1;"},
+                        {"path": "notes.txt", "kind": {"type": "add"}, "diff": "@@ -0,0 +1 @@\n+let x = 1;"},
                         {"path": "src/state.rs", "kind": {"type": "update"}, "diff": "@@ -1 +1 @@\n-let x = 0;\n+let x = 42;"}
                     ]
                 });

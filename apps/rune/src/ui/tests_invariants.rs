@@ -7,8 +7,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use rune::motion_gate::{self, AllowRow, Job, Run};
+use rune::rune_json::Value;
 use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx, el, memo};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
     AgentSessionView, ConversationListEntry, ConversationRecord, ConversationStatusView,
@@ -312,14 +313,14 @@ fn accessibility_json_core_scenes_have_well_formed_named_interactive_controls() 
 const MOTION_ALLOW: &[AllowRow] = &[
     AllowRow::new(
         "pop-in",
-        "shell/sidebar-peek-edge",
+        "split/sidebar-peek-edge",
         "sidebar/toggle",
         "rune-kit SplitView mounts its invisible pointer-peek edge hit sensor with Transition::none() when collapsed",
     )
     .max(1),
     AllowRow::new(
         "pop-out",
-        "shell/sidebar-peek-edge",
+        "split/sidebar-peek-edge",
         "sidebar/toggle",
         "rune-kit SplitView unmounts its invisible pointer-peek edge hit sensor with Transition::none() when expanded",
     )
@@ -340,18 +341,11 @@ const MOTION_ALLOW: &[AllowRow] = &[
     .max(5),
     AllowRow::new(
         "jump",
-        "toolbar/leading",
+        "toolbar/#0",
         "route/switch",
-        "rune-kit Toolbar leading slot resizes instantaneously to fit the new route's breadcrumb trail",
+        "rune-kit Toolbar leading slot and the wing around it resize instantaneously to fit the new route's breadcrumb trail",
     )
-    .max(2),
-    AllowRow::new(
-        "text-swap",
-        "title/label",
-        "route/switch-in-tab",
-        "the selected tab names the new page as the page swaps via tx.instant()",
-    )
-    .max(2),
+    .max(4),
 ];
 
 fn sidebar_toggle_recording() -> motion_gate::Recording {

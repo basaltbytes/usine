@@ -24,7 +24,12 @@ pub(crate) fn page_tabs_beside(
 }
 
 fn tab_list(key: impl Into<String>) -> El {
-    row().key(key).role("tablist").h(38.0).gap(20.0).center_y()
+    row()
+        .key(key.into())
+        .role("tablist")
+        .h(38.0)
+        .gap(20.0)
+        .center_y()
 }
 
 fn page_tab_line(bar: El, theme: &UsineTheme) -> El {
@@ -39,7 +44,7 @@ pub(crate) fn page_tab(
     theme: &UsineTheme,
 ) -> El {
     let mut tab = row()
-        .key(key)
+        .key(key.into())
         .role("tab")
         .a11y_selected(active)
         .h(38.0)

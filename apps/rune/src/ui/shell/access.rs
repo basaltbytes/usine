@@ -33,7 +33,7 @@ pub(super) fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &
                     Button::new("Back to Overview")
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Regular)
-                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                        .on_press(|s: &mut AppState, tx: &mut Tx| {
                             s.run_command(ids::NAV_OVERVIEW, tx);
                         })
                         .build(&theme.kit)
@@ -66,7 +66,7 @@ pub(super) fn no_project_access(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             Button::new("Tokens")
                 .variant(ButtonVariant::Contrast)
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
                     s.run_command(ids::NAV_TOKENS, tx);
                 })
                 .build(&theme.kit)
@@ -94,7 +94,7 @@ pub(super) fn access_restricted_view(theme: &UsineTheme) -> El {
                     Button::new("Back to Overview")
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Regular)
-                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                        .on_press(|s: &mut AppState, tx: &mut Tx| {
                             s.run_command(ids::NAV_OVERVIEW, tx);
                         })
                         .build(&theme.kit)

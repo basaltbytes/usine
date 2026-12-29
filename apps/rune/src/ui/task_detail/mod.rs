@@ -519,7 +519,7 @@ fn task_result_card(
                 .radius(theme.kit.radius.xs)
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &checks_url, tx);
                 })
                 .child(files::checks_state(pr_meta.checks.as_deref(), theme)),
@@ -631,7 +631,7 @@ fn truncated_body_link(body: &ItemEntryView, url: &str, theme: &UsineTheme) -> O
         Link::new("The rest is on GitHub")
             .control_size(ControlSize::Small)
             .trailing_icon(&icons::EXTERNAL)
-            .on_press_tx(move |s: &mut AppState, tx| open_external_url(s, &url, tx))
+            .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
             .build(&theme.kit)
             .key("task-body-github"),
     )

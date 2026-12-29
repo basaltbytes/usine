@@ -1,6 +1,6 @@
 # Rune Testing and Verification
 
-Headless rendering, runtime invariant checks, motion gates, transaction unit tests, accessibility assertions, and static audits for pinned `anomalyco/rune` (`950ac58`).
+Headless rendering, runtime invariant checks, motion gates, transaction unit tests, accessibility assertions, and static audits for pinned `anomalyco/rune` (`ef8aafd`).
 
 ## Headless CLI (`--list-scenes`, `--snap`, `--tree`)
 
@@ -18,7 +18,7 @@ BIN=apps/rune/target/debug/usine-rune
 # Render it in another theme. `--theme` is Rune's own flag, for a light or dark system.
 "$BIN" --snap /tmp/latte.png --scene overview --size 1360x860 --settle --color-theme catppuccin-latte
 
-# Dump element bounds, drawn rects, styles, and the AccessKit tree
+# Dump element bounds, drawn rects, styles, and the accessibility tree
 "$BIN" --tree /tmp/tree.json --scene overview --size 1360x860 --settle
 
 # Capture a frame-by-frame motion trace for scripts/motion-audit/analyze.py
@@ -61,7 +61,7 @@ Enable `rune`'s `test-support` feature under `[dev-dependencies]` only:
 
 ```toml
 [dev-dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", features = ["test-support"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "ef8aafd3d218935f9fcfbe1bb697804f3c95f39a", features = ["test-support"] }
 ```
 
 Use `Tx::at(clock_secs)` and `tx.requested()` to unit-test `poll` and handlers without constructing a full `Runtime`:
@@ -81,7 +81,7 @@ assert!(!asked.instant());
 
 ## Motion gate (`rune::motion_gate`)
 
-Drive interactive transitions (drawers, sidebar toggle, board drags, live tails) through `rune::motion_gate` to catch `rune::motion_gate::RULES` regressions (`pop-in`, `pop-out`, `cut-exit`, `bad-handover`, `jump`, `step-snap`, `excursion`, `ink-overlap`, `scroll-fight`, `transient-dwell`, `invariant`, `offset-jump`, `appear-then-jump`, `jerk`, `stop-start`, `reversal`, `overshoot`, `jiggle`, `text-swap`, `fade-snap`, `flicker`, `load-motion`, `never-settles`, `loop-jump`, `wakes-after-end`, `lands-unseen`, `remount`, `unpinned`, `scroll-commit`, `snap`, `flash`, `changes-twice`, and `twice`):
+Drive interactive transitions (drawers, sidebar toggle, board drags, live tails) through `rune::motion_gate` to catch `rune::motion_gate::RULES` regressions (`pop-in`, `pop-out`, `cut-exit`, `bad-handover`, `jump`, `step-snap`, `excursion`, `ink-overlap`, `scroll-fight`, `pinned-tail-jitter`, `fold-header-overlap`, `transient-dwell`, `invariant`, `offset-jump`, `appear-then-jump`, `jerk`, `stop-start`, `reversal`, `overshoot`, `jiggle`, `pixel-jitter`, `text-swap`, `fade-snap`, `flicker`, `faint`, `load-motion`, `never-settles`, `loop-jump`, `wakes-after-end`, `lands-unseen`, `remount`, `unpinned`, `scroll-commit`, `snap`, `flash`, `changes-twice`, `twice`, `anchor-break`, `lost-visible-anchor`, `fold-sweep`, `sticky-impact`, `finish-snap`, `viewport-phase`, `thumb-phase`, `exit-resurrection`, `alpha-kick`, `ink-gap`, `exclusive-ink`, `handoff-jump`, `premature-reveal`, `raster-seam`, `detached-edge`, `missing-effect`, `wake-after-drain`, and `frame-deadline`):
 
 ```rust
 use rune::motion_gate::{self, AllowRow, Job, Run};
@@ -108,7 +108,7 @@ Mark deliberate snaps on the element (`El::instant_changes`, `El::motion_intent`
 Run and inspect motion gate findings with `$RUNE/scripts/motion-audit/gate`:
 
 ```sh
-RUNE=$(echo ~/.cargo/git/checkouts/rune-*/950ac58)
+RUNE=$(echo ~/.cargo/git/checkouts/rune-*/ef8aafd)
 
 # Run filtered motion-gate cells
 "$RUNE/scripts/motion-audit/gate" sidebar -- --manifest-path apps/rune/Cargo.toml motion_gate
@@ -123,10 +123,10 @@ python3 "$RUNE/scripts/motion-audit/analyze.py" /tmp/run.jsonl
 
 ## Accessibility testing (`Runtime::accessibility_json`)
 
-Verify AccessKit semantics directly in headless tests:
+Verify accessibility semantics directly in headless tests:
 
-- Read the serialized AccessKit tree with `let tree: serde_json::Value = rt.accessibility_json();`.
-- Exercise assistive actions with `rt.accessibility_action("key", accesskit::Action::Click, None)`.
+- Read the serialized accessibility tree with `let tree: rune::rune_json::Value = rt.accessibility_json();`. An element with the role `none` isn't in the tree, but its children are.
+- Exercise assistive actions with `rt.accessibility_action("key", rune::rune_a11y::Action::Click, None)`.
 - Assert that every interactive and icon-only control exposes a non-empty accessible name (`.label(..)`, `.labelled_by(..)`, or `.help(..)`), expected role, and state (`expanded`, `checked`, disabled).
 
 ## Static pitfall audit (`$RUNE/scripts/app-audit`)
@@ -134,7 +134,7 @@ Verify AccessKit semantics directly in headless tests:
 Run Rune's static heuristic scanner against `apps/rune` before opening a PR:
 
 ```sh
-RUNE=$(echo ~/.cargo/git/checkouts/rune-*/950ac58)
+RUNE=$(echo ~/.cargo/git/checkouts/rune-*/ef8aafd)
 "$RUNE/scripts/app-audit" apps/rune
 ```
 

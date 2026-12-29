@@ -57,7 +57,7 @@ pub fn task_error(
             let button = Button::new("Back to the board")
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
-                .on_press_tx({
+                .on_press({
                     let board = board.clone();
                     move |state: &mut AppState, tx: &mut Tx| {
                         state.follow_link_at_once(board.clone(), tx);

@@ -178,7 +178,7 @@ fn drawer_window_controls(state: &AppState, theme: &UsineTheme) -> El {
         .control_size(ControlSize::Regular)
         .label(label)
         .help(label)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link_at_once(open.clone(), tx);
         })
         .build(&theme.kit)

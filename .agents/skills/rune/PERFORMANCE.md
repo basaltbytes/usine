@@ -1,6 +1,6 @@
 # Rune Performance and Profiling
 
-Deep diagnostics for GPU cost, paint reuse, memory bounds, list virtualization, and benchmarking on pinned `anomalyco/rune` (`950ac58`).
+Deep diagnostics for GPU cost, paint reuse, memory bounds, list virtualization, and benchmarking on pinned `anomalyco/rune` (`ef8aafd`).
 
 ## Runtime diagnostics and environment flags
 
@@ -19,7 +19,7 @@ Read `rune::marks::marks` and `rune::process_age` to separate OS/framework overh
 
 ## Paint reuse (`PaintKeep` and `PaintKeep::shift`)
 
-`PaintKeep` (`$RUNE/crates/rune/src/runtime/paint/keep.rs`) copies instances, hit rects, glyphs, and drawn rects for unchanged subtrees. During scrolling, `PaintKeep::shift` (`$RUNE/crates/rune/src/runtime/paint/shift.rs`) translates clean subtrees by the rigid scroll delta without re-walking descendants.
+`PaintKeep` (`$RUNE/crates/rune-runtime-paint/src/runtime/paint/keep.rs`) copies instances, hit rects, glyphs, and drawn rects for unchanged subtrees. During scrolling, `PaintKeep::shift` (`$RUNE/crates/rune-runtime-paint/src/runtime/paint/shift.rs`) translates clean subtrees by the rigid scroll delta without re-walking descendants.
 
 Common causes that break `PaintKeep::shift` or trigger per-scroll commits:
 
@@ -39,7 +39,7 @@ Common causes that break `PaintKeep::shift` or trigger per-scroll commits:
 - **Tuning `El::virtual_rows`:**
   - `.virtual_rows_version(rev)` skips per-row key evaluation across the full list when keys did not reorder or change—making commits independent of total row count. Always bump `rev` on filter, sort, or in-place key replacement.
   - `.virtual_rows_append_only()` makes growing tail appends O(appended rows) instead of O(total rows). Combine with a version bump on resets or filters.
-  - `.virtual_overscan(overscan, edge)` adjusts mounted viewports beyond the visible area (defaults: `overscan = 2.0`, `edge = 1.75`). Lower values cut per-frame work on fixed-height tables; higher values shift the mounted window less often.
+  - `.virtual_overscan(overscan, edge)` adjusts mounted viewports beyond the visible area (defaults of `virtual_rows`: `overscan = 0.75`, `edge = 0.35`). Lower values cut per-frame work on fixed-height tables; higher values shift the mounted window less often.
 - **Reactive subtrees (`Tracked<T>`, `Derived<T>`, `region`):** Store `Derived<T>` on app state for expensive pure derivations; `region` and `Derived` track `Tracked<T>` reads automatically, including lazy reads inside `virtual_rows` closures. For `rune::memo(id, version, build)`, keep `version` tiny (an ID and counter); never hash whole Markdown strings or large structs per frame.
 - **Idle 0% CPU and ambient pacing:**
   - `poll` runs on every awake frame—return `true` only when visible state changed, and stop `tx.wake_after` loops as soon as work settles.

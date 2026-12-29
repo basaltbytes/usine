@@ -3,7 +3,7 @@
 use usine_rune_core::commands::{DetailKey, TaskKey};
 
 use super::*;
-use crate::ui::shell::tabs::tab_key;
+use crate::ui::shell::tabs::{PILL, tab_key};
 
 fn task_loaded(number: u64) -> BackendEvent {
     let task = json!({
@@ -227,10 +227,15 @@ fn a_background_click_leaves_the_repository_filter_of_the_open_tasks() {
     assert!(rt.find(ROW).is_none());
 }
 
-/// The key of the element with the focus.
+/// The key of the element with the focus, or of the tab that it is in.
 fn focused(rt: &Runtime<AppState>) -> Option<String> {
     let mut shown = rt.elements().into_iter().filter(|e| !e.exiting);
-    shown.find(|e| e.focused).and_then(|e| e.key)
+    let focused = shown.find(|e| e.focused)?;
+    let tab = focused.path.strip_suffix(&format!("/{PILL}"));
+    match tab.and_then(|path| path.rsplit('/').next()) {
+        Some(tab) => Some(tab.to_owned()),
+        None => focused.key,
+    }
 }
 
 /// Moves the focus to the selected tab with the Tab key.

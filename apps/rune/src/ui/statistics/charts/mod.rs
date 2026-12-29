@@ -287,7 +287,7 @@ impl Plot {
         let style = theme.tabular_xs();
         let labels = ticks.into_iter().map(|(tick, label)| {
             let line = self.top + (1.0 - tick) * (self.height - self.top - self.bottom);
-            text(label).font(style).color(ink).nowrap().pin(
+            text(label.into()).font(style).color(ink).nowrap().pin(
                 None,
                 Some(line - style.line_height / 2.0),
                 Some(0.0),

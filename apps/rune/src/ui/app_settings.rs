@@ -198,7 +198,7 @@ fn switch_row(label: &str, on: bool, command: CommandId, theme: &UsineTheme) -> 
 
 #[cfg(test)]
 mod tests {
-    use rune::{Key, KeyEvent, Runtime};
+    use rune::{Key, KeyEvent, Runtime, rune_json};
     use rune_kit::headless::select_option_key;
     use serde_json::{Value, json};
     use usine_rune_core::commands::{AppCommand, BackendEvent};
@@ -228,11 +228,11 @@ mod tests {
     }
 
     /// The controls of the badge row that assistive technology can press.
-    fn pressable(rt: &Runtime<AppState>) -> Vec<Value> {
-        fn collect(node: &Value, out: &mut Vec<Value>) {
+    fn pressable(rt: &Runtime<AppState>) -> Vec<[rune_json::Value; 3]> {
+        fn collect(node: &rune_json::Value, out: &mut Vec<[rune_json::Value; 3]>) {
             let mut actions = node["actions"].as_array().into_iter().flatten();
             if actions.any(|action| action == "click") {
-                out.push(json!([node["role"], node["name"], node["states"]]));
+                out.push(["role", "name", "states"].map(|field| node[field].clone()));
             }
             for child in node["children"].as_array().into_iter().flatten() {
                 collect(child, out);
@@ -365,7 +365,7 @@ mod tests {
             states
                 .as_array()
                 .expect("states")
-                .contains(&json!("checked"))
+                .contains(&"checked".into())
         };
         while rx.try_recv().is_ok() {}
         press(&mut rt, Key::Tab.into());

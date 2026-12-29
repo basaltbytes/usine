@@ -428,9 +428,9 @@ fn a_run_command_acts_on_the_run_in_the_drawer_only() {
 #[test]
 fn a_key_without_a_target_shows_on_the_row_it_acts_on() {
     let (mut rt, _sent) = open_approvals();
-    let label = |chord: &str| Value::from(chord.parse::<rune::Chord>().expect("chord").label());
+    let label = |chord: &str| chord.parse::<rune::Chord>().expect("chord").label();
     press(&mut rt, shortcut('k'));
     let row = |i: u8| format!("palette-item-page-need.approve:review-{i}");
     assert_eq!(shortcut_of(&rt, &row(1)), label("mod+e"));
-    assert_eq!(shortcut_of(&rt, &row(2)), Value::Null);
+    assert!(shortcut_of(&rt, &row(2)).is_null());
 }

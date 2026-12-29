@@ -68,7 +68,7 @@ fn remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::ARROW_UP_RIGHT)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .on_press_tx(submit_add_remote)
+        .on_press(submit_add_remote)
         .build(&theme.kit)
         .key("first-launch-connect-btn");
 
@@ -128,7 +128,7 @@ fn local_section(state: &AppState, theme: &UsineTheme) -> El {
     let choose_folder_btn = Button::new("Choose folder…")
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             pick_instance_folder(s, tx, |s, path, _| open_local_folder(s, path));
         })
         .build(&theme.kit)
