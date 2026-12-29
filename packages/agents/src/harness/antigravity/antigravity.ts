@@ -17,9 +17,10 @@ import {
 import type { OperatorMessageId } from "@usine/core/attempt/channel";
 import {
   Array as Arr,
+  Cause,
   Deferred,
-  Duration,
   Effect,
+  Exit,
   FiberSet,
   Layer,
   Option,
@@ -154,59 +155,32 @@ const initializeAcp = Effect.fn("AntigravityRuntime.initialize")(function* (
   );
 });
 
-/**
- * The maximum time a session startup keeps the Antigravity host-login lock. If opening or
- * initializing the ACP session takes longer, the lock is released so other attempts and preflights
- * on the same worker can proceed.
- */
-const LOGIN_WINDOW = Duration.seconds(60);
-
 const makeAntigravitySessions = Effect.gen(function* () {
   const acpServer = yield* AntigravityAcpServer;
   const logins = yield* HostLoginLock;
 
   /**
-   * Acquires the worker's Antigravity host-login lock in a fiber of the current scope and returns
-   * the `Deferred` that releases it. Also releases after {@link LOGIN_WINDOW} so a stalled startup
-   * cannot starve concurrent attempts or preflights.
+   * Opens an ACP connection, initializes or resumes the session, and applies model/mode config.
+   * A host-login session keeps the worker's login lock until the startup succeeds, or until its
+   * process stopped after a failure or an interruption.
    */
-  const holdLogin = Effect.fn("AntigravityRuntime.holdLogin")(function* (spec: SessionSpec) {
-    const fields = {
-      sessionId: spec.session.id,
-      worker: spec.worker,
-      ...Option.match(spec.machine, { onNone: () => ({}), onSome: (machine) => ({ machine }) }),
-    };
-    yield* Effect.annotateCurrentSpan(fields);
-    const held = yield* Deferred.make<void>();
-    const released = yield* Deferred.make<void>();
-    yield* Deferred.succeed(held, undefined).pipe(
-      Effect.andThen(Deferred.await(released)),
-      Effect.timeoutOption(LOGIN_WINDOW),
-      Effect.flatMap(
-        Option.match({
-          onSome: () => Effect.void,
-          onNone: () =>
-            Effect.logWarning(
-              "Antigravity child startup exceeded its login lock window; releasing the host login lock",
-              fields,
-            ),
-        }),
-      ),
-      logins.withLock(antigravity.id, spec.worker, spec.machine),
-      Effect.forkScoped,
-    );
-    yield* Deferred.await(held);
-    yield* Effect.logDebug("Holding the Antigravity host login lock to start the session", fields);
-    return released;
-  });
-
-  /** Opens an ACP connection, initializes or resumes the session, and applies model/mode config. */
   const startAcpSession = Effect.fn("AntigravityRuntime.startAcpSession")(function* (
     spec: SessionSpec,
     client: AntigravityClient,
     resumeSessionId: Option.Option<string>,
   ) {
+    const hostLogin = !isGeminiApiKeyRoute(spec);
+    const fields = {
+      sessionId: spec.session.id,
+      worker: spec.worker,
+      ...Option.match(spec.machine, { onNone: () => ({}), onSome: (machine) => ({ machine }) }),
+      hostLogin,
+    };
+    yield* Effect.annotateCurrentSpan(fields);
+    const sessionScope = yield* Effect.scope;
+    const connectionScope = yield* Scope.fork(sessionScope);
     const startup = Effect.gen(function* () {
+      yield* Effect.logInfo("Starting the Antigravity ACP session", fields);
       const connection = yield* acpServer.open(client);
       yield* initializeAcp(connection, client);
       const acpSession = yield* Option.match(resumeSessionId, {
@@ -253,12 +227,28 @@ const makeAntigravitySessions = Effect.gen(function* () {
         spec.admitted.role.nativeTools,
       );
       return { connection, acpSession, resolvedModel };
-    });
-    if (isGeminiApiKeyRoute(spec)) return yield* startup;
-    return yield* Effect.acquireUseRelease(
-      holdLogin(spec),
-      () => startup,
-      (released) => Deferred.succeed(released, undefined).pipe(Effect.asVoid),
+    }).pipe(
+      Scope.provide(connectionScope),
+      Effect.onError((cause) => Scope.close(connectionScope, Exit.failCause(cause))),
+    );
+    yield* Effect.logInfo(
+      hostLogin
+        ? "Waiting for the host login lock to start the Antigravity session"
+        : "Antigravity session uses an API key; skipping the host login lock",
+      fields,
+    );
+    return yield* (
+      hostLogin ? logins.withLock(antigravity.id, spec.worker, spec.machine)(startup) : startup
+    ).pipe(
+      Effect.onExit((exit) =>
+        Effect.logInfo("Antigravity session startup ended", {
+          ...fields,
+          outcome: Exit.match(exit, {
+            onSuccess: () => "started",
+            onFailure: (cause) => (Cause.hasInterruptsOnly(cause) ? "interrupted" : "failed"),
+          }),
+        }),
+      ),
     );
   });
 

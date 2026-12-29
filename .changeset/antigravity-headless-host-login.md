@@ -2,4 +2,4 @@
 "@usine/agents": minor
 ---
 
-Support file-backed Antigravity host logins on headless SSH and container workers by forcing file token storage, mounting `~/.gemini/antigravity-cli/antigravity-oauth-token` into attempt containers, serializing host-login startup with `HostLoginLock`, and verifying sign-in status with `agy login --status` during preflight.
+Antigravity can use your Google sign-in on headless SSH workers and in SSH attempt containers without an OS keyring. The sign-in file contains a Google refresh token that the attempt's code can read, so use it only for repositories and loops that you trust.

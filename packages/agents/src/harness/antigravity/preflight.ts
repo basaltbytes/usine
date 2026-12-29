@@ -157,7 +157,6 @@ const check = Effect.fn("AntigravityRuntime.check")(function* (
     worker: target.worker,
     placement: target.placement,
     exitCode: status.exitCode,
-    stderr: status.stderr.slice(-1000),
   };
   if (status.exitCode === 1) {
     yield* Effect.logWarning("Antigravity host login check reported unauthenticated", fields);

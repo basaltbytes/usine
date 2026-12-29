@@ -162,23 +162,19 @@ export interface AntigravityHostLoginTarget {
 
 /**
  * Applies {@link ANTIGRAVITY_HOST_LOGIN_ENV} without clobbering caller-provided values.
- * On remote hosts without a process owner (preflight probes), variables travel through
- * `stdinEnvironment` because remote command lines reject `environment` entries.
+ * On remote hosts, the defaults travel through `stdinEnvironment`, because the command lines of
+ * preflight probes reject `environment` entries. A launch applies `environment` after it.
  */
 export const withAntigravityHostLogin = (
   host: ChildHost,
   environment: Readonly<Record<string, string>>,
 ): AntigravityHostLoginTarget => {
   if (isRemoteHost(host)) {
-    const existing = host.stdinEnvironment ?? {};
-    const missing: Record<string, Redacted.Redacted<string>> = {};
-    for (const [key, value] of Object.entries(ANTIGRAVITY_HOST_LOGIN_ENV)) {
-      if (existing[key] === undefined && environment[key] === undefined) {
-        missing[key] = Redacted.make(value);
-      }
-    }
+    const defaults = Object.fromEntries(
+      Object.entries(ANTIGRAVITY_HOST_LOGIN_ENV).map(([key, value]) => [key, Redacted.make(value)]),
+    );
     return {
-      host: Object.keys(missing).length > 0 ? withStdinEnvironment(host, missing) : host,
+      host: withStdinEnvironment(host, { ...defaults, ...host.stdinEnvironment }),
       environment,
     };
   }
