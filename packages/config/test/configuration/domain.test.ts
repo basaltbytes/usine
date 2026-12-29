@@ -314,7 +314,7 @@ workers:
               lacking: [],
             }),
             CapabilityProfile.make({
-              placements: ["container"],
+              placements: ["container", "sandbox"],
               credentials: ["host-login"],
               supported: [
                 "resume-session",
@@ -340,7 +340,7 @@ workers:
           'Agent "claude" on worker "boxd-isolated": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
           'Agent "claude" on worker "hetzner-pool": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
           'Agent "claude" on worker "boat-pool": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
-          'Agent "claude" on worker "cf-sandbox": claude cannot run as coding-agent at sandbox: lacks sandbox (The harness requires a process host)',
+          'Agent "claude" on worker "cf-sandbox": claude cannot run as coding-agent at sandbox: lacks credential-route (Requires host-login in containers)',
         ]);
       }),
   );
