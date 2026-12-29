@@ -86,6 +86,31 @@ const signedInMachine = () => {
   return machine;
 };
 
+/** Provides a managed worker whose tailnet gateway holds the slot of Anthropic, and no other. */
+const tailnetRuntimeOf = (machine: ReturnType<typeof fakeMachine>) => {
+  // A tailnet machine reaches the Gateway directly, not through a forwarded proxy.
+  machine.state.forwardProxyReachable = false;
+  const held: ReadonlyArray<GatewaySlot> = [anthropic.slot];
+  const providers = fakeProviders();
+  const api = fakeTailnet();
+  const gateway = fakeGateway(machine, {
+    [anthropic.slot]: LlmProvider.make({
+      upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
+      credential: AnthropicSubscriptionToken.make({ token: Redacted.make("sk-ant-oat01-test") }),
+    }),
+  });
+  return gatewayRuntimeOf(
+    machine,
+    {
+      ...providers,
+      over: <E, R>(underlying: Layer.Layer<HttpClient.HttpClient, E, R>) =>
+        providers.over(api.over(underlying)),
+    },
+    gateway,
+    boxdWorker({ tailnet: Option.some(tailnet) }, gatewayAddress({ llmProviders: held })),
+  );
+};
+
 /** Runs an attempt of `brain` on a new machine, and returns the start of each of its containers. */
 const launch = Effect.fnUntraced(function* (
   machine: ReturnType<typeof fakeMachine>,
@@ -195,11 +220,28 @@ describe("boxd managed sign-ins", () => {
     }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), boxdWorker({}))));
   });
 
-  // The machine's user can read every sign-in, including Antigravity's refresh token.
-  it.live("refuses a new machine without a container runtime, even for a harness with a key", () =>
-    Effect.forEach(
-      [{}, { [anthropic.id]: Redacted.make(ANTHROPIC_KEY) }],
-      (apiKeys) => {
+  // The machine's user can read every sign-in, including Antigravity's refresh token, whichever
+  // credential the attempt itself uses.
+  for (const [credential, runtime] of [
+    [
+      "the sign-in",
+      (machine: ReturnType<typeof fakeMachine>) =>
+        runtimeOf(machine, fakeProviders(), boxdWorker({})),
+    ],
+    [
+      "an API key",
+      (machine: ReturnType<typeof fakeMachine>) =>
+        runtimeOf(
+          machine,
+          fakeProviders(),
+          boxdWorker({ apiKeys: { [anthropic.id]: Redacted.make(ANTHROPIC_KEY) } }),
+        ),
+    ],
+    ["a gateway slot", tailnetRuntimeOf],
+  ] as const)
+    it.live(
+      `refuses a new machine without a container runtime for a harness with ${credential}`,
+      () => {
         const machine = signedInMachine();
         machine.state.docker = "absent";
         return Effect.gen(function* () {
@@ -208,14 +250,9 @@ describe("boxd managed sign-ins", () => {
             .create(WORKER, MACHINE_RUN, request.attemptId, [claudeBrain])
             .pipe(Effect.flip);
           assertContainerRequired(refused);
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(runtimeOf(machine, fakeProviders(), boxdWorker({ apiKeys }))),
-        );
+        }).pipe(Effect.scoped, Effect.provide(runtime(machine)));
       },
-      { discard: true },
-    ),
-  );
+    );
 
   it.live("after a restart, refuses an attempt whose machine has no container runtime", () => {
     const machine = signedInMachine();
@@ -258,53 +295,21 @@ describe("boxd managed sign-ins", () => {
 
   it.live(
     "behind a tailnet gateway, mounts the login files of only the harness whose slot it doesn't hold",
-    () => {
-      const held: ReadonlyArray<GatewaySlot> = [anthropic.slot];
-      const address = boxdWorker(
-        { tailnet: Option.some(tailnet) },
-        gatewayAddress({ llmProviders: held }),
-      );
-      return Effect.forEach(
+    () =>
+      Effect.forEach(
         [
           [claudeBrain, []],
           [codexBrain, CODEX_LOGIN],
         ] as const,
         ([brain, login]) => {
           const machine = signedInMachine();
-          // A tailnet machine reaches the Gateway directly, not through a forwarded proxy.
-          machine.state.forwardProxyReachable = false;
-          const providers = fakeProviders();
-          const api = fakeTailnet();
-          const gateway = fakeGateway(machine, {
-            [anthropic.slot]: LlmProvider.make({
-              upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
-              credential: AnthropicSubscriptionToken.make({
-                token: Redacted.make("sk-ant-oat01-test"),
-              }),
-            }),
-          });
           return Effect.gen(function* () {
             const { check, attempt } = yield* launch(machine, brain);
             assertLogin(check.line, login);
             assertLogin(attempt.line, login);
-          }).pipe(
-            Effect.scoped,
-            Effect.provide(
-              gatewayRuntimeOf(
-                machine,
-                {
-                  ...providers,
-                  over: <E, R>(underlying: Layer.Layer<HttpClient.HttpClient, E, R>) =>
-                    providers.over(api.over(underlying)),
-                },
-                gateway,
-                address,
-              ),
-            ),
-          );
+          }).pipe(Effect.scoped, Effect.provide(tailnetRuntimeOf(machine)));
         },
         { discard: true },
-      );
-    },
+      ),
   );
 });
