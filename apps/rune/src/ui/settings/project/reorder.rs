@@ -60,7 +60,7 @@ pub(super) fn handle(key: String, idx: usize, count: usize, busy: bool, theme: &
     handle
         .help(label)
         .cursor(Cursor::Grab)
-        .hover_fill(theme.colors.surface)
+        .hover(theme.colors.hover_subtle)
         .on_drag(move |s: &mut AppState, drag: &mut Drag, tx: &mut Tx| {
             let slot = insertion_slot(s, drag.window_point(), count)
                 .filter(|&slot| slot != idx && slot != idx + 1);

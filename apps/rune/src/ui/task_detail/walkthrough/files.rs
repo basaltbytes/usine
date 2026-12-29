@@ -397,7 +397,7 @@ fn render_entry_row(
                 .size(22.0, 22.0)
                 .center()
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface)
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .help("Jump to section")
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -469,7 +469,7 @@ fn render_entry_row(
         let sec_id = section_id.to_owned();
         let path_owned = file.path.clone();
         viewed_btn = viewed_btn
-            .hover(theme.colors.surface)
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 toggle_file_reviewed(

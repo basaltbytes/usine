@@ -121,7 +121,7 @@ fn option_el(label: &str, mark: El, selected: bool, theme: &UsineTheme) -> El {
         .cursor(Cursor::Pointer)
         .fill(fill)
         .border(1.0, border)
-        .hover_fill(theme.colors.surface)
+        .hover(theme.colors.hover_subtle)
         .child(
             row()
                 .gap(8.0)

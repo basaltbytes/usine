@@ -1,64 +1,75 @@
 # @usine/plugin-github
 
-An issue that a Sentry triage run opens reaches `github.issue` through the usual repository poll. The triage agent can apply the label that an existing loop selects. The issue task links back to the originating run.
+The `github` plugin for [usine](https://github.com/basaltbytes/usine). It is bundled with `@usine/server` and provides the `github.issue` and `github.pr` trigger streams along with the `github.labels` loop effect, using the instance's GitHub identity.
 
-The `github.labels` effect accepts `add`, `remove`, and an optional `target`. Binding resolves the item or waited pull request to a repository and item number. An empty change makes no request. The handler reverses changes by exchanging the two lists.
+## Configuration
 
-The `github` plugin of [usine](https://github.com/basaltbytes/usine). It declares the `github.issue` and `github.pr` streams and reads them by polling the registered repositories and, with a GitHub App, from the App's webhook deliveries. The usine server ships it and loads it through its plugin registry, like any other plugin.
+Because `@usine/server` bundles this plugin, it runs with default settings even without an entry in `usine.yaml`. Do not set `package` under `plugins.github`.
 
-0.x APIs change without notice. The package depends on `@usine/plugin`, `@usine/core` and `@usine/github`, and on no other `@usine` package. It lists the `github` host service in `uses` and reaches GitHub only through `PluginGitHub` from `@usine/github/plugin`, which sends requests as the instance's GitHub identity for the registered repositories; the plugin holds no credential. Supply the peer dependency `effect` at the pinned version.
+```yaml
+plugins:
+  github:
+    poll_interval: 60
+    webhooks:
+      mode: endpoint
+      public_url: https://usine.example.com/webhooks/github
+    secrets:
+      webhook_secret: USINE_GITHUB_WEBHOOK_SECRET
+```
 
-## Item identity and retention
+### Settings and secrets
 
-The source uses `@usine/github/item` to key issues and pull requests by canonical repository name and number. It orders observations by number. An open item has no settlement time. For other items the source uses the first available value of `mergedAt`, `closedAt`, and `updatedAt`.
+- **Plugin name**: `github`
+- **`poll_interval`** (integer >= 1, default `60`): seconds between poll cycle starts (extended during rate-limit backoff).
+- **`webhooks.mode`** (`off`, `deliveries`, or `endpoint`, default `off`): source of early-poll webhook hints. Both `deliveries` and `endpoint` require a GitHub App identity; polling continues in all modes.
+- **`webhooks.public_url`** (URL, required when `webhooks.mode` is `endpoint`): public HTTPS URL that GitHub delivers to, ending in `/webhooks/github`.
+- **`secrets.webhook_secret`** (optional; required when `webhooks.mode` is `endpoint`): environment variable containing the GitHub App's webhook secret, used to verify `POST /webhooks/github` deliveries via `x-hub-signature-256` (HMAC-SHA256).
 
-## Exports
+## Triggers and effects
 
-| Export                        | What it is                                                                                           |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
-| default, `gitHubPlugin`       | The `github` plugin: its manifest and its layer                                                      |
-| `issueStream`, `pullRequestStream`, `githubStreams` | The streams' descriptors, with their CEL environments (`issueEnvironment`, `pullRequestEnvironment`) |
-| `gitHubSourceStreams`         | The names of the streams that the source serves                                                      |
-| `GitHubSettings`, `GitHubWebhooks` | The plugin's settings, under `plugins.github`: `poll_interval`, in seconds, and `webhooks`, `off`, `deliveries` or `endpoint` |
-| `checkGitHubSettings`         | The settings check                                                                                   |
-| `gitHubApproval`, `gitHubCurrent`, `gitHubDelivered` | The source's `approval`, `current` and `delivered` handlers                                |
-| `/polling`                    | `PollingTriggers`, the poll cycle and its hints                                                      |
-| `/polling/cycle`              | A poll cycle's outcome: `PollCycle`, `PollFailure`, `LabelFinding`                                   |
-| `/polling/deliveries`         | `WebhookDeliveries`, the reading of the App's delivery summaries                                     |
-| `/observation`                | `gitHubObservation`, the observation of a fetched issue or pull request                             |
-| `/failures`                   | `pollCycleReports`, the failure reports of a poll cycle                                              |
+### Triggers
 
-## Settings
+- **`github.issue`**: observes issues in registered repositories. Supports `labels` and `ci` loop keys, `backfill` (default `true`), and CEL `if` expressions over `item`.
+- **`github.pr`**: observes pull requests in registered repositories. Supports `labels`, `ci`, and `check` loop keys, `backfill` (default `true`), and CEL `if` expressions over `item`.
 
-The plugin's settings and secret are in its entry under `plugins.github` in `usine.yaml`. The server ships the plugin, so the entry has no `package`, and the plugin runs with its defaults without an entry.
+### Effects
 
-| Key                      | Default | What it is                                                                                    |
-| ------------------------ | ------- | --------------------------------------------------------------------------------------------- |
-| `poll_interval`          | `60`    | Seconds between poll cycle starts                                                             |
-| `webhooks.mode`          | `off`   | Where webhook hints come from: `off`, `deliveries` or `endpoint`                              |
-| `webhooks.public_url`    | none    | With `endpoint`, the URL that GitHub delivers to, ending in `/webhooks/github`                |
-| `secrets.webhook_secret` | none    | The environment variable that holds the App's webhook secret, which verifies each delivery    |
+- **`github.labels`**: adds or removes labels on a GitHub issue or pull request. Accepts `add` (list of labels), `remove` (list of labels), and an optional `target` (`item` by default, or `pull_request` on `ci_green` for `github.issue` loops). Changes are idempotent and revertible.
 
-The core's CI reconcile has its own interval, `settings.ci_poll_interval`.
+```markdown
+---
+trigger:
+  on: github.issue
+  label: [ready-for-agent]
+  if: 'item.state == "OPEN"'
+agent: builder
+effects:
+  - use: github.labels
+    on: [start]
+    with:
+      add: [in-progress]
+      remove: [ready-for-agent]
+---
 
-## Polling
+Investigate issue #{{ item.number }} and open a pull request with tests.
+```
 
-Each cycle reads the source's subscriptions, creates the labels that the instance declares in each registered repository, reads the changed issues and pull requests, and hands each to the core's intake. Every registered repository is read, whether or not a loop subscribes to it, so the Board shows its items. A repository's cursor is kept in `PluginCursors` under `poll:<repository>`; it is read again from scratch when a loop starts watching the repository or its trigger changes. The cycle waits for `PluginGitHub.awaitBackoff`, the instance's one GitHub backoff, before each cycle and hint.
+## Documentation
 
-On the first poll after startup and the first poll at least 10 minutes after each successful check, the source checks the issues that the board still shows as open. If GitHub reports a closed issue or a newer update time, the source fetches the full snapshot and evaluates its loops. It marks deleted and transferred issues as gone.
+- [Install a plugin](https://docs.usine.dev/guides/install-a-plugin/)
+- [Plugins reference](https://docs.usine.dev/reference/configuration/plugins/)
 
-The check only covers issues the board shows as open. It cannot recover a missed reopen of a settled issue or a missed pull request change, such as a close without a merge.
+## Contributing
 
-## Webhooks
+From the [usine monorepo](https://github.com/basaltbytes/usine), run type checks and tests for this package with Turborepo:
 
-With `webhooks: deliveries`, the source reads the App's delivery summaries through `PluginGitHub.app.deliveries` and re-reads each repository they name. With `webhooks: endpoint`, the server verifies each delivery to `POST /webhooks/github` with the `webhook_secret` secret, read from the variable that `plugins.github.secrets.webhook_secret` names, and hands it to the `delivered` handler. In the other modes, the source has no `delivered` handler and the server answers 404. `WebhookEndpoint` sets the App's webhook URL to `public_url` through `PluginGitHub.app.configureWebhook` when the plugin's layer is built, at startup and after a change of its settings or secrets, and logs a warning when it can't. It reports `github.webhook_silent` with the plugin's next poll cycle once ten minutes pass without a verified delivery since the layer was built, until one arrives. A personal identity has no App: the settings check returns the problem `github.webhooks_need_app` at `webhooks.mode` for any mode other than `off`, which refuses a save at `plugins.github.webhooks.mode`, whichever of the plugin's entry and `github.identity` the save changes.
+```sh
+pnpm exec turbo run check --filter=@usine/plugin-github
+pnpm exec turbo run test --filter=@usine/plugin-github
+```
 
-## Failures
+See [CONTRIBUTING.md](https://github.com/basaltbytes/usine/blob/main/CONTRIBUTING.md) and report issues in [GitHub Issues](https://github.com/basaltbytes/usine/issues).
 
-The source replaces its failures after each cycle, through `PluginFailures`:
+## License
 
-| Code                       | When                                                                          |
-| -------------------------- | ----------------------------------------------------------------------------- |
-| `github.poll_failed`       | A repository's poll failed three cycles in a row, or an item couldn't be read |
-| `github.label_not_created` | GitHub refused to create a declared label, keyed `label:<repository>:<label>` |
-| `github.webhook_silent`    | With `endpoint`, no verified delivery in the ten minutes since the layer was built, keyed `webhook:silent` |
+[AGPL-3.0-only](https://github.com/basaltbytes/usine/blob/main/LICENSE)
