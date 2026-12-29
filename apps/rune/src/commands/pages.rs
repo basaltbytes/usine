@@ -7,7 +7,7 @@ use usine_rune_core::api::types::OperatorView;
 
 use super::first_party::{no_surface_over_page, primary, starts_conversations};
 use super::{Command, CommandCall, CommandId, CommandScope, Outcome, Section, Target, ids};
-use crate::state::{AppState, Destination, Route};
+use crate::state::{AppState, Destination, Route, SupervisorPart};
 use crate::ui::components::{percent_encode, web_path};
 use crate::ui::settings::agents::loop_project_target;
 use crate::ui::{app_settings, shell};
@@ -323,13 +323,19 @@ fn app_settings_command() -> Command {
         .when(no_surface_over_page)
 }
 
-pub(super) fn open_app_settings(state: &mut AppState, tx: &mut Tx) {
+fn open_app_settings(state: &mut AppState, tx: &mut Tx) {
     shell::make_room_for_dialog(state);
     if shell::shows_shell(state) {
         state.open_page(SCOPE, Route::AppSettings, tx);
     } else {
         state.cover_with_app_settings();
     }
+}
+
+/// Opens **App settings** at **Supervisor**, which only the shell shows.
+pub(super) fn open_supervisor_settings(state: &mut AppState, part: SupervisorPart, tx: &mut Tx) {
+    shell::make_room_for_dialog(state);
+    state.open_page(SCOPE, Destination::Supervisor(part), tx);
 }
 
 /// A command on the item that its target names. It names no targets of its own, so the palette

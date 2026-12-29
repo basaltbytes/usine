@@ -348,6 +348,23 @@ fn a_change_in_a_form_keeps_the_temporary_tab() {
     assert_eq!(names(&rt), ["Overview", "AgentDetail", "Board"]);
 }
 
+/// Catches a name or a path that is lost with the page while the member still types it.
+#[test]
+fn typing_in_app_settings_keeps_the_temporary_tab() {
+    for field in ["computer-name-input", "computer-path-codex"] {
+        let (mut rt, _rx) = open("computer-signed-in", 1100.0, |state| {
+            state.workspace.tabs[0].kind = Temporary;
+        });
+        click(&mut rt, field);
+        assert_eq!(kinds(&rt), [Temporary], "{field}");
+        rt.paste("studio");
+        settle(&mut rt);
+        assert_eq!(kinds(&rt), [Normal], "{field}");
+        click(&mut rt, "nav-board-core");
+        assert_eq!(names(&rt), ["AppSettings", "Board"], "{field}");
+    }
+}
+
 /// Catches a choice of the computer for a conversation that is lost to the next click.
 #[test]
 fn a_choice_of_where_a_conversation_runs_keeps_the_temporary_tab() {

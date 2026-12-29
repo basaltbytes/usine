@@ -15,6 +15,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     SwitchRow, compact_empty_state, field_row, page_heading, reveal_current_option,
 };
+use crate::ui::conversations::runs_on;
 use crate::ui::settings::editor::{settings_card, settings_page};
 use crate::ui::shell;
 
@@ -43,7 +44,11 @@ pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
         .at(20)
         .visible(AppState::supports_app_badge),
         Entry::new("supervisor", |s| {
-            SettingRow::new(computer::section(s)).section(SettingSection::Supervisor)
+            let mut menu = Vec::new();
+            runs_on::mount_default_menu(s, &s.theme, &mut menu);
+            SettingRow::new(computer::section(s))
+                .section(SettingSection::Supervisor)
+                .floating(menu)
         })
         .at(30)
         .visible(computer::is_available),
@@ -215,8 +220,10 @@ mod tests {
     use rune::{Key, KeyEvent, Runtime, rune_json};
     use rune_kit::headless::select_option_key;
     use serde_json::{Value, json};
-    use usine_rune_core::commands::{AppCommand, BackendEvent};
-    use usine_rune_core::config::{OperatorConfig, Presence, PresenceChange};
+    use usine_rune_core::commands::{AppCommand, BackendEvent, ServerPhase, ServerSnapshot};
+    use usine_rune_core::config::{
+        ConnectionKind, OperatorConfig, Presence, PresenceChange, SavedConnection,
+    };
 
     use crate::menu_bar::PLACE;
     use crate::registry::Owner;
@@ -329,21 +336,41 @@ mod tests {
     #[test]
     fn the_page_stays_open_when_the_shell_takes_the_place_of_the_start_screen() {
         for tabs in [true, false] {
-            let (mut rt, _rx) = mount_scene("sidebar", (1360.0, 860.0), |state| {
+            let (mut rt, mut rx) = mount_scene("first-launch", (1360.0, 860.0), |state| {
                 state.assume_app_badge();
                 if tabs {
                     state.show_tabs();
                 }
-                state.signed_out = true;
             });
+            rt.click("first-launch-open-default-btn");
+            let folder = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|sent| match sent {
+                AppCommand::AddLocalConnection { instance_dir, .. } => Some(instance_dir),
+                _ => None,
+            });
+            let folder = folder.expect("the folder to open");
             press(&mut rt, shortcut(','));
-            assert!(shows(&rt, "app-settings-back"));
-            rt.state.signed_out = false;
-            let presence = BackendEvent::PresenceLoaded(Presence {
-                app_badge: true,
-                menu_bar: true,
-            });
-            rt.update(|s, tx| s.apply_backend_event(presence, tx));
+            let connection = SavedConnection {
+                id: "local".to_owned(),
+                name: "usine".to_owned(),
+                kind: ConnectionKind::Local {
+                    instance_dir: folder.clone(),
+                },
+                last_used_at: None,
+                computer: None,
+            };
+            let connected = BackendEvent::ConnectionsUpdated {
+                active_connection_id: Some(connection.id.clone()),
+                running_connection_id: Some(connection.id.clone()),
+                connections: vec![connection],
+                keychain_status: rt.state.keychain_status.clone(),
+            };
+            rt.update(|s, tx| s.apply_backend_event(connected, tx));
+            frame(&mut rt);
+            assert!(shows_page(&rt) && shows(&rt, "app-settings-back"));
+            let mut server = ServerSnapshot::idle(folder);
+            server.phase = ServerPhase::Ready;
+            let ready = BackendEvent::ServerStatusChanged(server);
+            rt.update(|s, tx| s.apply_backend_event(ready, tx));
             frame(&mut rt);
             assert_eq!(rt.state.route, Route::AppSettings);
             assert!(shows_page(&rt) && !shows(&rt, "app-settings-back"));

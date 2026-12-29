@@ -7,10 +7,9 @@ use usine_rune_core::conversations::computers::{
     Sentence, TurnAction, agent_label, runnable_agents,
 };
 
-use super::pages::open_app_settings;
+use super::pages::open_supervisor_settings;
 use super::{Command, CommandId, Section, Target, ids};
-use crate::slots::SettingSection;
-use crate::state::{AGENTS, AgentHelp, AppState, Composer, PlaceId};
+use crate::state::{AGENTS, AgentHelp, AppState, Composer, PlaceId, SupervisorPart};
 use crate::ui::app_settings;
 use crate::ui::app_settings::computer::{agent_command, install_page};
 use crate::ui::components::open_external_url;
@@ -36,12 +35,7 @@ fn own_computer() -> Vec<Command> {
         Command::new(ids::COMPUTER_TOGGLE, "", |s, tx| {
             let enabled = !s.computers.this.settings.enabled;
             s.send_computer(ComputerCommand::SetEnabled(enabled));
-            // The member who takes the offer goes on with the message below it.
-            let on_offer =
-                s.offers_this_computer() && matches!(s.open_composer(), Some(Composer::New));
-            if !on_offer {
-                show_section(s, app_settings::computer::SWITCH, tx);
-            }
+            show_section(s, SupervisorPart::Switch, tx);
         })
         .titled(|s| {
             let title = if s.computers.this.settings.enabled {
@@ -52,6 +46,12 @@ fn own_computer() -> Vec<Command> {
             title.into()
         })
         .available(shows_section),
+        // The member who takes the offer goes on with the message below it.
+        Command::new(ids::COMPUTER_ACCEPT, "Use this computer", |s, _| {
+            s.send_computer(ComputerCommand::SetEnabled(true));
+        })
+        .subtitle("Run conversations on this computer")
+        .available(AppState::offers_this_computer),
         Command::new(ids::COMPUTER_DECLINE, "Not now", |s, _| {
             s.send_computer(ComputerCommand::DeclineOffer);
         })
@@ -72,8 +72,8 @@ fn own_computer() -> Vec<Command> {
                 s.computers.removing = None;
                 let id = id.to_owned();
                 s.send_computer(ComputerCommand::Remove { id });
-            } else if show_section(s, &app_settings::computer::row_key(id), tx) {
-                s.computers.removing = Some(id.to_owned());
+            } else {
+                show_section(s, SupervisorPart::Removal(id.to_owned()), tx);
             }
         })
         .subtitle(Sentence::Computers.text())
@@ -94,23 +94,20 @@ fn own_computer() -> Vec<Command> {
     ]
 }
 
-/// Opens **App settings** at **Supervisor**, where the state of what the command started shows. A
-/// page that is open already scrolls only as far as it takes to show `part` of the section. Returns
-/// whether the section is on screen: unsaved edits or the operator's layout can hold it back.
-fn show_section(state: &mut AppState, part: &str, tx: &mut Tx) -> bool {
+/// Opens **App settings** at **Supervisor**, where the state of what the command started shows, with
+/// `part` of the section. A page that is open already scrolls only as far as it takes to show `part`.
+/// Does nothing when the operator's layout leaves the section out.
+fn show_section(state: &mut AppState, part: SupervisorPart, tx: &mut Tx) {
     if !state.slots.app_settings.shows("supervisor", state) {
-        return false;
+        return;
     }
     if app_settings::is_open(state) {
-        tx.scroll_into_view_in(app_settings::SCROLL, part);
-        return true;
+        let key = app_settings::computer::part_key(&part);
+        tx.scroll_into_view_in(app_settings::SCROLL, key);
+        state.show_supervisor_part(part);
+    } else {
+        open_supervisor_settings(state, part, tx);
     }
-    open_app_settings(state, tx);
-    let open = app_settings::is_open(state);
-    if open {
-        state.scroll_page_to(SettingSection::Supervisor.key(), tx);
-    }
-    open
 }
 
 /// A command on one agent of this computer, for the agents whose report `fits`.
@@ -135,16 +132,8 @@ fn on_agent(
         })
 }
 
-fn toggle_help(state: &mut AppState, harness: &str, help: AgentHelp, tx: &mut Tx) {
-    if !show_section(state, &app_settings::computer::agent_key(harness), tx) {
-        return;
-    }
-    let shown = Some((harness.to_owned(), help));
-    state.computers.help = if state.computers.help == shown {
-        None
-    } else {
-        shown
-    };
+fn show_help(state: &mut AppState, harness: &str, help: AgentHelp, tx: &mut Tx) {
+    show_section(state, SupervisorPart::Help(harness.to_owned(), help), tx);
 }
 
 fn needs_sign_in(report: &HarnessReport) -> bool {
@@ -157,7 +146,7 @@ fn agents() -> Vec<Command> {
             ids::COMPUTER_INSTALL,
             |agent| format!("Install {agent}"),
             |_, report| !report.found,
-            |s, harness, tx| toggle_help(s, harness, AgentHelp::Install, tx),
+            |s, harness, tx| show_help(s, harness, AgentHelp::Install, tx),
         ),
         on_agent(
             ids::COMPUTER_OPEN_INSTALL_PAGE,
@@ -185,8 +174,8 @@ fn agents() -> Vec<Command> {
             |agent| format!("Sign in to {agent}"),
             |s, report| needs_sign_in(report) && s.computers.this.signing_in.is_none(),
             |s, harness, tx| {
-                show_section(s, &app_settings::computer::agent_key(harness), tx);
                 let harness = harness.to_owned();
+                show_section(s, SupervisorPart::Agent(harness.clone()), tx);
                 s.send_computer(ComputerCommand::SignIn { harness });
             },
         ),
@@ -194,7 +183,7 @@ fn agents() -> Vec<Command> {
             ids::COMPUTER_TERMINAL_SIGN_IN,
             |agent| format!("Sign in to {agent} from a terminal"),
             |_, report| needs_sign_in(report),
-            |s, harness, tx| toggle_help(s, harness, AgentHelp::Terminal, tx),
+            |s, harness, tx| show_help(s, harness, AgentHelp::Terminal, tx),
         ),
         Command::new(
             ids::COMPUTER_CANCEL_SIGN_IN,

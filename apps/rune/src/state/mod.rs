@@ -79,7 +79,9 @@ pub use board::{
     IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache, TrackedBoardMove,
 };
 pub(crate) use computers::AGENTS;
-pub use computers::{AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceId, PlaceOption};
+pub use computers::{
+    AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceId, PlaceOption, SupervisorPart,
+};
 pub use conversations::{
     ConversationFilter, ConversationList, ConversationPanelState, ConversationPanelView,
     ConversationUiState, ScopeFilter,

@@ -9,7 +9,7 @@ use usine_rune_core::conversations::computers::{Sentence, agent_label, connectio
 use usine_rune_core::server::LinkEndReason;
 
 use crate::commands::{CommandCall, ids};
-use crate::state::{AGENTS, AgentHelp, AppState};
+use crate::state::{AGENTS, AgentHelp, AppState, SupervisorPart};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, SwitchRow, field_row, nested_standard_card, surface_card};
 use crate::ui::conversations::runs_on;
@@ -19,15 +19,24 @@ use crate::ui::shell;
 const FIELD_W: f32 = 240.0;
 
 /// The key of the row that turns this computer on and off.
-pub(crate) const SWITCH: &str = "computer-switch";
+const SWITCH: &str = "computer-switch";
+
+/// The key of what a command on this computer shows.
+pub(crate) fn part_key(part: &SupervisorPart) -> String {
+    match part {
+        SupervisorPart::Switch => SWITCH.to_owned(),
+        SupervisorPart::Agent(harness) | SupervisorPart::Help(harness, _) => agent_key(harness),
+        SupervisorPart::Removal(id) => row_key(id),
+    }
+}
 
 /// The key of the card about the agent `harness`.
-pub(crate) fn agent_key(harness: &str) -> String {
+fn agent_key(harness: &str) -> String {
     format!("computer-agent-{harness}")
 }
 
 /// The key of the row of the computer `id`.
-pub(crate) fn row_key(id: &str) -> String {
+fn row_key(id: &str) -> String {
     format!("computer-row-{}", sanitize_key_segment(id))
 }
 

@@ -594,6 +594,7 @@ These commands work on any page where they apply:
 | `conversation.set-agent:<agent>`, `conversation.set-model:<model>`, `conversation.set-effort:<effort>` | Choose the agent (`claude` or `codex`), model, or effort, such as `high`, of the open conversation on a computer | None |
 | `turn.run-on-instance[:<turn ID>]`, `turn.try-again[:<turn ID>]`, `turn.cancel[:<turn ID>]` | Run a message that waits or failed on the instance, send it again, or cancel one that waits. Without an ID, the command acts on the latest one. | None |
 | `computer.toggle` | Turn **Run my conversations on this computer** on or off, and show **Supervisor** in **App settings** | None |
+| `computer.accept` | Answer **Use this computer** to the offer, which turns **Run my conversations on this computer** on | None |
 | `computer.decline` | Answer **Not now** to the offer to use this computer | None |
 | `computer.check` | Check the agents on this computer again | None |
 | `computer.set-agent:<agent>`, `computer.set-model:<model>`, `computer.set-effort:<effort>` | Choose the defaults for new conversations on this computer | None |

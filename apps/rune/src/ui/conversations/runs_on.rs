@@ -119,7 +119,6 @@ impl Control {
     }
 
     fn mount(self, state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
-        let raised = self.host == ControlHost::Settings;
         let menu = self.menu();
         let (chosen, command) = (self.chosen, self.command);
         let menu = self.choices.into_iter().fold(menu, |menu, choice| {
@@ -139,16 +138,9 @@ impl Control {
                 s.run_command(call.clone(), tx);
             }))
         });
-        let mut layers = Vec::new();
         menu.open(true)
             .on_close(|s: &mut AppState| s.computers.menu = None)
-            .mount(theme, &mut layers);
-        // A dialog lies over whatever isn't raised.
-        overlays.extend(
-            layers
-                .into_iter()
-                .map(|layer| if raised { layer.raise() } else { layer }),
-        );
+            .mount(theme, overlays);
     }
 }
 
@@ -314,21 +306,36 @@ pub(crate) fn default_rows(state: &AppState, theme: &UsineTheme) -> Vec<(&'stati
         .collect()
 }
 
-/// Mounts the open menu of a control, over the dialog that holds it.
+/// Mounts the open menu of a default, over the page with the defaults.
+pub(crate) fn mount_default_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+    if matches!(state.computers.menu, Some((ControlHost::Settings, _))) {
+        mount_open(default_controls(state), state, theme, overlays);
+    }
+}
+
+/// Mounts the open menu of a control beside a send button.
 pub(crate) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
-    let Some((host, _)) = state.computers.menu else {
+    let Some((host @ (ControlHost::Page | ControlHost::Panel), _)) = state.computers.menu else {
         return;
     };
-    let controls = match host {
-        ControlHost::Settings if crate::ui::app_settings::is_open(state) => default_controls(state),
-        ControlHost::Settings => return,
-        ControlHost::Page | ControlHost::Panel => match state.open_composer() {
-            Some(composer) if state.conversation_panel.open == (host == ControlHost::Panel) => {
-                composer_controls(state, host, &composer)
-            }
-            _ => return,
-        },
-    };
+    if let Some(composer) = state.open_composer()
+        && state.conversation_panel.open == (host == ControlHost::Panel)
+    {
+        mount_open(
+            composer_controls(state, host, &composer),
+            state,
+            theme,
+            overlays,
+        );
+    }
+}
+
+fn mount_open(
+    controls: Vec<Control>,
+    state: &AppState,
+    theme: &UsineTheme,
+    overlays: &mut Vec<El>,
+) {
     let open = controls.into_iter().find(|control| control.is_open(state));
     if let Some(control) = open {
         control.mount(state, theme, overlays);
@@ -360,7 +367,7 @@ pub(super) fn offer(state: &AppState, theme: &UsineTheme) -> Option<El> {
         .action(button(
             "Use this computer",
             ButtonVariant::Neutral,
-            ids::COMPUTER_TOGGLE,
+            ids::COMPUTER_ACCEPT,
             "computer-offer-use",
         ))
         .action(button(

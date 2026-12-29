@@ -246,7 +246,6 @@ impl AppState {
         self.last_opened_setup_url = None;
         self.route = Route::Overview;
         self.workspace.reset();
-        self.app_settings_cover = false;
         self.leave_guard = None;
         self.overview = None;
         self.desk = DeskView::default();

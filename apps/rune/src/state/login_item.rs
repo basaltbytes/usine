@@ -286,6 +286,23 @@ mod tests {
         }
     }
 
+    /// Catches a page that shows an old answer of the system to a member without a project, or on a
+    /// screen without the shell.
+    #[test]
+    fn the_page_reads_the_system_wherever_it_opens() {
+        let (mut state, questions) = waiting();
+        state.session_loaded = true;
+        state.session_permissions.clear();
+        open_page(&mut state);
+        status_question(&questions);
+
+        let (mut state, questions) = waiting();
+        state.signed_out = true;
+        assert!(state.run_command(ids::SETTINGS_OPEN, &mut Tx::at(1.0)));
+        assert_eq!(state.route, Route::Overview);
+        status_question(&questions);
+    }
+
     /// Catches a second press during a change that is lost, or sent before the first has its answer.
     #[test]
     fn a_second_press_waits_for_the_answer_to_the_first() {

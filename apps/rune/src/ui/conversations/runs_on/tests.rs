@@ -9,7 +9,9 @@ use usine_rune_core::conversations::computers::TurnAction;
 use usine_rune_core::server::LinkEndReason;
 
 use crate::commands::ids;
-use crate::state::{AppState, Composer, ConversationPanelView, Destination, PlaceId, Route};
+use crate::state::{
+    AppState, Composer, ConversationPanelView, Destination, OpenIn, PlaceId, Route,
+};
 use crate::ui::conversations::inbox::inbox_row_key;
 use crate::ui::scenes::computers::{
     claude, codex, computer, on_remote, signed_out, without_supervisor,
@@ -232,6 +234,17 @@ fn the_offer_shows_until_the_member_answers() {
     };
     assert!(sent(&mut rx).iter().any(used));
     assert_eq!(rt.state.route, Route::Conversations);
+
+    // The command shows its effect, also while the offer is there.
+    rt.key(shortcut('k'));
+    frame(&mut rt);
+    rt.paste("Run my conversations on this computer");
+    frame(&mut rt);
+    click(&mut rt, "palette-item-computer.toggle");
+    assert!(sent(&mut rx).iter().any(used));
+    assert_eq!(rt.state.route, Route::AppSettings);
+    rt.state
+        .open_destination(Route::Conversations.into(), OpenIn::Temporary);
 
     let mut answered = rt.state.computers.this.clone();
     answered.settings.answered = true;

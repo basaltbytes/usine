@@ -3,9 +3,11 @@
 use rune::Tx;
 
 use super::{
-    AppState, ConversationPanelView, OpenIn, PendingConnectionSwitch, Route, TabId, TabKey,
+    AppState, ConversationPanelView, OpenIn, PendingConnectionSwitch, Route, SupervisorPart, TabId,
+    TabKey,
 };
 use crate::commands::{CommandCall, CommandScope};
+use crate::slots::SettingSection;
 use crate::ui::loops::{self, LoopsViewMode};
 
 /// What the Conversations page opens on.
@@ -40,6 +42,8 @@ pub enum Destination {
         identifier: String,
     },
     Conversation(ConversationTarget),
+    /// **App settings** at **Supervisor**, for a command on this computer.
+    Supervisor(SupervisorPart),
     ConnectionSwitch(PendingConnectionSwitch),
     CloseTabs {
         tabs: Vec<TabId>,
@@ -80,6 +84,7 @@ impl Destination {
                 None => Route::InstanceHistory,
             },
             Self::Conversation(_) => Route::Conversations,
+            Self::Supervisor(_) => Route::AppSettings,
             Self::ConnectionSwitch(_) | Self::CloseTabs { .. } | Self::TabsOff(_) => {
                 return None;
             }
@@ -252,6 +257,11 @@ impl AppState {
             Destination::Conversation(target) => {
                 self.show_page(Route::Conversations, open_in);
                 self.open_conversation(target);
+            }
+            Destination::Supervisor(part) => {
+                self.show_page(Route::AppSettings, open_in);
+                self.workspace.open_at(SettingSection::Supervisor.key());
+                self.show_supervisor_part(part);
             }
             Destination::ConnectionSwitch(switch) => self.execute_connection_switch(switch),
             Destination::CloseTabs { tabs, next } => self.close_tabs(&tabs, next),

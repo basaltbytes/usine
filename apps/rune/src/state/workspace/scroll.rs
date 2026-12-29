@@ -13,6 +13,8 @@ use crate::ui::task_detail;
 
 /// How far two positions can be apart and still be the same, in points.
 const SAME: f32 = 0.5;
+/// The space above an element that a page opens at, in points.
+const ABOVE: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug)]
 struct Area {
@@ -318,26 +320,21 @@ impl AppState {
         }
         let diff = self.diff_key_on_screen();
         let back = self.page_is_back();
-        if std::mem::take(&mut self.workspace.restore_positions) || back {
+        let restores = std::mem::take(&mut self.workspace.restore_positions) || back;
+        if let Some(key) = self.workspace.open_at.take() {
+            tx.scroll_key_to(key, ABOVE);
+        } else if restores {
             self.offsets().restore(diff.as_deref(), tx);
         } else {
             self.offsets().ask_again(diff.as_deref(), tx);
         }
     }
 
-    /// Shows the element `key` near the top of the page that this handler opened, in place of the
-    /// position that the page had.
-    pub(crate) fn scroll_page_to(&mut self, key: &str, tx: &mut Tx) {
-        /// Above the element, in points.
-        const GAP: f32 = 16.0;
-        self.workspace.restore_positions = false;
-        tx.scroll_key_to(key, GAP);
-    }
-
     /// Whether the page changed since its positions were asked for, without [`Self::sync_positions`]:
     /// a dialog that closes with Escape selects a tab, and a control of a task shows another diff.
     pub(super) fn positions_wait(&self) -> bool {
         self.workspace.restore_positions
+            || self.workspace.open_at.is_some()
             || self.leaves_drawn_page()
             || self
                 .diff_key_on_screen()

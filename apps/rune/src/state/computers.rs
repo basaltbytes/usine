@@ -20,8 +20,10 @@ use super::{AppState, Composer, ConversationPanelView, Route};
 
 mod name;
 mod reports;
+mod supervisor;
 
 use reports::with_own_agents;
+pub use supervisor::{AgentHelp, SupervisorPart};
 
 /// The agents that this computer can run conversations with, in the order the app shows them.
 pub(crate) const AGENTS: [&str; 2] = ["claude", "codex"];
@@ -76,13 +78,6 @@ pub enum ControlHost {
     Page,
     Panel,
     Settings,
-}
-
-/// What a row of an agent shows below itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AgentHelp {
-    Install,
-    Terminal,
 }
 
 /// A place that a message can run at.
@@ -235,19 +230,7 @@ impl AppState {
         self.computers
             .follow_name(|computers| computers.this = this);
         self.computers.sync_paths();
-        let signed_in = |report: Option<&HarnessReport>| report.is_some_and(|r| r.signed_in);
-        let computers = &self.computers;
-        // A panel that explains how to install or sign in has nothing left to say then.
-        let done = computers
-            .help
-            .as_ref()
-            .is_some_and(|(harness, help)| match help {
-                AgentHelp::Install => computers.report(harness).is_some_and(|r| r.found),
-                AgentHelp::Terminal => signed_in(computers.report(harness)),
-            });
-        if done {
-            self.computers.help = None;
-        }
+        self.computers.drop_settled();
     }
 
     pub(crate) fn on_computers_loaded(&mut self, result: Result<Vec<ComputerView>, ReadError>) {
@@ -260,10 +243,7 @@ impl AppState {
             // The list from the last read stays.
             Err(ReadError::Failed(error)) => computers.error = Some(error),
         }
-        let listed = |id: &str| computers.listed.iter().any(|computer| computer.id == id);
-        if computers.removing.as_deref().is_some_and(|id| !listed(id)) {
-            computers.removing = None;
-        }
+        computers.drop_settled();
     }
 
     pub(super) fn on_turn_action_finished(&mut self, turn_id: String, error: Option<String>) {

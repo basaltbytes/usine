@@ -253,7 +253,7 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
         "conversations-computer-offer",
         as_is,
         &[
-            ("computer-offer-use", "computer.toggle"),
+            ("computer-offer-use", "computer.accept"),
             ("computer-offer-decline", "computer.decline"),
         ],
     ),
