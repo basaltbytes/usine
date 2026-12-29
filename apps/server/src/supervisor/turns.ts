@@ -1,3 +1,4 @@
+import { hostToolSet } from "@usine/agents/supervisor";
 import { permits, RequestPermissions } from "@usine/core/access";
 import type { OperationName as PluginOperationName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
@@ -35,6 +36,7 @@ import {
 } from "../mcp/tools.ts";
 import { pluginOperationViews } from "../operator/operations.ts";
 import { operationCall, pluginOperationCall } from "./calls.ts";
+import { watchPosting } from "./posting-watch.ts";
 import { type GatedCall, gatedResult, gatedTools, memberOperatorToolkit } from "./toolkit.ts";
 
 /** The most characters of one needs-you entry that a turn's context keeps. */
@@ -176,7 +178,8 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
  * Gives each supervisor turn read access as its member: a read-only credential that is issued
  * when the turn opens, lives only in memory, and ends with the turn; the operator tools of
  * `turnToolkit`; and the needs-you entries that it reads. Every read goes through the router with
- * that credential, so the route policy and audit apply as to the member's own requests.
+ * that credential, so the route policy and audit apply as to the member's own requests. A turn
+ * stops when the credential that posted its message is refused.
  */
 export const turnAccessLayer = Layer.effect(
   TurnAccess,
@@ -222,7 +225,13 @@ export const turnAccessLayer = Layer.effect(
             message: `usine couldn't act as ${member.login}: ${message}`,
           });
         const posting = yield* postingAccess(member, credential);
-        const secret = yield* authentication.turnCredential(member.id, scope, credential);
+        const watch = yield* watchPosting(authentication.postingAccess(member.id, credential));
+        const secret = yield* authentication.turnCredential(
+          member.id,
+          scope,
+          credential,
+          watch.report,
+        );
         const access = yield* authentication
           .authenticate(Redacted.value(secret))
           .pipe(Effect.mapError(refused));
@@ -263,7 +272,20 @@ export const turnAccessLayer = Layer.effect(
           needsYou: listed,
           needsTotal: needsYou.length,
           run: (run, turn, observe) =>
-            run(turn, toolkit.toolkit, observe).pipe(Effect.provideContext(handlers)),
+            hostToolSet(toolkit.toolkit).pipe(
+              Effect.flatMap((tools) =>
+                run<typeof toolkit.toolkit.tools>(turn, watch.guard(tools), observe),
+              ),
+              Effect.provideContext(handlers),
+              watch.whileAdmitted,
+              Effect.tapErrorTag("TurnAccessError", ({ message }) =>
+                Effect.logWarning("Stopped a supervisor session: its posting access was refused", {
+                  member: member.login,
+                  session: turn.session,
+                  reason: message,
+                }),
+              ),
+            ),
         };
       }),
     });

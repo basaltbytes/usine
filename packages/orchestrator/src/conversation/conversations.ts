@@ -377,6 +377,7 @@ export const conversationsLayer = Layer.effect(
           Effect.catchTags({
             SupervisorSessionMissing: ({ message }) => stopped(message),
             UnknownHarnessError: ({ message }) => stopped(message),
+            TurnAccessError: ({ message }) => stopped(message),
             SupervisorTurnError: ({ message, reason, usage }) =>
               TurnStopped.make({
                 failure:
