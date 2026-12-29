@@ -237,6 +237,13 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
             tracking: 0.0,
             ..ty.ui_medium
         },
+        // The temporary tab.
+        TextStyle {
+            size: 13.0,
+            line_height: 16.0,
+            tracking: 0.0,
+            ..ty.ui_medium.italic()
+        },
         // The key beside an entry of a Rune Kit menu.
         TextStyle {
             line_height: 11.0,

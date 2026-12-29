@@ -192,7 +192,7 @@ While tabs are off, a click with **Command** or **Ctrl** and a click with the mi
 
 The rest of this section describes the app with tabs on. The app opens pages in tabs at the top of the window. The path moves to the first row of the page and has only the pages above it, such as **Core › Tasks** for a task. A page without a page above it, such as **Overview** or **Board**, has no path.
 
-One tab at a time can be the _temporary tab_: the next page that you open with a click takes its place. Every other tab is a normal tab, which keeps its page until you close it.
+One tab at a time can be the _temporary tab_: the next page that you open with a click takes its place. Its title is in italics. Every other tab is a normal tab, which keeps its page until you close it.
 
 - To open an item in the temporary tab, select it with a click, or press **Space** while it has the keyboard focus. An item is a row, a card, an entry of the sidebar, or a link to a page. The temporary tab moves to the right of the current tab. If the item is on the page of the temporary tab, that page stays in a normal tab, and the item opens in a new temporary tab after it.
 - To open an item in a normal tab, double-click it, select it with the middle mouse button, or press **Enter** while it has the keyboard focus. You can also right-click it and select **Open in new tab**.

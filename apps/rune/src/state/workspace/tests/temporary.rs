@@ -4,6 +4,7 @@ use rune::PhysicalKeyCode;
 use usine_rune_core::api::types::{Can, ProjectCan};
 
 use super::*;
+use crate::state::Tab;
 use crate::state::workspace::TabKind::{self, Normal, Pinned, Temporary};
 use crate::ui::shell::tab_switcher::{LIST, row_key};
 use crate::ui::shell::tabs::STRIP;
@@ -97,6 +98,29 @@ fn control_tab(rt: &mut Runtime<AppState>, shift: bool) {
         },
     });
     rt.frame(FRAME);
+}
+
+/// Whether the strip draws the title of each tab in italics.
+fn in_italics(rt: &Runtime<AppState>) -> Vec<bool> {
+    let elements = rt.elements();
+    let tabs = rt.state.workspace.tabs().iter();
+    let italic = |tab: &Tab| {
+        let inside = format!("/{}/", tab_key(tab.id));
+        let mut parts = elements.iter().filter(|e| e.path.contains(&inside));
+        let title = parts.find_map(|e| e.text_style.as_ref());
+        title.expect("a title in the tab").italic
+    };
+    tabs.map(italic).collect()
+}
+
+/// Catches a temporary tab that looks like a normal one, and one that you keep and that still looks
+/// temporary.
+#[test]
+fn only_the_title_of_the_temporary_tab_is_in_italics() {
+    let (mut rt, _rx) = board_in_temporary();
+    assert_eq!(in_italics(&rt), [false, true]);
+    run(&mut rt, "tab.keep");
+    assert_eq!(in_italics(&rt), [false, false]);
 }
 
 /// Catches a click that replaces the page of a normal tab, one that opens a tab each time, and a

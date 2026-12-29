@@ -127,6 +127,7 @@ fn item(state: &AppState, tab: &Tab) -> TabItem<'static, AppState> {
     let label = tab.is_temporary().then(|| format!("{title}, temporary"));
     let item = TabItem::new(id.to_string(), title)
         .icon(state.tab_icon(id))
+        .italic(tab.is_temporary())
         .status(tab.is_pinned().then_some(TabItemStatus::Busy))
         .closable(several && !tab.is_pinned())
         .pulse(tab.rings)
