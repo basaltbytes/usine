@@ -99,10 +99,11 @@ export const inspectHarness = Effect.fn("HarnessInspection.inspect")(function* (
     ),
   );
   if (Option.isNone(version)) return report({});
+  const release = releaseOf(version.value);
   const installed = {
     found: true,
-    version: Option.map(releaseOf(version.value), (release) => release.slice(0, 100)),
-    meetsMinimum: meetsMinimum(version.value, minimumVersion),
+    version: Option.map(release, ({ text }) => text.slice(0, 100)),
+    meetsMinimum: meetsMinimum(release, releaseOf(minimumVersion)),
   };
   if (!installed.meetsMinimum) {
     yield* Effect.logInfo("Harness on this computer is older than usine needs", {

@@ -28,7 +28,7 @@ import { CodexAppServer, type CodexConnection } from "../src/harness/codex/app-s
 import { OpenCodeServer } from "../src/harness/opencode/server.ts";
 import { PiSdk, type PiStartOptions, type PiStartResult } from "../src/harness/pi/sdk.ts";
 import { probeOutput } from "../src/preflight/command.ts";
-import { collectLogs } from "./logs.ts";
+import { collectLogs, fieldsOf, NEWER_CODEX } from "./logs.ts";
 import { CODEX_CLI_VERSION } from "../src/preflight/preflight.ts";
 
 /** Fails a Pi completion that the test doesn't expect. */
@@ -104,6 +104,14 @@ const encoder = new TextEncoder();
 const codexVersionCommand =
   "codex -c features.multi_agent=false -c features.plugins=false -c features.remote_plugin=false -c features.apps=false -c check_for_update_on_startup=false -c analytics.enabled=false --version";
 
+const remoteCodexVersionCommand = overSsh(
+  `exec 'codex' ${codexVersionCommand
+    .slice("codex ".length)
+    .split(" ")
+    .map((arg) => `'${arg}'`)
+    .join(" ")}`,
+);
+
 /** The stderr of every stubbed command whose response sets none. */
 const DIAGNOSTIC = "a diagnostic on stderr";
 
@@ -141,6 +149,14 @@ const commands = (
       }),
     ),
   );
+
+/** Answers the version checks of Codex on `local` and on `remote`. */
+const codexCommands = (response: { readonly stdout: string; readonly exitCode: number }) =>
+  commands({
+    [overSsh("exec 'node' '--version'")]: { stdout: "v22.24.0", exitCode: 0 },
+    [codexVersionCommand]: response,
+    [remoteCodexVersionCommand]: response,
+  });
 
 const claudeCommands = (
   responses: Readonly<Record<string, { readonly stdout: string; readonly exitCode: number }>>,
@@ -250,21 +266,58 @@ describe("worker harness readiness", () => {
     );
   });
 
-  for (const result of [
-    { stdout: "", exitCode: 127, capability: "binary" },
-    { stdout: "codex-cli 0.153.4", exitCode: 0, capability: "version" },
-    { stdout: "codex-cli 0.159.3", exitCode: 0, capability: "version" },
-    { stdout: "codex-cli 0.172.0", exitCode: 0, capability: "version" },
-  ]) {
+  const olderCodex = "The worker has Codex 0.159.3. Update it to 0.164.0 or later.";
+  const unknownCodex = "The worker has Codex of an unknown version. Update it to 0.164.0 or later.";
+  const unsupportedCodex = (version: string) =>
+    `The worker has codex-cli ${version}. Install a supported Codex CLI version: ${CODEX_CLI_VERSION}, 0.164.0.`;
+  for (const { placement, message, ...result } of [
+    {
+      placement: "local",
+      stdout: "",
+      exitCode: 127,
+      capability: "binary",
+      message: "codex --version failed. Check the Codex installation and login on the worker.",
+    },
+    ...(["local", "ssh"] as const).flatMap((placement) =>
+      [
+        { stdout: "codex-cli 0.159.3", message: olderCodex },
+        // A wrapper around the CLI can print another tool's version first.
+        { stdout: "v22.24.0\ncodex-cli 0.159.3", message: olderCodex },
+        { stdout: "v22.24.0", message: unknownCodex },
+        { stdout: "codex-cli 0.180.0\ncodex-cli 0.159.3", message: unknownCodex },
+        { stdout: "codex-cli 0.180.0.1", message: unknownCodex },
+        {
+          stdout: "codex-cli 0.164.0-beta.1",
+          message: "The worker has Codex 0.164.0-beta.1. Update it to 0.164.0 or later.",
+        },
+      ].map((output) => ({ ...output, placement, exitCode: 0, capability: "version" as const })),
+    ),
+    ...(["container", "sandbox"] as const).flatMap((placement) =>
+      ["0.172.0", "0.180.0"].map((version) => ({
+        placement,
+        stdout: `codex-cli ${version}`,
+        exitCode: 0,
+        capability: "version" as const,
+        message: unsupportedCodex(version),
+      })),
+    ),
+  ] as const) {
     it.effect(
-      `refuses a Codex ${result.capability} gap (${result.stdout || "missing binary"}) before any account request`,
+      `refuses a Codex ${result.capability} gap (${result.stdout.replace("\n", ", then ") || "missing binary"}, ${placement}) before any account request`,
       () => {
         const server = account(Effect.succeed(null));
         return Effect.gen(function* () {
-          const error = yield* verifyHarness(coder, local, workerEnvironment).pipe(Effect.flip);
+          const error = yield* verifyHarness(
+            coder,
+            local,
+            workerEnvironment,
+            "host-login",
+            placement,
+          ).pipe(Effect.flip);
           const matchesError = Schema.is(HarnessUnavailableError)(error);
           assert(matchesError);
           assert.strictEqual(error.capability, result.capability);
+          assert.strictEqual(error.message, message);
           assert.strictEqual(server.opened(), 0);
           assert(!jsonKey(error).includes(DIAGNOSTIC), "stderr stays out of the error");
         }).pipe(
@@ -279,29 +332,102 @@ describe("worker harness readiness", () => {
     );
   }
 
-  for (const [version, auth] of [
-    ["0.164.0", { type: "chatgpt" }],
-    ["0.177.1", { type: "apiKey" }],
-  ] as const) {
+  for (const { stdout, auth, placements } of [
+    {
+      stdout: "codex-cli 0.164.0",
+      auth: { type: "chatgpt" },
+      placements: ["local", "container", "sandbox"],
+    },
+    {
+      stdout: "codex-cli 0.177.1",
+      auth: { type: "apiKey" },
+      placements: ["local", "container", "sandbox"],
+    },
+    // The other tool's version is later than the decoders' release, but the CLI's isn't.
+    {
+      stdout: "v22.24.0\ncodex-cli 0.164.0",
+      auth: { type: "chatgpt" },
+      placements: ["local"],
+    },
+  ] as const)
+    for (const placement of placements)
+      it.effect(
+        `checks ${auth.type} authentication of ${stdout.replace("\n", ", then ")} (${placement}) and closes its unprompted connection`,
+        () => {
+          const server = account(Effect.succeed({ account: auth, requiresOpenaiAuth: true }));
+          const logs = collectLogs(["Info"]);
+          return Effect.gen(function* () {
+            const available = yield* verifyHarness(
+              coder,
+              local,
+              workerEnvironment,
+              "host-login",
+              placement,
+            );
+            assert.deepStrictEqual(
+              available,
+              HarnessReady.make({ harness: Harness.make("codex") }),
+            );
+            assert.strictEqual(server.opened(), 1);
+            assert.strictEqual(server.closed(), 1);
+            assert.deepStrictEqual(fieldsOf(logs.records, NEWER_CODEX), []);
+          }).pipe(
+            Effect.provide(
+              codexCommands({ stdout, exitCode: 0 }).pipe(
+                Layer.provideMerge(server.layer),
+                Layer.provideMerge(unusedPi),
+                Layer.merge(logs.layer),
+              ),
+            ),
+          );
+        },
+      );
+
+  for (const { placement, host, environment, stdout } of [
+    {
+      placement: "local",
+      host: local,
+      environment: workerEnvironment,
+      stdout: "codex-cli 0.180.0",
+    },
+    {
+      placement: "local",
+      host: local,
+      environment: workerEnvironment,
+      stdout: "v22.24.0\ncodex-cli 0.180.0",
+    },
+    { placement: "ssh", host: remote, environment: {}, stdout: "codex-cli 0.180.0" },
+  ] as const)
     it.effect(
-      `checks Codex ${version} ${auth.type} authentication and closes its unprompted connection`,
+      `accepts and logs a Codex newer than the decoders on a ${placement} worker (${stdout.replace("\n", ", then ")})`,
       () => {
-        const server = account(Effect.succeed({ account: auth, requiresOpenaiAuth: true }));
+        const server = account(
+          Effect.succeed({ account: { type: "chatgpt" }, requiresOpenaiAuth: true }),
+        );
+        const logs = collectLogs(["Info"]);
         return Effect.gen(function* () {
-          const available = yield* verifyHarness(coder, local, workerEnvironment);
+          const available = yield* verifyHarness(coder, host, environment);
           assert.deepStrictEqual(available, HarnessReady.make({ harness: Harness.make("codex") }));
-          assert.strictEqual(server.opened(), 1);
-          assert.strictEqual(server.closed(), 1);
+          assert.deepStrictEqual(fieldsOf(logs.records, NEWER_CODEX), [
+            {
+              harness: "codex",
+              worker: "test-worker",
+              placement,
+              version: "0.180.0",
+              decoders: CODEX_CLI_VERSION,
+            },
+          ]);
         }).pipe(
           Effect.provide(
-            commands({
-              [codexVersionCommand]: { stdout: `codex-cli ${version}`, exitCode: 0 },
-            }).pipe(Layer.provideMerge(server.layer), Layer.provideMerge(unusedPi)),
+            codexCommands({ stdout, exitCode: 0 }).pipe(
+              Layer.provideMerge(server.layer),
+              Layer.provideMerge(unusedPi),
+              Layer.merge(logs.layer),
+            ),
           ),
         );
       },
     );
-  }
 
   it.effect("closes a stalled account probe without declaring the login unavailable", () =>
     Effect.gen(function* () {
@@ -619,14 +745,7 @@ describe("worker harness readiness", () => {
           commands({
             [overSsh("exec 'node' '--version'")]: { stdout: "v24.0.0", exitCode: 0 },
             [overSsh("exec 'claude' '--version'")]: { stdout: "any Claude version", exitCode: 0 },
-            [overSsh(
-              "exec 'codex' " +
-                codexVersionCommand
-                  .slice("codex ".length)
-                  .split(" ")
-                  .map((arg) => `'${arg}'`)
-                  .join(" "),
-            )]: { stdout: `codex-cli ${CODEX_CLI_VERSION}`, exitCode: 0 },
+            [remoteCodexVersionCommand]: { stdout: `codex-cli ${CODEX_CLI_VERSION}`, exitCode: 0 },
           }).pipe(Layer.provideMerge(server.layer), Layer.provideMerge(unusedPi)),
         ),
       );

@@ -187,9 +187,12 @@ export class WorkerRequirements extends Schema.Class<
       ),
     }),
   ),
-  /** Accepted CLI versions; an empty list accepts any installed version. */
+  /**
+   * Accepted CLI versions; an empty list accepts any installed version. Codex applies the list only
+   * in the images that usine builds.
+   */
   versions: Schema.Array(Schema.NonEmptyString),
-  /** The oldest CLI version that runs on a member's computer, where members install it. */
+  /** The oldest CLI version that runs where the user installs the CLI, as on a member's computer. */
   minimumVersion: Schema.Option(Schema.NonEmptyString).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
     Schema.withDecodingDefaultKey(Effect.succeedNone),

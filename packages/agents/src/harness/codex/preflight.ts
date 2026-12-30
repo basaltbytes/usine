@@ -2,7 +2,7 @@ import { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { openai } from "@usine/core/agent/provider";
 import { MessageSizeMib } from "@usine/core/worker";
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Option, Order, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { homedir } from "node:os";
 import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } from "../runtime.ts";
@@ -12,18 +12,29 @@ import { WorkingDirectory } from "../../runtime.ts";
 import { CodexAppServer, codexConfigArgs } from "./app-server.ts";
 import { type CodexClient, CodexRequestRefused } from "./connection.ts";
 import { initializeCodex, verifyCodexAccount } from "./account.ts";
-import { requireMinimumVersion } from "../version.ts";
+import type { Placement } from "../capability.ts";
+import {
+  exactReleaseOf,
+  type Release,
+  releaseOf,
+  releaseOrder,
+  requireMinimumVersion,
+} from "../version.ts";
+import { CODEX_PROTOCOL } from "../../protocol/codex/version.ts";
 import { codex } from "./descriptor.ts";
 import { keychainSignIn } from "./home.ts";
 import { codexModelNames, listCodexModels } from "./model.ts";
 
 /**
- * The accepted Codex CLI versions: the installed release, then the release that recorded the Codex
- * replay fixtures.
+ * The Codex CLI versions accepted in an image that usine builds: the installed release, then the
+ * release that recorded the Codex replay fixtures.
  */
 export const supportedCodexVersions = codex.worker.versions;
 
-/** Returns the error for `codex --version` output that names no supported Codex CLI version. */
+/**
+ * Returns the error for `codex --version` output in an image that usine builds, if it names no
+ * supported Codex CLI version.
+ */
 export const unsupportedCodexVersion = (version: string): Option.Option<HarnessUnavailableError> =>
   supportedCodexVersions.some((supported) => version === `codex-cli ${supported}`)
     ? Option.none()
@@ -34,6 +45,56 @@ export const unsupportedCodexVersion = (version: string): Option.Option<HarnessU
           message: `The worker has ${/^codex-cli [0-9]+\.[0-9]+\.[0-9]+$/u.test(version) ? version : "an unrecognized Codex version"}. Install a supported Codex CLI version: ${supportedCodexVersions.join(", ")}.`,
         }),
       );
+
+/**
+ * Returns whether usine installed the CLI that runs at `placement`: in the attempt image, or in the
+ * image of a Cloudflare sandbox. Everywhere else, the user installs and updates it.
+ */
+const runsInImage = (placement: Placement): boolean =>
+  placement === "container" || placement === "sandbox";
+
+/**
+ * Returns the release on the `codex-cli` line of `codex --version` output, or `None` unless exactly
+ * one line has `codex-cli` as its first word, with only a release after it. A wrapper around the CLI
+ * can print its own lines, such as `codex-cli-wrapper: using /usr/bin/codex`.
+ */
+const codexRelease = (output: string): Option.Option<Release> => {
+  const lines = output
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/u))
+    .filter(([name]) => name === "codex-cli");
+  return lines.length === 1 ? exactReleaseOf((lines[0] ?? []).slice(1).join(" ")) : Option.none();
+};
+
+const decoderRelease = releaseOf(CODEX_PROTOCOL.version);
+
+/** Checks the `codex --version` output `version` against the releases that `target` can run. */
+const checkVersion = Effect.fn("CodexRuntime.checkVersion")(function* (
+  target: ProbeTarget,
+  version: string,
+) {
+  yield* Effect.annotateCurrentSpan({ worker: target.worker, placement: target.placement });
+  if (runsInImage(target.placement)) {
+    const unsupported = unsupportedCodexVersion(version);
+    if (Option.isSome(unsupported)) return yield* unsupported.value;
+    return;
+  }
+  const installed = codexRelease(version);
+  yield* requireMinimumVersion(codex, target, installed);
+  const newer = Option.filter(installed, (release) =>
+    Option.exists(decoderRelease, (decoders) =>
+      Order.isGreaterThan(releaseOrder)(release, decoders),
+    ),
+  );
+  if (Option.isSome(newer))
+    yield* Effect.logInfo("The installed Codex CLI is newer than the release of usine's decoders", {
+      harness: codex.id,
+      worker: target.worker,
+      placement: target.placement,
+      version: newer.value.text,
+      decoders: CODEX_PROTOCOL.version,
+    });
+});
 
 /** The longest line that the app server can send to a preflight, which holds it in memory. */
 const PREFLIGHT_FRAME = MessageSizeMib.make(4);
@@ -87,11 +148,7 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
     probeBinary(codex, target, command, args);
   if (isRemoteHost(target.host)) yield* probe("node", ["--version"]);
   const version = yield* probe("codex", [...codexConfigArgs, "--version"]);
-  if (target.placement === "computer") yield* requireMinimumVersion(codex, target, version);
-  else {
-    const unsupported = unsupportedCodexVersion(version);
-    if (Option.isSome(unsupported)) return yield* unsupported.value;
-  }
+  yield* checkVersion(target, version);
   if (target.credential !== "host-login") {
     yield* Effect.logInfo("Harness uses an external credential; skipped the host login check", {
       harness: brain.harness,

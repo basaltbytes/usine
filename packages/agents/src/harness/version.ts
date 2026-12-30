@@ -1,48 +1,90 @@
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
-import { Effect, Option } from "effect";
+import { type Brand, Effect, Option, Order, Schema } from "effect";
 import type { HarnessDescriptor } from "./harness.ts";
 import type { ProbeTarget } from "./runtime.ts";
 
-const RELEASE = /(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?/u;
-
-/** Returns the release in the output of a CLI's `--version`, or `None` when it names none. */
-export const releaseOf = (output: string): Option.Option<string> =>
-  Option.fromNullishOr(RELEASE.exec(output)?.[0]);
-
-/**
- * Returns whether `output` of a CLI's `--version` names the release `minimum` or a later one. A
- * prerelease of `minimum` is older than it.
- */
-export const meetsMinimum = (output: string, minimum: string): boolean => {
-  const [installed, oldest] = [RELEASE.exec(output), RELEASE.exec(minimum)];
-  if (installed === null || oldest === null) return false;
-  for (const part of [1, 2, 3]) {
-    const difference = Number(installed[part]) - Number(oldest[part]);
-    if (difference !== 0) return difference > 0;
+/** A release of a CLI. */
+export class Release extends Schema.Class<Release, Brand.Brand<"@usine/agents/harness/Release">>(
+  "@usine/agents/Release",
+)({
+  major: Schema.Natural,
+  minor: Schema.Natural,
+  patch: Schema.Natural,
+  /** The part after the hyphen, such as `beta.1`. */
+  prerelease: Schema.Option(Schema.NonEmptyString),
+}) {
+  /** The release as the CLI prints it, such as `0.164.0-beta.1`. */
+  get text(): string {
+    const suffix = Option.match(this.prerelease, { onNone: () => "", onSome: (it) => `-${it}` });
+    return `${this.major}.${this.minor}.${this.patch}${suffix}`;
   }
-  return installed[4] === undefined;
-};
+}
+
+const RELEASE = /(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/u;
+
+/** Returns the first release in `text`, such as a CLI's `--version` output, or `None`. */
+export const releaseOf = (text: string): Option.Option<Release> =>
+  Option.flatMap(Option.fromNullishOr(RELEASE.exec(text)), ([, major, minor, patch, prerelease]) =>
+    Release.makeOption({
+      major: Number(major),
+      minor: Number(minor),
+      patch: Number(patch),
+      prerelease: Option.fromNullishOr(prerelease),
+    }),
+  );
+
+/** Returns the release that `text` is, or `None` if `text` has anything else. */
+export const exactReleaseOf = (text: string): Option.Option<Release> =>
+  Option.filter(releaseOf(text), (release) => release.text === text);
 
 /**
- * Refuses a CLI on a member's computer whose `--version` printed an older release than the
- * harness's minimum. Members install and update the CLI there, so usine requires no exact version.
+ * Orders releases from oldest to newest. A prerelease is older than its release, and equal to the
+ * release's other prereleases.
+ */
+export const releaseOrder: Order.Order<Release> = Order.combineAll([
+  Order.mapInput(Order.Number, ({ major }: Release) => major),
+  Order.mapInput(Order.Number, ({ minor }: Release) => minor),
+  Order.mapInput(Order.Number, ({ patch }: Release) => patch),
+  Order.mapInput(Order.Boolean, ({ prerelease }: Release) => Option.isNone(prerelease)),
+]);
+
+/** Returns whether `installed` is `minimum` or a later release, and `false` if either is unknown. */
+export const meetsMinimum = (
+  installed: Option.Option<Release>,
+  minimum: Option.Option<Release>,
+): boolean =>
+  Option.exists(Option.all([installed, minimum]), ([release, oldest]) =>
+    Order.isGreaterThanOrEqualTo(releaseOrder)(release, oldest),
+  );
+
+/**
+ * Refuses a CLI whose `installed` release is older than the harness's minimum, or unknown. Call it
+ * where the user installs and updates the CLI, so that usine requires no exact version there.
  */
 export const requireMinimumVersion = Effect.fn("HarnessPreflight.minimumVersion")(function* (
   { id, label, worker }: HarnessDescriptor,
   target: ProbeTarget,
-  output: string,
+  installed: Option.Option<Release>,
 ) {
-  const minimum = worker.minimumVersion;
-  if (target.placement !== "computer" || Option.isNone(minimum)) return;
-  if (meetsMinimum(output, minimum.value)) return;
-  yield* Effect.logWarning("Harness on this computer is older than usine needs", {
+  yield* Effect.annotateCurrentSpan({
     harness: id,
-    version: Option.getOrElse(releaseOf(output), () => "unknown"),
+    worker: target.worker,
+    placement: target.placement,
+  });
+  const minimum = worker.minimumVersion;
+  if (Option.isNone(minimum)) return;
+  if (meetsMinimum(installed, releaseOf(minimum.value))) return;
+  const version = Option.map(installed, ({ text }) => text);
+  yield* Effect.logWarning("The installed harness is older than usine needs", {
+    harness: id,
+    worker: target.worker,
+    placement: target.placement,
+    version: Option.getOrElse(version, () => "unknown"),
     minimum: minimum.value,
   });
   return yield* HarnessUnavailableError.make({
     harness: id,
     capability: "version",
-    message: `This computer has ${label} ${Option.getOrElse(releaseOf(output), () => "of an unknown version")}. Update it to ${minimum.value} or later.`,
+    message: `${target.placement === "computer" ? "This computer" : "The worker"} has ${label} ${Option.getOrElse(version, () => "of an unknown version")}. Update it to ${minimum.value} or later.`,
   });
 });
