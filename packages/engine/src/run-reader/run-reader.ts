@@ -12,7 +12,7 @@ import { PoolRateLimitsUpdated } from "@usine/core/agent/session";
 import { and, asc, eq, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { jsonExtract, startsWith } from "../database/dialect.ts";
-import { events as storedEvents, runs, runIssues, triggerEvents } from "../database/schema.ts";
+import { events as storedEvents, runs, triggerEvents } from "../database/schema.ts";
 import type { DedupKey } from "@usine/core/event";
 import type { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -56,18 +56,21 @@ const makeRunReader = Effect.gen(function* () {
   const inspect = Effect.fn("RunReader.inspect")((runId: RunId) =>
     snapshot.run(database, runReads.snapshot(runId)).pipe(persistence("read run")),
   );
-  const issueOrigin = Effect.fn("RunReader.issueOrigin")(function* (
+  const openingRuns = Effect.fn("RunReader.openingRuns")(function* (
     repository: RepositoryName,
-    issueNumber: number,
+    issueNumbers: ReadonlyArray<number>,
   ) {
-    yield* Effect.annotateCurrentSpan({ repository, issueNumber });
-    const [row] = yield* database
-      .select({ runId: runIssues.runId, itemKey: runIssues.itemKey })
-      .from(runIssues)
-      .where(and(eq(runIssues.repository, repository), eq(runIssues.issueNumber, issueNumber)))
-      .execute();
-    return Option.fromUndefinedOr(row);
-  }, persistence("read the run that opened an issue"));
+    yield* Effect.annotateCurrentSpan({ repository, issues: issueNumbers.length });
+    const opening = yield* snapshot
+      .run(database, summaryReads.openingRunSummaries(repository, issueNumbers))
+      .pipe(persistence("read the runs that opened issues"));
+    yield* Effect.logDebug("Read the runs that opened issues", {
+      repository,
+      issues: issueNumbers.length,
+      opened: opening.size,
+    });
+    return opening;
+  });
   const runForEvent = Effect.fn("RunReader.runForEvent")(function* (dedupKey: DedupKey) {
     yield* Effect.annotateCurrentSpan({ dedupKey });
     const rows = yield* database
@@ -246,7 +249,7 @@ const makeRunReader = Effect.gen(function* () {
 
   return {
     inspect,
-    issueOrigin,
+    openingRuns,
     summary,
     runForEvent,
     ciFixRuns,
@@ -272,14 +275,15 @@ const makeRunReader = Effect.gen(function* () {
 export class RunReader extends Context.Service<
   RunReader,
   {
-    /** Returns the Run's state, effective task and Agent, Step result, and Attempt history. */
-    readonly issueOrigin: (
+    /**
+     * Returns the Run that opened each issue of `issueNumbers` in `repository`, by issue number,
+     * without prompts, results, or comments. An issue that no Run opened is absent.
+     */
+    readonly openingRuns: (
       repository: RepositoryName,
-      issueNumber: number,
-    ) => Effect.Effect<
-      Option.Option<{ readonly runId: RunId; readonly itemKey: ItemKey }>,
-      RunStoreError
-    >;
+      issueNumbers: ReadonlyArray<number>,
+    ) => Effect.Effect<ReadonlyMap<number, RunSummary>, RunStoreError>;
+    /** Returns the Run's state, effective task and Agent, Step result, and Attempt history. */
     readonly inspect: (runId: RunId) => Effect.Effect<RunSnapshot, RunStoreError>;
     /** Returns polling metadata for one run without prompts, results, or comments. */
     readonly summary: (runId: RunId) => Effect.Effect<RunSummary, RunStoreError>;

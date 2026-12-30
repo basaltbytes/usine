@@ -215,10 +215,18 @@ export const runReaderContract = (adapter: PersistenceAdapter) => {
             const [history] = board.items;
             assert(history !== undefined);
             assert.deepStrictEqual(history.issues, [opened]);
-            const origin = yield* reader.issueOrigin(RepositoryName.make("BasaltBytes/Usine"), 7);
+            const opening = yield* reader.openingRuns(
+              RepositoryName.make("BasaltBytes/Usine"),
+              [7, 8],
+            );
             assert.deepStrictEqual(
-              origin,
-              Option.some({ runId: RunId.make("history-0"), itemKey: lifecycleSubmission.itemKey }),
+              [...opening].map(([issue, { run, itemKey, attempts }]) => [
+                issue,
+                run.id,
+                itemKey,
+                attempts.length,
+              ]),
+              [[7, ids[0], lifecycleSubmission.itemKey, 1]],
             );
             assert.strictEqual(history.runCount, 5);
             assert.strictEqual(history.attemptCount, 5);

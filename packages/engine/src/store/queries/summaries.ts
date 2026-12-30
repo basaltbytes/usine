@@ -12,6 +12,7 @@ import {
   events,
   projectionRevision,
   runAgainEvents,
+  runIssues,
   runs,
   steps,
   triggerEvents,
@@ -108,6 +109,40 @@ export const summaryQueries = (database: RunDatabaseClient) => {
       .flat()
       .sort(newestRunFirst);
     return yield* summariesWithAttempts(storedRuns);
+  });
+
+  const openingRunSummaries = Effect.fn("RunStoreQueries.openingRunSummaries")(function* (
+    repository: RepositoryName,
+    issueNumbers: ReadonlyArray<number>,
+  ) {
+    if (issueNumbers.length === 0) return new Map<number, RunSummary>();
+    const opened = yield* database
+      .select({ issueNumber: runIssues.issueNumber, runId: runIssues.runId })
+      .from(runIssues)
+      .where(
+        and(
+          eq(runIssues.repository, repository),
+          sql`${runIssues.issueNumber} in (select cast(value as integer) from (${jsonArrayValues(issueNumbers.map(String))}))`,
+        ),
+      )
+      .execute();
+    // Chunks keep each read below the driver's bind-parameter limit.
+    const storedRuns = yield* Effect.forEach(
+      EffectArray.chunksOf([...new Set(opened.map(({ runId }) => runId))], 100),
+      (ids) =>
+        selectRunSummaries()
+          .where(inArray(runs.runId, ids))
+          .execute()
+          .pipe(Effect.flatMap(decodeRunSummaryRows)),
+    );
+    const summaries = yield* summariesWithAttempts(storedRuns.flat());
+    const byRun = new Map(summaries.map((summary) => [summary.run.id, summary]));
+    return new Map(
+      opened.flatMap(({ issueNumber, runId }) => {
+        const summary = byRun.get(runId);
+        return summary === undefined ? [] : [[issueNumber, summary] as const];
+      }),
+    );
   });
 
   const boardRunSummaries = Effect.fn("RunStoreQueries.boardRunSummaries")(function* (
@@ -276,6 +311,7 @@ export const summaryQueries = (database: RunDatabaseClient) => {
     closedRunSummaries,
     closedRunSummariesSince,
     itemRunSummaries,
+    openingRunSummaries,
     boardRunSummaries,
     runEvents,
     revision,
