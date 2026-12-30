@@ -69,4 +69,4 @@ Each job stops at its first failure. To reproduce a group locally, run `node scr
 
 At 03:00 UTC, the nightly workflow runs the tagged tests in the package test scripts on `main` twice with no added load and three times under load. It records failing runs in one GitHub issue per test with the `flaky-test` label. You can also run **Nightly timing tests** manually on a branch.
 
-At 04:17 UTC, **Nightly macOS tests** runs on `main`. The `macos` jobs run the server-side test suites, and the `rune` job runs the whole desktop test suite. To run only the desktop suite on another branch, run `gh workflow run macos-nightly.yml --ref <branch>`.
+At 04:17 UTC, **Nightly macOS tests** runs on `main`. The `macos` jobs run the server-side test suites, and the `rune` job runs the whole desktop test suite. A manual run starts only the `rune` job, on any branch: `gh workflow run macos-nightly.yml --ref <branch>`.

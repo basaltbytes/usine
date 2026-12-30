@@ -290,8 +290,8 @@ test("a pull request that changes the desktop app's dependencies, updater, or sc
 });
 
 test("macOS runs the shell-out suites on matching pull requests and nightly on main", () => {
-  assert.deepEqual(nightly.on.schedule, [{ cron: "17 4 * * *" }]);
-  assert.equal(nightly.jobs.macos.if, "github.ref == 'refs/heads/main'");
+  assert.equal(nightly.jobs.macos.if, "github.event_name == 'schedule'");
+  assert.equal(nightly.jobs.macos.needs, undefined, "a desktop failure doesn't skip the server");
   assert.equal(nightly.jobs.macos.uses, "./.github/workflows/macos.yml");
   assert.equal(workflow.jobs.macos.needs, "macos-changes");
   assert.equal(workflow.jobs.macos.if, "needs.macos-changes.outputs.changed == 'true'");
@@ -308,14 +308,25 @@ test("macOS runs the shell-out suites on matching pull requests and nightly on m
 });
 
 test("the nightly run and a manual run on any branch run the whole desktop test suite on macOS", () => {
-  assert.ok("workflow_dispatch" in nightly.on);
+  assert.deepEqual(nightly.on, { schedule: [{ cron: "17 4 * * *" }], workflow_dispatch: null });
   const { steps, ...job } = nightly.jobs.rune;
   assert.equal(job["runs-on"], "macos-15");
-  assert.equal(job.if, undefined, "a manual run on a branch starts the job");
   assert.equal(job.needs, undefined, "a server failure doesn't skip the desktop tests");
   const suite = ({ run }) => run?.startsWith("cargo nextest run ");
   assert.equal(steps.find(suite)?.run, workflow.jobs.rune.steps.find(suite).run);
-  for (const part of [job, ...steps]) assert.ok(!part["continue-on-error"]);
+  for (const part of [job, ...steps]) {
+    assert.equal(part.if, undefined, "a manual run on a branch runs every step");
+    assert.ok(!part["continue-on-error"]);
+  }
+});
+
+test("the nightly desktop job has time for an uncached build and runs only pinned actions", () => {
+  const { steps, "timeout-minutes": minutes } = nightly.jobs.rune;
+  assert.ok(minutes >= 45 && minutes <= 60, "an uncached run takes about 29 minutes");
+  const actions = steps.flatMap(({ uses }) => uses ?? []);
+  for (const action of actions) assert.match(action, /^[^@]+@[0-9a-f]{40}$/u);
+  const checkout = steps.find(({ uses }) => uses?.startsWith("actions/checkout@"));
+  assert.equal(checkout.with["persist-credentials"], false);
 });
 
 test("both macOS legs run their suites at the same time, and the failure of either fails CI", () => {

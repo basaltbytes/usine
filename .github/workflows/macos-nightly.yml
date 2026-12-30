@@ -10,11 +10,10 @@ permissions:
 
 jobs:
   macos:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'schedule'
     uses: ./.github/workflows/macos.yml
 
-  # Runs every test of the desktop workspace, which pull requests run on Linux only. The build is
-  # not cached, because the repository's caches already fill the 10 GB that GitHub keeps.
+  # Runs every test of the desktop workspace, which pull requests run on Linux only.
   rune:
     runs-on: macos-15
     timeout-minutes: 60
