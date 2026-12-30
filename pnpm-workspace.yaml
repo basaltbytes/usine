@@ -7,6 +7,9 @@ packages:
   - packages/*
   - tooling/*
 
+# `pnpm add` saves the exact version. scripts/ci/exact-versions.mjs refuses a range.
+saveExact: true
+
 # Optional/package-maintenance scripts are unnecessary at runtime.
 allowBuilds:
   "@bufbuild/buf": true

@@ -8,6 +8,7 @@ export const staticChecks = [
   "github-writes",
   "name-prefixes",
   "download-pins",
+  "exact-versions",
   "effect-suppressions",
   "rust-file-size",
   "rune-radii",

@@ -1,7 +1,8 @@
-// Builds and packs the published workspace packages for the packed-install checks.
+// Builds and packs the published workspace packages, and reads what npm installed from them.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { parse } from "yaml";
 
 export const repository = resolve(import.meta.dirname, "..");
 
@@ -59,4 +60,41 @@ export const packPackages = (members, destination) => {
     tarballs.set(name, tarball);
   }
   return tarballs;
+};
+
+/** Returns the folders of the packages under `modules`, a `node_modules` folder, at any depth. */
+export const installedFolders = (modules) =>
+  readdirSync(modules)
+    .filter((entry) => !entry.startsWith("."))
+    .flatMap((entry) =>
+      entry.startsWith("@")
+        ? readdirSync(join(modules, entry)).map((name) => join(modules, entry, name))
+        : [join(modules, entry)],
+    )
+    .flatMap((folder) => {
+      const nested = join(folder, "node_modules");
+      return [folder, ...(existsSync(nested) ? installedFolders(nested) : [])];
+    });
+
+/**
+ * Throws when a package that npm installed in `project` has a version that pnpm-lock.yaml doesn't
+ * resolve. Skips the packages in `packed`, the names of those installed from local tarballs.
+ */
+export const assertLockedVersions = (project, packed) => {
+  const { packages } = parse(readFileSync(join(repository, "pnpm-lock.yaml"), "utf8"));
+  const local = new Set(packed);
+  const external = installedFolders(join(project, "node_modules"))
+    .map((folder) => {
+      const { name, version } = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
+      return { name, id: `${name}@${version}`, path: relative(project, folder) };
+    })
+    .filter(({ name }) => !local.has(name));
+  const unlocked = external.filter(({ id }) => !Object.hasOwn(packages, id));
+  if (unlocked.length > 0) {
+    const lines = unlocked.map(({ id, path }) => `  ${id} at ${path}`);
+    throw new Error(
+      `${project} has ${unlocked.length} packages that pnpm-lock.yaml doesn't resolve:\n${lines.join("\n")}`,
+    );
+  }
+  console.log(`ok      ${external.length} external packages in ${project} match pnpm-lock.yaml`);
 };

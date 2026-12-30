@@ -34,3 +34,15 @@ test("the static checks reject a switch in every view outside the shared compone
     assert.ok(result.stderr.includes(`${view}:1 builds its own switch.`), result.stderr);
   }
 });
+
+test("the static checks refuse a dependency range in a package.json", (t) => {
+  const { write, run } = repository(t, "static-checks");
+  for (const name of staticChecks) write(`scripts/ci/${name}.mjs`);
+  const versions = new URL("./exact-versions.mjs", import.meta.url);
+  write("scripts/ci/exact-versions.mjs", `import ${JSON.stringify(versions)};`);
+  write("scripts/ci/exact-versions.json", "{}");
+  write("apps/web/package.json", '{ "devDependencies": { "@babel/core": "^7.29.7" } }');
+  const result = run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^apps\/web\/package\.json: Set @babel\/core in devDependencies /mu);
+});

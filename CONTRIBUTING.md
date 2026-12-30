@@ -21,6 +21,8 @@ Keep files under `packages/`, `apps/`, and `tooling/` at 1,000 lines or fewer. E
 
 Pin download URLs with a version path segment such as `/v1.2.3/`, a `${TOOL_VERSION}` variable, or a SHA-256 digest. Record exceptions by file and URL with a reason in `scripts/ci/download-pins.json`.
 
+Dependency versions in every `package.json` and in the catalogs of `pnpm-workspace.yaml` are exact; record a range that a published package's consumers need, with its reason, in `scripts/ci/exact-versions.json`.
+
 When adding or removing an Effect suppression, update the diagnostic's count in `scripts/ci/effect-suppressions.json`. Remove the entry when its count reaches zero. End each new suppression with `:off -- <reason>`. The gate checks new lines in `git diff origin/main...HEAD`.
 
 When the workspace root is the root of a Git work tree and `CI` is unset, `pnpm install` sets `core.hooksPath` to `.githooks` for the repository. The pre-push hook runs `pnpm gate` and stops the push if a check fails.
@@ -66,3 +68,5 @@ The 15 minutes cover the three jobs together. Each job estimates from its own ru
 Each job stops at its first failure. To reproduce a group locally, run `node scripts/ci/flake-gate.mjs web`, `server`, or `node` with `origin/main` up to date. To run the repeats of one `web` job, add its share, such as `1/3`.
 
 At 03:00 UTC, the nightly workflow runs the tagged tests in the package test scripts on `main` twice with no added load and three times under load. It records failing runs in one GitHub issue per test with the `flaky-test` label. You can also run **Nightly timing tests** manually on a branch.
+
+At 04:17 UTC, **Nightly macOS tests** runs on `main`. The `macos` jobs run the server-side test suites, and the `rune` job runs the whole desktop test suite. A manual run starts only the `rune` job, on any branch: `gh workflow run macos-nightly.yml --ref <branch>`.

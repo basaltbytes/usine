@@ -1,6 +1,7 @@
 // Packs every published workspace package, installs the tarballs with npm into an empty project,
-// and imports each entry point. Fails when an installed @earendil-works package is not at a
-// version that pnpm-lock.yaml resolves for the workspace.
+// with the versions that pnpm-lock.yaml resolves for their dependencies, and imports each entry
+// point. Fails when an installed package is not at a version of the lockfile, or when an
+// @earendil-works package is installed at two versions.
 // Usage: node scripts/check-packed-install.mjs [scratch-directory]
 import { spawnSync } from "node:child_process";
 import {
@@ -16,7 +17,15 @@ import { createServer } from "node:net";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { packPackages, publishedPackages, repository, run } from "./packed-workspace.mjs";
+import { startLockfileRegistry } from "./lockfile-registry/registry.mjs";
+import {
+  assertLockedVersions,
+  installedFolders,
+  packPackages,
+  publishedPackages,
+  repository,
+  run,
+} from "./packed-workspace.mjs";
 import { assertPackageRepository } from "./release/next.mjs";
 
 const scratch = resolve(process.argv[2] ?? mkdtempSync(join(tmpdir(), "usine-packed-install-")));
@@ -39,7 +48,13 @@ writeFileSync(
   join(project, "package.json"),
   JSON.stringify({ name: "usine-packed-install", private: true, type: "module" }),
 );
-run("npm", ["install", "--no-audit", "--no-fund", ...packed], project);
+const registry = await startLockfileRegistry({ members: published });
+run("npm", ["install", "--no-audit", "--no-fund", ...packed], project, registry.environment);
+await registry.close();
+assertLockedVersions(
+  project,
+  published.map(({ name }) => name),
+);
 
 for (const { name, path } of published) {
   const file = join(project, "node_modules", name, "package.json");
@@ -126,60 +141,17 @@ if (!scaffoldTemplates) {
   console.error("The packed create-usine package is missing dist/templates/essential files.");
 }
 
-const lockfile = readFileSync(join(repository, "pnpm-lock.yaml"), "utf8");
-const lockedPackages = lockfile.slice(
-  lockfile.indexOf("\npackages:\n"),
-  lockfile.indexOf("\nsnapshots:\n"),
-);
-const locked = new Map();
-for (const [, name, version] of lockedPackages.matchAll(
-  /^ {2}'(@earendil-works\/[^@']+)@([^'(]+)':$/gm,
-)) {
-  locked.set(name, [...(locked.get(name) ?? []), version]);
+// The lockfile check accepts two locked versions, but Node.js would load both copies of a Pi package
+// (#359).
+const versions = new Map();
+for (const folder of installedFolders(join(project, "node_modules"))) {
+  const { name, version } = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
+  if (!name.startsWith("@earendil-works/")) continue;
+  versions.set(name, (versions.get(name) ?? new Set()).add(version));
 }
-
-const installed = [];
-const collect = (modules) => {
-  for (const entry of readdirSync(modules, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const names = entry.name.startsWith("@")
-      ? readdirSync(join(modules, entry.name)).map((name) => `${entry.name}/${name}`)
-      : [entry.name];
-    for (const name of names) {
-      const directory = join(modules, name);
-      if (name.startsWith("@earendil-works/")) {
-        const { version } = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
-        installed.push({ name, version, path: relative(project, directory) });
-      }
-      if (existsSync(join(directory, "node_modules"))) collect(join(directory, "node_modules"));
-    }
-  }
-};
-collect(join(project, "node_modules"));
-
-const drift = locked.size === 0 ? ["pnpm-lock.yaml resolves no @earendil-works package."] : [];
-for (const name of new Set(installed.map((copy) => copy.name))) {
-  const copies = installed.filter((copy) => copy.name === name);
-  const expected = locked.get(name);
-  for (const { version, path } of copies) {
-    if (expected === undefined) {
-      drift.push(
-        `${name} ${version} is installed at ${path}, but pnpm-lock.yaml does not resolve it.`,
-      );
-    } else if (!expected.includes(version)) {
-      drift.push(
-        `${name} ${version} is installed at ${path}, but pnpm-lock.yaml resolves ${expected.join(" or ")}.`,
-      );
-    }
-  }
-  const versions = [...new Set(copies.map((copy) => copy.version))];
-  if (versions.length > 1) {
-    drift.push(`${name} is installed more than once, at ${versions.join(" and ")}.`);
-  }
-}
-for (const line of drift) console.error(`DRIFT   ${line}`);
-if (drift.length === 0) {
-  console.log(`ok      ${installed.length} @earendil-works packages match pnpm-lock.yaml`);
+const duplicated = [...versions].filter(([, installed]) => installed.size > 1);
+for (const [name, installed] of duplicated) {
+  console.error(`${name} is installed more than once, at ${[...installed].join(" and ")}.`);
 }
 
 if (
@@ -188,11 +160,11 @@ if (
   !scaffoldStarted ||
   !scaffoldPinned ||
   !scaffoldTemplates ||
-  drift.length > 0
+  duplicated.length > 0
 ) {
-  console.error("A plain npm install of the packed packages is broken.");
+  console.error("An npm install of the packed packages is broken.");
   process.exit(1);
 }
 console.log(
-  "Every entry point loads from a plain npm install of the packed packages, and its @earendil-works packages match pnpm-lock.yaml.",
+  "Every entry point loads from an npm install of the packed packages, and its external packages match pnpm-lock.yaml.",
 );
