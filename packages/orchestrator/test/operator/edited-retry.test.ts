@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { EditAndRetry } from "@usine/api/run";
 import { AgentFile } from "@usine/config/agent";
@@ -5,13 +6,22 @@ import { LocalWorker, UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { AgentName } from "@usine/core/agent";
 import { Attempt, AttemptId, AttemptNumber } from "@usine/core/attempt";
+import { ProviderCapacityFailure } from "@usine/core/attempt/failure";
+import type { RunId } from "@usine/core/run";
 import { type TargetWorkers, WorkerName } from "@usine/core/worker";
+import { LoopEffects } from "@usine/engine/effects";
+import { RunEngine } from "@usine/engine/engine";
+import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { ProjectionRevision, RunSnapshot } from "@usine/engine/run-reader";
+import { StepExecutor } from "@usine/engine/step-executor";
 import type { ItemLabelMutation } from "@usine/github/item-writer";
-import { Effect, Layer, Option, Ref } from "effect";
+import { Context, Effect, FileSystem, Layer, Option, type Path, Ref } from "effect";
 import { Operator } from "../../src/operator/operator.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
-import { noCycleBudgets } from "../support/polling.ts";
+import { writeInstanceFiles } from "../support/instance-folder.ts";
+import { eventually } from "../support/leases.ts";
+import { alwaysHoldsLayer, noCycleBudgets } from "../support/polling.ts";
+import { catalogPools } from "../support/pools.ts";
 import {
   agentFile,
   attemptId,
@@ -21,6 +31,7 @@ import {
   snapshot,
   testLayer,
 } from "../support/operator.ts";
+import { agentMd, instanceYaml, loopMd, withFixture } from "../support/targeting.ts";
 
 const a = [WorkerName.make("worker-a")];
 const b = [WorkerName.make("worker-b")];
@@ -32,13 +43,17 @@ const agentWith = (name: string, workers?: TargetWorkers) =>
     workers: Option.fromUndefinedOr(workers),
   });
 
-/** Returns a Run whose Attempts ran `agents`, in order, and whose next one runs the last of them. */
+/**
+ * Returns a Run that opened with the first of `agents`, whose Attempts ran `agents`, in order, and
+ * whose next one runs the last of them.
+ */
 const runOf = (...agents: readonly [AgentFile, ...ReadonlyArray<AgentFile>]) => {
   const [first] = snapshot.attempts;
   assert(first !== undefined);
   return RunSnapshot.make({
     ...snapshot,
     agent: (agents.at(-1) ?? agents[0]).agent,
+    openedWith: agents[0].agent,
     attempts: agents.map(({ name }, index) =>
       Attempt.make({
         ...first,
@@ -66,6 +81,36 @@ const instanceWith = (roster: ReadonlyArray<AgentFile>) =>
     }),
   );
 
+/**
+ * Edits and retries `run` with `agent` through the operator of the instance `loaded`, which passes
+ * an accepted edit to `retry`. Returns the refusal, if any.
+ */
+const editThrough = Effect.fn(function* (
+  run: RunSnapshot,
+  loaded: LoadedInstance,
+  agent: string,
+  retry: RunEngine["Service"]["retry"],
+) {
+  const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+  const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+  const reads = yield* Ref.make(0);
+  const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+  return yield* Effect.gen(function* () {
+    const operator = yield* Operator;
+    return yield* operator
+      .editAndRetry(run.run.id, EditAndRetry.make({ task: run.task, agent: AgentName.make(agent) }))
+      .pipe(Effect.flip, Effect.option);
+  }).pipe(
+    Effect.provide(
+      testLayer(approved, moved, reads, revision, run, noCycleBudgets, {
+        retry,
+        intervene: () => Effect.die("unused"),
+        runAgain: () => Effect.die("unused"),
+      }).pipe(Layer.provide(fixedInstanceLayer(loaded))),
+    ),
+  );
+});
+
 /** Edits and retries `run` with `agent`, and returns the refusal and the Agents that the engine got. */
 const editRetry = Effect.fn(function* (
   run: RunSnapshot,
@@ -73,31 +118,117 @@ const editRetry = Effect.fn(function* (
   agent: string,
 ) {
   const retried: Array<string> = [];
-  const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
-  const moved = yield* Ref.make<ItemLabelMutation | null>(null);
-  const reads = yield* Ref.make(0);
-  const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
   const loaded = yield* instanceWith(roster);
-  const refusal = yield* Effect.gen(function* () {
-    const operator = yield* Operator;
-    return yield* operator
-      .editAndRetry(runId, EditAndRetry.make({ task: run.task, agent: AgentName.make(agent) }))
-      .pipe(Effect.flip, Effect.option);
-  }).pipe(
-    Effect.provide(
-      testLayer(approved, moved, reads, revision, run, noCycleBudgets, {
-        retry: (_runId, request) =>
-          Effect.sync(() => {
-            const amendment = request?.amendment ?? Option.none();
-            if (Option.isSome(amendment)) retried.push(amendment.value.agent.name);
-          }),
-        intervene: () => Effect.die("unused"),
-        runAgain: () => Effect.die("unused"),
-      }).pipe(Layer.provide(fixedInstanceLayer(loaded))),
-    ),
+  const refusal = yield* editThrough(run, loaded, agent, (_runId, request) =>
+    Effect.sync(() => {
+      const amendment = request?.amendment ?? Option.none();
+      if (Option.isSome(amendment)) retried.push(amendment.value.agent.name);
+    }),
   );
   return { refusal, retried };
 });
+
+/**
+ * Runs `use` with the operator, the SQLite engine and the scheduler of an instance that has two
+ * workers and `files`. The provider refuses every Attempt for lack of capacity, so a Run waits after
+ * each Attempt, and a Run submitted after a refusal waits without any.
+ */
+const withRefusingProvider = <A, E, R>(
+  files: ReadonlyArray<readonly [string, string]>,
+  use: (fixture: {
+    /** Submits an Event of the Loop `app/work` and returns the Run that it opens. */
+    readonly submit: (second: number) => Effect.Effect<RunId>;
+    /** Edits and retries the Run with the Agent `name`, and asserts that the operator accepts it. */
+    readonly accepts: (runId: RunId, name: string) => Effect.Effect<void>;
+    /** Asserts that the operator refuses the Agent `name` for the Run, which opened with `dev`. */
+    readonly refuses: (runId: RunId, name: string) => Effect.Effect<void>;
+    /** Asserts that the Run waits for the provider after `attempts`, each "agent on worker". */
+    readonly waitsAfter: (runId: RunId, attempts: ReadonlyArray<string>) => Effect.Effect<void>;
+    /** Writes `changed`, removes `removed`, and reloads the instance. */
+    readonly reload: (
+      changed: ReadonlyArray<readonly [string, string]>,
+      removed?: ReadonlyArray<string>,
+    ) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path>;
+  }) => Effect.Effect<A, E, R>,
+) =>
+  withFixture(
+    [["usine.yaml", instanceYaml([{ name: "worker-a" }, { name: "worker-b" }])], ...files],
+    {
+      executor: {
+        isLive: () => Effect.succeed(false),
+        outcome: () => Effect.succeedNone,
+        cancel: () => Effect.void,
+      },
+    },
+    ({ steps, instances, root, submissionFrom }) =>
+      Effect.gen(function* () {
+        const context = yield* Layer.build(
+          engineLayer(root).pipe(
+            Layer.provide([
+              Layer.succeed(StepExecutor)({
+                ...steps,
+                execute: () =>
+                  ProviderCapacityFailure.make({ message: "The provider is at capacity" }),
+              }),
+              catalogPools,
+              alwaysHoldsLayer,
+              LoopEffects.none,
+            ]),
+          ),
+        );
+        const engine = Context.get(context, RunEngine);
+        const edit = Effect.fn(function* (runId: RunId, name: string) {
+          const run = yield* Effect.orDie(engine.inspect(runId));
+          const loaded = yield* instances.get;
+          return yield* editThrough(run, loaded, name, engine.retry);
+        });
+        return yield* use({
+          submit: (second) =>
+            Effect.gen(function* () {
+              const submission = yield* submissionFrom("app/work", second);
+              const submitted = yield* engine.submit(submission);
+              assert(submitted._tag === "Claimed");
+              return submitted.runId;
+            }).pipe(Effect.orDie),
+          accepts: (runId, name) =>
+            Effect.map(edit(runId, name), (refusal) => {
+              assert.deepStrictEqual(refusal, Option.none());
+            }),
+          refuses: (runId, name) =>
+            Effect.map(edit(runId, name), (refusal) => {
+              assert(Option.isSome(refusal) && refusal.value._tag === "RetryAgentLimitedError");
+              assert.deepStrictEqual(refusal.value.data, {
+                runId,
+                openedWith: AgentName.make("dev"),
+                agent: AgentName.make(name),
+              });
+            }),
+          waitsAfter: (runId, attempts) =>
+            Effect.gen(function* () {
+              const [run] = yield* eventually(
+                Effect.all([engine.inspect(runId), engine.capacityWaits]),
+                ([current, waits]) =>
+                  current.attempts.length >= attempts.length &&
+                  current.attempts.every(({ endedAt }) => Option.isSome(endedAt)) &&
+                  waits.some(({ runIds }) => runIds.includes(runId)),
+              );
+              assert.deepStrictEqual(
+                run.attempts.map(({ agent, worker }) => `${agent} on ${worker}`),
+                attempts,
+              );
+            }).pipe(Effect.orDie),
+          reload: (changed, removed = []) =>
+            Effect.gen(function* () {
+              const fs = yield* FileSystem.FileSystem;
+              yield* writeInstanceFiles(root, changed);
+              yield* Effect.forEach(removed, (path) => fs.remove(`${root}/${path}`));
+              yield* instances.reload;
+            }).pipe(Effect.orDie),
+        });
+      }),
+  );
+
+const model = ["claude", "claude-sonnet-4-6"] as const;
 
 describe("Edit and retry with target workers", () => {
   // Catches an edited retry that runs an agent on a worker that the agent doesn't target.
@@ -166,5 +297,55 @@ describe("Edit and retry with target workers", () => {
       assert.deepStrictEqual(refusal, Option.none());
       assert.deepStrictEqual(retried, [agent]);
     }),
+  );
+
+  // Catches a guard that takes the agent of the first attempt for the one that the run opened with.
+  it.live("limits a run by the agent that it opened with, which never had an attempt", () =>
+    withRefusingProvider(
+      [
+        ["agents/dev.md", agentMd(...model)],
+        ["agents/second.md", agentMd(...model)],
+        ["agents/third.md", agentMd(...model)],
+        ["projects/app/loops/work.md", loopMd("dev")],
+      ],
+      ({ submit, accepts, refuses, waitsAfter, reload }) =>
+        Effect.gen(function* () {
+          const refusedFirst = yield* submit(1);
+          yield* waitsAfter(refusedFirst, ["dev on worker-a"]);
+          const runId = yield* submit(2);
+          yield* waitsAfter(runId, []);
+          yield* accepts(runId, "second");
+          yield* waitsAfter(runId, ["second on worker-a"]);
+
+          yield* reload([["agents/dev.md", agentMd(...model, b)]]);
+          yield* refuses(runId, "third");
+          yield* accepts(runId, "dev");
+          yield* waitsAfter(runId, ["second on worker-a", "dev on worker-b"]);
+        }),
+    ),
+  );
+
+  // Catches a guard that reads a deleted agent's workers from the definition of an earlier edit.
+  it.live("limits a run by the workers that its deleted agent had when the run opened", () =>
+    withRefusingProvider(
+      [
+        ["agents/dev.md", agentMd(...model, b)],
+        ["agents/third.md", agentMd(...model)],
+        ["projects/app/loops/work.md", loopMd("dev")],
+      ],
+      ({ submit, accepts, refuses, waitsAfter, reload }) =>
+        Effect.gen(function* () {
+          const runId = yield* submit(1);
+          yield* waitsAfter(runId, ["dev on worker-b"]);
+
+          yield* reload([["agents/dev.md", agentMd(...model)]]);
+          yield* accepts(runId, "dev");
+          yield* waitsAfter(runId, ["dev on worker-b", "dev on worker-a"]);
+
+          yield* reload([["projects/app/loops/work.md", loopMd("third")]], ["agents/dev.md"]);
+          yield* refuses(runId, "third");
+          yield* waitsAfter(runId, ["dev on worker-b", "dev on worker-a"]);
+        }),
+    ),
   );
 });

@@ -218,6 +218,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       revision: storedRun.revision,
       task: storedRun.task,
       agent: storedRun.agent,
+      openedWith: route.agent,
       itemMode: route.itemMode,
       permissions: route.permissions,
       ciPolicy: Option.fromNullishOr(route.ciPolicy),

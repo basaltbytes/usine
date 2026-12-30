@@ -70,6 +70,11 @@ export class RunSnapshot extends Schema.Class<
   task: AttemptTask,
   /** The effective agent definition, including the latest edit-and-retry amendment. */
   agent: Agent,
+  /**
+   * The agent definition saved with the event, which an edit-and-retry amendment doesn't change. The
+   * scheduler places every attempt by it.
+   */
+  openedWith: Agent,
   /** Branch access saved with the event. Streams without an item have no mode. */
   itemMode: Schema.Option(ItemMode).pipe(
     Schema.withConstructorDefault(Effect.succeedSome(DEFAULT_ITEM_MODE)),

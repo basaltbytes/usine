@@ -12,17 +12,16 @@ import { RetryAgentLimitedError } from "./errors.ts";
  */
 export const checkRetryAgent = Effect.fn("Operator.checkRetryAgent")(function* (
   { agents }: Pick<LoadedInstance, "agents">,
-  current: Pick<RunSnapshot, "run" | "agent" | "attempts">,
+  current: Pick<RunSnapshot, "run" | "openedWith">,
   agent: Agent,
 ) {
   const runId = current.run.id;
-  const openedWith = current.attempts[0]?.agent ?? current.agent.name;
+  const openedWith = current.openedWith.name;
   yield* Effect.annotateCurrentSpan({ runId, openedWith, agent: agent.name });
   if (agent.name === openedWith) return;
-  // A deleted Agent keeps the targets that the Run saved with it.
-  const opened = [...agents, current.agent].find(({ name }) => name === openedWith);
-  if (Option.isNone(agent.workers) && (opened === undefined || Option.isNone(opened.workers)))
-    return;
+  // A deleted Agent keeps the targets that it had when the Run opened.
+  const opened = agents.find(({ name }) => name === openedWith) ?? current.openedWith;
+  if (Option.isNone(agent.workers) && Option.isNone(opened.workers)) return;
   yield* Effect.logInfo(
     "Operator edit rejected; it changes the Run's Agent, and one of the two targets Workers",
     { runId, openedWith, agent: agent.name },
