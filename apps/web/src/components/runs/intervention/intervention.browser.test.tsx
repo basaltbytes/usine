@@ -427,11 +427,14 @@ it("shows why the server refused an edited run again, and keeps the edit", async
     409,
   );
   const opened: Array<RunId> = [];
+  let closed = false;
   mount(
     <EditAndRetry
       run={succeededRun}
       intent="runAgain"
-      close={() => {}}
+      close={() => {
+        closed = true;
+      }}
       openRun={(id) => void opened.push(id)}
     />,
   );
@@ -445,6 +448,8 @@ it("shows why the server refused an edited run again, and keeps the edit", async
   await expect
     .element(page.getByLabelText("Task", { exact: true }))
     .toHaveValue("Finish the review this time");
+  // The run page unmounts the form when it closes, which loses the edit and the reason.
+  expect(closed).toBe(false);
   expect(opened).toEqual([]);
 });
 

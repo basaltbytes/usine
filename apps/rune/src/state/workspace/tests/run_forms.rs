@@ -212,9 +212,11 @@ fn a_refused_run_again_shows_the_reason_in_its_form() {
     };
     apply(&mut rt, refused);
     assert_eq!(page_prompt(&rt), mine());
-    let page = rt.state.active_run.as_ref().expect("a run");
-    let error = page.editing.as_ref().and_then(|form| form.error.as_deref());
-    assert_eq!(error, Some(refusal));
-    let mut texts = rt.elements().into_iter().filter_map(|el| el.text);
-    assert!(texts.any(|text| text == refusal), "the reason on screen");
+    // The actions of the page show the same reason, outside the form.
+    let elements = rt.elements().into_iter().filter(|el| !el.exiting);
+    let mut in_form = elements.filter(|el| el.path.contains("/run-page-edit-form/"));
+    assert!(
+        in_form.any(|el| el.text.as_deref() == Some(refusal)),
+        "the reason in the form"
+    );
 }
