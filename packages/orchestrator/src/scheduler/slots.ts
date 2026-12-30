@@ -44,6 +44,8 @@ export type TargetsOf = (
  * agent and of the loop, on the Workers that can run the submitted brain. A loop that the instance
  * keeps without running it, such as one whose plugin isn't loaded, still has its targets. If the
  * instance no longer has the agent or the loop, that side keeps the targets saved with the Run.
+ * When neither the instance nor the Run has any targets, every Worker is eligible, whatever the
+ * submitted brain: all Workers then have the same roster.
  */
 export const runTargets = (
   instance: Pick<LoadedInstance, "config" | "agents" | "loops" | "quarantinedLoops">,
@@ -51,6 +53,7 @@ export const runTargets = (
   const { config, agents } = instance;
   const loops = loopTargets(instance);
   const rosters = rostersOf(instance);
+  const targeting = [...agents, ...loops].some(({ workers }) => Option.isSome(workers));
   /**
    * Returns the Workers of `candidates` that preflight checks for `brain`, or else for its harness.
    * If none of their rosters has that harness, as after the removal of its last agent, returns all
@@ -68,6 +71,13 @@ export const runTargets = (
     const { brain } = submission.agent;
     const agent = agents.find(({ name }) => name === submission.agent.name);
     const loop = loops.find(({ name }) => name === submission.loop);
+    const removed = { agentRemoved: agent === undefined, loopRemoved: loop === undefined };
+    if (
+      !targeting &&
+      Option.isNone(submission.loopWorkers) &&
+      Option.isNone(submission.agent.workers)
+    )
+      return { workers: Option.none(), ...removed };
     const targeted = targetedWorkerNames(
       loop === undefined ? submission.loopWorkers : loop.workers,
       (agent ?? submission.agent).workers,
@@ -86,7 +96,7 @@ export const runTargets = (
       Option.isNone(targeted) && able.length === config.workers.length
         ? Option.none()
         : Option.some(new Set(able));
-    return { workers, agentRemoved: agent === undefined, loopRemoved: loop === undefined };
+    return { workers, ...removed };
   };
 };
 
