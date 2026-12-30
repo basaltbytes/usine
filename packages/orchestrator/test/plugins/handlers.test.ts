@@ -210,6 +210,13 @@ describe("TriggerSources.pullRequest", () => {
               Object.assign(reading, { latestReview: Option.some("bad url") }),
             ),
           () => Option.map(plain(), (reading) => Object.assign(reading, { latestReveiw: null })),
+          () =>
+            Option.some({
+              size,
+              get latestReview() {
+                return Option.some(new URL("bad url"));
+              },
+            }),
           // A plain object with a valid reading in `value`, which isn't an `Option`.
           () => Object.assign({}, plain(), { _tag: "Failure" }),
         ]) {

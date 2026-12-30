@@ -2,7 +2,7 @@ import { ItemRef, type ItemKey } from "@usine/core/item";
 import type { PluginName, StreamName } from "@usine/core/plugin";
 import { PullRequestSize } from "@usine/core/pull-request";
 import type { PullRequestReading, TriggerSource } from "@usine/plugin/source";
-import { Option, type Queue, Result, Schema } from "effect";
+import { identity, Option, type Queue, Result, Schema } from "effect";
 import { type HandlerOutcome, trackHandler } from "./synchronous.ts";
 
 export interface SourceDescriptions {
@@ -58,8 +58,9 @@ export const readPullRequestWith = (
   return (source, stream, payload) =>
     Option.flatMap(running(source), ({ pullRequest }) => {
       if (pullRequest === undefined) return Option.none();
-      const answer = Result.try(() => pullRequest(stream, payload)).pipe(
-        Result.flatMap(decodeReading),
+      // Decoding reads the answer's properties, and a getter among them can throw.
+      const answer = Result.try(() => decodeReading(pullRequest(stream, payload))).pipe(
+        Result.flatMap(identity),
       );
       return trackReading(source, answer).pipe(Result.getSuccess, Option.flatten);
     });
