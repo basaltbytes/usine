@@ -351,7 +351,9 @@ if [ "$1" = start ] && [ "$(cat "$folder/state")" != active ]; then
   fi
 fi
 if [ "$2" = --property=ActiveState ]; then
-  case "$scenario:$(cat "$folder/state")" in
+  # The helper asks this hundreds of times in a run, so the answer starts no further process.
+  read -r state < "$folder/state"
+  case "$scenario:$state" in
     unconfirmed-stop:inactive|refused-restart:inactive)
       echo 'Failed to get properties: Connection timed out' >&2; exit 1;;
     killed-rollback-unconfirmed-stop:*)
@@ -360,9 +362,9 @@ if [ "$2" = --property=ActiveState ]; then
     query-fails-once:deactivating)
       # The first question fails while the server hands over, which takes it three more.
       echo asked >> "$folder/asked"
-      case $(($(wc -l < "$folder/asked"))) in 1) exit 1;; 4) echo inactive > "$folder/state";; esac;;
+      case $(($(wc -l < "$folder/asked"))) in 1) exit 1;; 4) state=inactive; echo "$state" > "$folder/state";; esac;;
   esac
-  cat "$folder/state"
+  echo "$state"
 fi
 if [ "$2" = --property=ExecMainCode ]; then
   if [ "$scenario" = migrated-startup-signal ]; then echo 2; else echo 1; fi

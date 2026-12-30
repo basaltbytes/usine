@@ -26,13 +26,20 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper handover (requires GNU tools a
   );
 
   it.each(["exit-term", "exit-kill"] as const)(
-    "finishes upgrades and rollback when the server disappears before %s",
+    "finishes an upgrade when the server disappears before %s",
     slowCli,
     (shutdown) => {
       const upgraded = run("good", shutdown);
       expect(upgraded.failed).toBe(false);
       expect(upgraded.record.status).toBe("good");
       expect(upgraded.output).toContain("reason=handover-exceeded limit_seconds=390");
+    },
+  );
+
+  it.each(["exit-term", "exit-kill"] as const)(
+    "finishes a rollback when the server disappears before %s",
+    slowCli,
+    (shutdown) => {
       const recovered = run("bad-api", shutdown);
       expect(recovered.failed).toBe(false);
       expect(recovered.record.status).toBe("rolled-back");
