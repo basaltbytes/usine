@@ -2,7 +2,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tokio::net::TcpSocket;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -256,15 +255,20 @@ async fn launch_shows_at_once_an_error_that_a_restart_cannot_explain() {
 /// Catches a launch that stops, or never tries again, when nothing listens on the address yet.
 #[tokio::test(start_paused = true)]
 async fn launch_reaches_an_instance_that_refused_the_connection() {
-    // A bound socket refuses connections until it listens, and keeps its port from other tests.
-    let socket = TcpSocket::new_v4().unwrap();
-    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let origin = format!("http://{}", socket.local_addr().unwrap());
+    // A closed listener refuses connections. A socket that is bound but doesn't listen refuses them
+    // on Linux, but leaves them without an answer on macOS.
+    let (origin, listener) = loopback().await;
+    let address = listener.local_addr().unwrap();
+    // While this connection is open, Linux doesn't give the port to another test.
+    let _client = TcpStream::connect(address).await.unwrap();
+    let _accepted = listener.accept().await.unwrap();
+    drop(listener);
     let app = ClockedApp::launch(&[&origin]);
     app.wait_for_schedule(0, 1).await;
 
     let state = default_remote_state("0.14.0", &token(0));
-    serve_mock(socket.listen(64).unwrap(), move |req| {
+    let listener = TcpListener::bind(address).await.unwrap();
+    serve_mock(listener, move |req| {
         std::future::ready(handle_remote_request(&state, &req))
     });
     app.advance(1).await;
