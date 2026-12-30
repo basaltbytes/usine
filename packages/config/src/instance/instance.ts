@@ -58,6 +58,7 @@ export {
 } from "./diagnostics.ts";
 
 export {
+  disjointWorkers,
   eligibleWorkersForAgent,
   type InstanceLoops,
   loopTargets,
