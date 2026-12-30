@@ -16,25 +16,14 @@ use crate::EVENT_WAIT;
 /// After `EVENT_WAIT`, the clock may move, so that a stuck wait ends.
 #[must_use]
 pub(crate) fn hold_clock() -> mpsc::Sender<()> {
-    hold_clock_for(EVENT_WAIT)
-}
-
-fn hold_clock_for(limit: Duration) -> mpsc::Sender<()> {
     let (clock, held) = mpsc::channel();
-    tokio::task::spawn_blocking(move || held.recv_timeout(limit));
+    tokio::task::spawn_blocking(move || held.recv_timeout(EVENT_WAIT));
     clock
 }
 
 /// Waits for `work` while a paused clock stands still. Fails if `work` never completes.
 pub(crate) async fn wait_with_held_clock<T>(work: impl Future<Output = T>) -> Result<T, Elapsed> {
-    wait_with_clock_held_for(EVENT_WAIT, work).await
-}
-
-async fn wait_with_clock_held_for<T>(
-    limit: Duration,
-    work: impl Future<Output = T>,
-) -> Result<T, Elapsed> {
-    let _clock = hold_clock_for(limit);
+    let _clock = hold_clock();
     tokio::time::timeout(EVENT_WAIT, work).await
 }
 
@@ -52,10 +41,15 @@ pub(crate) async fn loopback_delay() {
     arrival.await.expect("loopback delay");
 }
 
-/// Catches a hold without an end and a wait without a timeout. With either, a test whose event
-/// never comes hangs until the test runner stops it.
+/// Catches a hold that never ends or outlasts the limit of the test runner, and a wait without a
+/// timeout. With any of them, a test whose event never comes hangs until the runner stops it.
+///
+/// This takes the whole `EVENT_WAIT` of real time, because every other test relies on that limit.
 #[test]
 fn a_wait_for_work_that_never_completes_fails_once_the_hold_ends() {
+    /// Leaves time after `EVENT_WAIT` for a slow machine, and ends before the runner's 180 seconds.
+    const WATCHDOG: Duration = Duration::from_secs(90);
+
     let (ended, outcome) = mpsc::channel();
     // The paused clock can't time out a wait that holds it, so this thread watches the real time.
     std::thread::spawn(move || {
@@ -64,9 +58,8 @@ fn a_wait_for_work_that_never_completes_fails_once_the_hold_ends() {
             .start_paused(true)
             .build()
             .expect("runtime");
-        let work = std::future::pending::<()>();
-        let waited = runtime.block_on(wait_with_clock_held_for(Duration::from_millis(50), work));
+        let waited = runtime.block_on(wait_with_held_clock(std::future::pending::<()>()));
         ended.send(waited.is_err())
     });
-    assert_eq!(outcome.recv_timeout(EVENT_WAIT), Ok(true));
+    assert_eq!(outcome.recv_timeout(WATCHDOG), Ok(true));
 }

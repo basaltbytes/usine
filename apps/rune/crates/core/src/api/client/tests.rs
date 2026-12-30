@@ -57,11 +57,11 @@ where
             let recorded = Arc::clone(&recorded_clone);
             let handler = Arc::clone(&handler);
             tokio::spawn(async move {
-                loopback_delay().await;
                 let Some(req) = read_http_request(&mut socket).await else {
                     return;
                 };
                 recorded.lock().expect("lock").push(req.clone());
+                loopback_delay().await;
                 let resp = handler(&req);
                 let mut head = format!(
                     "HTTP/1.1 {} OK\r\nContent-Length: {}\r\nConnection: close\r\n",
