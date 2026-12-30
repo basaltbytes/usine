@@ -14,6 +14,8 @@ pub mod references;
 pub mod runtime;
 pub mod server;
 pub mod shell_env;
+#[cfg(test)]
+mod test_clock;
 pub mod transcript;
 pub mod updater;
 pub mod version_gate;

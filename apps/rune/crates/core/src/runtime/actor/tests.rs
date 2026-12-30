@@ -5,6 +5,7 @@ use tokio::sync::{Notify, mpsc};
 
 use super::*;
 use crate::keychain::MemorySecretStore;
+use crate::test_clock::wait_with_held_clock;
 use crate::version_gate::CLIENT_VERSION;
 
 struct RecordingSink {
@@ -471,12 +472,17 @@ pub(in crate::runtime) fn test_actor(
     (actor, internal_rx)
 }
 
+/// Handles the internal events until no read is in flight. A paused clock stands still meanwhile.
 async fn finish_reads(actor: &mut RuntimeActor, rx: &mut mpsc::UnboundedReceiver<InternalEvent>) {
     let (_, mut cmd_rx) = mpsc::unbounded_channel();
-    while actor.refreshes.in_flight_count() > 0 {
-        let event = rx.recv().await.expect("read completion");
-        actor.handle_internal(event, &mut cmd_rx).await;
-    }
+    wait_with_held_clock(async {
+        while actor.refreshes.in_flight_count() > 0 {
+            let event = rx.recv().await.expect("read completion");
+            actor.handle_internal(event, &mut cmd_rx).await;
+        }
+    })
+    .await
+    .expect("reads completed");
 }
 
 struct EventChannel(mpsc::UnboundedSender<BackendEvent>);

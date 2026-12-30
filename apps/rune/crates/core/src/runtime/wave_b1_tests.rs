@@ -18,6 +18,7 @@ use crate::commands::{
 use crate::config::{DesktopPaths, LaunchOptions};
 use crate::keychain::{KeychainStatus, MemorySecretStore, SecretStore};
 use crate::runtime::{ActorStartConfig, start_runtime_with_config};
+use crate::test_clock::loopback_delay;
 use crate::version_gate::VersionGateState;
 
 // ---------------------------------------------------------------------------
@@ -143,40 +144,45 @@ where
                     return;
                 };
                 recorded.lock().expect("lock").push(req.clone());
-                match handler(req).await {
-                    MockReply::Json { status, body } => {
-                        let body_str = body.to_string();
-                        let resp = format!(
-                            "HTTP/1.1 {status} OK\r\n\
-                             Content-Type: application/json\r\n\
-                             Content-Length: {}\r\n\
-                             Connection: close\r\n\r\n\
-                             {body_str}",
-                            body_str.len()
-                        );
-                        drop(socket.write_all(resp.as_bytes()).await);
-                    }
-                    MockReply::Sse { body, keep_open } => {
-                        let head = format!(
-                            "HTTP/1.1 200 OK\r\n\
-                             Content-Type: text/event-stream\r\n\
-                             Cache-Control: no-store\r\n\
-                             Connection: close\r\n\r\n\
-                             {body}"
-                        );
-                        if socket.write_all(head.as_bytes()).await.is_err() {
-                            return;
-                        }
-                        if keep_open {
-                            tokio::time::sleep(SSE_HOLD).await;
-                        }
-                    }
-                }
+                loopback_delay().await;
+                send_reply(&mut socket, handler(req).await).await;
             });
         }
     });
 
     (format!("http://127.0.0.1:{port}"), recorded)
+}
+
+async fn send_reply(socket: &mut TcpStream, reply: MockReply) {
+    match reply {
+        MockReply::Json { status, body } => {
+            let body_str = body.to_string();
+            let resp = format!(
+                "HTTP/1.1 {status} OK\r\n\
+                 Content-Type: application/json\r\n\
+                 Content-Length: {}\r\n\
+                 Connection: close\r\n\r\n\
+                 {body_str}",
+                body_str.len()
+            );
+            drop(socket.write_all(resp.as_bytes()).await);
+        }
+        MockReply::Sse { body, keep_open } => {
+            let head = format!(
+                "HTTP/1.1 200 OK\r\n\
+                 Content-Type: text/event-stream\r\n\
+                 Cache-Control: no-store\r\n\
+                 Connection: close\r\n\r\n\
+                 {body}"
+            );
+            if socket.write_all(head.as_bytes()).await.is_err() {
+                return;
+            }
+            if keep_open {
+                tokio::time::sleep(SSE_HOLD).await;
+            }
+        }
+    }
 }
 
 async fn read_request(socket: &mut TcpStream) -> Option<RecordedReq> {
