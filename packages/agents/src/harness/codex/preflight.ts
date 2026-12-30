@@ -2,7 +2,7 @@ import { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { openai } from "@usine/core/agent/provider";
 import { MessageSizeMib } from "@usine/core/worker";
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Option, Order, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { homedir } from "node:os";
 import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } from "../runtime.ts";
@@ -13,7 +13,13 @@ import { CodexAppServer, codexConfigArgs } from "./app-server.ts";
 import { type CodexClient, CodexRequestRefused } from "./connection.ts";
 import { initializeCodex, verifyCodexAccount } from "./account.ts";
 import type { Placement } from "../capability.ts";
-import { meetsMinimum, requireMinimumVersion } from "../version.ts";
+import {
+  exactReleaseOf,
+  type Release,
+  releaseOf,
+  releaseOrder,
+  requireMinimumVersion,
+} from "../version.ts";
 import { CODEX_PROTOCOL } from "../../protocol/codex/version.ts";
 import { codex } from "./descriptor.ts";
 import { keychainSignIn } from "./home.ts";
@@ -47,21 +53,21 @@ export const unsupportedCodexVersion = (version: string): Option.Option<HarnessU
 const runsInImage = (placement: Placement): boolean =>
   placement === "container" || placement === "sandbox";
 
-const CODEX_RELEASE = /^codex-cli (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/u;
-
 /**
  * Returns the release on the `codex-cli` line of `codex --version` output, or `None` unless exactly
  * one such line names a release. A wrapper around the CLI can print other versions on other lines.
  */
-const codexRelease = (output: string): Option.Option<string> => {
+const codexRelease = (output: string): Option.Option<Release> => {
   const lines = output
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.startsWith("codex-cli"));
   return lines.length === 1
-    ? Option.fromNullishOr(CODEX_RELEASE.exec(lines[0] ?? "")?.[1])
+    ? exactReleaseOf((lines[0] ?? "").replace(/^codex-cli /u, ""))
     : Option.none();
 };
+
+const decoderRelease = releaseOf(CODEX_PROTOCOL.version);
 
 /** Checks the `codex --version` output `version` against the releases that `target` can run. */
 const checkVersion = Effect.fn("CodexRuntime.checkVersion")(function* (
@@ -76,17 +82,17 @@ const checkVersion = Effect.fn("CodexRuntime.checkVersion")(function* (
   }
   const installed = codexRelease(version);
   yield* requireMinimumVersion(codex, target, installed);
-  const newer = Option.filter(
-    installed,
-    (release) =>
-      release !== CODEX_PROTOCOL.version && meetsMinimum(release, CODEX_PROTOCOL.version),
+  const newer = Option.filter(installed, (release) =>
+    Option.exists(decoderRelease, (decoders) =>
+      Order.isGreaterThan(releaseOrder)(release, decoders),
+    ),
   );
   if (Option.isSome(newer))
     yield* Effect.logInfo("The installed Codex CLI is newer than the release of usine's decoders", {
       harness: codex.id,
       worker: target.worker,
       placement: target.placement,
-      version: newer.value,
+      version: newer.value.text,
       decoders: CODEX_PROTOCOL.version,
     });
 });

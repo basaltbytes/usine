@@ -24,13 +24,13 @@ import { antigravityModelNames } from "./model.ts";
 export const unsupportedAntigravityVersion = (
   version: string,
 ): Option.Option<HarnessUnavailableError> => {
-  if (meetsMinimum(version, ANTIGRAVITY_CLI_VERSION)) return Option.none();
   const parsed = releaseOf(version);
+  if (meetsMinimum(parsed, releaseOf(ANTIGRAVITY_CLI_VERSION))) return Option.none();
   return Option.some(
     HarnessUnavailableError.make({
       harness: Harness.make("antigravity"),
       capability: "version",
-      message: `The worker has ${Option.isSome(parsed) ? `agy ${parsed.value}` : "an unrecognized Antigravity CLI version"}. Install Antigravity CLI ${ANTIGRAVITY_CLI_VERSION} or later.`,
+      message: `The worker has ${Option.isSome(parsed) ? `agy ${parsed.value.text}` : "an unrecognized Antigravity CLI version"}. Install Antigravity CLI ${ANTIGRAVITY_CLI_VERSION} or later.`,
     }),
   );
 };

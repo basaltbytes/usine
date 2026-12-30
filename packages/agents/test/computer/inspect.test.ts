@@ -21,7 +21,7 @@ import { CodexAppServer } from "../../src/harness/codex/app-server.ts";
 import { codexRuntime } from "../../src/harness/codex/codex.ts";
 import { CODEX_MEMBER_HOME } from "../../src/harness/codex/home.ts";
 import { type HarnessRuntime, ProbeTarget } from "../../src/harness/runtime.ts";
-import { meetsMinimum } from "../../src/harness/version.ts";
+import { meetsMinimum, releaseOf } from "../../src/harness/version.ts";
 import { HostLoginLock } from "../../src/runtime.ts";
 import { CODEX_CLI_VERSION } from "../../src/preflight/preflight.ts";
 import { collectLogs, fieldsOf, NEWER_CODEX } from "../logs.ts";
@@ -280,11 +280,13 @@ describe("the report of a member's computer", () => {
   );
 
   it("accepts the minimum version and later ones", () => {
-    assert.isTrue(meetsMinimum("codex-cli 0.164.0", "0.164.0"));
-    assert.isTrue(meetsMinimum("codex-cli 1.0.0", "0.164.0"));
-    assert.isTrue(meetsMinimum("codex-cli 0.164.10", "0.164.9"));
-    assert.isFalse(meetsMinimum("codex-cli 0.163.99", "0.164.0"));
-    assert.isFalse(meetsMinimum("codex-cli 0.164.0-beta.1", "0.164.0"));
-    assert.isFalse(meetsMinimum("unknown", "0.164.0"));
+    const meets = (output: string, minimum: string) =>
+      meetsMinimum(releaseOf(output), releaseOf(minimum));
+    assert.isTrue(meets("codex-cli 0.164.0", "0.164.0"));
+    assert.isTrue(meets("codex-cli 1.0.0", "0.164.0"));
+    assert.isTrue(meets("codex-cli 0.164.10", "0.164.9"));
+    assert.isFalse(meets("codex-cli 0.163.99", "0.164.0"));
+    assert.isFalse(meets("codex-cli 0.164.0-beta.1", "0.164.0"));
+    assert.isFalse(meets("unknown", "0.164.0"));
   });
 });

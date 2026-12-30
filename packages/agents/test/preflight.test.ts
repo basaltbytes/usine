@@ -285,6 +285,11 @@ describe("worker harness readiness", () => {
         { stdout: "v22.24.0\ncodex-cli 0.159.3", message: olderCodex },
         { stdout: "v22.24.0", message: unknownCodex },
         { stdout: "codex-cli 0.180.0\ncodex-cli 0.159.3", message: unknownCodex },
+        { stdout: "codex-cli 0.180.0.1", message: unknownCodex },
+        {
+          stdout: "codex-cli 0.164.0-beta.1",
+          message: "The worker has Codex 0.164.0-beta.1. Update it to 0.164.0 or later.",
+        },
       ].map((output) => ({ ...output, placement, exitCode: 0, capability: "version" as const })),
     ),
     ...(["container", "sandbox"] as const).flatMap((placement) =>
@@ -327,13 +332,27 @@ describe("worker harness readiness", () => {
     );
   }
 
-  for (const [version, auth] of [
-    ["0.164.0", { type: "chatgpt" }],
-    ["0.177.1", { type: "apiKey" }],
+  for (const { stdout, auth, placements } of [
+    {
+      stdout: "codex-cli 0.164.0",
+      auth: { type: "chatgpt" },
+      placements: ["local", "container", "sandbox"],
+    },
+    {
+      stdout: "codex-cli 0.177.1",
+      auth: { type: "apiKey" },
+      placements: ["local", "container", "sandbox"],
+    },
+    // The other tool's version is later than the decoders' release, but the CLI's isn't.
+    {
+      stdout: "v22.24.0\ncodex-cli 0.164.0",
+      auth: { type: "chatgpt" },
+      placements: ["local"],
+    },
   ] as const)
-    for (const placement of ["local", "container", "sandbox"] as const)
+    for (const placement of placements)
       it.effect(
-        `checks Codex ${version} ${auth.type} authentication (${placement}) and closes its unprompted connection`,
+        `checks ${auth.type} authentication of ${stdout.replace("\n", ", then ")} (${placement}) and closes its unprompted connection`,
         () => {
           const server = account(Effect.succeed({ account: auth, requiresOpenaiAuth: true }));
           const logs = collectLogs(["Info"]);
@@ -354,7 +373,7 @@ describe("worker harness readiness", () => {
             assert.deepStrictEqual(fieldsOf(logs.records, NEWER_CODEX), []);
           }).pipe(
             Effect.provide(
-              codexCommands({ stdout: `codex-cli ${version}`, exitCode: 0 }).pipe(
+              codexCommands({ stdout, exitCode: 0 }).pipe(
                 Layer.provideMerge(server.layer),
                 Layer.provideMerge(unusedPi),
                 Layer.merge(logs.layer),
