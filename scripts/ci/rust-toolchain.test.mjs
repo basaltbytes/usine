@@ -20,17 +20,25 @@ test("desktop builds and workers use the repository Rust channel", () => {
     assert.equal(capture(file, /^ARG RUST_VERSION=(\S+)/mu), channel, file);
     assert.match(readFileSync(file, "utf8"), /^FROM rust:\$\{RUST_VERSION\}-\S+/mu, file);
   }
-  for (const { file, step } of stepsUsing("dtolnay/rust-toolchain", workflowFiles())) {
-    assert.equal(step.with?.toolchain, channel, file);
-  }
+  const setups = stepsUsing("dtolnay/rust-toolchain", workflowFiles());
+  for (const { file, step } of setups) assert.equal(step.with?.toolchain, channel, file);
+  for (const workflow of ["ci.yml", "macos-nightly.yml"])
+    assert.ok(
+      setups.some(({ file, job }) => file === workflow && job === "rune"),
+      `The rune job of ${workflow} doesn't install Rust`,
+    );
 });
 
 test("desktop workers install the same nextest and cargo-deny versions as CI", () => {
   const installed = capture(worker, /^RUN cargo install --locked (.+)$/mu).split(/\s+/u);
-  const tools = stepsUsing("taiki-e/install-action", ["ci.yml"]).flatMap(({ step }) =>
-    step.with.tool.split(",").map((tool) => tool.trim()),
+  const tools = stepsUsing("taiki-e/install-action", workflowFiles()).flatMap(
+    ({ file, job, step }) =>
+      step.with.tool.split(",").map((tool) => ({ job: `${file} ${job}`, tool: tool.trim() })),
   );
-  for (const tool of ["cargo-nextest", "cargo-deny"]) {
+  for (const [tool, jobs] of [
+    ["cargo-nextest", ["ci.yml rune", "macos-nightly.yml rune"]],
+    ["cargo-deny", ["ci.yml rune"]],
+  ]) {
     const arg = tool.toUpperCase().replace("-", "_") + "_VERSION";
     const pin = capture(worker, new RegExp(`^ARG ${arg}=(\\S+)`, "mu"));
     assert.ok(
@@ -38,8 +46,8 @@ test("desktop workers install the same nextest and cargo-deny versions as CI", (
       `Expected ${worker} to pin ${tool} with ${arg}`,
     );
     assert.deepEqual(
-      tools.filter((item) => item.startsWith(`${tool}@`)),
-      [`${tool}@${pin}`],
+      tools.filter((item) => item.tool.split("@")[0] === tool),
+      jobs.map((job) => ({ job, tool: `${tool}@${pin}` })),
     );
   }
 });
