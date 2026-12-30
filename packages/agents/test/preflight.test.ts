@@ -250,21 +250,47 @@ describe("worker harness readiness", () => {
     );
   });
 
-  for (const result of [
-    { stdout: "", exitCode: 127, capability: "binary" },
-    { stdout: "codex-cli 0.153.4", exitCode: 0, capability: "version" },
-    { stdout: "codex-cli 0.159.3", exitCode: 0, capability: "version" },
-    { stdout: "codex-cli 0.172.0", exitCode: 0, capability: "version" },
-  ]) {
+  const olderCodex = "The worker has Codex 0.159.3. Update it to 0.164.0 or later.";
+  const unsupportedCodex = `The worker has codex-cli 0.180.0. Install a supported Codex CLI version: ${CODEX_CLI_VERSION}, 0.164.0.`;
+  for (const { placement, message, ...result } of [
+    {
+      placement: "local",
+      stdout: "",
+      exitCode: 127,
+      capability: "binary",
+      message: "codex --version failed. Check the Codex installation and login on the worker.",
+    },
+    ...(["local", "ssh"] as const).map((userInstalled) => ({
+      placement: userInstalled,
+      stdout: "codex-cli 0.159.3",
+      exitCode: 0,
+      capability: "version",
+      message: olderCodex,
+    })),
+    ...(["container", "sandbox"] as const).map((image) => ({
+      placement: image,
+      stdout: "codex-cli 0.180.0",
+      exitCode: 0,
+      capability: "version",
+      message: unsupportedCodex,
+    })),
+  ] as const) {
     it.effect(
-      `refuses a Codex ${result.capability} gap (${result.stdout || "missing binary"}) before any account request`,
+      `refuses a Codex ${result.capability} gap (${result.stdout || "missing binary"}, ${placement}) before any account request`,
       () => {
         const server = account(Effect.succeed(null));
         return Effect.gen(function* () {
-          const error = yield* verifyHarness(coder, local, workerEnvironment).pipe(Effect.flip);
+          const error = yield* verifyHarness(
+            coder,
+            local,
+            workerEnvironment,
+            "host-login",
+            placement,
+          ).pipe(Effect.flip);
           const matchesError = Schema.is(HarnessUnavailableError)(error);
           assert(matchesError);
           assert.strictEqual(error.capability, result.capability);
+          assert.strictEqual(error.message, message);
           assert.strictEqual(server.opened(), 0);
           assert(!jsonKey(error).includes(DIAGNOSTIC), "stderr stays out of the error");
         }).pipe(
@@ -302,6 +328,51 @@ describe("worker harness readiness", () => {
       },
     );
   }
+
+  for (const placement of ["local", "ssh"] as const)
+    it.effect(`accepts and logs a Codex newer than the decoders on a ${placement} worker`, () => {
+      const server = account(
+        Effect.succeed({ account: { type: "chatgpt" }, requiresOpenaiAuth: true }),
+      );
+      const logs = collectLogs(["Info"]);
+      return Effect.gen(function* () {
+        const available = yield* verifyHarness(
+          coder,
+          local,
+          workerEnvironment,
+          "host-login",
+          placement,
+        );
+        assert.deepStrictEqual(available, HarnessReady.make({ harness: Harness.make("codex") }));
+        assert.deepStrictEqual(
+          logs.records.flatMap(({ message }) =>
+            Array.isArray(message) && String(message[0]).includes("newer than") ? [message] : [],
+          ),
+          [
+            [
+              "The installed Codex CLI is newer than the release of usine's decoders",
+              {
+                harness: "codex",
+                worker: "test-worker",
+                placement,
+                version: "0.180.0",
+                decoders: CODEX_CLI_VERSION,
+              },
+            ],
+          ],
+        );
+      }).pipe(
+        Effect.provide(
+          commands({
+            [codexVersionCommand]: { stdout: "codex-cli 0.180.0", exitCode: 0 },
+          }).pipe(
+            Layer.provideMerge(server.layer),
+            Layer.provideMerge(unusedPi),
+            Layer.merge(logs.layer),
+          ),
+        ),
+      );
+    });
 
   it.effect("closes a stalled account probe without declaring the login unavailable", () =>
     Effect.gen(function* () {

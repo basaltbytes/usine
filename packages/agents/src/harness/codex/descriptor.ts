@@ -28,8 +28,9 @@ export const chatgptPlan = PoolDescriptor.make({
 export const CODEX_CLI_VERSION = CODEX_PROTOCOL.version;
 
 /**
- * The Codex CLI release that recorded the Codex replay fixtures. Preflight accepts it until those
- * fixtures are recorded again on {@link CODEX_CLI_VERSION}.
+ * The Codex CLI release that recorded the Codex replay fixtures. Preflight accepts it in usine's
+ * images until those fixtures are recorded again on {@link CODEX_CLI_VERSION}. Where the user
+ * installs the CLI, it is the oldest release that preflight accepts.
  */
 const CODEX_FIXTURE_VERSION = "0.164.0";
 

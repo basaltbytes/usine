@@ -48,7 +48,7 @@ const check = Effect.fn("ClaudeRuntime.check")(function* (brain: BrainSpec, targ
   });
   if (isRemoteHost(host)) yield* probeBinary(claude, target, "node", ["--version"]);
   const version = yield* probeBinary(claude, target, "claude", ["--version"]);
-  yield* requireMinimumVersion(claude, target, version);
+  if (target.placement === "computer") yield* requireMinimumVersion(claude, target, version);
   if (target.credential !== "host-login") {
     yield* Effect.logInfo("Harness uses an external credential; skipped the host login check", {
       harness: brain.harness,

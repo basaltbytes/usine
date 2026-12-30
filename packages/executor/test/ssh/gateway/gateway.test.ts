@@ -1205,7 +1205,7 @@ describe("SSH Worker behind a Gateway", () => {
         const old = yield* executor.preflight(WORKER, [CODEX_BRAIN], 1).pipe(Effect.flip);
         assert(old._tag === "WorkerCapabilityError");
         assert.strictEqual(old.capability, "toolchain");
-        assert.include(old.message, "The worker has codex-cli 0.1.0");
+        assert.include(old.message, "The worker has Codex 0.1.0. Update it to 0.164.0 or later.");
         machine.state.codexVersion = `codex-cli ${CODEX_CLI_VERSION}`;
 
         const inForce = yield* SettingsInForce;

@@ -24,8 +24,8 @@ export const meetsMinimum = (output: string, minimum: string): boolean => {
 };
 
 /**
- * Refuses a CLI on a member's computer whose `--version` printed an older release than the
- * harness's minimum. Members install and update the CLI there, so usine requires no exact version.
+ * Refuses a CLI whose `--version` printed an older release than the harness's minimum. Call it where
+ * the user installs and updates the CLI, so that usine requires no exact version there.
  */
 export const requireMinimumVersion = Effect.fn("HarnessPreflight.minimumVersion")(function* (
   { id, label, worker }: HarnessDescriptor,
@@ -33,16 +33,18 @@ export const requireMinimumVersion = Effect.fn("HarnessPreflight.minimumVersion"
   output: string,
 ) {
   const minimum = worker.minimumVersion;
-  if (target.placement !== "computer" || Option.isNone(minimum)) return;
-  if (meetsMinimum(output, minimum.value)) return;
-  yield* Effect.logWarning("Harness on this computer is older than usine needs", {
+  if (Option.isNone(minimum) || meetsMinimum(output, minimum.value)) return;
+  const installed = releaseOf(output);
+  yield* Effect.logWarning("The installed harness is older than usine needs", {
     harness: id,
-    version: Option.getOrElse(releaseOf(output), () => "unknown"),
+    worker: target.worker,
+    placement: target.placement,
+    version: Option.getOrElse(installed, () => "unknown"),
     minimum: minimum.value,
   });
   return yield* HarnessUnavailableError.make({
     harness: id,
     capability: "version",
-    message: `This computer has ${label} ${Option.getOrElse(releaseOf(output), () => "of an unknown version")}. Update it to ${minimum.value} or later.`,
+    message: `${target.placement === "computer" ? "This computer" : "The worker"} has ${label} ${Option.getOrElse(installed, () => "of an unknown version")}. Update it to ${minimum.value} or later.`,
   });
 });
