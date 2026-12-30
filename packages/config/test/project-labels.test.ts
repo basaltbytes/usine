@@ -502,7 +502,7 @@ it.live("moves the labels of an earlier version into the projects that use them"
     const unchanged = yield* reopened.read;
     expect(unchanged.number).toBe(3);
 
-    // A revert replays the history that still holds the labels without a project.
+    // A revert works over the history that still holds the labels without a project.
     const edited = yield* store.commit({
       expected: current.number,
       changes: [
@@ -516,7 +516,7 @@ it.live("moves the labels of an earlier version into the projects that use them"
     });
     const head = yield* store.read;
     const history = yield* store.list(Option.none());
-    const changes = yield* revertConfiguration(parser, edited, history, head);
+    const changes = yield* revertConfiguration(edited, history, head);
     const reverted = yield* store.commit({
       expected: head.number,
       changes,
@@ -598,7 +598,7 @@ for (const names of [
         ["beta", ["alpha/x", "x"]],
       ]);
 
-      // The store opens again, and a revert replays the upgrade.
+      // The store opens again, and a revert works over the upgrade.
       const reopened = yield* open;
       const edited = yield* reopened.commit({
         expected: current.number,
@@ -613,7 +613,7 @@ for (const names of [
       });
       const head = yield* reopened.read;
       const history = yield* reopened.list(Option.none());
-      const changes = yield* revertConfiguration(parser, edited, history, head);
+      const changes = yield* revertConfiguration(edited, history, head);
       const reverted = yield* reopened.commit({ expected: head.number, changes, ...metadata });
       expect(reverted.changes.map(({ key }) => key.key)).toEqual(["label:alpha/x"]);
     }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),

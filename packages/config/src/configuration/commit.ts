@@ -5,7 +5,7 @@ import {
 } from "../instance/admission.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { qualifyingProject } from "@usine/core/project";
-import { Array as Arr, Effect, Equal, Option, Result, Schema } from "effect";
+import { Array as Arr, Effect, Equal, Option, Record, Result, Schema } from "effect";
 import { exeDevWorkerRefusal, type UsineConfig } from "../factory.ts";
 import { AgentFile } from "../agent.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
@@ -72,6 +72,7 @@ const loopProjectProblem = (config: UsineConfig, name: LoopName): Option.Option<
  * quarantines it if it's invalid.
  */
 const unloadedLoopProblems = (
+  parser: ConfigParser["Service"],
   { config, agents }: LoadedInstance,
   { file, entity }: QuarantinedStoredLoop,
 ): ReadonlyArray<ConfigFileError> => {
@@ -88,6 +89,14 @@ const unloadedLoopProblems = (
         ...Option.toArray(loopProjectProblem(config, loop.name)),
         ...Option.toArray(loopReferenceFailure(file, loop, referenceIndex(config, agents))),
         ...interpolations(file, loop.body).problems,
+        ...Option.toArray(
+          parser.invalidEffects(
+            file,
+            loop,
+            Record.map(config.plugins, ({ settings }) => settings),
+            "allowed",
+          ),
+        ),
       ],
     },
   );
@@ -400,6 +409,7 @@ export const validateConfiguration = (
  * that it takes away from a loop that was already quarantined.
  */
 const quarantineProblems = (
+  parser: ConfigParser["Service"],
   current: Configuration,
   instance: LoadedInstance,
   invalidLoops: ReadonlyArray<InvalidLoop>,
@@ -419,7 +429,7 @@ const quarantineProblems = (
   );
   return quarantinedStoredLoops(instance).flatMap((loop) => {
     const { key } = loop.entity.key;
-    if (written.has(key)) return invalid.get(key) ?? unloadedLoopProblems(instance, loop);
+    if (written.has(key)) return invalid.get(key) ?? unloadedLoopProblems(parser, instance, loop);
     const problems = quarantined.has(key) ? undefined : invalid.get(key);
     if (problems !== undefined) return problems;
     return Option.toArray(
@@ -461,7 +471,7 @@ export const commit = (
           const { config, loops } = instance;
           const written = new Set(changes.map(({ key }) => key.key));
           const errors = [
-            ...quarantineProblems(current, instance, invalidLoops, written),
+            ...quarantineProblems(parser, current, instance, invalidLoops, written),
             ...config.workers
               .filter(({ kind }) => kind === "exe.dev")
               .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name))),

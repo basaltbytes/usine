@@ -1,26 +1,43 @@
 import { Array as Arr, Effect, Option } from "effect";
-import type { ConfigParser } from "../parser.ts";
-import { replay } from "./commit.ts";
 import { configurationEntities } from "./entities.ts";
 import {
-  Configuration,
+  type Configuration,
   ConfigurationChange,
   ConfigurationRevertBlocked,
   type ConfigurationRevision,
 } from "./model.ts";
 
 /**
+ * Returns the keys of the workers in the order that `revisions` leave them. Reads only the recorded
+ * positions, which only workers have: the rules or plugins of this server can differ from those
+ * that a revision was saved with, so its values may not validate or chain anymore.
+ */
+const recordedWorkerOrder = (revisions: ReadonlyArray<ConfigurationRevision>) => {
+  let order = Arr.empty<string>();
+  for (const { changes } of [...revisions].sort((a, b) => a.number - b.number)) {
+    const displaced = new Set(
+      changes
+        .filter(({ after, position }) => position !== undefined || Option.isNone(after))
+        .map(({ key }) => key.key),
+    );
+    order = order.filter((key) => !displaced.has(key));
+    // A revision records its positions in ascending order.
+    for (const { key, position } of changes)
+      if (position !== undefined) order.splice(position, 0, key.key);
+  }
+  return order;
+};
+
+/**
  * Computes changes that undo `target` while preserving unrelated changes in `current`.
  * Fails with `ConfigurationRevertBlocked` if later revisions changed a target entity.
  *
- * @param parser - The parser used to reconstruct historical snapshots.
  * @param target - The revision to undo.
  * @param history - The complete revision history through the current snapshot; input order is ignored.
  * @param current - The snapshot whose surviving workers determine restored positions.
  * @returns Reverse changes to commit against `current.number`; this operation writes nothing.
  */
 export const revertConfiguration = (
-  parser: ConfigParser["Service"],
   target: ConfigurationRevision,
   history: ReadonlyArray<ConfigurationRevision>,
   current: Configuration,
@@ -35,24 +52,11 @@ export const revertConfiguration = (
     if (Arr.isArrayNonEmpty(conflicts))
       return yield* ConfigurationRevertBlocked.make({ entities: conflicts });
 
-    let previous = Configuration.empty;
-    for (const entry of history
-      .filter(({ number }) => number < target.number)
-      .sort((a, b) => a.number - b.number)) {
-      previous = (yield* replay(parser, previous, previous.number, entry.changes, entry))
-        .configuration;
-    }
-    const workerKeys = (snapshot: Configuration) =>
-      Option.match(snapshot.instance, {
-        onNone: () => [],
-        onSome: (instance) =>
-          configurationEntities(instance)
-            .filter(({ key }) => key.kind === "worker")
-            .map(({ key }) => key.key),
-      });
-    const historical = workerKeys(previous);
+    const historical = recordedWorkerOrder(history.filter(({ number }) => number < target.number));
     const changed = new Set(target.changes.map(({ key }) => key.key));
-    const ordered = workerKeys(current).filter((key) => !changed.has(key));
+    const ordered = Option.toArray(current.instance)
+      .flatMap(configurationEntities)
+      .flatMap(({ key }) => (key.kind === "worker" && !changed.has(key.key) ? [key.key] : []));
     for (const [index, key] of historical.entries()) {
       if (!changed.has(key)) continue;
       const next = historical.slice(index + 1).find((candidate) => ordered.includes(candidate));

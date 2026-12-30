@@ -27,7 +27,9 @@ import {
   ConfigurationEntity,
   ConfigurationEntityKey,
   ConfigurationEntityId,
+  type ConfigurationRevision,
   replay,
+  revertConfiguration,
   validateConfiguration,
 } from "../../src/configuration/store.ts";
 import { fixture, initialChanges, metadata, parser, zero } from "./support.ts";
@@ -653,6 +655,64 @@ workers:
         ["worker:local", 1],
       ]);
       expect(changes.every(({ before, after }) => Equal.equals(before, after))).toBe(true);
+    }),
+  );
+
+  it.effect("puts a deleted worker back where earlier additions, moves, and removals left it", () =>
+    Effect.gen(function* () {
+      const initial = yield* fixture;
+      const entities = configurationEntities(initial);
+      const others = entities.filter(({ key }) => key.kind !== "worker");
+      const worker = (name: string, attempts: number) =>
+        ConfigurationEntity.make({
+          key: ConfigurationEntityKey.make({
+            kind: "worker",
+            identifier: ConfigurationEntityId.make(name),
+          }),
+          value: { name, kind: "local", max_concurrent_attempts: attempts },
+        });
+      const orderOf = ({ instance }: Configuration) =>
+        Option.match(instance, {
+          onNone: () => [],
+          onSome: ({ config }) => config.workers.map(({ name }): string => name),
+        });
+      let current = Configuration.empty;
+      let previous: ReadonlyArray<ConfigurationEntity> = [];
+      const history: Array<ConfigurationRevision> = [];
+      for (const names of [
+        ["a", "b", "c", "d"],
+        // Moves `d` and `c`, then removes `a`, and then adds `e` between the others.
+        ["d", "a", "c", "b"],
+        ["d", "c", "b"],
+        ["d", "c", "e", "b"],
+        // Resizes `c`, which keeps its place.
+        ["d", "c", "e", "b"],
+        // The revision to revert.
+        ["d", "e", "b"],
+        // A later revision adds a worker, which stays.
+        ["d", "e", "b", "f"],
+      ]) {
+        const next = [
+          ...others,
+          ...names.map((name) => worker(name, name === "c" && history.length > 3 ? 2 : 1)),
+        ];
+        const saved = yield* commit(
+          parser,
+          current,
+          current.number,
+          configurationDiff(previous, next),
+          metadata,
+        );
+        current = saved.configuration;
+        expect(orderOf(current)).toEqual(names);
+        history.push(saved.revision);
+        const instance = yield* Effect.fromOption(current.instance);
+        previous = configurationEntities(instance);
+      }
+      const target = yield* Effect.fromOption(Arr.get(history, 5));
+      const changes = yield* revertConfiguration(target, [...history].reverse(), current);
+      const reverted = yield* commit(parser, current, current.number, changes, metadata);
+      expect(orderOf(reverted.configuration)).toEqual(["d", "c", "e", "b", "f"]);
     }),
   );
 

@@ -1,10 +1,11 @@
 import { checkRules } from "./rule.ts";
-import { ToolRegistry, toolProblem } from "./tool.ts";
+import { ToolRegistry, toolProblem, type Unregistered } from "./tool.ts";
 import { toolFields } from "@usine/core/tool";
 import type { ToolSpec } from "@usine/plugin/tool";
 import {
   EffectRegistry,
   effectProblem,
+  toolOrEffectProblem,
   effectEnvironment,
   effectTemplates,
   type PluginSettingsTable,
@@ -1047,9 +1048,7 @@ const makeParseLoopFile = (
     (file: InstancePath, source: string): Effect.Effect<LoopFile, ConfigFileError> =>
       Effect.gen(function* () {
         const draft = yield* parseLoopDraft(file, source);
-        const invalid = Option.orElse(toolProblem(tools, file, draft), () =>
-          effectProblem(effects, file, draft),
-        );
+        const invalid = toolOrEffectProblem(tools, effects, file, draft);
         if (Option.isSome(invalid)) return yield* invalid.value;
         const descriptor = yield* streamDescriptor(streams, file, draft.trigger.on);
         const loop = yield* Effect.fromResult(
@@ -1183,15 +1182,17 @@ export class ConfigParser extends Context.Service<
       config: UsineConfig,
       loops: ReadonlyArray<LoopFile>,
     ) => Effect.Effect<ReadonlyArray<ConfigWarning>, ExpressionCheckError>;
-    /**
-     * Returns the problem of a loop `value`, in either form, whose `trigger.on` names no
-     * registered stream, or `None`.
-     */
+    /** Returns the problem of the tools or effects of `loop`, given each plugin's `settings`. */
     readonly invalidEffects: (
       file: InstancePath,
       loop: LoopFile,
       settings: PluginSettingsTable,
+      unregistered?: Unregistered,
     ) => Option.Option<ConfigFileError>;
+    /**
+     * Returns the problem of a loop `value`, in either form, whose `trigger.on` names no
+     * registered stream, or `None`.
+     */
     readonly unknownStream: (
       file: InstancePath,
       value: Schema.Json,
@@ -1249,10 +1250,8 @@ export const makeConfigParser = (
   parseUsineYaml: makeParseUsineYaml(plugins, streams, engine),
   parseAgentFile,
   parseLoopFile: makeParseLoopFile(tools, effects, engine, streams),
-  invalidEffects: (file, loop, settings) =>
-    Option.orElse(toolProblem(tools, file, loop), () =>
-      effectProblem(effects, file, loop, settings),
-    ),
+  invalidEffects: (file, loop, settings, unregistered) =>
+    toolOrEffectProblem(tools, effects, file, loop, settings, unregistered),
   allowsLabelChanges: (value) =>
     Option.exists(
       Option.flatMap(decodeStreamName(value), ({ trigger }) => streams.get(trigger.on)),

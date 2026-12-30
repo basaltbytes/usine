@@ -8,9 +8,11 @@ import {
 } from "@usine/core/expression";
 import { EffectMoment } from "@usine/core/effect";
 import type { EffectDefinition } from "@usine/plugin/effect";
+import type { ToolSpec } from "@usine/plugin/tool";
 import { Context, Option, Result, Schema } from "effect";
 import { ConfigFileError, type InstancePath } from "./file.ts";
 import { type LoopFile, loopOutcomes } from "./loop.ts";
+import { toolProblem, type Unregistered } from "./tool.ts";
 
 export interface RegisteredEffects {
   readonly specs: ReadonlyArray<EffectDefinition>;
@@ -25,6 +27,7 @@ export const effectProblem = (
   file: InstancePath,
   loop: LoopFile,
   settings?: PluginSettingsTable,
+  unregistered?: Unregistered,
 ) => {
   const details: Array<{ path: ReadonlyArray<string | number>; message: string }> = [];
   const outcomes = loopOutcomes(loop);
@@ -33,7 +36,7 @@ export const effectProblem = (
       details.push({ path: ["effects", index, ...path], message });
     const spec = registry.specs.find((value) => value.name === entry.use);
     if (spec === undefined) {
-      problem(["use"], `Unknown effect ${entry.use}`);
+      if (unregistered !== "allowed") problem(["use"], `Unknown effect ${entry.use}`);
       continue;
     }
     if (spec.streams !== "any" && !spec.streams.includes(loop.trigger.on))
@@ -94,6 +97,19 @@ export const effectProblem = (
         }),
       );
 };
+
+/** Returns the problem of the tools of `loop`, or else of its effects, or `None`. */
+export const toolOrEffectProblem = (
+  tools: ReadonlyArray<ToolSpec>,
+  effects: RegisteredEffects,
+  file: InstancePath,
+  loop: LoopFile,
+  settings?: PluginSettingsTable,
+  unregistered?: Unregistered,
+) =>
+  Option.orElse(toolProblem(tools, file, loop, unregistered), () =>
+    effectProblem(effects, file, loop, settings, unregistered),
+  );
 
 const field = (name: string, type = "string", nullable = false) =>
   ObjectField.make({ name, type: TypeReference.make(type), nullable });

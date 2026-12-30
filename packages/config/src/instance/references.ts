@@ -100,8 +100,19 @@ interface ReferenceProblem {
   readonly message: string;
 }
 
+const unknownAgentProblem = (
+  agent: AgentName | undefined,
+  agentNames: ReadonlySet<AgentName>,
+): Option.Option<ReferenceProblem> =>
+  agent === undefined || agentNames.has(agent)
+    ? Option.none()
+    : Option.some({
+        path: ["agent"],
+        message: `Unknown agent "${agent}": agents/${agent}.md is missing or invalid. Fix the agent file, or set agent to an existing agent.`,
+      });
+
 const unknownWorkerProblem = (
-  targets: TargetWorkers,
+  targets: ReadonlyArray<WorkerName>,
   workerNames: ReadonlySet<WorkerName>,
   subject: "agent" | "loop",
 ): Option.Option<ReferenceProblem> => {
@@ -157,6 +168,25 @@ export const agentReferenceFailures = (
     ),
   );
 
+/** Returns the problem of a loop that targets only workers that its agent doesn't target. */
+const disjointWorkersProblem = (
+  loop: { readonly agent: AgentName | undefined; readonly workers: LoopFile["workers"] },
+  { agentWorkers }: Pick<ReferenceIndex, "agentWorkers">,
+): Option.Option<ReferenceProblem> =>
+  Option.flatMap(loop.workers, (targets) => {
+    const agentTargets = Option.flatMap(Option.fromUndefinedOr(loop.agent), (agent) =>
+      Option.fromUndefinedOr(agentWorkers.get(agent)),
+    );
+    return Option.flatMap(agentTargets, (allowed) =>
+      targets.some((worker) => allowed.includes(worker))
+        ? Option.none()
+        : Option.some({
+            path: ["workers"],
+            message: `Loop workers (${quoted(targets)}) do not overlap with agent "${loop.agent}" workers (${quoted(allowed)}). Choose at least one worker shared with the agent, or clear workers.`,
+          }),
+    );
+  });
+
 /**
  * Returns the problem of a loop that targets an unknown worker, or only workers that its agent
  * doesn't target.
@@ -165,20 +195,11 @@ const loopWorkersProblem = (
   loop: { readonly agent: AgentName | undefined; readonly workers: LoopFile["workers"] },
   references: Pick<ReferenceIndex, "agentWorkers" | "workerNames">,
 ): Option.Option<ReferenceProblem> =>
-  Option.flatMap(loop.workers, (targets) =>
-    Option.orElse(unknownWorkerProblem(targets, references.workerNames, "loop"), () => {
-      const agentTargets = Option.flatMap(Option.fromUndefinedOr(loop.agent), (agent) =>
-        Option.fromUndefinedOr(references.agentWorkers.get(agent)),
-      );
-      return Option.flatMap(agentTargets, (allowed) =>
-        targets.some((worker) => allowed.includes(worker))
-          ? Option.none()
-          : Option.some({
-              path: ["workers"],
-              message: `Loop workers (${quoted(targets)}) do not overlap with agent "${loop.agent}" workers (${quoted(allowed)}). Choose at least one worker shared with the agent, or clear workers.`,
-            }),
-      );
-    }),
+  Option.orElse(
+    Option.flatMap(loop.workers, (targets) =>
+      unknownWorkerProblem(targets, references.workerNames, "loop"),
+    ),
+    () => disjointWorkersProblem(loop, references),
   );
 
 /** The name of a loop with its agent and worker targets, which decide where its agent can run. */
@@ -244,14 +265,10 @@ const loopReferenceProblems = (
         message: `Expected trigger.depth at most settings.max_factory_depth (${limit})`,
       });
   }
-  if (loop.agent !== undefined && !references.agentNames.has(loop.agent)) {
-    problems.push({
-      path: ["agent"],
-      message: `Unknown agent "${loop.agent}": agents/${loop.agent}.md is missing or invalid. Fix the agent file, or set agent to an existing agent.`,
-    });
-  }
-
-  problems.push(...Option.toArray(loopWorkersProblem(loop, references)));
+  problems.push(
+    ...Option.toArray(unknownAgentProblem(loop.agent, references.agentNames)),
+    ...Option.toArray(loopWorkersProblem(loop, references)),
+  );
 
   if (Option.isNone(loop.selector)) return problems;
   if (Option.isSome(loop.selector.value.repos)) {
@@ -293,8 +310,9 @@ export const loopReferenceFailure = (
   referenceFailure(file, loopReferenceProblems(loop, references));
 
 /**
- * Returns the error for the agent and worker targets of a stored loop that resolve in `before` and
- * not in `after`, or `None`. A target that `before` already lacks isn't reported again.
+ * Returns the error for what `after` takes away from a stored loop, or `None`: its agent, each
+ * worker that it names, and the overlap of its workers with those of its agent. What `before`
+ * already lacks isn't reported again.
  */
 export const brokenStoredLoopTargets = (
   file: InstancePath,
@@ -302,11 +320,22 @@ export const brokenStoredLoopTargets = (
   before: ReferenceIndex,
   after: ReferenceIndex,
 ): Option.Option<ConfigFileError> =>
-  Option.flatMap(storedLoopTargets(entity), (targets) => {
-    const loop = { ...targets, selector: Option.none() };
-    const known = new Set(loopReferenceProblems(loop, before).map(({ path }) => path[0]));
-    return referenceFailure(
-      file,
-      loopReferenceProblems(loop, after).filter(({ path }) => !known.has(path[0])),
-    );
-  });
+  Option.flatMap(storedLoopTargets(entity), (loop) =>
+    referenceFailure(file, [
+      ...(before.agentNames.has(loop.agent)
+        ? Option.toArray(unknownAgentProblem(loop.agent, after.agentNames))
+        : []),
+      ...Option.toArray(
+        Option.flatMap(loop.workers, (targets) =>
+          unknownWorkerProblem(
+            targets.filter((name) => before.workerNames.has(name)),
+            after.workerNames,
+            "loop",
+          ),
+        ),
+      ),
+      ...(Option.isNone(disjointWorkersProblem(loop, before))
+        ? Option.toArray(disjointWorkersProblem(loop, after))
+        : []),
+    ]),
+  );

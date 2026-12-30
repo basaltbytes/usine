@@ -1,9 +1,12 @@
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import { type EffectDefinition, EffectName } from "@usine/plugin/effect";
 import type { StreamDescriptor } from "@usine/plugin/stream";
+import type { ToolSpec } from "@usine/plugin/tool";
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
+  type Configuration,
   ConfigurationChange,
   ConfigurationEntity,
   ConfigurationEntityId,
@@ -16,6 +19,7 @@ import {
   storedEntities,
   validateConfiguration,
 } from "../src/configuration/store.ts";
+import { parseConfigurationEntity } from "../src/configuration/format.ts";
 import { sqliteConfigurationLayer } from "../src/configuration/sqlite/store.ts";
 import { revertConfiguration } from "../src/configuration/revert.ts";
 import { EffectRegistry } from "../src/effect.ts";
@@ -24,8 +28,10 @@ import { StreamCatalog } from "../src/stream/catalog.ts";
 import { InstancePath } from "../src/file.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
 import { ConfigParser, RETIRED_OUTCOME_LABELS_MESSAGE } from "../src/parser.ts";
+import { ToolRegistry } from "../src/tool.ts";
 import { PluginName } from "@usine/core/plugin";
-import { Context, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { ToolName } from "@usine/core/tool";
+import { Context, Effect, FileSystem, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { testStreams } from "./support/streams.ts";
 import {
@@ -35,6 +41,36 @@ import {
   twoWorkerYaml,
   zero,
 } from "./support/worker-targeting.ts";
+
+/** A tool without bounds, of a plugin that every server of these tests has loaded. */
+const getIssue: ToolSpec = {
+  name: ToolName.make("tracker.get_issue"),
+  parameters: Schema.JsonObject,
+  result: Schema.Json,
+  acts: false,
+  streams: "any",
+  bounds: Option.none(),
+  description: "Read an issue",
+};
+
+/** An effect of the same plugin, which runs only when a run fails and needs a `project` setting. */
+const trackerComment: EffectDefinition = {
+  name: EffectName.make("tracker.comment"),
+  args: Schema.Json,
+  moments: ["failed"],
+  streams: "any",
+  templated: false,
+  idempotent: true,
+  revertible: false,
+  instructions: Option.none(),
+  plan: {
+    check: (_args, { settings }) =>
+      Option.exists(settings, ({ project }) => project === "app")
+        ? []
+        : [{ path: [], message: "The tracker entry has no project" }],
+    bind: () => Result.fail({ reason: "not run in this test" }),
+  },
+};
 
 /**
  * Makes a SQLite store in a new temporary folder. Returns `open`, which opens it as a server that
@@ -55,7 +91,8 @@ const temporaryStore = Effect.gen(function* () {
               Layer.mergeAll(
                 MarcbachmannCelLayer,
                 StreamCatalog.make(streams),
-                Layer.succeed(EffectRegistry, { specs: [] }),
+                Layer.succeed(EffectRegistry, { specs: [trackerComment] }),
+                Layer.succeed(ToolRegistry, [getIssue]),
                 Layer.succeed(PluginCatalog, {
                   ...PluginCatalog.defaultValue(),
                   bundled: [PluginName.make("github")],
@@ -244,7 +281,7 @@ describe("stored loops whose plugin isn't loaded", () => {
       const unloaded = yield* open(withoutGitHub);
       const current = yield* unloaded.read;
       const history = yield* unloaded.list(Option.none());
-      const changes = yield* revertConfiguration(unloaded.parser, target, history, current);
+      const changes = yield* revertConfiguration(target, history, current);
       yield* unloaded.commit({ expected: current.number, changes, ...metadata });
 
       const { instance } = yield* (yield* open(testStreams)).read;
@@ -286,6 +323,22 @@ describe("stored loops whose plugin isn't loaded", () => {
         { change: edit({ agent: "missing" }), messages: ['Unknown agent "missing"'] },
         { change: edit({ body: "Work on {{ item.number" }), messages: ["unclosed {{"] },
         { change: edit({ body: "Work on {{ }}" }), messages: ["an empty expression"] },
+        {
+          change: edit({ tools: ["tracker.get_issue", "tracker.get_issue"] }),
+          messages: ["Duplicate tool tracker.get_issue"],
+        },
+        {
+          change: edit({ tools: [{ use: "tracker.get_issue", with: { projects: ["app"] } }] }),
+          messages: ["tracker.get_issue has no bounds"],
+        },
+        {
+          change: edit({ effects: [{ use: "tracker.comment", on: ["start"], with: {} }] }),
+          messages: ["Unsupported moment start"],
+        },
+        {
+          change: edit({ effects: [{ use: "tracker.comment", on: ["failed"], with: {} }] }),
+          messages: ["The tracker entry has no project"],
+        },
         { change: elsewhere, messages: ["Expected a loop identifier in an existing project"] },
       ]) {
         const refused = yield* unloaded
@@ -307,6 +360,79 @@ describe("stored loops whose plugin isn't loaded", () => {
         ["app/work", "Work carefully."],
       ]);
     }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  it.live(
+    "stores the tools and effects of loaded plugins on a loop whose plugin isn't loaded",
+    () =>
+      Effect.gen(function* () {
+        const { open, entities, edit } = yield* storedGitHubLoop;
+        yield* (yield* open(testStreams)).commit({
+          expected: zero,
+          changes: configurationDiff([], entities),
+          ...metadata,
+        });
+        const tracker = ConfigurationChange.make({
+          key: ConfigurationEntityKey.make({
+            kind: "plugin",
+            identifier: ConfigurationEntityId.make("tracker"),
+          }),
+          before: Option.none(),
+          after: Option.some({ package: "usine-plugin-tracker", project: "app" }),
+        });
+        yield* (yield* open(withoutGitHub)).commit({
+          expected: ConfigurationRevisionNumber.make(1),
+          changes: [
+            tracker,
+            edit({
+              tools: ["tracker.get_issue"],
+              effects: [{ use: "tracker.comment", on: ["failed"], with: {} }],
+            }),
+          ],
+          ...metadata,
+        });
+        const { instance } = yield* (yield* open(testStreams)).read;
+        assert(Option.isSome(instance));
+        expect(instance.value.quarantinedLoops).toEqual([]);
+        expect(instance.value.loops.map(({ tools }) => tools)).toEqual([["tracker.get_issue"]]);
+      }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  // The plugin that isn't loaded could register the name, so only the read can refuse it.
+  it.live.each([
+    {
+      name: "a tool",
+      fields: { tools: ["github.get_issue"] },
+      message: "Unknown tool github.get_issue",
+      path: ["tools", 0],
+    },
+    {
+      name: "an effect",
+      fields: { effects: [{ use: "github.comment", on: ["failed"], with: {} }] },
+      message: "Unknown effect github.comment",
+      path: ["effects", 0, "use"],
+    },
+  ])(
+    "quarantines a loop once its plugin loads without $name that a save allowed",
+    ({ fields, message, path }) =>
+      Effect.gen(function* () {
+        const { open, entities, edit } = yield* storedGitHubLoop;
+        yield* (yield* open(testStreams)).commit({
+          expected: zero,
+          changes: configurationDiff([], entities),
+          ...metadata,
+        });
+        yield* (yield* open(withoutGitHub)).commit({
+          expected: ConfigurationRevisionNumber.make(1),
+          changes: [edit(fields)],
+          ...metadata,
+        });
+        const { instance } = yield* (yield* open(testStreams)).read;
+        assert(Option.isSome(instance));
+        expect(instance.value.quarantinedLoops.map(({ error }) => error.details)).toEqual([
+          [{ path, message }],
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(configLayer)),
   );
 
   /** Stores the entities of `storedGitHubLoop` and an agent `second`, which no loop runs. */
@@ -424,7 +550,7 @@ describe("stored loops whose plugin isn't loaded", () => {
         const history = yield* restored.list(Option.none());
         yield* restored.commit({
           expected: current.number,
-          changes: yield* revertConfiguration(restored.parser, target, history, current),
+          changes: yield* revertConfiguration(target, history, current),
           ...metadata,
         });
 
@@ -525,6 +651,119 @@ describe("stored loops whose plugin isn't loaded", () => {
       const { instance } = yield* (yield* open(testStreams)).read;
       assert(Option.isSome(instance));
       expect(instance.value.loops.map(({ agent }) => agent)).toEqual(["second"]);
+    }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  // The plugin gives `item` a default when it's loaded, so the recorded values of the loop don't
+  // chain through its rules.
+  it.live("reverts a later revision after two Markdown saves without the loop's plugin", () =>
+    Effect.gen(function* () {
+      const { open, loop, second } = yield* storedWithSecondAgent;
+      const unloaded = yield* open(withoutGitHub);
+      const storedValue = ({ instance }: Configuration, { key }: ConfigurationEntity) =>
+        Option.flatMap(instance, (loaded) =>
+          Option.map(
+            Option.fromUndefinedOr(
+              storedEntities(loaded).find((entity) => entity.key.key === key.key),
+            ),
+            ({ value }) => value,
+          ),
+        );
+      for (const body of ["Work.", "Edited."]) {
+        const current = yield* unloaded.read;
+        const { value } = yield* parseConfigurationEntity(
+          unloaded.parser,
+          loop.key,
+          `---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: dev\n---\n${body}\n`,
+        );
+        yield* unloaded.commit({
+          expected: current.number,
+          changes: [
+            ConfigurationChange.make({
+              key: loop.key,
+              before: storedValue(current, loop),
+              after: Option.some(value),
+            }),
+          ],
+          ...metadata,
+        });
+      }
+
+      const restored = yield* open(testStreams);
+      const target = yield* restored.commit({
+        expected: ConfigurationRevisionNumber.make(3),
+        changes: [removal(second)],
+        ...metadata,
+      });
+      const current = yield* restored.read;
+      const history = yield* restored.list(Option.none());
+      yield* restored.commit({
+        expected: current.number,
+        changes: yield* revertConfiguration(target, history, current),
+        ...metadata,
+      });
+      const reverted = yield* restored.read;
+      expect(storedValue(reverted, second)).toEqual(Option.some(second.value));
+      assert(Option.isSome(reverted.instance));
+      expect(reverted.instance.value.loops.map(({ body }) => body)).toEqual(["Edited.\n"]);
+    }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  // The read quarantines the loop for a worker that was already missing. That must not hide what a
+  // later save takes away from the same list.
+  it.live("refuses to take another worker from a loop that already lacks one", () =>
+    Effect.gen(function* () {
+      const { open, write, stored, edit } = yield* storedWithSecondAgent;
+      yield* write([edit({ workers: ["missing", "worker-a"] })]);
+      const store = yield* open(testStreams);
+      const current = yield* store.read;
+      const save = (change: ConfigurationChange) =>
+        commit(store.parser, current, current.number, [change], metadata);
+      const dev = stored("agent:dev");
+      const target = (workers: ReadonlyArray<string>) =>
+        ConfigurationChange.make({
+          key: dev.key,
+          before: Option.some(dev.value),
+          after: Option.some({ ...Object(dev.value), workers }),
+        });
+      for (const { change, message } of [
+        {
+          change: removal(stored("worker:worker-a")),
+          message: /^Unknown workers in workers: "worker-a"\..* remove them from the loop\.$/,
+        },
+        {
+          change: target(["worker-b"]),
+          message: /^Loop workers .* do not overlap with agent "dev"/,
+        },
+      ]) {
+        const refused = yield* save(change).pipe(Effect.flip);
+        assert(refused._tag === "ConfigurationInvalid");
+        expect(refused.problems.map((problem) => problem.message)).toEqual([
+          expect.stringMatching(message),
+        ]);
+      }
+      yield* save(target(["worker-a"]));
+      yield* save(removal(stored("worker:worker-b")));
+    }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  it.live("saves other changes while a loop and its agent already target different workers", () =>
+    Effect.gen(function* () {
+      const { open, write, stored, edit, second } = yield* storedWithSecondAgent;
+      const dev = stored("agent:dev");
+      yield* write([
+        edit({ workers: ["worker-a"] }),
+        ConfigurationChange.make({
+          key: dev.key,
+          before: Option.some(dev.value),
+          after: Option.some({ ...Object(dev.value), workers: ["worker-b"] }),
+        }),
+      ]);
+      const store = yield* open(testStreams);
+      const current = yield* store.read;
+      assert(Option.isSome(current.instance));
+      expect(current.instance.value.quarantinedLoops).toHaveLength(1);
+      yield* store.commit({ expected: current.number, changes: [removal(second)], ...metadata });
     }).pipe(Effect.scoped, Effect.provide(configLayer)),
   );
 
