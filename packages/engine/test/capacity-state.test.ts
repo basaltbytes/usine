@@ -161,7 +161,7 @@ describe("capacity state", () => {
   // Catches a second Attempt that tests the group while one that an operator retry started does.
   it("makes the first Run with a slot wait when an operator retry tests the group before its claim", () => {
     const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
-    const [, nominated] = nominate(marked, run("a"), at(5));
+    const [, nominated] = nominate(marked, run("a"), "Due", at(5));
     const [retried, probing] = claimAt(nominated, run("b"), 5, claude, "Forced");
     const [late, after] = claimAt(probing, run("a"), 5);
     assert.deepStrictEqual([retried.claim, late.claim], ["Probe", "Wait"]);

@@ -274,11 +274,12 @@ describe("provider capacity without a reset time", () => {
               ],
             );
             // The Run whose turn came for `remote` got a slot on `local` and waits for that group
-            // without reserving a slot again until its next try. Each Attempt reserves a slot,
-            // and so does each claim that makes a Run wait.
+            // without reserving a slot again until its next try. Each Attempt reserves a slot, and
+            // so does each claim that makes a Run wait: the first one of item-2, the one of item-1
+            // on `local` at 10 minutes, and the later one of the two at 5, 20, and 50 minutes.
             const counts = yield* Ref.get(provider.reserved);
             const reserved = [...counts.values()].reduce((total, count) => total + count, 0);
-            assert.isAtMost(reserved, starts.length + 4);
+            assert.isAtMost(reserved, starts.length + 5);
             const leases = yield* Ref.get(provider.leased);
             assert.strictEqual(leases, 0);
           }).pipe(Effect.provide(engineLayer(directory, provider.executor)));

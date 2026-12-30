@@ -29,7 +29,7 @@ import {
 import { CredentialHolders } from "./holders.ts";
 import * as Capacity from "./state.ts";
 
-export { CapacityWait, type CapacityTurn } from "./state.ts";
+export { CapacityWait, type CapacityTurn, type Nomination } from "./state.ts";
 export { CredentialHolders } from "./holders.ts";
 
 /** An Attempt that ran under `ProviderCapacity.gate`, and its executor result. */
@@ -109,8 +109,13 @@ export class ProviderCapacity extends Context.Service<
      * Records that `runId` got a Worker slot. If it is the first Run to get one since the next try
      * of the group that it waits for, no other waiting Run tests the group until `gate` claims a
      * group for it, or `withdraw`. Call it as soon as the slot is held, before any other read.
+     * `turn` is how the Run's wait ended. If the result is `Later`, the Run must start no new Attempt
+     * in this slot, even if the first Run leaves meanwhile: it frees the slot and waits again.
      */
-    readonly nominate: (runId: RunId) => Effect.Effect<void>;
+    readonly nominate: (
+      runId: RunId,
+      turn: Capacity.CapacityTurn,
+    ) => Effect.Effect<Capacity.Nomination["_tag"]>;
     /**
      * Records that `runId` gives its Worker slot back. If it didn't claim a group since
      * `nominate`, another waiting Run can test the group.
@@ -310,15 +315,23 @@ export class ProviderCapacity extends Context.Service<
         yield* announceGroups(keys);
       });
 
-      const nominate = Effect.fn("ProviderCapacity.nominate")(function* (runId: RunId) {
+      const nominate = Effect.fn("ProviderCapacity.nominate")(function* (
+        runId: RunId,
+        turn: Capacity.CapacityTurn,
+      ) {
         yield* Effect.annotateCurrentSpan({ runId });
         const now = yield* DateTime.now;
-        const group = yield* Ref.modify(state, (current) => Capacity.nominate(current, runId, now));
-        if (Option.isSome(group))
+        const nomination = yield* Ref.modify(state, (current) =>
+          Capacity.nominate(current, runId, turn, now),
+        );
+        if (nomination._tag !== "Exempt")
           yield* Effect.logInfo(
-            "The Run is the first to get a worker slot since the next try of its group; the other waiting Runs don't test the group unless it gives the slot back",
-            { runId, ...groupFields(group.value) },
+            nomination._tag === "First"
+              ? "The Run is the first to get a worker slot since the next try of its group; the other waiting Runs don't test the group unless it gives the slot back"
+              : "The Run got a worker slot after another Run took the test of its group, or was refused again; it starts no new Attempt in this slot",
+            { runId, ...groupFields(nomination.group) },
           );
+        return nomination._tag;
       });
 
       const withdraw = Effect.fn("ProviderCapacity.withdraw")(function* (runId: RunId) {

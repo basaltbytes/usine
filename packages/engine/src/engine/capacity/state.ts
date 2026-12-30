@@ -324,22 +324,38 @@ export interface Claimed {
 }
 
 /**
+ * What a Run that just got a Worker slot is to the group that it waits for: its candidate
+ * (`First`), or too late, because another Run has taken the group or was refused since (`Later`).
+ * `Exempt` means that the Run waits for no group, or that an operator retry lets it start anyway.
+ */
+export type Nomination =
+  | { readonly _tag: "First"; readonly group: CapacityGroup }
+  | { readonly _tag: "Later"; readonly group: CapacityGroup }
+  | { readonly _tag: "Exempt" };
+
+/**
  * Makes `runId`, which just got a Worker slot, the candidate of the group that it waits for, if the
- * group's next try has come at `now` and no other Run has taken it. Returns that group, or `None`.
- * A Run reads its settings between its slot and its `claim`, so without a candidate, a Run that got
- * a slot later could claim first.
+ * group's next try has come at `now` and no other Run has taken it. A Run reads its settings
+ * between its slot and its `claim`, so without a candidate, a Run that got a slot later could claim
+ * first. A `Later` Run must give its slot back: if it went on to its `claim` and the candidate left
+ * meanwhile, several `Later` Runs could start at once, each in the group of its own slot.
  */
 export const nominate = (
   state: CapacityState,
   runId: RunId,
+  turn: CapacityTurn,
   now: DateTime.Utc,
-): readonly [Option.Option<CapacityGroup>, CapacityState] => {
+): readonly [Nomination, CapacityState] => {
   const waiter = state.waiting.get(runId);
   const entry = waiter === undefined ? undefined : state.groups.get(waiter.key);
-  if (waiter === undefined || entry === undefined || !isDue(entry, now))
-    return [Option.none(), state];
+  if (waiter === undefined || entry === undefined) return [{ _tag: "Exempt" }, state];
+  const { group } = entry;
+  if (!isDue(entry, now))
+    return turn === "Forced" || state.forced.has(runId)
+      ? [{ _tag: "Exempt" }, state]
+      : [{ _tag: "Later", group }, state];
   return [
-    Option.some(entry.group),
+    { _tag: "First", group },
     {
       ...state,
       groups: new Map(state.groups).set(waiter.key, { ...entry, candidate: Option.some(runId) }),
