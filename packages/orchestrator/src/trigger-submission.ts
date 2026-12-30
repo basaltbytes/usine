@@ -1,12 +1,7 @@
 import type { EffectSpec } from "@usine/plugin/effect";
 import { EffectRegistry } from "@usine/config/effect";
 import { loopOutcomes } from "@usine/config/loop";
-import {
-  GITHUB_LABELS,
-  LABEL_INSTRUCTIONS,
-  labelsOpenedIssue,
-  OPENED_ISSUE_INSTRUCTIONS,
-} from "@usine/core/effect";
+import { GITHUB_LABELS, LABEL_INSTRUCTIONS, labelsOpenedIssue } from "@usine/core/effect";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import { type ApprovalNotesFor, approvalFor } from "./approval.ts";
 import { labelsLane } from "./board/projection.ts";
@@ -311,6 +306,8 @@ const outcomeInstructions = (
 
 export const ISSUE_INSTRUCTIONS =
   "\n\nIf you open a GitHub issue during this run, add a line [usine:issue <number>] to your final report for each issue you opened.";
+const OPENED_ISSUE_INSTRUCTIONS =
+  "\n\nDon't add a label to an issue that you open: usine adds them.";
 
 /**
  * Appends each effect's instructions once, followed by outcome, CI and issue instructions. The

@@ -17,8 +17,6 @@ export const LABEL_INSTRUCTIONS =
   "\n\nusine moves the labels of this issue or pull request. Do not add or remove labels.";
 /** The `github.labels` target that selects the issues that the run opened. */
 export const OPENED_ISSUE_TARGET = "opened_issue";
-export const OPENED_ISSUE_INSTRUCTIONS =
-  "\n\nDon't add a label to an issue that you open: usine adds them.";
 export const CLOSING_MOMENTS = ["succeeded", "failed", "canceled", "handed_off"] as const;
 export const LOOP_MOMENTS = [
   "start",
