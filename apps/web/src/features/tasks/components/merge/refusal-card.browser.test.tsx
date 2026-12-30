@@ -3,6 +3,7 @@ import { allowed, refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import { expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { mergeCheckKey } from "~/features/tasks/queries";
 import {
   app,
   fake,
@@ -55,10 +56,26 @@ const holdChecks = () => {
   return release;
 };
 
-// Catches a reason in the header, where it was cut, and a button that hover and focus don't reach.
+/** The spinner of **Check again**. */
+const spinner = () => checkAgain.element().querySelector("[data-slot=spinner]");
+
+const searchPalette = async (words: string) => {
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await page.getByRole("dialog", { name: "Commands" }).getByRole("combobox").fill(words);
+};
+const mergeOption = page.getByRole("option", { name: "Merge pull request #42", exact: true });
+
+// Catches a reason in the header, where it was cut, a second control there that checks again, and a
+// button that hover and focus don't reach.
 it("shows only the greyed button in the header, and says why to screen readers", async () => {
   await open(checksFailed);
-  expect(mergeButton.element().closest("header")?.textContent).not.toContain("A check on the head");
+  const header = mergeButton.element().closest("header");
+  expect(header?.textContent).not.toContain("A check on the head");
+  const controls = [...(header?.querySelectorAll("button") ?? [])];
+  expect(controls.map((control) => control.ariaLabel ?? control.textContent)).toEqual([
+    "Merge",
+    "Move pull request #42 to another lane",
+  ]);
   await expect.element(card).not.toBeInTheDocument();
   await expect.element(mergeButton).toHaveAccessibleDescription("A check on the head failed.");
   expect(mergeButton.element()).toHaveProperty("disabled", false);
@@ -79,6 +96,50 @@ it.each([
   await expect.element(link).toHaveAttribute("href", expect.stringMatching(/\/runs\/run-again$/u));
   await expect.element(checkAgain).toBeEnabled();
   await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+// Catches a reason that is cut, or that runs out of the card, at a long name.
+it("wraps a long name in the reason", async () => {
+  const branch = "aLongBranchName".repeat(12);
+  const reason = `The branch ${branch} conflicts with main.`;
+  await open(refusal("merge.conflicts", reason));
+  await userEvent.hover(mergeButton);
+  const words = card.getByText(reason, { exact: true });
+  await expect.element(words).toBeVisible();
+  const { scrollWidth, clientWidth } = words.element();
+  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+});
+
+// Catches the palette offering a merge that the server refuses.
+it("leaves the refused merge out of the command palette", async () => {
+  await open(checksFailed);
+  await searchPalette("Merge pull request");
+  await expect.element(page.getByText("No matching commands")).toBeVisible();
+  await expect.element(mergeOption).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+
+  fake.mergeCan = allowed;
+  await app.queryClient.invalidateQueries({ queryKey: mergeCheckKey });
+  await expect.element(mergeButton).toBeEnabled();
+  await searchPalette("Merge pull request");
+  await expect.element(mergeOption).toBeVisible();
+});
+
+it("stays closed when the merge is refused again after it was allowed", async () => {
+  await open(checksFailed);
+  await tabToMerge();
+  await expect.element(card).toBeVisible();
+  const answer = async (can: typeof fake.mergeCan) => {
+    fake.mergeCan = can;
+    await app.queryClient.invalidateQueries({ queryKey: mergeCheckKey });
+  };
+  await answer(allowed);
+  await expect.element(mergeButton).not.toHaveAttribute("aria-disabled");
+  await expect.element(card).not.toBeInTheDocument();
+  await answer(checksFailed);
+  await expect.element(mergeButton).toHaveAttribute("aria-disabled", "true");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await expect.element(card).not.toBeInTheDocument();
 });
 
 // Catches a card that closes on the way to its link, and one that a second press closes.
@@ -105,23 +166,28 @@ it("links a run that the task page doesn't list by its short ID", async () => {
     .toHaveAttribute("href", expect.stringMatching(/\/runs\/run_unlisted_1$/u));
 });
 
-it("shows no link for a refusal that names no run, and the error of a failed check", async () => {
+it("shows no link for a refusal that names no run", async () => {
   await open(checksFailed);
   await userEvent.hover(mergeButton);
   await expect.element(card).toMatchTextContent("A check on the head failed.");
   await expect.element(card.getByRole("link")).not.toBeInTheDocument();
+});
 
-  fake.mergeCan = "failure";
-  await checkAgain.click();
+// The query has no answer to keep while it reads again after a failed first check.
+it("keeps the error of a failed first check until the next answer", async () => {
+  await open("failure");
+  await userEvent.hover(mergeButton);
   await expect.element(card).toMatchTextContent("Could not check the pull request");
   await expect.element(card).toMatchTextContent("GitHub is unavailable");
 
-  // The query has no answer to keep while it reads again after a failed first check.
   const release = holdChecks();
+  fake.mergeCan = checksFailed;
   await checkAgain.click();
   await expect.element(checkAgain).toHaveAttribute("aria-disabled", "true");
   await expect.element(card).toMatchTextContent("GitHub is unavailable");
   release();
+  await expect.element(card).toMatchTextContent("A check on the head failed.");
+  await expect.element(card).not.toMatchTextContent("GitHub is unavailable");
 });
 
 it("reads the reason, reaches the link and the action, and closes with Escape by keyboard", async () => {
@@ -150,6 +216,7 @@ it("checks again from the card, which shows the progress and then the new answer
   await userEvent.tab();
   await userEvent.tab();
   expect(fake.mergeChecks).toHaveLength(1);
+  expect(spinner()).toBeNull();
 
   let release = holdChecks();
   fake.mergeCan = checksFailed;
@@ -157,9 +224,11 @@ it("checks again from the card, which shows the progress and then the new answer
   await expect.poll(() => fake.mergeChecks).toHaveLength(2);
   expect(fake.mergeChecks[1]).toBe(fake.mergeChecks[0]);
   await expect.element(checkAgain).toHaveAttribute("aria-disabled", "true");
+  expect(spinner()?.checkVisibility()).toBe(true);
   await expect.element(card).toMatchTextContent("An attempt is running on the task");
   release();
   await expect.element(card).toMatchTextContent("A check on the head failed.");
+  expect(spinner()).toBeNull();
   await expect.element(checkAgain).toHaveFocus();
 
   // An allowed merge leaves nothing to say: the focus goes to the button, which now merges.
@@ -182,6 +251,34 @@ it("reads the task again when the pull request has no recorded head", async () =
   await checkAgain.click();
   await expect.element(mergeButton).toBeEnabled();
   expect(fake.mergeChecks).toHaveLength(1);
+});
+
+// Catches a card that closes, and drops the keyboard focus, once the task names the head.
+it("keeps the card and the focus while a check finds the head and asks about it", async () => {
+  await mount(40);
+  await tabToMerge();
+  await expect.element(card).toMatchTextContent("Head not recorded yet");
+  await userEvent.tab();
+  await expect.element(checkAgain).toHaveFocus();
+
+  let readTask = () => {};
+  fake.taskDelay = new Promise<void>((resolve) => {
+    readTask = resolve;
+  });
+  const release = holdChecks();
+  fake.tasks.set("40", taskWithChanges());
+  fake.mergeCan = checksFailed;
+  await userEvent.keyboard("{Enter}");
+  await expect.element(checkAgain).toHaveAttribute("aria-disabled", "true");
+  readTask();
+  await expect.poll(() => fake.mergeChecks).toHaveLength(1);
+  await expect.element(checkAgain).toHaveAttribute("aria-disabled", "true");
+  await expect.element(checkAgain).toHaveFocus();
+  expect(spinner()?.checkVisibility()).toBe(true);
+  release();
+  await expect.element(card).toMatchTextContent("A check on the head failed.");
+  await expect.element(checkAgain).toHaveFocus();
+  await expect.element(checkAgain).not.toHaveAttribute("aria-disabled", "true");
 });
 
 it("opens the run's page from the link", async () => {

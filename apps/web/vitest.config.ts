@@ -256,6 +256,11 @@ export default mergeConfig(
                     Effect.provide(NodeServices.layer),
                     Effect.runPromise,
                   ),
+                // Taps an element with a finger. `userEvent.click` moves a mouse there first.
+                tap: async ({ iframe }, selector: string) => {
+                  // `force`, because Playwright waits for an `aria-disabled` button to be enabled.
+                  await iframe.locator(selector).tap({ force: true });
+                },
                 reducedMotion: async ({ page }, reduce: boolean) => {
                   await page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
                 },

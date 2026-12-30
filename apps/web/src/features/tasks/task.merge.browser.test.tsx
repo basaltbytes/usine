@@ -54,6 +54,29 @@ const checkAgain = async () => {
   await new Promise<void>((resolve) => notifyManager.schedule(resolve));
 };
 
+const pushed = CommitSha.make("e".repeat(40));
+
+/** Shows the task with its pull requests at `head`, as a refresh does after a push. */
+const moveHead = (head: CommitSha) => {
+  const task = taskWithChanges();
+  app.queryClient.setQueryData(
+    taskQuery(taskRepository, PullRequestNumber.make(40)).queryKey,
+    taskPageView(
+      TaskView.make({
+        ...task,
+        items: EffectArray.map(task.items, (item) =>
+          item.pullRequest === null
+            ? item
+            : TaskItemView.make({
+                ...item,
+                pullRequest: TaskPullRequestState.make({ ...item.pullRequest, head }),
+              }),
+        ),
+      }),
+    ),
+  );
+};
+
 it("merges an open pull request at the head the page shows, after a confirmation that names it", async () => {
   fake.tasks.set("40", taskWithChanges());
   await mount(40);
@@ -129,25 +152,6 @@ it("closes the confirmation when the head moves, and says so", async () => {
   const dialog = page.getByRole("alertdialog");
   await expect.element(dialog).toMatchTextContent("at aaaaaaa");
 
-  const pushed = CommitSha.make("e".repeat(40));
-  const task = taskWithChanges();
-  const moveHead = (head: CommitSha) =>
-    app.queryClient.setQueryData(
-      taskQuery(taskRepository, PullRequestNumber.make(40)).queryKey,
-      taskPageView(
-        TaskView.make({
-          ...task,
-          items: EffectArray.map(task.items, (item) =>
-            item.pullRequest === null
-              ? item
-              : TaskItemView.make({
-                  ...item,
-                  pullRequest: TaskPullRequestState.make({ ...item.pullRequest, head }),
-                }),
-          ),
-        }),
-      ),
-    );
   moveHead(pushed);
   await expect.element(dialog).not.toBeInTheDocument();
   await expect
@@ -427,4 +431,45 @@ it("offers Merge on the task page of an open pull request, which no board card o
   await mount(40);
   await expect.element(mergeButton()).toBeEnabled();
   expect(fake.mergeChecks).toHaveLength(1);
+});
+
+// Catches the error of the former head on a button that waits for the check of the new one.
+it("drops the error of a failed check once the head moves", async () => {
+  fake.tasks.set("40", taskWithChanges());
+  fake.mergeCan = "failure";
+  await mount(40);
+  await expect
+    .element(mergeButton())
+    .toHaveAccessibleDescription("Could not check the pull request");
+  let release = () => {};
+  fake.mergeCheckDelay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  fake.mergeCan = allowed;
+  moveHead(pushed);
+  await expect.element(mergeButton()).toHaveAccessibleDescription("Checking the pull request…");
+  release();
+  await expect.element(mergeButton()).toBeEnabled();
+});
+
+// Catches a second merge that starts while the server still makes the first.
+it("turns the other Merge buttons off until a merge ends", async () => {
+  fake.tasks.set("40", taskWithOpen(41));
+  let release = () => {};
+  fake.mergeDelay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  fake.mergeRejection = {
+    code: "merge.checks_failed",
+    data: {},
+    message: "A check on the head failed.",
+  };
+  await mount(40);
+  await expect.element(mergeButton("Merge #41")).toBeEnabled();
+  await mergeButton("Merge #42").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Merge", exact: true }).click();
+  await expect.poll(() => fake.merges).toHaveLength(1);
+  await expect.element(mergeButton("Merge #41")).toBeDisabled();
+  release();
+  await expect.element(mergeButton("Merge #41")).toBeEnabled();
 });

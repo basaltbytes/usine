@@ -40,28 +40,6 @@ import { taskQuery } from "~/lib/tasks/queries";
 
 const decodeRunId = Schema.decodeUnknownOption(RunId);
 
-/** Merges the pull request at the head the page shows, after a confirmation. */
-export const MergeButton = (props: MergeButtonProps) =>
-  props.item.pullRequest === null ? (
-    <MergeWithoutHead {...props} />
-  ) : (
-    <CheckedMerge {...props} head={props.item.pullRequest.head} />
-  );
-
-/** Nothing to merge until the task names the pull request's head, so a check reads the task. */
-const MergeWithoutHead = (props: MergeButtonProps) => {
-  const queryClient = useQueryClient();
-  const { queryKey } = taskQuery(props.task.repository, props.task.number);
-  const checking = useIsFetching({ queryKey }) > 0;
-  const start = () => void queryClient.refetchQueries({ queryKey });
-  return (
-    <MergeControl
-      {...props}
-      state={{ kind: "refused", refusal: { reason: mergeNoHead }, recheck: { checking, start } }}
-    />
-  );
-};
-
 /**
  * Where the confirmation is. `head-moved` and `method-changed` closed it, and the header shows them
  * until a later check supersedes them.
@@ -130,38 +108,59 @@ const refusalOf = ({ data, message }: Message): MergeRefusal =>
     onSome: (run) => ({ reason: plainText(message), run }),
   });
 
-/** A check of `head` that failed. */
-type FailedCheck = { readonly head: CommitSha; readonly error: Error };
+/**
+ * The refusal that the card keeps until the check of the head answers: the error of the last check
+ * at `head`, or the missing head, for which `head` is null.
+ */
+type KeptRefusal = { readonly head: CommitSha | null; readonly refusal: MergeRefusal };
 
-type CheckedMergeProps = MergeButtonProps & { readonly head: CommitSha };
+const noHead: KeptRefusal = { head: null, refusal: { reason: mergeNoHead } };
 
-/** Asks the server whether it would merge at `head`, and offers the merge only when it would. */
-const CheckedMerge = ({ head, ...props }: CheckedMergeProps) => {
+/**
+ * Merges the pull request at the head the page shows, after a confirmation. Asks the server whether
+ * it would merge there, and offers the merge only when it would. Without a head, a check reads the
+ * task, which names it.
+ */
+export const MergeButton = (props: MergeButtonProps) => {
   const { task, item, merge } = props;
+  const head = item.pullRequest?.head ?? null;
+  const queryClient = useQueryClient();
+  const { queryKey } = taskQuery(task.repository, task.number);
+  const readingTask = useIsFetching({ queryKey }) > 0;
   const check = useQuery(mergeCheckQuery(task.repository, item.number, head));
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  // The query drops its error when it reads again, and the card shows it until the answer.
-  const [failed, setFailed] = useState<FailedCheck | null>(null);
-  if (check.isError && (failed?.error !== check.error || failed.head !== head))
-    setFailed({ head, error: check.error });
-  if (failed !== null && (check.isSuccess || failed.head !== head)) setFailed(null);
+  const [kept, setKept] = useState<KeptRefusal | null>(null);
+  const keep = (): KeptRefusal | null => {
+    if (head === null) return noHead;
+    if (check.isSuccess) return null;
+    if (check.isError) {
+      const detail = check.error.message;
+      return kept?.head === head && kept.refusal.detail === detail
+        ? kept
+        : { head, refusal: { reason: mergeCheckFailed, detail } };
+    }
+    return kept?.head === null || kept?.head === head ? kept : null;
+  };
+  const refusal = keep();
+  if (refusal !== kept) setKept(refusal);
   const allowed = check.isSuccess && check.data.can.merge.allowed ? check.data.method : null;
   const offered = check.isPending ? undefined : allowed;
-  const checked = confirmation === null ? null : afterCheck(confirmation, head, offered);
+  const checked =
+    confirmation === null || head === null ? null : afterCheck(confirmation, head, offered);
   if (checked !== confirmation) setConfirmation(checked);
   const close = () => {
     if (confirmation !== null) setConfirmation({ ...confirmation, state: { kind: "closed" } });
   };
+  const recheck =
+    head === null
+      ? {
+          checking: readingTask,
+          start: () => void queryClient.refetchQueries({ queryKey }),
+        }
+      : { checking: check.isFetching, start: () => void check.refetch() };
   const state = (): MergeState => {
-    const recheck = { checking: check.isFetching, start: () => void check.refetch() };
-    if (!check.isSuccess)
-      return failed === null
-        ? { kind: "waiting", note: mergeChecking }
-        : {
-            kind: "refused",
-            refusal: { reason: mergeCheckFailed, detail: failed.error.message },
-            recheck,
-          };
+    if (refusal !== null) return { kind: "refused", refusal: refusal.refusal, recheck };
+    if (head === null || !check.isSuccess) return { kind: "waiting", note: mergeChecking };
     const { can, method } = check.data;
     if (!can.merge.allowed)
       return { kind: "refused", refusal: refusalOf(can.merge.reason), recheck };

@@ -85,6 +85,8 @@ interface FakeServer {
   /** Holds every merge check until it resolves. */
   mergeCheckDelay: Promise<void> | undefined;
   mergeChecks: Array<string>;
+  /** Holds the answer to every merge until it resolves. */
+  mergeDelay: Promise<void> | undefined;
   merges: Array<{ readonly path: string; readonly head: string; readonly method: MergeMethod }>;
   /** The API error that the merge answers with 409, if it fails. */
   mergeRejection:
@@ -114,6 +116,7 @@ const initialServer = (): FakeServer => ({
   mergeMethod: "squash",
   mergeCheckDelay: undefined,
   mergeChecks: [],
+  mergeDelay: undefined,
   merges: [],
   mergeRejection: undefined,
 });
@@ -305,6 +308,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       Schema.Struct({ head: CommitSha, method: MergeMethod }),
     )(JSON.parse(body));
     fake.merges.push({ path: url.pathname, head, method: confirmed });
+    await fake.mergeDelay;
     if (fake.mergeRejection !== undefined) return json(JSON.stringify(fake.mergeRejection), 409);
     return json(
       JSON.stringify(

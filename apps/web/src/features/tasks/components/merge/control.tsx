@@ -4,7 +4,7 @@ import type { TaskItemView, TaskPageView } from "@usine/api/task";
 import { useId, useState } from "react";
 import { CommandButton } from "~/components/command-palette/button";
 import { TextTooltip } from "~/components/text-tooltip";
-import { Popover, PopoverTrigger } from "~/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import {
   type MergeRecheck,
   type MergeRefusal,
@@ -98,15 +98,23 @@ export const MergeControl = ({ project, task, item, several, merge, state }: Mer
           <GitMergeIcon data-icon="inline-start" aria-hidden="true" />
           {mergeLabel(item.number, several)}
         </PopoverTrigger>
-        {refused !== undefined && (
-          <RefusalCard
-            label={mergeCommand(item.number)}
-            project={project}
-            task={task}
-            refusal={refused.refusal}
-            recheck={refused.recheck}
-          />
-        )}
+        {/* Mounted in every state: Base UI shows it again if it unmounts before it has closed. */}
+        <PopoverContent
+          variant="detail"
+          align="end"
+          initialFocus={false}
+          aria-label={mergeCommand(item.number)}
+          className={refused === undefined ? "hidden" : undefined}
+        >
+          {refused !== undefined && (
+            <RefusalCard
+              project={project}
+              task={task}
+              refusal={refused.refusal}
+              recheck={refused.recheck}
+            />
+          )}
+        </PopoverContent>
       </Popover>
     </span>
   );

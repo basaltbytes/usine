@@ -1,6 +1,6 @@
 import type { PullRequestNumber } from "@usine/core/item";
 import type { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/core/files";
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, skipToken } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
 import type { RunId } from "@usine/core/run";
 import type { StepOutputName } from "@usine/core/step/output";
@@ -71,20 +71,23 @@ export const mergeCheckKey = ["merge-check"] as const;
 
 /**
  * Asks GitHub whether usine would merge the pull request now at `head`, the head the page shows;
- * a head that moved since is a refusal. Refetches with the task.
+ * a head that moved since is a refusal. Refetches with the task. Without a head, it asks nothing.
  */
 export const mergeCheckQuery = (
   repository: RepositoryName,
   item: PullRequestNumber,
-  head: CommitSha,
+  head: CommitSha | null,
 ) => {
   const { owner, name } = splitRepositoryName(repository);
   return queryOptions({
     queryKey: [...mergeCheckKey, repository, item, head] as const,
-    queryFn: () =>
-      api((client) =>
-        client.mergeCheck({ params: { owner, repository: name, item }, query: { head } }),
-      ),
+    queryFn:
+      head === null
+        ? skipToken
+        : () =>
+            api((client) =>
+              client.mergeCheck({ params: { owner, repository: name, item }, query: { head } }),
+            ),
     staleTime: 30_000,
     meta: {
       refreshLabel: "Merge check",

@@ -4,7 +4,7 @@ import type { TaskPageView } from "@usine/api/task";
 import { RunChip } from "~/components/references/chips";
 import { RunIdLink } from "~/components/runs/run-id-link";
 import { Button } from "~/components/ui/button";
-import { PopoverContent, PopoverDescription } from "~/components/ui/popover";
+import { PopoverDescription } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { mergeCheckAgain } from "~/features/tasks/strings";
 
@@ -25,8 +25,6 @@ export type MergeRecheck = {
 };
 
 type RefusalCardProps = {
-  /** The accessible name of the card. */
-  readonly label: string;
   readonly project: ProjectId;
   readonly task: TaskPageView;
   readonly refusal: MergeRefusal;
@@ -34,13 +32,13 @@ type RefusalCardProps = {
 };
 
 /**
- * The card of a Merge button that is off: the reason, the run that it names, and the action that
- * checks again. Focus stays on the button when the card opens, and Tab goes into the card.
+ * What the card of a Merge button that is off holds: the reason, the run that it names, and the
+ * action that checks again.
  */
-export const RefusalCard = ({ label, project, task, refusal, recheck }: RefusalCardProps) => {
+export const RefusalCard = ({ project, task, refusal, recheck }: RefusalCardProps) => {
   const run = task.runs.find(({ id }) => id === refusal.run);
   return (
-    <PopoverContent variant="detail" align="end" initialFocus={false} aria-label={label}>
+    <>
       <div role="status" className="flex flex-col gap-1 leading-5 wrap-anywhere">
         <p>{refusal.reason}</p>
         {refusal.detail !== undefined && <PopoverDescription>{refusal.detail}</PopoverDescription>}
@@ -62,6 +60,6 @@ export const RefusalCard = ({ label, project, task, refusal, recheck }: RefusalC
           {mergeCheckAgain}
         </Button>
       </div>
-    </PopoverContent>
+    </>
   );
 };
