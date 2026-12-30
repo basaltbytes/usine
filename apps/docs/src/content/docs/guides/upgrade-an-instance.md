@@ -66,13 +66,7 @@ An instance that runs 0.10.0 keeps its projects, loops, agents, and run history.
 
 After the upgrade, do the following where it applies:
 
-- **Codex CLI**: install version `0.177.1` on each machine where an attempt runs Codex outside the release's worker image, such as the instance machine for a local worker:
-
-  ```sh
-  npm install --global @openai/codex@0.177.1
-  ```
-
-  Version `0.164.0` is also accepted. A worker with another version, such as `0.172.0`, takes no attempts while an agent that uses Codex can run on it, and **Needs attention** shows the versions to install. Install the version after the upgrade: 0.10.0 refuses `0.177.1`, and doesn't start when no worker passes its check. Then select **Run preflight** on the worker. If you set your own `container.image`, rebuild it with this version. For Cloudflare workers, [redeploy the Worker](/guides/cloudflare-sandboxes/#check-the-result).
+- **Codex CLI**: on a local worker, or on an SSH worker without a container runtime, you have nothing to do: usine accepts `0.164.0` or later, which includes the `0.172.0` that 0.10.0 uses. If you set your own `container.image`, rebuild it with `0.177.1` after the upgrade, then select **Run preflight** on the worker. An image must have `0.177.1` or `0.164.0`: with `0.172.0`, the worker takes no attempts while an agent that uses Codex can run on it. For Cloudflare workers, [redeploy the Worker](/guides/cloudflare-sandboxes/#check-the-result) for the same reason.
 - **Server on macOS**: set `ExitTimeOut` to `420` in the LaunchAgent of the server, so that launchd doesn't kill it during the handover. See [Host usine on a Mac](/guides/host-usine-on-macos/).
 - **Upgrade helper on Linux**: add `ExecStopPost` to `usine-upgrade.service`. See [Start the server again after a killed helper](#start-the-server-again-after-a-killed-helper).
 - **Scripts that pass `--force`**: remove the flag from `usine stop`, `usine restart`, and `usine upgrade`, which refuse it. Without a flag, each command [hands the running attempts over](#what-happens-to-running-attempts) to the next start. To let the running attempts finish first, pass `--wait`, also to a plain `usine stop`, which waits for them in 0.10.0. Without `--wait`, a command whose `--timeout` passes kills the server, and the next start resumes its attempts.
@@ -98,7 +92,7 @@ After the upgrade, do the following where it applies:
 
 The first start also replaces some [reasoning efforts](/reference/configuration/agents/#reasoning-effort) in agents, their `decision` settings, and `settings.supervisor` with the value that 0.10.0 sent to the harness: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode. You have nothing to do, and the change is in the configuration history.
 
-To go back to 0.10.0 after the upgrade, stop the instance, install `@usine/server@0.10.0`, and [restore the database backup](/guides/restore-instance-state/) from before the upgrade. On the upgraded database, 0.10.0 stops at startup with a message that begins with `Configuration store error: could not upgrade stored values`. The backup is in `.usine/upgrade/` for a [managed upgrade](#managed-upgrade-backups) and in `.usine/backups/` for an instance-local pin. For a global installation without a service manager, it's the file that you wrote with `usine backup`. If you installed Codex `0.177.1`, install `0.172.0` again.
+To go back to 0.10.0 after the upgrade, stop the instance, install `@usine/server@0.10.0`, and [restore the database backup](/guides/restore-instance-state/) from before the upgrade. On the upgraded database, 0.10.0 stops at startup with a message that begins with `Configuration store error: could not upgrade stored values`. The backup is in `.usine/upgrade/` for a [managed upgrade](#managed-upgrade-backups) and in `.usine/backups/` for an instance-local pin. For a global installation without a service manager, it's the file that you wrote with `usine backup`. 0.10.0 accepts only Codex `0.172.0` or `0.164.0` on every worker: install `0.172.0` again wherever you changed the version, including your own `container.image` and the Cloudflare Worker's image.
 
 ## Check the result
 
