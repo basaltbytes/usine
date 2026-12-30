@@ -63,6 +63,7 @@ static SCENES: &[SceneEntry] = &[
     ("overview-undoing", attention::undoing),
     ("overview-resetting", attention::resetting),
     ("need-kinds", attention::need_kinds),
+    ("cycle-budgets", attention::cycle_budgets),
     ("need-approvals", attention::need_approvals),
     ("discard-leftovers", attention::discard_leftovers),
     ("no-project-access", permissions::no_project_access),

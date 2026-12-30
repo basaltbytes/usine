@@ -81,6 +81,7 @@ import {
   UnconfiguredWorkerFact,
   UnconfirmedStopFact,
 } from "../needs/fact.ts";
+import { pullRequestProgressFor } from "../needs/progress.ts";
 import {
   BoardTaskView,
   BoardView,
@@ -181,6 +182,7 @@ const makeOverviewReader = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
   const describeItem = yield* itemReferenceFor;
+  const pullRequestProgress = yield* pullRequestProgressFor;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const tokens = yield* GitHubTokenRecord;
   // Without sources, as in setup mode, no source has failures.
@@ -458,6 +460,7 @@ const makeOverviewReader = Effect.gen(function* () {
           ask,
           itemLabel: item.label,
           itemUrl: Option.getOrNull(Option.map(item.url, String)),
+          ...(yield* pullRequestProgress(itemReader, budgets, ask.itemKey)),
           brain: loopBrain(ask.loop),
         }),
       );

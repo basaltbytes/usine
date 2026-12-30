@@ -4,10 +4,12 @@
 
 mod actions;
 mod details;
+mod progress;
 
 pub(crate) use actions::{asks_to_cancel_run_of, asks_to_confirm};
 pub(super) use details::mount_details;
 use details::{details_button, need_heading};
+use progress::pull_request_progress;
 
 use actions::{build_active_need_actions, open_run_button};
 use rune::{El, col, row, text};
@@ -208,6 +210,8 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
                 .w_full(),
         );
     }
+    let progress_key = format!("{prefix}-{need_id}");
+    body = body.children(pull_request_progress(need, &progress_key, theme));
     if let Some(meta_el) = meta {
         body = body.child(meta_el);
     }
@@ -344,6 +348,8 @@ pub(super) fn render_dismissed_card(
                 .w_full(),
         );
     }
+    let progress_key = format!("{dismissed_prefix}-{key_id}");
+    body = body.children(pull_request_progress(need, &progress_key, theme));
     if let Some(meta_el) = meta {
         body = body.child(meta_el);
     }

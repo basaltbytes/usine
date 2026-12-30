@@ -80,3 +80,8 @@ export const nextTryLabel = (at: string) => `Next try ${timestampLabel(at)}`;
 /** Says when a pool's rate window resets, for example `Resets 14:05`. */
 export const resetsLabel = (at: DateTime.Utc) =>
   `Resets ${at.pipe(DateTime.formatIso, timestampLabel)}`;
+
+export const latestReviewLabel = "Latest review";
+export const lineCount = (count: number) => count.toLocaleString("en");
+/** Says how many times the added lines of a pull request grew, for example `3.2×`. */
+export const growthFactorLabel = (factor: number) => `${factor.toFixed(1)}×`;

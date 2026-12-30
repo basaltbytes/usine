@@ -115,6 +115,7 @@ export const PULL_REQUEST_PAYLOAD_QUERY = `
             state
             body
             submittedAt
+            url
             commit { oid }
           }
         }

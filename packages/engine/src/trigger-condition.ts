@@ -1,4 +1,5 @@
-import { Context, Data, type Effect, Struct } from "effect";
+import type { PullRequestSize } from "@usine/core/pull-request";
+import { Context, Data, type Effect, type Option, Struct } from "effect";
 import type { Submission } from "./engine/submission.ts";
 
 const ADMISSION_SETTING_KEYS = [
@@ -29,6 +30,17 @@ export type AdmissionSettings = Pick<Submission, (typeof ADMISSION_SETTING_KEYS)
 export const savedSettings = (source: AdmissionSettings): AdmissionSettings =>
   Struct.pick(source, ADMISSION_SETTING_KEYS);
 
+/** What a recheck gives the Run that it lets open. */
+interface Admission {
+  readonly settings: AdmissionSettings;
+  /**
+   * The pull request's size in the state that the recheck read, or `None` if that state has no
+   * usable size; the Run then records none. Absent if the recheck read no state, and the Run
+   * records the size in the stored projection.
+   */
+  readonly size?: Option.Option<PullRequestSize>;
+}
+
 /**
  * The result of re-evaluating a queued Event's trigger:
  *
@@ -40,15 +52,15 @@ export const savedSettings = (source: AdmissionSettings): AdmissionSettings =>
  *   remaining queued Event is rechecked; Events arriving during the recheck stay eligible.
  * - `ItemGone`: the Item no longer exists. The queued Events are revoked, and the Item's
  *   projection is marked gone.
- * - `Undetermined`: the adapter could not read the Item's current state. A trigger match opens
- *   with `settings`, which the recheck computes without reading the Item. A CI fix stays queued,
- *   and the next reconcile rechecks it.
+ * - `Undetermined`: the adapter could not read the Item's current state, or could not evaluate the
+ *   trigger against it. A trigger match opens with `settings`, which the recheck computes without
+ *   reading the Item. A CI fix stays queued, and the next reconcile rechecks it.
  */
 export type TriggerRecheck = Data.TaggedEnum<{
-  Matches: { readonly settings: AdmissionSettings };
+  Matches: Admission;
   NoLongerMatches: {};
   ItemGone: {};
-  Undetermined: { readonly settings: AdmissionSettings };
+  Undetermined: Admission;
 }>;
 
 export const TriggerRecheck = Data.taggedEnum<TriggerRecheck>();
@@ -62,7 +74,7 @@ export class TriggerCondition extends Context.Service<
   {
     /**
      * Fetches current trigger input for the queued submission and returns whether it still
-     * matches, the Item is gone, or the current state could not be read.
+     * matches, the Item is gone, or the trigger could not be re-evaluated.
      */
     readonly recheck: (submission: Submission) => Effect.Effect<TriggerRecheck>;
   }

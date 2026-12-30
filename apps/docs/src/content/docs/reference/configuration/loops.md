@@ -140,7 +140,7 @@ A CI fix qualifies for a refund when every failed check run and commit status on
 
 On private repositories, the GitHub App needs **Commit statuses: read-only** to compare failures. Setup requests this optional permission. Only the shared orchestrator token includes it, and only when the installation grants it. If GitHub refuses access to commit statuses, the fix stays charged.
 
-Each loop tracks its own `max_cycles` count per item (retries reuse the reservation; cancellations before the first attempt return it; schedule loops have no cycle budget). When exhausted, **Cycle budget exhausted** appears in **Needs attention** until an operator selects **Reset cycle budget**.
+Each loop tracks its own `max_cycles` count per item (retries reuse the reservation; cancellations before the first attempt return it; schedule loops have no cycle budget). When exhausted, **Cycle budget exhausted** appears in **Needs attention** until an operator selects **Reset cycle budget**. For a pull request, the entry shows its size at the first run of the cycle and now, as [Retry a run](/guides/retry-a-run/#procedure) describes.
 
 ## Permissions
 

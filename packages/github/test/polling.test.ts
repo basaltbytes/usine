@@ -756,6 +756,33 @@ describe("GitHubPolling", () => {
     }).pipe(Effect.provide(pollingLayer(client)));
   });
 
+  // Catches a hash that changes with the review's URL, which would open a new run for every pull
+  // request with a review when an instance upgrades.
+  it.effect("keeps review URLs in the payload and out of the content hash", () => {
+    const url = "https://github.com/basaltbytes/usine/pull/30#pullrequestreview-7";
+    let reviews = pullRequestPayload.reviews;
+    const client = HttpClient.make((request) =>
+      Effect.sync(() =>
+        response(request, {
+          data: { repository: { pullRequest: { ...pullRequestPayload, reviews } } },
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      const polling = yield* GitHubPolling;
+      const changed = ChangedPullRequest.make({
+        number: 30,
+        updatedAt: DateTime.makeUnsafe("2026-08-30T20:00:00Z"),
+      });
+      const before = yield* polling.snapshot(repository, changed);
+      reviews = { ...reviews, nodes: reviews.nodes.map((review) => ({ ...review, url })) };
+      const after = yield* polling.snapshot(repository, changed);
+      assert(after._tag === "PullRequestSnapshot");
+      assert.strictEqual(after.payload.reviews.nodes[0]?.url, url);
+      assert.strictEqual(after.contentHash, before.contentHash);
+    }).pipe(Effect.provide(pollingLayer(client)));
+  });
+
   it.effect("hashes canonical issue content without any timestamp fields", () => {
     const requests: Array<HttpClientRequest.HttpClientRequest> = [];
     const firstVersion = issuePayload({
@@ -871,7 +898,9 @@ describe("GitHubPolling", () => {
       assert(captured !== undefined);
       const body = yield* requestBody(captured);
       assert.match(String(body.query), /reviewThreads\(first: 50\)/u);
-      assert.match(String(body.query), /reviews\(last: 20\)/u);
+      // The fields of a review, whose own objects have one level, include its URL.
+      const reviewUrl = /reviews\(last: 20\) \{\s*totalCount\s*nodes \{([^{}]|\{[^{}]*\})*\burl\b/u;
+      assert.match(String(body.query), reviewUrl);
       assert.match(String(body.query), /statusCheckRollup \{ state \}/u);
     }).pipe(Effect.provide(pollingLayer(client)));
   });

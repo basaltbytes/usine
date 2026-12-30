@@ -163,6 +163,7 @@ import {
   LabelChangeFailureView,
   type NeedView,
   OutcomePickView,
+  PullRequestGrowth,
 } from "@usine/api/needs";
 import {
   type AccessProblem,
@@ -230,9 +231,10 @@ import {
   type ReconnectingRun,
   WorkerStatus,
 } from "../src/worker-status.ts";
-import { noCycleBudgets } from "./support/polling.ts";
+import { emptyCycleBudgets, noCycleBudgets } from "./support/polling.ts";
 import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import type { SubscribedLoop } from "@usine/plugin/source";
+import { sizedPullRequest, sizeOf } from "./support/pull-request-size.ts";
 import { issueStream, pullRequestStream } from "./support/streams.ts";
 import {
   pollCycle,
@@ -2681,6 +2683,8 @@ describe("Operator", () => {
           }),
         ],
       });
+      const reviewUrl = `https://github.com/${repository}/pull/815#pullrequestreview-1`;
+      const pullRequest = yield* sizedPullRequest(sizeOf(1303, 116, "b"), [reviewUrl]);
       const asks = yield* Ref.make<ReadonlyArray<CycleBudgetAsk>>([ask]);
       const answered = yield* Ref.make<
         ReadonlyArray<{ readonly id: CycleBudgetAskId; readonly event: Event }>
@@ -2692,6 +2696,8 @@ describe("Operator", () => {
       const budgets = Layer.succeed(CycleBudgets)({
         generation: () => Effect.succeed(CycleGeneration.make(0)),
         asks: Ref.get(asks),
+        runSizes: () =>
+          Effect.succeed([{ runId: RunId.make("first"), size: Option.some(sizeOf(412, 30, "a")) }]),
         resetRepository: () => Effect.succeedNone,
         pendingResets: Effect.succeed([]),
         acknowledgeReset: () => Effect.die("unused"),
@@ -2714,6 +2720,8 @@ describe("Operator", () => {
         assert.deepStrictEqual(need.ask, ask);
         // The blocked loop's agent, since a budget has no run.
         assert.deepStrictEqual([need.brain, need.worker, need.startedAt], [brain, null, null]);
+        // The item is an issue, whose payload reports no size.
+        assert.deepStrictEqual([need.growth, need.latestReviewUrl], [null, null]);
         assert.strictEqual(overview.projects[0]?.status, "needs-you");
         assert(
           overview.projects[0]?.board.lanes.some((lane) =>
@@ -2764,6 +2772,22 @@ describe("Operator", () => {
         assert(alert?._tag === "CycleBudgetNeed");
         assert.strictEqual(alert.itemLabel, "Disk alert");
         assert.strictEqual(alert.itemUrl, null);
+
+        yield* Ref.set(asks, [CycleBudgetAsk.make({ ...ask, itemKey: pullRequest.itemKey })]);
+        yield* Ref.set(revision, Option.some(ProjectionRevision.make(4)));
+        const grownOverview = yield* operator.overview;
+        const grown = grownOverview.needsYou.find((need) => need._tag === "CycleBudgetNeed");
+        assert(grown?._tag === "CycleBudgetNeed");
+        assert.deepStrictEqual(
+          grown.growth,
+          PullRequestGrowth.make({
+            first: sizeOf(412, 30, "a"),
+            current: sizeOf(1303, 116, "b"),
+            factor: 3.2,
+          }),
+        );
+        assert.strictEqual(grown.latestReviewUrl, reviewUrl);
+
         yield* Ref.set(asks, [ask]);
         const reset = yield* operator.resetCycleBudget(ask.id);
         assert.deepStrictEqual(reset.replayedCiFixEventIds, [EventId.make("blocked-ci-fix")]);
@@ -2775,13 +2799,123 @@ describe("Operator", () => {
         assert(!refreshed.needsYou.some((need) => need._tag === "CycleBudgetNeed"));
       }).pipe(
         Effect.provide(
-          testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(
-            Layer.provide(fixtureCurrentInstance),
-          ),
+          testLayer(
+            approved,
+            moved,
+            reads,
+            revision,
+            snapshot,
+            budgets,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            [pullRequest],
+          ).pipe(Layer.provide(fixtureCurrentInstance)),
         ),
       );
     }),
   );
+
+  // Catches growth since a later run of a cycle whose first run has no size, a log line for every
+  // read of the overview, and a next cycle without a size that isn't logged.
+  it.effect("shows no growth when the first run has no size, and logs it once per cycle", () => {
+    const logs: Array<unknown> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      if (logLevel === "Info") logs.push(message);
+    });
+    return Effect.gen(function* () {
+      const pullRequest = yield* sizedPullRequest(sizeOf(1303, 116, "c"));
+      const firstRuns = [RunId.make("first"), RunId.make("first-after-reset")] as const;
+      const firstRun = yield* Ref.make<RunId>(firstRuns[0]);
+      const ask = CycleBudgetAsk.make({
+        id: CycleBudgetAskId.make("unmeasured"),
+        itemKey: pullRequest.itemKey,
+        repository,
+        loop: loopName,
+        limit: CycleLimit.make(2),
+        counts: [
+          LoopCycleCount.make({
+            loop: loopName,
+            admitted: CycleCount.make(2),
+            completed: CycleCount.make(2),
+          }),
+        ],
+      });
+      const budgets = Layer.succeed(CycleBudgets)({
+        ...emptyCycleBudgets,
+        asks: Effect.succeed([ask]),
+        runSizes: () =>
+          Effect.map(Ref.get(firstRun), (first) => [
+            { runId: first, size: Option.none() },
+            { runId: RunId.make("later"), size: Option.some(sizeOf(412, 30, "b")) },
+          ]),
+      });
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        for (const first of firstRuns) {
+          yield* Ref.set(firstRun, first);
+          for (let read = 0; read < 2; read++) {
+            yield* Ref.update(
+              revision,
+              Option.map((value) => ProjectionRevision.make(value + 1)),
+            );
+            const { needsYou } = yield* operator.overview;
+            const need = needsYou.find((entry) => entry._tag === "CycleBudgetNeed");
+            assert(need?._tag === "CycleBudgetNeed");
+            assert.isNull(need.growth);
+          }
+        }
+      }).pipe(
+        Effect.provide(
+          testLayer(
+            approved,
+            moved,
+            reads,
+            revision,
+            snapshot,
+            budgets,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            [pullRequest],
+          ).pipe(Layer.provide(fixtureCurrentInstance)),
+        ),
+        Effect.withLogger(logger),
+      );
+      const skipped = "The first run of the cycle recorded no size; growth isn't shown";
+      const { itemKey: skippedItem } = pullRequest;
+      assert.deepStrictEqual(
+        logs.filter((message) => Array.isArray(message) && message[0] === skipped),
+        firstRuns.map((first) => [skipped, { itemKey: skippedItem, runId: first }]),
+      );
+    });
+  });
 
   it.effect(
     "rejects approving a Run that already left its gate and keeps it out of needs-you",

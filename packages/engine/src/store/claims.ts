@@ -4,11 +4,13 @@ import { EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { CycleGeneration } from "@usine/core/cycle-budget";
+import type { PullRequestSize } from "@usine/core/pull-request";
 import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
 import * as RunState from "@usine/core/run/state";
 import { type Brand, DateTime, Effect, Equal, Match, Option, Schema } from "effect";
 import { Digest } from "effect/crypto";
+import { PullRequestSizes } from "../cycle-budget/model.ts";
 import { RunDatabase } from "../database/database.ts";
 import { reopeningOf, runIdFor, Submission } from "../engine/submission.ts";
 import {
@@ -58,18 +60,39 @@ export const claimOperations = Effect.gen(function* () {
   const codec = yield* TranscriptCodec;
   const inTransaction = runTransaction(database, bus, codec);
   const queries = queueQueries(database);
+  const sizes = yield* PullRequestSizes;
 
-  /** Opens the Submission's Run as `runId` unless the Item's cycle budget is used up. */
+  /**
+   * Reads the pull request's size from the Item's projection. Returns `None` without one, and for a
+   * Submission without a cycle limit, whose Run has no reservation to record a size on.
+   */
+  const projectedSize = Effect.fn("RunStore.projectedSize")(function* (
+    tx: RunQueries,
+    { itemKey, cycleLimit }: Submission,
+  ) {
+    yield* Effect.annotateCurrentSpan({ itemKey });
+    if (Option.isNone(cycleLimit)) return Option.none<PullRequestSize>();
+    const item = yield* tx.cycles.observedItem(itemKey);
+    return Option.flatMap(item, sizes.read);
+  });
+
+  /**
+   * Opens the Submission's Run as `runId` unless the Item's cycle budget is used up. The Run's
+   * reservation records `observed`, even if it's `None`, or without the argument the size in the
+   * Item's projection.
+   */
   const admitRun = Effect.fn("RunStore.admitRun")(function* (
     tx: RunQueries,
     submission: Submission,
     runId: RunId,
+    observed?: Option.Option<PullRequestSize>,
   ) {
     const blocked = yield* tx.cycles.admit(submission);
     if (Option.isSome(blocked))
       return CycleBlocked.make({ eventId: submission.event.id, ask: blocked.value });
     yield* tx.createRun(submission, submission.event.id, runId);
-    yield* tx.cycles.reserve(submission, runId);
+    const size = observed ?? (yield* projectedSize(tx, submission));
+    yield* tx.cycles.reserve(submission, runId, size);
     return Claimed.make({ eventId: submission.event.id, runId });
   });
 
@@ -78,8 +101,9 @@ export const claimOperations = Effect.gen(function* () {
     submission: Submission,
     runId: RunId,
     supersededRun: Option.Option<RunId> = Option.none(),
+    observed?: Option.Option<PullRequestSize>,
   ) {
-    const result = yield* admitRun(tx, submission, runId);
+    const result = yield* admitRun(tx, submission, runId, observed);
     return Claim.make({
       result,
       openedRun: result._tag === "Claimed" ? Option.some(runId) : Option.none(),
@@ -453,6 +477,7 @@ export const claimOperations = Effect.gen(function* () {
   const claimQueued = Effect.fn("RunStore.claimQueued")(function* (
     submission: Submission,
     runId: RunId,
+    size?: Option.Option<PullRequestSize>,
   ) {
     const fields = {
       loop: submission.loop,
@@ -506,7 +531,7 @@ export const claimOperations = Effect.gen(function* () {
           });
           return Option.none<RunId>();
         }
-        return (yield* openRun(tx, submission, runId)).openedRun;
+        return (yield* openRun(tx, submission, runId, Option.none(), size)).openedRun;
       }),
     );
   }, persistence("claim queued event"));

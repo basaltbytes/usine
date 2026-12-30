@@ -101,6 +101,7 @@ const review = objectType("Review", [
   ["state", "string"],
   ["body", "string"],
   ["submittedAt", "string", "nullable"],
+  ["url", "string", "nullable"],
   ["commit", "Commit", "nullable"],
 ]);
 const reviews = objectType("Reviews", [

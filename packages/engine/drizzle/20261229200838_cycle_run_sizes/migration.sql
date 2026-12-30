@@ -1,0 +1,1 @@
+ALTER TABLE `usine_cycle_reservations` ADD `size_json` text;

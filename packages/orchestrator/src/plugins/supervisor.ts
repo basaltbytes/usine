@@ -10,7 +10,11 @@ import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
 import { type HandlerOutcome, trackHandler } from "./source/synchronous.ts";
-import { describeWith, type SourceDescriptions } from "./source/descriptions.ts";
+import {
+  describeWith,
+  readPullRequestWith,
+  type SourceDescriptions,
+} from "./source/descriptions.ts";
 import { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { CursorStore } from "@usine/engine/cursor";
 import { LoopControl } from "@usine/engine/loop-control";
@@ -81,6 +85,7 @@ export const SourceHandler = Schema.Literals([
   "labels",
   "approval",
   "describe",
+  "pullRequest",
   "refresh",
   "delivered",
   "effect",
@@ -187,7 +192,8 @@ const makeSources = Effect.gen(function* () {
   const streams = yield* StreamCatalog;
   const failures = yield* SourceFailures;
   const status = yield* SourceStatus;
-  // The plugins that run, by name, with their handlers; read synchronously by `approval` and `describe`.
+  // The plugins that run, by name, with their handlers; read synchronously by `approval`,
+  // `describe`, and `pullRequest`.
   const running = yield* SubscriptionRef.make<ReadonlyMap<PluginName, RunningPlugin>>(new Map());
   const runningPlugin = (plugin: PluginName) =>
     Option.fromUndefinedOr(SubscriptionRef.getUnsafe(running).get(plugin));
@@ -425,6 +431,7 @@ const makeSources = Effect.gen(function* () {
     });
 
   const describe = describeWith(handlerOutcomes, sourceFor);
+  const pullRequest = readPullRequestWith(handlerOutcomes, sourceFor);
   const handlers = (plugin: PluginName): SourceHandlers => {
     const registered = core.get(plugin);
     if (registered !== undefined) return registered.handlers;
@@ -486,6 +493,7 @@ const makeSources = Effect.gen(function* () {
       delivered,
       current,
       describe,
+      pullRequest,
       labels,
       approval,
       handlers,
@@ -874,6 +882,7 @@ export class TriggerSources extends Context.Service<
   /** Calls no source: every call fails as `unavailable`. */
   static readonly empty: Layer.Layer<TriggerSources> = Layer.succeed(TriggerSources, {
     describe: () => Option.none(),
+    pullRequest: () => Option.none(),
     owner: () => Option.none(),
     refresh: (plugin) =>
       Effect.fail(

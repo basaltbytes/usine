@@ -867,7 +867,7 @@ Open **Needs attention** on **Overview** or in the notification tray.
 - For a supervisor permission request, select **Open conversation**. When the supervisor proposes an issue, review the repository, title, full body, and lane before you approve it. After creation, select the issue number to open GitHub.
 - When an agent has answered and is waiting for background work, select **Return the answer now** to stop the remaining work and use that answer. The run transcript shows when the wait starts and ends, and who requested the answer.
 
-When a loop reaches its cycle budget, **Overview** shows charged and refunded runs separately if any runs were refunded. Saving a loop in the Flow editor preserves the outcome's `charge: false` setting.
+When a loop reaches its cycle budget, **Overview** shows charged and refunded runs separately if any runs were refunded. For a pull request, the entry also shows how much it grew since the first run of the cycle and links its latest review, as [Retry a run](/guides/retry-a-run/#procedure) describes. Saving a loop in the Flow editor preserves the outcome's `charge: false` setting.
 
 ## Check for a server upgrade
 

@@ -4,6 +4,7 @@ import { GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
 import { MessageCode } from "@usine/core/message";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
+import { PullRequestSize } from "@usine/core/pull-request";
 import { ApprovalLabel } from "@usine/core/run/approval";
 import { type DateTime, Effect, Option, Schema } from "effect";
 import { readsActors } from "./identity/identity.ts";
@@ -178,6 +179,48 @@ export const gitHubItemFacts = Effect.fn("GitHubItems.facts")(function* (
   };
   return item;
 });
+
+const PullRequestReading = Schema.Struct({
+  additions: PullRequestPayload.fields.additions,
+  deletions: PullRequestPayload.fields.deletions,
+  changedFiles: PullRequestPayload.fields.changedFiles,
+  headRefOid: CommitSha,
+  reviews: PullRequestPayload.fields.reviews,
+});
+
+/** What a pull request's payload says about its size and its reviews. */
+export interface GitHubPullRequestReading {
+  readonly size: PullRequestSize;
+  /** The page of the newest submitted review, or `None` without one. */
+  readonly latestReview: Option.Option<URL>;
+}
+
+/**
+ * Returns the size and the newest review of the pull request that `payload` of `stream` describes,
+ * or `None` for an issue and for a payload whose fields don't decode.
+ */
+export const gitHubPullRequest = (
+  stream: StreamName,
+  payload: Schema.Json,
+): Option.Option<GitHubPullRequestReading> => {
+  if (stream !== pullRequestStreamName) return Option.none();
+  return Option.map(
+    Schema.decodeUnknownOption(PullRequestReading)(payload),
+    ({ additions, deletions, changedFiles, headRefOid, reviews }) => {
+      let newest: { readonly at: string; readonly url: string | undefined } | undefined;
+      for (const { submittedAt, url } of reviews.nodes)
+        // A pending review has no submission time.
+        if (submittedAt !== null && (newest === undefined || submittedAt >= newest.at))
+          newest = { at: submittedAt, url };
+      return {
+        size: PullRequestSize.make({ additions, deletions, changedFiles, head: headRefOid }),
+        latestReview: Option.flatMap(Option.fromUndefinedOr(newest?.url), (url) =>
+          Option.liftThrowable(() => new URL(url))(),
+        ),
+      };
+    },
+  );
+};
 
 const LabelHistory = Schema.Struct({ labelEvents: IssuePayload.fields.labelEvents });
 

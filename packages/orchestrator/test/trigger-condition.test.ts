@@ -29,6 +29,7 @@ import {
   GitHubItemNotFoundError,
   GitHubPolling,
   IssueSnapshot,
+  PullRequestSnapshot,
 } from "@usine/github/polling";
 import { StreamCatalog } from "@usine/config/stream";
 import { PluginName } from "@usine/core/plugin";
@@ -43,10 +44,12 @@ import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import { pingStream, pongLoop, testPlugin, testSource } from "./plugins/support.ts";
 import { attachedSourcesLayer, gitHubSourcesLayer } from "./support/sources.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
+import { sizedPullRequestKey, sizeOf } from "./support/pull-request-size.ts";
+import { payload as openPullRequest } from "./support/reconcile.ts";
 import { unmovedBaseRefHead } from "./support/polling.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
-import { issueStream, scheduleStream } from "./support/streams.ts";
+import { issueStream, pullRequestStream, scheduleStream } from "./support/streams.ts";
 import { Cron, TimeZone } from "@usine/core/trigger";
 
 const config = Schema.decodeEffect(UsineConfig)({
@@ -377,6 +380,43 @@ describe("TriggerCondition", () => {
         ...savedSettings(queued),
         itemMode: Option.some("exclusive"),
       });
+    }),
+  );
+
+  // Catches a queued run that records the size from before the run that it waited for.
+  it.effect("returns the size of a pull request from the recheck's own read", () =>
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const loop = LoopFile.make({
+        ...issueLoop,
+        name: LoopName.make("review"),
+        trigger: Trigger.make({ on: pullRequestStream.name, if: Source.make("true") }),
+        body: PromptTemplate.make("Review."),
+      });
+      const seen = sizeOf(1303, 116, "b");
+      const open = yield* openPullRequest;
+      const github: GitHubPolling["Service"] = {
+        ...failingGitHub,
+        snapshot: () =>
+          Effect.succeed(
+            PullRequestSnapshot.make({
+              payload: {
+                ...open,
+                additions: seen.additions,
+                deletions: seen.deletions,
+                headRefOid: seen.head,
+                changedFiles: seen.changedFiles,
+              },
+              contentHash: ContentHash.make("c".repeat(64)),
+            }),
+          ),
+      };
+      const loaded = LoadedInstance.make({ ...fixtureInstance, loops: [loop] });
+      const recheck = yield* TriggerCondition.use((condition) =>
+        condition.recheck(submissionFor(loop.name, sizedPullRequestKey)),
+      ).pipe(Effect.provide(layerWith(github, fixedInstanceLayer(loaded))));
+      assert(recheck._tag === "Matches");
+      assert.deepStrictEqual(recheck.size, Option.some(seen));
     }),
   );
 

@@ -13,8 +13,22 @@ import { ItemKey } from "@usine/core/item";
 import { EnginePersistenceError } from "../engine/error.ts";
 import { EventId } from "@usine/core/event";
 import * as RunState from "@usine/core/run/state";
+import { PullRequestSize } from "@usine/core/pull-request";
 import { RunId } from "@usine/core/run";
-import { and, asc, eq, exists, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  isNotNull,
+  isNull,
+  lt,
+  min,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect, Option, Schema } from "effect";
 import { jsonExtract } from "../database/dialect.ts";
@@ -28,7 +42,7 @@ import {
   triggerEvents,
 } from "../database/schema.ts";
 import type { Submission } from "../engine/submission.ts";
-import { BudgetRow } from "./model.ts";
+import { BudgetRow, CycleRunSize, ObservedItem } from "./model.ts";
 
 const REFUNDS_PER_BUDGET = 3;
 
@@ -43,6 +57,11 @@ const budgetSelection = {
 const decodeBudget = Schema.decodeUnknownEffect(Schema.Array(BudgetRow), {
   onExcessProperty: "error",
 });
+const decodeRunSizes = Schema.decodeUnknownEffect(Schema.Array(CycleRunSize), {
+  onExcessProperty: "error",
+});
+const decodeObservedItem = Schema.decodeUnknownEffect(ObservedItem);
+const encodeSize = Schema.encodeEffect(Schema.OptionFromNullOr(PullRequestSize));
 
 /** Returns the admission and reservation queries that run inside a Run store transaction. */
 export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange) => {
@@ -285,6 +304,7 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
   const reserve = Effect.fn("CycleBudget.reserve")(function* (
     submission: Submission,
     runId: RunId,
+    size: Option.Option<PullRequestSize>,
   ) {
     if (Option.isNone(submission.cycleLimit)) return;
     yield* Effect.annotateCurrentSpan({
@@ -302,6 +322,7 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
         itemKey: submission.itemKey,
         loop: submission.loop,
         generation: budget.value.generation,
+        sizeJson: yield* encodeSize(size),
       })
       .onConflictDoNothing()
       .returning({ runId: cycleReservations.runId })
@@ -314,8 +335,55 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
       itemKey: submission.itemKey,
       loop: submission.loop,
       generation: budget.value.generation,
+      size: Option.getOrNull(size),
       counts: yield* counts(budget.value),
     });
+  });
+
+  /**
+   * Returns the Item's stored observation, or `None` for an Item without one or with one that
+   * doesn't decode, which must not keep the Item's Runs from opening.
+   */
+  const observedItem = Effect.fn("CycleBudget.observedItem")(function* (itemKey: ItemKey) {
+    yield* Effect.annotateCurrentSpan({ itemKey });
+    const rows = yield* database
+      .select({
+        source: itemProjections.source,
+        stream: itemProjections.stream,
+        payload: itemProjections.payloadJson,
+      })
+      .from(itemProjections)
+      .where(eq(itemProjections.itemKey, itemKey))
+      .execute();
+    if (rows[0] === undefined) return Option.none<ObservedItem>();
+    return yield* decodeObservedItem(rows[0]).pipe(
+      Effect.asSome,
+      Effect.catchTag("SchemaError", (error) =>
+        Effect.logWarning("The stored item doesn't decode; its run records no size", {
+          itemKey,
+          message: error.message,
+        }).pipe(Effect.as(Option.none<ObservedItem>())),
+      ),
+    );
+  });
+
+  const runSizes = Effect.fn("CycleBudget.runSizes")(function* (itemKey: ItemKey) {
+    yield* Effect.annotateCurrentSpan({ itemKey });
+    return yield* database
+      .select({ runId: cycleReservations.runId, size: cycleReservations.sizeJson })
+      .from(cycleReservations)
+      .innerJoin(itemCycleBudgets, eq(itemCycleBudgets.itemKey, cycleReservations.itemKey))
+      .innerJoin(attempts, eq(attempts.runId, cycleReservations.runId))
+      .where(
+        and(
+          eq(cycleReservations.itemKey, itemKey),
+          eq(cycleReservations.generation, itemCycleBudgets.generation),
+        ),
+      )
+      .groupBy(cycleReservations.runId)
+      .orderBy(asc(min(attempts.startedAt)), asc(cycleReservations.runId))
+      .execute()
+      .pipe(Effect.flatMap(decodeRunSizes));
   });
 
   const asks = Effect.fn("CycleBudget.asks")(function* () {
@@ -365,6 +433,8 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
     withdrawMergeRefund,
     get,
     asks,
+    observedItem,
+    runSizes,
     pendingResets,
     isCurrentEvent,
     currentEvent,
