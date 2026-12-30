@@ -72,11 +72,7 @@ impl ClockedApp {
         cfg.secret_store = store.clone();
         cfg.headless = true;
 
-        // Tokio moves a paused clock to the next timer when only the network has work left, except
-        // while a blocking task runs. After `EVENT_WAIT`, it may, so that a stuck wait ends.
-        let (clock, held) = std::sync::mpsc::channel::<()>();
-        tokio::task::spawn_blocking(move || held.recv_timeout(EVENT_WAIT));
-
+        let clock = crate::hold_clock();
         let (commands, received) = mpsc::unbounded_channel();
         tokio::spawn(run_actor(
             cfg,
