@@ -7,7 +7,8 @@ import type {
   RunSummaryView,
   TaskUsageView,
 } from "@usine/api/run";
-import type { BoardLaneView, BoardTaskView } from "@usine/api/board";
+import type { BoardLaneView, BoardTaskView, TaskOpeningView } from "@usine/api/board";
+import type { RunId } from "@usine/core/run";
 import type { StalledItemView } from "@usine/api/desk";
 import { Match, Option } from "effect";
 import { cardIdentity } from "~/components/item/identity";
@@ -316,16 +317,39 @@ export interface TaskTotals {
   readonly unpriced: boolean;
 }
 
-/** Returns the totals of Runs, Attempt time at `now`, tokens, and dollars over all rows. */
+/**
+ * Returns the openings of `rows` whose Run the rows count once already: in the listed Task of the
+ * Run's Item, or in the Task of another issue that the Run opened.
+ */
+const repeatedOpenings = (rows: ReadonlyArray<TaskRow>): ReadonlyArray<TaskOpeningView> => {
+  const listed = new Set(rows.flatMap(({ task }) => task.items.map(({ itemKey }) => itemKey)));
+  const counted = new Set<RunId>();
+  return rows
+    .flatMap(({ task }) => task.openings)
+    .filter(({ runId, item }) => {
+      if (listed.has(item.key) || counted.has(runId)) return true;
+      counted.add(runId);
+      return false;
+    });
+};
+
+/**
+ * Returns the totals of Runs, Attempt time at `now`, tokens, and dollars over all rows. A Run that
+ * several Tasks count, because it opened their issues, is in the totals once.
+ */
 export const taskTotals = (rows: ReadonlyArray<TaskRow>, now: number): TaskTotals => {
-  const costs = rows.flatMap(({ task }) => (task.usage.cost === null ? [] : [task.usage.cost]));
+  const usages = rows.map(({ task }) => task.usage);
+  const repeated = repeatedOpenings(rows);
+  const total = (figure: (usage: TaskUsageView) => number) =>
+    usages.reduce((sum, usage) => sum + figure(usage), 0) -
+    repeated.reduce((sum, { usage }) => sum + figure(usage), 0);
   return {
-    runs: rows.reduce((sum, { task }) => sum + task.runCount, 0),
-    durationMillis: rows.reduce((sum, { task }) => sum + taskDuration(task.usage, now), 0),
-    unmeasured: rows.reduce((sum, { task }) => sum + task.usage.unmeasured, 0),
-    tokens: rows.reduce((sum, { task }) => sum + task.usage.tokens, 0),
-    unpriced: rows.some(({ task }) => costUnpriced(task.usage)),
-    usd: costs.length === 0 ? null : costs.reduce((sum, { usd }) => sum + usd, 0),
+    runs: rows.reduce((sum, { task }) => sum + task.runCount, 0) - repeated.length,
+    durationMillis: total((usage) => taskDuration(usage, now)),
+    unmeasured: total(({ unmeasured }) => unmeasured),
+    tokens: total(({ tokens }) => tokens),
+    unpriced: usages.some(costUnpriced),
+    usd: usages.every(({ cost }) => cost === null) ? null : total(({ cost }) => cost?.usd ?? 0),
   };
 };
 

@@ -13,7 +13,8 @@ import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
-import { ItemKey, PullRequestNumber } from "@usine/core/item";
+import { ItemKey, ItemRef, PullRequestNumber, sourceItemKey } from "@usine/core/item";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -48,10 +49,13 @@ import {
   BoardView,
   LabelView,
   ReadOnlyBoardLaneView,
+  TaskOpeningView,
+  UncardedRunView,
   WritableBoardLaneView,
   boardTaskRuns,
 } from "@usine/api/board";
 import { LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
+import { Option } from "effect";
 
 // The browser test server handles lane writes only for this repository.
 const boardRepository = RepositoryName.make("board-test/repo");
@@ -447,6 +451,66 @@ export const boardOverview = () =>
     loops: [loop("implement", false), loop("review", true), loop("rebase", false)],
     needsYou: [],
   });
+
+const sentryItem = (id: string, label: string) =>
+  ItemRef.make({
+    key: sourceItemKey(PluginName.make("sentry"), ["basaltbytes", id]),
+    source: PluginName.make("sentry"),
+    stream: StreamName.make("sentry.issue"),
+    label,
+    url: Option.some(new URL(`https://basaltbytes.sentry.io/issues/${id}/`)),
+  });
+
+/**
+ * Returns a Board with only issue #162, which the Run `triage-opened` on a Sentry issue opened, and
+ * the Run `triage-quiet` on another Sentry issue, which opened none.
+ */
+export const openedIssueOverview = () => {
+  const conflict = sentryItem("7909215722", "MANYWALLS-CONVEX-M Error: write conflict");
+  const timeout = sentryItem("7909215723", "MANYWALLS-CONVEX-N Error: request timed out");
+  const opened = link(162, "issue", "Retry the wall import on a write conflict");
+  const triage = (id: string, item: ItemRef) =>
+    run(id, BoardItemLink.make({ ...opened, itemKey: item.key }), "triage", "Succeeded", 60, [
+      attempt(1, minutesAgo(60), null, minutesAgo(55)),
+    ]);
+  const opener = triage("triage-opened", conflict);
+  const quiet = triage("triage-quiet", timeout);
+  const card = task([opened], ["backlog"], [opener], { pools: [pool("apiKeys", 1_500, 0.75)] });
+  const project = boardProject();
+  return ReadyOverview.make({
+    ...boardOverview(),
+    projects: [
+      ProjectView.make({
+        ...project,
+        runs: [opener, quiet],
+        uncardedRuns: [
+          UncardedRunView.make({ runId: opener.id, item: conflict, issues: [opened] }),
+          UncardedRunView.make({ runId: quiet.id, item: timeout, issues: [] }),
+        ],
+        board: BoardView.make({
+          failures: [],
+          lanes: [
+            ReadOnlyBoardLaneView.make({
+              id: BoardLaneId.make("Backlog"),
+              name: LaneName.make("Backlog"),
+              origin: "authored",
+              sources: [LabelLaneSource.make({ label: GitHubLabelName.make("backlog") })],
+              items: [
+                BoardTaskView.make({
+                  ...card,
+                  openings: [
+                    TaskOpeningView.make({ runId: opener.id, item: conflict, usage: card.usage }),
+                  ],
+                }),
+              ],
+              totalItems: 1,
+            }),
+          ],
+        }),
+      }),
+    ],
+  });
+};
 
 /** Returns `overview` with each Task replaced by the result of `change`. */
 export const changeTasks = (

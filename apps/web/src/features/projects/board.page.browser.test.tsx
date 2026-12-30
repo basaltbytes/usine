@@ -27,7 +27,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { deskQuery } from "~/lib/desk/queries";
 import { routeTree } from "~/route-tree.gen";
-import { boardOverview } from "~/lib/projects/fixture";
+import { boardOverview, openedIssueOverview } from "~/lib/projects/fixture";
 import { ChangeNotice } from "@usine/api/changes";
 import { invalidateChanges } from "~/lib/changes";
 import "~/index.css";
@@ -114,12 +114,12 @@ afterEach(() => {
   host.remove();
 });
 
-const mountBoard = async (width: number) => {
+const mountBoard = async (width: number, path = "/projects/basaltbytes/usine") => {
   await page.viewport(width, 800);
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({ initialEntries: ["/projects/basaltbytes/usine"] }),
+    history: createMemoryHistory({ initialEntries: [path] }),
     context: { queryClient },
   });
   await router.load();
@@ -342,4 +342,18 @@ it("loads every Done card as the virtual lane scrolls", async () => {
   } finally {
     respond = originalFetch;
   }
+});
+
+it("names the item of each run without a card, and links the run to the task of the issue it opened", async () => {
+  seedViews(queryClient, openedIssueOverview());
+  await mountBoard(1440, "/projects/board-test-repo");
+  const rows = page.getByRole("table").getByRole("row");
+  const opened = rows.filter({ hasText: "MANYWALLS-CONVEX-M Error: write conflict" });
+  await expect
+    .element(opened.getByRole("link", { name: "Issue #162, open" }))
+    .toHaveAttribute("href", "/projects/board-test-repo/tasks/162?repository=board-test%2Frepo");
+  const quiet = rows.filter({ hasText: "MANYWALLS-CONVEX-N Error: request timed out" });
+  await expect.element(quiet).toBeVisible();
+  expect(quiet.getByRole("link").elements()).toHaveLength(0);
+  await expect.element(page.getByRole("table")).not.toMatchTextContent("7909215722");
 });

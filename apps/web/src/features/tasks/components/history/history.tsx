@@ -50,6 +50,7 @@ export const TaskHistory = ({ task, openRun }: TaskHistoryProps) => {
     new Map(task.runLanes.map(({ runId, lane }) => [runId, lane])),
   );
   const items = new Map(task.items.map((item) => [item.itemKey, item]));
+  const sources = new Map(task.openings.map(({ runId, item }) => [runId, item]));
   const named = task.items.length > 1;
   return (
     <section aria-labelledby="task-history" className="flex flex-col gap-4">
@@ -70,6 +71,7 @@ export const TaskHistory = ({ task, openRun }: TaskHistoryProps) => {
                     key={run.id}
                     run={run}
                     item={named ? (items.get(run.itemKey) ?? null) : null}
+                    source={sources.get(run.id) ?? null}
                     pushes={task.attemptChanges.filter(
                       ({ runId, base, head }) => runId === run.id && base !== head,
                     )}

@@ -3,7 +3,9 @@ import type { RunId } from "@usine/core/run";
 import type { RunSummaryView } from "@usine/api/run";
 import type { TaskAttemptChangesView, TaskCommentView, TaskItemView } from "@usine/api/task";
 import { type ReactNode, useState } from "react";
+import type { ItemRef as SourceItemRef } from "@usine/core/item";
 import { ItemMark, type ItemRef } from "~/components/item/mark";
+import { SourceItem } from "~/components/item/source";
 import { Markdown } from "~/components/markdown";
 import { ApprovalLine } from "~/components/runs/approval";
 import { editApplies, type EditIntent } from "~/components/runs/intervention/edit-and-retry";
@@ -28,6 +30,8 @@ type StepProps = {
   readonly run: RunSummaryView;
   /** The Run's Item, if the Task has more than one. */
   readonly item: TaskItemView | null;
+  /** The Item outside the Task that the Run worked on when it opened the Task's issue. */
+  readonly source: SourceItemRef | null;
   readonly pushes: ReadonlyArray<TaskAttemptChangesView>;
   readonly comments: ReadonlyArray<TaskCommentView>;
   /** The pull request the Run opened, if it isn't the Run's own Item. */
@@ -39,7 +43,7 @@ type StepProps = {
  * One Run of the Task's history: its loop, verdict, agent and times, then the first paragraph of
  * its result, what it did on GitHub, and the rest of the result behind Details.
  */
-export const Step = ({ run, item, pushes, comments, opened, openRun }: StepProps) => {
+export const Step = ({ run, item, source, pushes, comments, opened, openRun }: StepProps) => {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<EditIntent | null>(null);
   const [status, setStatus] = useState<ReactNode>(null);
@@ -63,6 +67,11 @@ export const Step = ({ run, item, pushes, comments, opened, openRun }: StepProps
           {loopShortName(run.loop)}
         </button>
         {item !== null && <ItemMark item={item} />}
+        {source !== null && (
+          <span className="min-w-0 truncate text-xs text-muted-foreground">
+            <SourceItem item={source} />
+          </span>
+        )}
         {!verdict.quiet && (
           <span className="text-xs font-medium whitespace-nowrap">{verdict.text}</span>
         )}

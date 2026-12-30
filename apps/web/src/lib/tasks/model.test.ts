@@ -1,5 +1,6 @@
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
+import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import {
@@ -16,12 +17,19 @@ import { BoardTaskView, boardTaskRuns } from "@usine/api/board";
 import { RunSummaryView } from "@usine/api/run";
 import { Option } from "effect";
 import { assert, describe, it } from "vitest";
-import { attemptsDuration, type TaskRow, taskCounts, taskRows } from "~/lib/tasks/model";
+import {
+  attemptsDuration,
+  type TaskRow,
+  taskCounts,
+  taskRows,
+  taskTotals,
+} from "~/lib/tasks/model";
 import {
   boardOverview,
   boardOverviewResolved,
   boardStalled,
   changeTasks,
+  openedIssueOverview,
 } from "~/lib/projects/fixture";
 import { fullTask } from "~/lib/tasks/fixture";
 import { runState } from "~/lib/testing/run-state";
@@ -277,6 +285,47 @@ describe("Tasks list model", () => {
     assert(idle?._tag === "Idle");
     assert.strictEqual(idle.stall.loop, LoopName.make("audit"));
     assert.strictEqual(taskCounts(settled), "3 in flight, 1 done");
+  });
+
+  it("counts a Run that opened several issues once in the totals", () => {
+    const card = taskOf(162, openedIssueOverview());
+    const opened = [162, 163].map((number) => {
+      const itemKey = ItemKey.make(`board-test/repo:${number}`);
+      return BoardTaskView.make({
+        ...card,
+        itemKey,
+        number: PullRequestNumber.make(number),
+        items: card.items.map((item) => ({ ...item, itemKey })),
+      });
+    });
+    const totalsOf = (tasks: ReadonlyArray<BoardTaskView>) =>
+      taskTotals(
+        taskRows(
+          lanes().map((lane, index) => ({ ...lane, items: index === 0 ? tasks : [] })),
+          [],
+        ),
+        Date.now(),
+      );
+    const once = {
+      runs: 1,
+      durationMillis: card.usage.durationMillis,
+      unmeasured: 0,
+      tokens: 1_500,
+      unpriced: false,
+      usd: 0.75,
+    };
+    assert.deepStrictEqual(totalsOf(opened.slice(0, 1)), once);
+    assert.deepStrictEqual(totalsOf(opened), once);
+    // The Run's own Item has a listed Task, which counts the Run too.
+    const [opening] = card.openings;
+    assert(opening !== undefined);
+    const source = BoardTaskView.make({
+      ...card,
+      itemKey: opening.item.key,
+      items: card.items.map((item) => ({ ...item, itemKey: opening.item.key })),
+      openings: [],
+    });
+    assert.deepStrictEqual(totalsOf([source, ...opened]), once);
   });
 
   it("explains a queued Run with the stall that names it, not an older stall on another Item", () => {

@@ -12,7 +12,7 @@ import { RunLine } from "./run-line";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptNumber, AttemptId } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
-import { ItemKey, PullRequestNumber, sourceItemKey } from "@usine/core/item";
+import { PullRequestNumber, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { Message, MessageCode } from "@usine/core/message";
 import { RunId } from "@usine/core/run";
@@ -41,7 +41,6 @@ import {
   BoardItemLink,
   BoardLaneId,
   BoardView,
-  PagedBoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
   boardTaskRuns,
@@ -54,17 +53,12 @@ import {
   StalledItemView,
   RunFailedView,
 } from "@usine/api/desk";
-import { LoopView, ProjectBoardView, ProjectView } from "@usine/api/overview";
+import { LoopView, ProjectView } from "@usine/api/overview";
 import { projectBoardView } from "~/lib/testing/views";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
 import { ProjectBoard } from "~/features/projects/board.page";
-import {
-  foldsByDefault,
-  laneUnder,
-  orderLanes,
-  runsWithoutCard,
-} from "~/features/projects/lib/board";
+import { foldsByDefault, laneUnder, orderLanes } from "~/features/projects/lib/board";
 import { currentRun, itemFailure, runLineSince } from "~/lib/projects/card";
 import { laneFlows } from "~/features/projects/components/flow";
 import { elapsedLabel } from "~/lib/strings";
@@ -263,58 +257,6 @@ describe("The card's Run", () => {
     };
     assert.strictEqual(currentRun(withState(null))?.id, RunId.make("run-33"));
     assert.isNull(currentRun(withState("2026-09-01T12:30:01.000Z")));
-  });
-});
-
-describe("Runs without a Board card", () => {
-  it("lists only the Runs whose Item has no card", () => {
-    const carded = itemWithRun("Succeeded", [attempt(1, null)]);
-    const cardedRun = boardTaskRuns(carded)[0];
-    assert(cardedRun !== undefined);
-    const scheduled = RunSummaryView.make({
-      ...cardedRun,
-      id: RunId.make("run-schedule"),
-      itemKey: ItemKey.make('["github","basaltbytes/usine"]'),
-      loop: LoopName.make("nightly"),
-      state: runState("Running"),
-      can: runCan({ cancel: true }, cardedRun.can),
-    });
-    const project = ProjectView.make({
-      repository: RepositoryName.make("basaltbytes/usine"),
-      status: "active",
-      runs: [cardedRun, scheduled],
-      labels: [],
-      preflightFindings: [],
-      board: BoardView.make({
-        failures: [],
-        lanes: [
-          ReadOnlyBoardLaneView.make({
-            id: BoardLaneId.make("fallback:unmapped"),
-            name: LaneName.make("Unmapped"),
-            sources: [],
-            origin: "fallback",
-            items: [carded],
-            totalItems: 1,
-          }),
-        ],
-      }),
-    });
-    assert.deepStrictEqual(
-      runsWithoutCard(projectBoardView(project)).map(({ id }) => id),
-      [scheduled.id],
-    );
-    const paginated = ProjectBoardView.make({
-      ...project,
-      board: PagedBoardView.make({
-        ...project.board,
-        cardedItemKeys: carded.items.map(({ itemKey }) => itemKey),
-        lanes: project.board.lanes.map((lane) => ({ ...lane, items: [], totalItems: 1 })),
-      }),
-    });
-    assert.deepStrictEqual(
-      runsWithoutCard(paginated).map(({ id }) => id),
-      [scheduled.id],
-    );
   });
 });
 

@@ -184,7 +184,7 @@ export const ProjectBoard = ({ project, loops, stalled, disabled, openRun }: Pro
                 />
               ))}
             </div>
-            {uncarded.length > 0 && <UncardedRuns runs={uncarded} openRun={openRun} />}
+            {uncarded.length > 0 && <UncardedRuns project={id} runs={uncarded} openRun={openRun} />}
           </div>
         </div>
         <DragOverlay>

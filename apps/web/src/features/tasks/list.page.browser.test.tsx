@@ -23,6 +23,7 @@ import {
   boardOverviewUnpriced,
   boardOverviewUntimed,
   boardStalled,
+  openedIssueOverview,
 } from "~/lib/projects/fixture";
 import "~/index.css";
 import { ChangeNotice } from "@usine/api/changes";
@@ -427,4 +428,19 @@ it("updates the running count beside Overview without counting waiting or queued
     }),
   );
   await expect.element(sidebar.getByText("0 running", { exact: true })).toBeVisible();
+});
+
+it("lists an issue that a run opened with that run and the name of the item it came from", async () => {
+  seedViews(queryClient, openedIssueOverview());
+  queryClient.setQueryData(deskQuery().queryKey, desk([]));
+  await mount(list);
+  const row = rowOf(/Retry the wall import on a write conflict/u);
+  await expect.element(row).toBeVisible();
+  await expect.element(row).toMatchTextContent("Succeeded · 55m ago");
+  await expect.element(row).toMatchTextContent(/triage Succeeded15 min1\.5K\$0\.75$/u);
+  await expect
+    .element(row.getByRole("link", { name: "MANYWALLS-CONVEX-M Error: write conflict" }))
+    .toHaveAttribute("href", "https://basaltbytes.sentry.io/issues/7909215722/");
+  // The triage that opened no issue adds no task.
+  expect(rowTexts()).toHaveLength(1);
 });
