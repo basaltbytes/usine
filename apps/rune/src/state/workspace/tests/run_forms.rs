@@ -194,3 +194,29 @@ fn run_again_leaves_the_prompt_on_the_run_page() {
         ("run-new", 2)
     );
 }
+
+/// Catches an edited **Run again** that the server refuses without saying why in the form, or that
+/// loses the prompt.
+#[test]
+fn a_refused_run_again_shows_the_reason_in_its_form() {
+    let refusal = "Agent reviewer can't run loop core/implement, because they have no worker in common. The agent is limited to worker-b, and the loop to worker-a.";
+    let (mut rt, mut rx) = typed_on_the_run_page("Succeeded", "edit-run-again");
+    click(&mut rt, "run-page-edit-submit");
+    assert!(matches!(action(&mut rx), RunActionKind::RunAgain { task, .. } if task == "Mine"));
+    let refused = BackendEvent::RunAgainFinished {
+        item_key: None,
+        run_id: RUN.to_owned(),
+        project: Some("core".to_owned()),
+        result: Err(refusal.to_owned()),
+        open_on_claim: true,
+    };
+    apply(&mut rt, refused);
+    assert_eq!(page_prompt(&rt), mine());
+    // The actions of the page show the same reason, outside the form.
+    let elements = rt.elements().into_iter().filter(|el| !el.exiting);
+    let mut in_form = elements.filter(|el| el.path.contains("/run-page-edit-form/"));
+    assert!(
+        in_form.any(|el| el.text.as_deref() == Some(refusal)),
+        "the reason in the form"
+    );
+}

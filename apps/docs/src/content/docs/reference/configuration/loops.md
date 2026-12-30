@@ -114,6 +114,7 @@ workers: [worker-one]
 - A change to `workers` applies to queued runs. A queued run keeps the agent that it was submitted with, so changing the loop's `agent` doesn't move it to the new agent's workers.
 - After you delete or rename a loop, its remaining runs and their retries keep the `workers` that the loop had when each run opened.
 - **Edit and retry** can't change a run's agent if the new agent, or the agent that the run opened with, sets `workers`. After an edit that changed the agent, **Retry with current agent** is refused if either agent sets `workers` now.
+- **Run again** and **Edit and run again** refuse an agent whose `workers` have no worker in common with the loop's current `workers`. The message names both lists to anyone who can run the item again.
 - Reattaching attempts still return to the worker where the attempt is already running.
 - In the web and desktop apps, only instance admins see workers in the lists and facts of loops and agents. A loop's editor and source show the loop's own `workers` to everyone who can open them.
 

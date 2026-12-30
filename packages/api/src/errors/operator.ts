@@ -182,6 +182,24 @@ export class RunRetryAgentLimited extends ApiError<RunRetryAgentLimited>()(
   { runId: RunId, openedWith: AgentName, agent: AgentName },
 ) {}
 
+/**
+ * A run again names an agent that is limited to other workers than the loop, so no worker could take
+ * the new run.
+ */
+export class RunAgentWorkersDisjoint extends ApiError<RunAgentWorkersDisjoint>()(
+  "run.agent_workers_disjoint",
+  409,
+  {
+    runId: RunId,
+    loop: LoopName,
+    /** The loop's workers, separated by commas. */
+    loopWorkers: Schema.String,
+    agent: AgentName,
+    /** The agent's workers, separated by commas. */
+    agentWorkers: Schema.String,
+  },
+) {}
+
 /** The attempt no longer runs, or its channel refused the input; `detail` says why. */
 export class RunInterventionRejected extends ApiError<RunInterventionRejected>()(
   "run.intervention_rejected",
@@ -657,6 +675,7 @@ export const operatorErrors = [
   RunOperationRejected,
   RunRetryBlocked,
   RunRetryAgentLimited,
+  RunAgentWorkersDisjoint,
   RunInterventionRejected,
   OutcomeLabelsRefused,
   CiNotPassed,

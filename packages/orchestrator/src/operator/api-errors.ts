@@ -29,6 +29,7 @@ import {
   RunInterventionRejected,
   RunNotFound,
   RunOperationRejected,
+  RunAgentWorkersDisjoint,
   RunRetryAgentLimited,
   RunRetryBlocked,
   StoreFailed,
@@ -66,6 +67,7 @@ interface ApiErrorByTag {
   readonly RunRetryBlockedError: RunRetryBlocked;
   readonly RunInterventionRejectedError: RunInterventionRejected;
   readonly RetryAgentLimitedError: RunRetryAgentLimited;
+  readonly AgentWorkersDisjointError: RunAgentWorkersDisjoint;
   readonly RosterAgentNotFoundError: AgentNotFound;
   readonly LoopNotFoundError: LoopNotFound;
   readonly PluginNotFoundError: PluginNotFound;
@@ -177,6 +179,8 @@ const apiErrorOf = (error: OperatorError, operation: string) => {
       });
     case "RetryAgentLimitedError":
       return apiError(RunRetryAgentLimited, error.data);
+    case "AgentWorkersDisjointError":
+      return apiError(RunAgentWorkersDisjoint, error.data);
     case "RosterAgentNotFoundError":
       return apiError(AgentNotFound, { agent: error.agent });
     case "LoopNotFoundError":

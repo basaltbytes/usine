@@ -24,6 +24,25 @@ export const targetedWorkerNames = (
   return Option.some(loopWorkers.value.filter((worker) => allowed.has(worker)));
 };
 
+/** The worker targets of a loop and of an agent that have no worker in common. */
+interface DisjointWorkers {
+  readonly loop: TargetWorkers;
+  readonly agent: TargetWorkers;
+}
+
+/**
+ * Returns the worker targets of a loop and an agent if both are set and have no worker in common,
+ * or `None` if a worker can run the agent for the loop.
+ */
+export const disjointWorkers = (
+  loopWorkers: Option.Option<TargetWorkers>,
+  agentWorkers: Option.Option<TargetWorkers>,
+): Option.Option<DisjointWorkers> =>
+  Option.filter(
+    Option.all({ loop: loopWorkers, agent: agentWorkers }),
+    ({ loop, agent }) => !loop.some((worker) => agent.includes(worker)),
+  );
+
 /**
  * Returns the workers in `workers` that can run `agent` given the loaded `loops`.
  *
@@ -173,19 +192,18 @@ const disjointWorkersProblem = (
   loop: { readonly agent: AgentName | undefined; readonly workers: LoopFile["workers"] },
   { agentWorkers }: Pick<ReferenceIndex, "agentWorkers">,
 ): Option.Option<ReferenceProblem> =>
-  Option.flatMap(loop.workers, (targets) => {
-    const agentTargets = Option.flatMap(Option.fromUndefinedOr(loop.agent), (agent) =>
-      Option.fromUndefinedOr(agentWorkers.get(agent)),
-    );
-    return Option.flatMap(agentTargets, (allowed) =>
-      targets.some((worker) => allowed.includes(worker))
-        ? Option.none()
-        : Option.some({
-            path: ["workers"],
-            message: `Loop workers (${quoted(targets)}) do not overlap with agent "${loop.agent}" workers (${quoted(allowed)}). Choose at least one worker shared with the agent, or clear workers.`,
-          }),
-    );
-  });
+  Option.map(
+    disjointWorkers(
+      loop.workers,
+      Option.flatMap(Option.fromUndefinedOr(loop.agent), (agent) =>
+        Option.fromUndefinedOr(agentWorkers.get(agent)),
+      ),
+    ),
+    (targets) => ({
+      path: ["workers"],
+      message: `Loop workers (${quoted(targets.loop)}) do not overlap with agent "${loop.agent}" workers (${quoted(targets.agent)}). Choose at least one worker shared with the agent, or clear workers.`,
+    }),
+  );
 
 /**
  * Returns the problem of a loop that targets an unknown worker, or only workers that its agent

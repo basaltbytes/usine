@@ -20,6 +20,8 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Claimed } from "@usine/core/run/submission";
 import { RunAgainResult } from "@usine/core/run/again";
+import { apiError } from "@usine/api/messages";
+import { RunAgentWorkersDisjoint } from "@usine/api/errors";
 import { ReadyNavigationView } from "@usine/api/overview";
 import { RunDetailView, RunView } from "@usine/api/run";
 import { Record, Schema } from "effect";
@@ -40,7 +42,7 @@ import { runState } from "~/lib/testing/run-state";
 declare module "vitest/browser" {
   interface BrowserCommands {
     interventionResponses: (status: 200 | 503) => Promise<void>;
-    runAgainResponse: (body: string) => Promise<void>;
+    runAgainResponse: (body: string, status?: 200 | 409) => Promise<void>;
     recordedInterventions: () => Promise<
       Array<{ url: string; body: unknown; headers: ReadonlyArray<string> }>
     >;
@@ -409,6 +411,46 @@ it("runs a succeeded Run again as it ended or with an edited task and agent, and
     { task: "Original task", agent: "developer" },
     { task: "Finish the review this time", agent: "reviewer" },
   ]);
+});
+
+// Catches a refused run again that closes the form, or that doesn't say what to change.
+it("shows why the server refused an edited run again, and keeps the edit", async () => {
+  const refusal = apiError(RunAgentWorkersDisjoint, {
+    runId,
+    loop: succeededRun.loop,
+    loopWorkers: "worker-a",
+    agent: AgentName.make("reviewer"),
+    agentWorkers: "worker-b",
+  });
+  await commands.runAgainResponse(
+    JSON.stringify(Schema.encodeSync(RunAgentWorkersDisjoint)(refusal)),
+    409,
+  );
+  const opened: Array<RunId> = [];
+  let closed = false;
+  mount(
+    <EditAndRetry
+      run={succeededRun}
+      intent="runAgain"
+      close={() => {
+        closed = true;
+      }}
+      openRun={(id) => void opened.push(id)}
+    />,
+  );
+  await page.getByLabelText("Task", { exact: true }).fill("Finish the review this time");
+  await expect
+    .element(page.getByRole("option", { name: "reviewer", exact: true }))
+    .toBeInTheDocument();
+  await userEvent.selectOptions(page.getByLabelText("Agent", { exact: true }), "reviewer");
+  await page.getByRole("button", { name: "Save and run again", exact: true }).click();
+  await expect.element(page.getByRole("alert")).toHaveTextContent(refusal.message);
+  await expect
+    .element(page.getByLabelText("Task", { exact: true }))
+    .toHaveValue("Finish the review this time");
+  // The run page unmounts the form when it closes, which loses the edit and the reason.
+  expect(closed).toBe(false);
+  expect(opened).toEqual([]);
 });
 
 it("retains unsent guidance and displays a delivery failure", async () => {
