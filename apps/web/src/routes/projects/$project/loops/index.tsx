@@ -6,7 +6,7 @@ import {
   ConfigurationUnavailable,
 } from "~/features/configuration/configuration.page";
 import { useConfiguredProject } from "~/features/configuration/hooks/configured-project";
-import { capabilitiesQuery, streamNamed } from "~/lib/configuration/capabilities";
+import { capabilitiesQuery, changesLabels } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { useLoopPause } from "~/features/configuration/configuration.page";
 import { LoopsFlow } from "~/features/configuration/components/loops/flow/flow";
@@ -34,7 +34,7 @@ const Search = Schema.Struct({ view: Schema.optionalKey(Schema.Literals(["list",
 export const Route = createFileRoute("/projects/$project/loops/")({
   validateSearch: Schema.toStandardSchemaV1(Search),
   loaderDeps: ({ search }) => search,
-  // The Flow view reads the project, the streams, and every item loop of the project; reading them
+  // The Flow view reads the project, the streams, and every loop on the canvas; reading them
   // here avoids a waterfall.
   loader: async ({ context, deps, params }) => {
     const [configuration, { streams }] = await Promise.all([
@@ -47,7 +47,7 @@ export const Route = createFileRoute("/projects/$project/loops/")({
       [
         entityKey("project", project.id),
         ...projectLoops(configuration, project)
-          .filter(({ stream }) => streamNamed(streams, stream)?.subject === "item")
+          .filter(({ stream }) => changesLabels(streams, stream))
           .map(({ name }) => entityKey("loop", name)),
       ].map((key) => context.queryClient.prefetchQuery(entityQuery(key))),
     );
