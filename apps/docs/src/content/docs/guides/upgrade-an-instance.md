@@ -98,7 +98,7 @@ After the upgrade, do the following where it applies:
 
 The first start also replaces some [reasoning efforts](/reference/configuration/agents/#reasoning-effort) in agents, their `decision` settings, and `settings.supervisor` with the value that 0.10.0 sent to the harness: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode. You have nothing to do, and the change is in the configuration history.
 
-To go back to 0.10.0 after the upgrade, stop the instance, install `@usine/server@0.10.0`, and [restore the database backup](/guides/restore-instance-state/) from before the upgrade. On the upgraded database, 0.10.0 stops at startup with `Configuration store error: could not read configuration.` The backup is in `.usine/upgrade/` for a [managed upgrade](#managed-upgrade-backups) and in `.usine/backups/` for an instance-local pin. For a global installation without a service manager, it's the file that you wrote with `usine backup`. If you installed Codex `0.177.1`, install `0.172.0` again.
+To go back to 0.10.0 after the upgrade, stop the instance, install `@usine/server@0.10.0`, and [restore the database backup](/guides/restore-instance-state/) from before the upgrade. On the upgraded database, 0.10.0 stops at startup with a message that begins with `Configuration store error: could not upgrade stored values`. The backup is in `.usine/upgrade/` for a [managed upgrade](#managed-upgrade-backups) and in `.usine/backups/` for an instance-local pin. For a global installation without a service manager, it's the file that you wrote with `usine backup`. If you installed Codex `0.177.1`, install `0.172.0` again.
 
 ## Check the result
 
