@@ -279,6 +279,27 @@ describe("the report of a member's computer", () => {
     },
   );
 
+  it.effect("takes a turn when a wrapper's own line starts with the name of the Codex CLI", () =>
+    Effect.gen(function* () {
+      const brain = BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-6-astra"),
+        effort: Effort.make("low"),
+      });
+      const runtime = yield* codex;
+      const wrapped = yield* installed(
+        "codex",
+        "codex-cli-wrapper: using /usr/bin/codex\ncodex-cli 0.177.1",
+      );
+      const ready = yield* runtime.preflight(brain, wrapped);
+      assert.strictEqual(ready._tag, "HarnessReady");
+    }).pipe(
+      Effect.provide(appServer(Effect.succeed(chatgptPlus))),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.scoped,
+    ),
+  );
+
   it("accepts the minimum version and later ones", () => {
     const meets = (output: string, minimum: string) =>
       meetsMinimum(releaseOf(output), releaseOf(minimum));

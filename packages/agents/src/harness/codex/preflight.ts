@@ -55,16 +55,15 @@ const runsInImage = (placement: Placement): boolean =>
 
 /**
  * Returns the release on the `codex-cli` line of `codex --version` output, or `None` unless exactly
- * one such line names a release. A wrapper around the CLI can print other versions on other lines.
+ * one line has `codex-cli` as its first word, with only a release after it. A wrapper around the CLI
+ * can print its own lines, such as `codex-cli-wrapper: using /usr/bin/codex`.
  */
 const codexRelease = (output: string): Option.Option<Release> => {
   const lines = output
     .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith("codex-cli"));
-  return lines.length === 1
-    ? exactReleaseOf((lines[0] ?? "").replace(/^codex-cli /u, ""))
-    : Option.none();
+    .map((line) => line.trim().split(/\s+/u))
+    .filter(([name]) => name === "codex-cli");
+  return lines.length === 1 ? exactReleaseOf((lines[0] ?? []).slice(1).join(" ")) : Option.none();
 };
 
 const decoderRelease = releaseOf(CODEX_PROTOCOL.version);
