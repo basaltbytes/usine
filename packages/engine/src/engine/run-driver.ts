@@ -796,11 +796,13 @@ export class RunDriver extends Context.Service<
             Effect.uninterruptibleMask((restore) =>
               Effect.acquireRelease(
                 slotFor(runId, submission, open, restore).pipe(
+                  Effect.tap(() => capacity.nominate(runId)),
                   Effect.tap(({ lease }) =>
                     Ref.update(slots, (held) => new Map(held).set(runId, lease)),
                   ),
                 ),
-                ({ lease }) => releaseSlot(runId, lease),
+                ({ lease }) =>
+                  capacity.withdraw(runId).pipe(Effect.andThen(releaseSlot(runId, lease))),
               ),
             ),
             ({ lease, open: current }) => executeAttempt(runId, submission, lease, current, turn),

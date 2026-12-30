@@ -96,8 +96,8 @@ export class ProviderCapacity extends Context.Service<
      * Registers the consecutive capacity refusals that end `attempts`, the Attempts of the Run
      * `runId` of `loop` from oldest to newest, in the group of the newest refusal, unless the
      * claim of the Run's slot made it wait for another group. Then waits for the Run's turn: until
-     * the group it waits for is free, or until no Attempt tests the group and its next try has
-     * come, which is the turn of every Run that waits for the group. Returns `Forced` when an
+     * the group it waits for is free, or until its next try has come and no other Run has taken
+     * it, which is the turn of every Run that waits for the group. Returns `Forced` when an
      * operator retry ends the wait, and `Due` otherwise.
      */
     readonly awaitTurn: (run: {
@@ -106,9 +106,20 @@ export class ProviderCapacity extends Context.Service<
       readonly attempts: ReadonlyArray<Attempt>;
     }) => Effect.Effect<Capacity.CapacityTurn>;
     /**
+     * Records that `runId` got a Worker slot. If it is the first Run to get one since the next try
+     * of the group that it waits for, no other waiting Run tests the group until `gate` claims a
+     * group for it, or `withdraw`. Call it as soon as the slot is held, before any other read.
+     */
+    readonly nominate: (runId: RunId) => Effect.Effect<void>;
+    /**
+     * Records that `runId` gives its Worker slot back. If it didn't claim a group since
+     * `nominate`, another waiting Run can test the group.
+     */
+    readonly withdraw: (runId: RunId) => Effect.Effect<void>;
+    /**
      * Runs `attempt` of the Run `runId`, unless `claim`, the claim of a new Attempt, finds the
      * Run's group at capacity when it isn't the Run's turn, or finds that another Run got a slot
-     * first and tests the group that the Run waits for: then the Run waits, and `gate` returns
+     * first for the group that the Run waits for: then the Run waits, and `gate` returns
      * `None`. `attempt` passes each transcript envelope to the observer it receives, and a child's
      * `ProviderAnswered` releases the group. An Attempt that ended settles the group: a success or a
      * failure that the provider answered releases it, and an infrastructure failure or a defect ends
@@ -124,7 +135,10 @@ export class ProviderCapacity extends Context.Service<
      * fiber of the Run was woken.
      */
     readonly force: (runId: RunId) => Effect.Effect<boolean>;
-    /** Removes `runId` from the waiting Runs, the testing Attempts, and the forced retries. */
+    /**
+     * Removes `runId` from the waiting Runs, the candidates, the testing Attempts, and the forced
+     * retries.
+     */
     readonly leave: (runId: RunId) => Effect.Effect<void>;
     /** The groups at capacity, ordered by when they started refusing. */
     readonly waits: Effect.Effect<ReadonlyArray<Capacity.CapacityWait>>;
@@ -296,6 +310,28 @@ export class ProviderCapacity extends Context.Service<
         yield* announceGroups(keys);
       });
 
+      const nominate = Effect.fn("ProviderCapacity.nominate")(function* (runId: RunId) {
+        yield* Effect.annotateCurrentSpan({ runId });
+        const now = yield* DateTime.now;
+        const group = yield* Ref.modify(state, (current) => Capacity.nominate(current, runId, now));
+        if (Option.isSome(group))
+          yield* Effect.logInfo(
+            "The Run is the first to get a worker slot since the next try of its group; the other waiting Runs don't test the group unless it gives the slot back",
+            { runId, ...groupFields(group.value) },
+          );
+      });
+
+      const withdraw = Effect.fn("ProviderCapacity.withdraw")(function* (runId: RunId) {
+        yield* Effect.annotateCurrentSpan({ runId });
+        const keys = yield* Ref.modify(state, (current) => Capacity.withdraw(current, runId));
+        if (keys.length === 0) return;
+        yield* Effect.logInfo(
+          "The Run gave its worker slot back before it tested its group at capacity; another waiting Run can test the group",
+          { runId, groups: keys },
+        );
+        yield* announceGroups(keys);
+      });
+
       const claim = Effect.fn("ProviderCapacity.claim")(function* <E, R>(
         runId: RunId,
         request: CapacityClaimRequest<E, R>,
@@ -319,14 +355,15 @@ export class ProviderCapacity extends Context.Service<
         const others = claimed.left.flatMap((other) => Capacity.waitersOf(current, other));
         if (claimed.left.length > 0)
           yield* Effect.logInfo(
-            "The Run that tested a group at capacity got a slot for another group; another waiting Run tests the first group",
+            "The Run whose turn it was to test a group at capacity got a slot for another group; another waiting Run tests the first group",
             { ...fields, left: claimed.left },
           );
         if (claimed.claim === "Stay") {
           yield* Effect.logInfo(
-            "The Run got a slot for another group, but another Run already tested the group it waits for; it frees the slot and keeps waiting",
+            "The Run got a slot for another group, but another Run got a slot first for the group it waits for; it frees the slot and keeps waiting",
             { ...fields, waitsFor: current.waiting.get(runId)?.key },
           );
+          if (others.length > 0) yield* announce(others);
           return claimed.claim;
         }
         const wait = Capacity.waitFor(current, capacityGroupKey(group));
@@ -425,7 +462,7 @@ export class ProviderCapacity extends Context.Service<
               case "AwaitProbe":
                 if (!logged)
                   yield* Effect.logInfo(
-                    "The Run waits while another Attempt tests its group at capacity",
+                    "The Run waits while another Run tests its group at capacity, or has the worker slot to test it",
                     { runId, ...groupFields(step.group) },
                   );
                 logged = true;
@@ -490,7 +527,7 @@ export class ProviderCapacity extends Context.Service<
         Effect.withSpan("ProviderCapacity.waits"),
       );
 
-      return { awaitTurn, gate, force, leave, waits };
+      return { awaitTurn, nominate, withdraw, gate, force, leave, waits };
     }),
   );
 }

@@ -17,6 +17,7 @@ import {
   claim,
   emptyCapacity,
   force,
+  nominate,
   refused,
   settled,
   turn,
@@ -155,6 +156,18 @@ describe("capacity state", () => {
     }
     // Before another Run tests the group, a slot for a free group starts the Run there.
     assert.strictEqual(claimAt(marked, run("b"), 5, elsewhere)[0].claim, "Free");
+  });
+
+  // Catches a second Attempt that tests the group while one that an operator retry started does.
+  it("makes the first Run with a slot wait when an operator retry tests the group before its claim", () => {
+    const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
+    const [, nominated] = nominate(marked, run("a"), at(5));
+    const [retried, probing] = claimAt(nominated, run("b"), 5, claude, "Forced");
+    const [late, after] = claimAt(probing, run("a"), 5);
+    assert.deepStrictEqual([retried.claim, late.claim], ["Probe", "Wait"]);
+    // Once that Attempt is refused too, both Runs wait for the next try.
+    const [, refusedAgain] = refused(after, refusal(run("b"), 5, 5));
+    assert.strictEqual(turn(refusedAgain, run("a"), at(6))[0]._tag, "Sleep");
   });
 
   it("lets an operator retry that arrived before the claim test the group before its next try", () => {
