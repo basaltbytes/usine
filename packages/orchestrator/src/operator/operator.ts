@@ -147,6 +147,8 @@ import { type FactoryOverview, NeedsSetupOverview, ReadyOverview } from "@usine/
 import { BackendUnavailableError } from "./setup.ts";
 import { RunDetailView, EditAndRetry, SessionIntervention } from "@usine/api/run";
 import { LoopNotFoundError, type PluginNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
+import type { RetryAgentLimitedError } from "./errors.ts";
+import { checkRetryAgent } from "./retry-agent.ts";
 import { OperatorPlugins } from "./plugins/plugins.ts";
 export { OperatorPlugins } from "./plugins/plugins.ts";
 import { RunUsageReader } from "./usage/usage.ts";
@@ -194,6 +196,7 @@ export type OperatorError =
   | WorkerPreflightRejectedError
   | LoopNotFoundError
   | PluginNotFoundError
+  | RetryAgentLimitedError
   | RosterAgentNotFoundError
   | RunEngineError
   | LeftoversDiscardRejectedError
@@ -783,6 +786,8 @@ const makeOperator = Effect.gen(function* () {
     yield* authorize(instance, "editAndRetry", runId);
     yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
     const agent = yield* rosterAgent(instance, "editAndRetry", runId, edit.agent);
+    const current = yield* runs.inspect(runId);
+    yield* checkRetryAgent(instance, current, agent);
 
     yield* runs.retry(
       runId,
@@ -1421,7 +1426,10 @@ export class Operator extends Context.Service<
     ) => Effect.Effect<void, OperatorError>;
     /** Requests a new Attempt for a failed Run with its effective task and Agent. */
     readonly retry: (runId: RunId) => Effect.Effect<void, OperatorError>;
-    /** Amends a failed Run and requests its next Attempt atomically. */
+    /**
+     * Amends a failed Run and requests its next Attempt atomically. Fails with
+     * `RetryAgentLimitedError` if the edit changes the Agent and either Agent targets Workers.
+     */
     readonly editAndRetry: (runId: RunId, edit: EditAndRetry) => Effect.Effect<void, OperatorError>;
     /**
      * Requests a new Attempt for a failed Run with its effective task and the loaded definition of
@@ -1574,6 +1582,7 @@ export class Operator extends Context.Service<
 export { CiNotPassedError } from "../ci/ci.ts";
 export { MergeRefusedError } from "./errors.ts";
 export { LoopNotFoundError, PluginNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
+export { RetryAgentLimitedError } from "./errors.ts";
 export { boardRunSummary } from "./board/projection.ts";
 export {
   accessDenied,

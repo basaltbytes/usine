@@ -5,10 +5,15 @@ import {
   ConfigurationRevisionNumber,
   ConfigurationStore,
   ConfigurationStoreError,
+  configurationEntities,
 } from "@usine/config/configuration";
+import { ConfigFileError } from "@usine/config/file";
+import { LoadedInstance } from "@usine/config/instance";
+import { loopPath, QuarantinedStoredLoop } from "@usine/config/loop";
 import { InstanceFolder } from "@usine/config/instance-folder";
 import { ConfigParser } from "@usine/config/parser";
 import type { InstanceDirectory } from "@usine/core/instance";
+import { LoopName } from "@usine/core/loop";
 import { Effect, FileSystem, Layer, Path, Option, Stream } from "effect";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
 import { celWithStreams } from "./streams.ts";
@@ -32,24 +37,49 @@ export const writeInstanceFiles = Effect.fn("test.writeInstanceFiles")(function*
   }
 });
 
+/** Returns `instance` with the loops `names` as the store keeps them while their plugin isn't loaded. */
+const withUnloaded = (instance: LoadedInstance, names: ReadonlyArray<string>): LoadedInstance =>
+  LoadedInstance.make({
+    ...instance,
+    loops: instance.loops.filter(({ name }) => !names.includes(name)),
+    quarantinedLoops: [
+      ...instance.quarantinedLoops,
+      ...configurationEntities(instance)
+        .filter(({ key }) => key.kind === "loop" && names.includes(key.identifier))
+        .map((entity) => {
+          const file = loopPath(LoopName.make(entity.key.identifier));
+          const error = ConfigFileError.make({
+            file,
+            stage: "schema",
+            expression: Option.none(),
+            message: "Expected a registered stream",
+          });
+          return QuarantinedStoredLoop.make({ file, error, entity });
+        }),
+    ],
+  });
+
 /**
  * The reloadable current instance over the folder at `root`, loaded as `usine up` loads it. The
- * store's `changes` stream yields `revisions`, then never ends.
+ * store's `changes` stream yields `revisions`, then never ends. The plugin of the loops `unloaded`
+ * isn't loaded.
  */
 export const reloadableInstanceLayer = (
   root: InstanceDirectory,
   revisions: ReadonlyArray<ConfigurationRevision> = [],
+  unloaded: ReadonlyArray<string> = [],
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const folder = yield* InstanceFolder;
-      const initial = yield* folder.load(root);
+      const load = Effect.map(folder.load(root), (instance) => withUnloaded(instance, unloaded));
+      const initial = yield* load;
       const number = ConfigurationRevisionNumber.make(1);
       const unused = () => Effect.die("unused store operation");
       return CurrentInstance.layer(root, initial, number).pipe(
         Layer.provide(
           Layer.succeed(ConfigurationStore)({
-            read: folder.load(root).pipe(
+            read: load.pipe(
               Effect.mapBoth({
                 onSuccess: (instance) =>
                   Configuration.make({ number, instance: Option.some(instance) }),

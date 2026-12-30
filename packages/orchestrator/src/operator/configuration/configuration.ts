@@ -5,7 +5,7 @@ import { loopStateCan, workerStateCan } from "../can.ts";
 import { LoopName, OutcomeName } from "@usine/core/loop";
 import { type ManagedRepo, type Worker } from "@usine/config/factory";
 import { InstancePath } from "@usine/config/file";
-import type { LoadedInstance } from "@usine/config/instance";
+import { type LoadedInstance, loopTargets } from "@usine/config/instance";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { loopPath } from "@usine/config/loop";
 import { boardRepositories, matchesLoop, repositoryProject } from "@usine/config/project";
@@ -228,6 +228,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         check: Option.getOrNull(loop.check),
         step: loop.step,
         agent: loop.agent,
+        workers: Option.getOrNull(loop.workers),
         prompt: loop.body,
         paused: paused.has(loop.name),
         undeclaredLabels: undeclared(loop.name, "UndeclaredTriggerLabelWarning"),
@@ -248,6 +249,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         can: loopStateCan({ name: loop.name, paused: paused.has(loop.name) }),
       }),
     );
+    const targets = loopTargets(instance);
     const agents = instance.agents.map((file) =>
       AgentFileView.make({
         name: file.name,
@@ -257,7 +259,8 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         effort: file.effort,
         persona: file.persona,
         loops: instance.loops.filter(({ agent }) => agent === file.name).map(({ name }) => name),
-        modelWarnings: agentModelWarnings(file, config.workers, preflights),
+        workers: Option.getOrNull(file.workers),
+        modelWarnings: agentModelWarnings(file, config.workers, preflights, targets),
       }),
     );
     const slotsBy = new Map(slots.map((slot) => [slot.worker, slot]));
@@ -400,12 +403,15 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       repositories: configuration.repositories.filter(({ name }) =>
         visibleRepository(instance, grants, name),
       ),
-      loops: configuration.loops.filter(({ name }) => visibleLoop(grants, name)),
+      // Only an instance admin sees the names of Workers, in targets and in model warnings.
+      loops: configuration.loops
+        .filter(({ name }) => visibleLoop(grants, name))
+        .map((loop) => LoopFileView.make({ ...loop, workers: null })),
       agents: configuration.agents.map((agent) =>
         AgentFileView.make({
           ...agent,
           loops: agent.loops.filter((name) => visibleLoop(grants, name)),
-          // A warning names Workers, which only an instance admin sees.
+          workers: null,
           modelWarnings: [],
         }),
       ),

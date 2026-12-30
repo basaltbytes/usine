@@ -17,7 +17,11 @@ import { AgentFile } from "../agent.ts";
 import { Settings, UsineConfig } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
-import { loopReferenceFailure, referenceIndex } from "../instance/references.ts";
+import {
+  agentReferenceFailures,
+  loopReferenceFailure,
+  referenceIndex,
+} from "../instance/references.ts";
 import { LoopFile, loopPath } from "../loop.ts";
 import { ConfigParser, formatAgent, formatLoop } from "../parser.ts";
 import { writeYaml } from "../yaml/writer.ts";
@@ -195,11 +199,8 @@ export class ConfigurationFolder extends Context.Service<
                   )).flat()
                 : yield* load<LoopFile>("loops", "error", parser.parseLoopFile);
             if (Result.isSuccess(config)) {
-              problems.push(
-                ...brainAdmissionProblems(config.success, agents),
-                ...supervisorAdmissionProblems(config.success),
-              );
               const references = referenceIndex(config.success, agents);
+              problems.push(...agentReferenceFailures(agents, references));
               for (const loop of loops) {
                 const invalid = parser.invalidEffects(
                   loopPath(loop.name),
@@ -215,6 +216,10 @@ export class ConfigurationFolder extends Context.Service<
                 const failure = loopReferenceFailure(loopPath(loop.name), loop, references);
                 if (Option.isSome(failure)) problems.push(failure.value);
               }
+              problems.push(
+                ...brainAdmissionProblems(config.success, agents, loops),
+                ...supervisorAdmissionProblems(config.success),
+              );
             }
             if (Arr.isArrayNonEmpty(problems))
               return yield* ConfigurationInvalid.make({ problems });

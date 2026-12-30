@@ -1,4 +1,4 @@
-import { type Brand, Effect, FileSystem, Path, Schema } from "effect";
+import { type Brand, Effect, FileSystem, Option, Path, Schema } from "effect";
 import type { Page, Route } from "playwright";
 import { readDrafts, storedValues, templateValues } from "./draft-fixture.ts";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture.ts";
@@ -19,7 +19,7 @@ interface WriteRequest {
 const ConfigurationAgents = Schema.fromJsonString(
   Schema.Struct({ agents: Schema.Array(Schema.JsonObject) }),
 );
-const AgentWrite = Schema.Struct({ value: Schema.JsonObject });
+const FormWrite = Schema.Struct({ value: Schema.JsonObject });
 const lookups = new WeakMap<Page, Map<string, Promise<Route>>>();
 
 /** The actions on an entity that the mocked API allows: an admin's, which are all of them. */
@@ -234,8 +234,9 @@ export const configurationEditorResponses = async (
   // Texts that the mocked server read or wrote, with their value.
   const known: Array<ReadDraft> = [...readDrafts];
   let exists = true;
-  // What the last save changed in the agent `developer`, which later reads return.
+  // What the last form saves of the agent `developer` and of a loop wrote, which later reads return.
   let savedAgent: Schema.JsonObject = {};
+  let savedLoop = storedValue("loop");
   const key = { kind: "worker", identifier: "local" };
   const revision = (number: number) => ({
     number,
@@ -350,7 +351,12 @@ export const configurationEditorResponses = async (
       number++;
       if (request.method() === "DELETE") exists = false;
       if (request.method() === "PUT" && kind === "agent")
-        savedAgent = Schema.decodeUnknownSync(AgentWrite)(request.postDataJSON()).value;
+        savedAgent = Schema.decodeUnknownSync(FormWrite)(request.postDataJSON()).value;
+      if (request.method() === "PUT" && kind === "loop")
+        savedLoop = Option.match(Schema.decodeUnknownOption(FormWrite)(request.postDataJSON()), {
+          onNone: () => savedLoop,
+          onSome: ({ value }) => value,
+        });
       await route.fulfill({
         contentType: "application/json",
         body: JSON.stringify(revision(number)),
@@ -466,7 +472,9 @@ export const configurationEditorResponses = async (
             ? { ...storedValues.worker, max_concurrent_attempts: slots }
             : kind === "agent"
               ? { ...storedValues.agent, ...savedAgent }
-              : storedValue(kind ?? ""),
+              : kind === "loop"
+                ? savedLoop
+                : storedValue(kind ?? ""),
         text: entityText.get(kind ?? "") ?? text,
         number,
         can,

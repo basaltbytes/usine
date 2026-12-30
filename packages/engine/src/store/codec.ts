@@ -30,7 +30,7 @@ import {
   RunApproval,
 } from "@usine/core/run/approval";
 import { StepName, Step } from "@usine/core/step";
-import { WorkerKind, WorkerName } from "@usine/core/worker";
+import { TargetWorkers, WorkerKind, WorkerName } from "@usine/core/worker";
 import * as RunState from "@usine/core/run/state";
 import { Comment, StepResult } from "@usine/core/step/result";
 import { Array as EffectArray, DateTime, Effect, flow, Option, Schema, Struct } from "effect";
@@ -54,6 +54,7 @@ export const EventRouteRow = Schema.Struct({
   itemMode: Schema.OptionFromNullOr(ItemMode),
   permissions: LoopPermissions,
   check: Schema.NullOr(CheckRunName),
+  loopWorkers: Schema.NullOr(TargetWorkers),
   ciPolicy: Schema.NullOr(CiPolicy),
   ciInstructions: Schema.NullOr(Schema.NonEmptyString),
   ciRefund: Schema.NullOr(BaseBranchFailsRefund),
@@ -72,6 +73,26 @@ export const EventRouteRow = Schema.Struct({
   agent: Agent,
 });
 export type EventRouteRow = typeof EventRouteRow.Type;
+
+/**
+ * The route columns that a Run snapshot shows. `usine export-run` reads snapshots from databases
+ * that it doesn't migrate, so it can't export from a database older than any of these columns.
+ */
+export const snapshotRouteColumns = [
+  "eventId",
+  "dedupKey",
+  "payload",
+  "receivedAt",
+  "itemKey",
+  "itemMode",
+  "permissions",
+  "check",
+  "ciPolicy",
+  "factoryDepth",
+  "subject",
+  "agent",
+] as const satisfies ReadonlyArray<keyof EventRouteRow>;
+const SnapshotRouteRow = Schema.Struct(Struct.pick(EventRouteRow.fields, snapshotRouteColumns));
 
 export const RunRow = Schema.Struct({
   itemKey: ItemKey,
@@ -163,6 +184,7 @@ const ReopeningRow = Schema.Struct({ ...EventRouteRow.fields, reopening: Schema.
 const ReopenedEventRow = Schema.Struct({ eventId: EventId, dedupKey: DedupKey });
 
 export const decodeEventRoutes = Schema.decodeUnknownEffect(Schema.Array(EventRouteRow));
+export const decodeSnapshotRoutes = Schema.decodeUnknownEffect(Schema.Array(SnapshotRouteRow));
 export const decodeReopenings = Schema.decodeUnknownEffect(Schema.Array(ReopeningRow));
 export const decodeReopenedEvents = Schema.decodeUnknownEffect(Schema.Array(ReopenedEventRow));
 export const decodeRunRows = Schema.decodeUnknownEffect(Schema.Array(RunRow));
@@ -240,6 +262,7 @@ export const submissionFromRow = (row: EventRouteRow): Submission =>
     itemMode: row.itemMode,
     permissions: row.permissions,
     check: Option.fromNullishOr(row.check),
+    loopWorkers: Option.fromNullishOr(row.loopWorkers),
     ciPolicy: Option.fromNullishOr(row.ciPolicy),
     ciInstructions: Option.fromNullishOr(row.ciInstructions),
     ciRefund: Option.fromNullishOr(row.ciRefund),

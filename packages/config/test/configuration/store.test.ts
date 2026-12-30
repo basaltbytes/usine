@@ -198,7 +198,7 @@ for (const [name, layer] of adapters)
         expect(history.map(({ number }) => number)).toEqual([initial.number, revision.number]);
         const saved = history.at(-1);
         assert(saved !== undefined);
-        const changes = yield* revertConfiguration(parser, saved, history, current);
+        const changes = yield* revertConfiguration(saved, history, current);
         yield* store.commit({ expected: current.number, changes, ...metadata });
         const reverted = yield* store.read;
         expect(persona(reverted)).toEqual(Option.none());

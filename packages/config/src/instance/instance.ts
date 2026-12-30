@@ -3,11 +3,11 @@ import { UsineConfig } from "../factory.ts";
 import { LoopFile, QuarantinedLoop, loopPath } from "../loop.ts";
 import { AgentFile, InvalidAgent } from "../agent.ts";
 import { ConfigWarning } from "./diagnostics.ts";
-import { referenceIndex, loopReferenceFailure } from "./references.ts";
+import { agentReferenceFailures, referenceIndex, loopReferenceFailure } from "./references.ts";
 
 /**
- * A snapshot of an instance folder. Construction fails if a loop references an unknown agent or
- * selector entry.
+ * A snapshot of an instance folder. Construction fails if an agent or loop references an unknown
+ * agent, worker, or selector entry, or if a loop and its agent target disjoint workers.
  */
 export class LoadedInstance extends Schema.Class<
   LoadedInstance,
@@ -36,11 +36,15 @@ export class LoadedInstance extends Schema.Class<
           !loops.every(({ name }) => config.projects.some(({ id }) => name.startsWith(`${id}/`)))
         )
           return false;
+        if (agentReferenceFailures(agents, references).length > 0) return false;
         return loops.every((loop) =>
           Option.isNone(loopReferenceFailure(loopPath(loop.name), loop, references)),
         );
       },
-      { message: "Expected every loop to reference only loaded agents and registry entries" },
+      {
+        message:
+          "Expected every agent and loop to reference only loaded agents, workers, and registry entries",
+      },
     ),
   ),
 ) {}
@@ -53,6 +57,13 @@ export {
   logConfigWarnings,
 } from "./diagnostics.ts";
 
-export { referenceIndex } from "./references.ts";
+export {
+  eligibleWorkersForAgent,
+  type InstanceLoops,
+  loopTargets,
+  type LoopTargets,
+  referenceIndex,
+  targetedWorkerNames,
+} from "./references.ts";
 
-export { supervisorHarnesses } from "./admission.ts";
+export { admitsBrain, supervisorHarnesses } from "./admission.ts";

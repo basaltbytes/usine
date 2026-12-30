@@ -29,6 +29,7 @@ import {
   RunInterventionRejected,
   RunNotFound,
   RunOperationRejected,
+  RunRetryAgentLimited,
   RunRetryBlocked,
   StoreFailed,
   TokenUnreadable,
@@ -64,6 +65,7 @@ interface ApiErrorByTag {
   readonly BackendUnavailableError: Unavailable;
   readonly RunRetryBlockedError: RunRetryBlocked;
   readonly RunInterventionRejectedError: RunInterventionRejected;
+  readonly RetryAgentLimitedError: RunRetryAgentLimited;
   readonly RosterAgentNotFoundError: AgentNotFound;
   readonly LoopNotFoundError: LoopNotFound;
   readonly PluginNotFoundError: PluginNotFound;
@@ -173,6 +175,8 @@ const apiErrorOf = (error: OperatorError, operation: string) => {
         attemptId: error.attemptId,
         detail: error.message,
       });
+    case "RetryAgentLimitedError":
+      return apiError(RunRetryAgentLimited, error.data);
     case "RosterAgentNotFoundError":
       return apiError(AgentNotFound, { agent: error.agent });
     case "LoopNotFoundError":

@@ -295,6 +295,39 @@ describe("Run evidence export", { timeout: 30_000 }, () => {
       }).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 
+  // Fails if the export reads a column that only the scheduler needs and that a migration adds.
+  it.live("exports from a backup made before loops had workers, without migrating it", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const directory = yield* directoryFixture;
+      const saved = yield* seed(directory).pipe(Effect.provide(NodeServices.layer));
+      const restored = join(directory, "restored");
+      yield* fileSystem.makeDirectory(join(restored, ".usine"), { recursive: true });
+      const filename = join(restored, ".usine", "runtime.sqlite");
+      const backedUp = runCli(directory, ["backup", filename]);
+      assert.strictEqual(backedUp.status, 0, backedUp.stderr);
+      const backup = new DatabaseSync(filename);
+      try {
+        backup.exec("ALTER TABLE usine_trigger_events DROP COLUMN loop_workers_json");
+      } finally {
+        backup.close();
+      }
+      const original = yield* fileSystem.readFile(filename);
+
+      const runId = saved.snapshot.run.id;
+      const exported = runCli(restored, ["export-run", runId]);
+
+      assert.strictEqual(exported.status, 0, exported.stderr);
+      const evidence = yield* fileSystem
+        .readFileString(join(restored, `run-${encodeURIComponent(runId)}.json`))
+        .pipe(Effect.flatMap(Schema.decodeEffect(RunEvidenceFromJson)));
+      assert.deepStrictEqual(evidence.snapshot, saved.snapshot);
+      assert.deepStrictEqual(evidence.transcript, saved.transcript);
+      const afterExport = yield* fileSystem.readFile(filename);
+      assert.deepStrictEqual(afterExport, original);
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
+
   it.live("refuses to overwrite an existing evidence file", () =>
     Effect.gen(function* () {
       const directory = yield* directoryFixture;

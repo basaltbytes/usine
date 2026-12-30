@@ -11,9 +11,10 @@ import { objectValue } from "~/lib/configuration/json";
 import { streamNamed, useStreams } from "~/lib/configuration/capabilities";
 import { streamLabel } from "~/lib/strings";
 import { loopCheckQuery } from "~/features/configuration/queries";
-import { loopFormCopy, projectCopy } from "~/features/configuration/strings";
+import { loopFormCopy, projectCopy, workerTargetsCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { Fields, type FieldDefinition } from "~/features/configuration/components/forms/fields";
+import { WorkersField } from "~/features/configuration/components/forms/workers-field";
 import { ExpressionField } from "./expression";
 import { SelectorFields } from "./selector";
 import { ItemModeField } from "./item-mode";
@@ -200,6 +201,11 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
           { path: "maxCycles", label: loopFormCopy.cycles, kind: "number" },
           { path: "permissions", label: loopFormCopy.permissions, options: LOOP_PERMISSIONS },
         ]}
+      />
+      <WorkersField
+        {...props}
+        workers={configuration.data?.workers.map(({ name }) => name) ?? []}
+        hint={workerTargetsCopy.loopHint}
       />
       {stream?.loopKeys.includes("check") === true && (
         <Fields

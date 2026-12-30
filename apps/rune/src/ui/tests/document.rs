@@ -97,7 +97,7 @@ fn a_pending_deletion_locks_the_form_and_the_source() {
         ("agent-persona-textarea-coding-agent", false),
         ("entity-source-textarea-agent-coding-agent", true),
     ] {
-        let (mut rt, mut rx) = build_scene_runtime("agent-detail");
+        let (mut rt, mut rx) = mount_scene("agent-detail", (1360.0, 1200.0), |_| {});
         rt.state.entity_editor.text_mode = text_mode;
         refresh(&mut rt);
         click(&mut rt, "entity-delete-arm-agent-coding-agent");

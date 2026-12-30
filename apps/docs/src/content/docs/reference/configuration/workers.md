@@ -22,7 +22,9 @@ kind: local
 max_concurrent_attempts: 2
 ```
 
-A paused worker retains its slots and preflight results, accepting only reattaching attempts while new runs route to the next unpaused worker in `workers` order (applied live without restart or preflight; see [Pause a worker](/guides/pause-a-worker/)).
+A paused worker retains its slots and preflight results, accepting only reattaching attempts while new runs route to the next unpaused eligible worker in `workers` order (applied live without restart or preflight; see [Pause a worker](/guides/pause-a-worker/)).
+
+Each worker admits and preflights only the agents eligible to run on it, as determined by `workers` on [agents](/reference/configuration/agents/) and [loops](/reference/configuration/loops/). A worker with no eligible agents checks only its own prerequisites. Deleting a worker still referenced by an agent or loop fails configuration validation.
 
 Local children run under the orchestrator's Unix user with checkouts under `.usine/workers/<name>/` and share that user's pnpm store; Pi children require a local worker. Each attempt's GitHub credential is in its own folder under `.usine/credentials/` that only that user can read; the folder is removed when the attempt ends, and `usine up` removes the folders that a crash left. Each worker maintains a cached repository clone (attempts share remote-tracking refs in that clone without moving an attempt's base commit). Preflight requires at least 1.5 GiB of memory per slot and warns below 3 GiB.
 

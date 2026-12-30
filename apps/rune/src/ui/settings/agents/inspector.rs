@@ -1,7 +1,7 @@
 //! The inspector of an agent's page: how the agent runs, and what uses it.
 
 use rune::{Cursor, El, Tx, col, icon, row, text};
-use usine_rune_core::api::types::{AgentConfigSummary, Message};
+use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationView, Message};
 
 use super::form::execution_section;
 use super::{harness_badge_el, stored_field};
@@ -102,6 +102,31 @@ fn execution_facts(
     let harness = stored_field(state, summary, |a| &a.harness, "harness");
     let model = stored_field(state, summary, |a| &a.model, "model").to_owned();
     let effort = stored_field(state, summary, |a| &a.effort, "effort");
+    let workers = summary
+        .and_then(|agent| agent.workers.as_deref())
+        .filter(|list| !list.is_empty())
+        .map(|list| list.join(", "))
+        .or_else(|| {
+            state
+                .entity_editor
+                .entity
+                .as_ref()
+                .and_then(|entity| entity.value.get("workers"))
+                .and_then(serde_json::Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .filter(|joined| !joined.is_empty())
+        })
+        .unwrap_or_else(|| "Any worker that the loop allows".to_owned());
+    let shows_workers = state
+        .configuration
+        .as_ref()
+        .is_some_and(ConfigurationView::shows_worker_targets);
     let facts = col()
         .w_full()
         .gap(4.0)
@@ -125,7 +150,20 @@ fn execution_facts(
             "Reasoning effort",
             effort_pill(effort, INSPECTOR_PILL_MAX_W, theme),
             theme,
-        ));
+        ))
+        .children(shows_workers.then(|| {
+            fact_row(
+                "Workers",
+                text(workers.clone())
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0)
+                    .help(workers),
+                theme,
+            )
+        }));
     InspectorSection::new(facts).title("Model & execution")
 }
 

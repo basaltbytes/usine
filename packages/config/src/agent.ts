@@ -1,6 +1,7 @@
 import { catalog } from "@usine/agents/harness";
 import { Agent, AgentPersona, AgentName, DecisionBrain } from "@usine/core/agent";
 import { BrainSpec, Effort, ModelId } from "@usine/core/agent/brain";
+import { TargetWorkers } from "@usine/core/worker";
 import { type Brand, Effect, Schema } from "effect";
 import { InstancePath, ConfigFileError } from "./file.ts";
 
@@ -21,6 +22,10 @@ export class AgentFile extends Schema.Class<
   decision: Schema.OptionFromOptionalKey(DecisionBrain).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /** The configured workers this agent targets, or `None` when any worker is eligible. */
+  workers: Schema.OptionFromOptionalKey(TargetWorkers).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** The standing instructions from the Markdown body. */
   persona: AgentPersona,
 }) {
@@ -31,6 +36,7 @@ export class AgentFile extends Schema.Class<
       persona: this.persona,
       brain: BrainSpec.make({ harness: this.harness, model: this.model, effort: this.effort }),
       decision: this.decision,
+      workers: this.workers,
     });
   }
 }

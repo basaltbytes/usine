@@ -185,6 +185,11 @@ export const instance = Effect.gen(function* () {
 });
 /** The fixture instance as the current instance. */
 export const fixtureCurrentInstance = Layer.unwrap(Effect.map(instance, fixedInstanceLayer));
+const developer = Agent.make({
+  name: agentFile.name,
+  brain,
+  persona: agentFile.persona,
+});
 export const snapshot = RunSnapshot.make({
   resolvedFailureAttemptId: Option.none(),
   closedAt: Option.none(),
@@ -230,11 +235,8 @@ export const snapshot = RunSnapshot.make({
   repository,
   revision: RepositoryRevision.make("main"),
   task: AttemptTask.make("Review issue 31."),
-  agent: Agent.make({
-    name: agentFile.name,
-    brain,
-    persona: agentFile.persona,
-  }),
+  agent: developer,
+  openedWith: developer,
   permissions: "write",
 });
 

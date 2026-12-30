@@ -235,13 +235,14 @@ export const runSettings = (loop: LoopFile, stream: Pick<StreamDescriptor, "subj
   permissions: loop.permissions,
   ciPolicy: loop.ci,
   check: loop.check,
+  loopWorkers: loop.workers,
   cycleLimit: cycleLimitOf(loop, stream),
 });
 
 /**
  * Returns the Submission settings that come from the Loop and its Agent: approval, evaluated
  * against `payload` with the notes of the Item's source, permissions, CI policy, check run name,
- * cycle limit, and Agent.
+ * worker targets, cycle limit, and Agent.
  */
 export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
   expressions: ExpressionEngine["Service"],

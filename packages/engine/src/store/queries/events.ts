@@ -6,7 +6,7 @@ import { ApprovalDecision } from "@usine/core/run/approval";
 import type { RunId } from "@usine/core/run";
 import { desc, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema, Struct } from "effect";
 import type { RunDatabaseClient } from "../../database/database.ts";
 import {
   events,
@@ -22,9 +22,11 @@ import {
   decodeReopenedEvents,
   decodeReopenings,
   decodeRunIds,
+  decodeSnapshotRoutes,
   encodeAgent,
   encodeDateTime,
   encodePayload,
+  snapshotRouteColumns,
   submissionFromRow,
 } from "../codec.ts";
 
@@ -42,6 +44,7 @@ export const eventRouteSelection = {
   itemMode: triggerEvents.itemMode,
   permissions: triggerEvents.permissions,
   check: triggerEvents.checkName,
+  loopWorkers: triggerEvents.loopWorkersJson,
   ciPolicy: triggerEvents.ciPolicyJson,
   ciInstructions: triggerEvents.ciInstructions,
   ciRefund: triggerEvents.ciRefundJson,
@@ -76,6 +79,7 @@ const loopSettingColumns = Effect.fnUntraced(function* (submission: Submission) 
     itemMode: Option.getOrNull(submission.itemMode),
     permissions: submission.permissions,
     checkName: Option.getOrNull(submission.check),
+    loopWorkersJson: Option.getOrNull(submission.loopWorkers),
     ciPolicyJson,
     ciInstructions: Option.getOrNull(submission.ciInstructions),
     outcomeInstructions: Option.getOrNull(submission.outcomeInstructions),
@@ -108,6 +112,20 @@ export const eventQueries = (database: RunDatabaseClient) => {
       .where(eq(runs.runId, runId))
       .execute();
     return yield* decodeEventRoutes(rows);
+  });
+
+  /** Returns the trigger Event of `runId` with only the route columns that a Run snapshot shows. */
+  const snapshotRouteByRun = Effect.fn("RunStoreQueries.snapshotRouteByRun")(function* (
+    runId: RunId,
+  ) {
+    const rows = yield* database
+      .select(Struct.pick(eventRouteSelection, snapshotRouteColumns))
+      .from(runs)
+      .innerJoin(events, eq(events.eventId, runs.eventId))
+      .innerJoin(triggerEvents, eq(triggerEvents.eventId, events.eventId))
+      .where(eq(runs.runId, runId))
+      .execute();
+    return yield* decodeSnapshotRoutes(rows);
   });
 
   const runForEvent = Effect.fn("RunStoreQueries.runForEvent")(function* (eventId: EventId) {
@@ -262,6 +280,7 @@ export const eventQueries = (database: RunDatabaseClient) => {
 
   return {
     eventRouteByRun,
+    snapshotRouteByRun,
     recordTriggerEvent,
     recordSettings,
     newestReopening,

@@ -21,6 +21,7 @@ use crate::ui::loops::state::{
     ApprovalMode, FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check,
     edit_loop_full_and_check,
 };
+use crate::ui::markdown::sanitize_key_segment;
 
 pub(in crate::ui::loops) fn item_access(
     current: Option<&str>,
@@ -499,7 +500,66 @@ pub fn settings_section(
         sec = sec.child(err);
     }
 
-    // 6. Selector (repos checkboxes + tags summary)
+    // 6. Workers (optional target worker checkboxes)
+    let selected_workers = flow.workers.clone().unwrap_or_default();
+    let mut worker_choices: Vec<String> = state
+        .configuration
+        .as_ref()
+        .map(|cfg| cfg.workers.iter().map(|w| w.name.clone()).collect())
+        .unwrap_or_default();
+    for worker in &selected_workers {
+        if !worker_choices.iter().any(|existing| existing == worker) {
+            worker_choices.push(worker.clone());
+        }
+    }
+    if !worker_choices.is_empty() {
+        let mut workers_col = col()
+            .w_full()
+            .gap(6.0)
+            .child(
+                text("Workers")
+                    .font(theme.kit.ty.small_medium)
+                    .color(theme.colors.text_secondary),
+            )
+            .child(
+                text("Unchecked = any worker that the agent allows.")
+                    .font(theme.kit.ty.small)
+                    .color(theme.detail_ink)
+                    .wrap(),
+            );
+        for worker in worker_choices {
+            let checked = selected_workers.iter().any(|entry| entry == &worker);
+            let loop_id_worker = flow.id.clone();
+            let worker_c = worker.clone();
+            workers_col = workers_col.child(
+                Checkbox::new(worker.clone(), checked)
+                    .on_toggle(move |s| {
+                        if let Some((mut lp, _, _)) =
+                            s.loops_ui.effective_loop_pair(&loop_id_worker)
+                        {
+                            let list = lp.workers.get_or_insert_with(Vec::new);
+                            if let Some(pos) = list.iter().position(|entry| entry == &worker_c) {
+                                list.remove(pos);
+                            } else {
+                                list.push(worker_c.clone());
+                            }
+                            if list.is_empty() {
+                                lp.workers = None;
+                            }
+                            edit_loop_full_and_check(s, &loop_id_worker, lp);
+                        }
+                    })
+                    .build(theme)
+                    .key(format!("drawer-worker-{}", sanitize_key_segment(&worker))),
+            );
+        }
+        if let Some(err) = problems_list_el(&field_problems(problems, "workers"), theme) {
+            workers_col = workers_col.child(err);
+        }
+        sec = sec.child(workers_col);
+    }
+
+    // 7. Selector (repos checkboxes + tags summary)
     let project_repos = state
         .configuration
         .as_ref()
@@ -649,6 +709,62 @@ mod tests {
         assert!(matches!(
             rx.try_recv().unwrap(),
             AppCommand::CheckLoopDraft { value: Some(value), .. } if value["item"] == "shared"
+        ));
+    }
+
+    #[test]
+    fn toggling_a_worker_checkbox_checks_the_targeted_workers_with_the_server() {
+        use usine_rune_core::api::types::{ConfigurationView, WorkerConfigurationView};
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new("/tmp/usine-loop-workers".into(), Some(tx));
+        state.configuration = Some(ConfigurationView {
+            workers: vec![
+                WorkerConfigurationView {
+                    name: "worker-a".to_owned(),
+                    kind: "local".to_owned(),
+                    ..WorkerConfigurationView::default()
+                },
+                WorkerConfigurationView {
+                    name: "worker-b".to_owned(),
+                    kind: "local".to_owned(),
+                    ..WorkerConfigurationView::default()
+                },
+            ],
+            ..ConfigurationView::default()
+        });
+        let value = new_loop_template("core", "review", "reviewer");
+        let flow = read_flow_loop("core/review", &value).unwrap();
+        state.loops_ui.stored_loops.insert(
+            flow.id.clone(),
+            (
+                StoredEntity {
+                    can: None,
+                    value,
+                    text: String::new(),
+                    number: 1,
+                },
+                flow,
+            ),
+        );
+        let mut rt = Runtime::new(
+            state,
+            |s, _| {
+                let (flow, _, _) = s.loops_ui.effective_loop_pair("core/review").unwrap();
+                let scene = s.loops_ui.build_scene_data("core", None);
+                settings_section(s, "core", &flow, &scene, &[], &s.theme, &mut Vec::new())
+            },
+            (500.0, 1400.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.click("drawer-worker-worker-a");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            AppCommand::CheckLoopDraft { value: Some(value), .. }
+                if value["workers"] == serde_json::json!(["worker-a"])
         ));
     }
 }

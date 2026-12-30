@@ -5,7 +5,11 @@ import { ConfigFileError, FactoryConfigError, InstancePath } from "./file.ts";
 import { LoadedInstance } from "./instance/instance.ts";
 import { logConfigWarnings } from "./instance/diagnostics.ts";
 import { type LoopFile, type QuarantinedLoop, QuarantinedLoopFile } from "./loop.ts";
-import { loopReferenceFailure, referenceIndex } from "./instance/references.ts";
+import {
+  agentReferenceFailure,
+  loopReferenceFailure,
+  referenceIndex,
+} from "./instance/references.ts";
 import { ConfigParser } from "./parser.ts";
 
 const FILE_CONCURRENCY = 16;
@@ -125,15 +129,24 @@ export class InstanceFolder extends Context.Service<
                 { concurrency: 2 },
               );
 
+              const workerNames = new Set(config.workers.map(({ name }) => name));
               const agents: Array<AgentFile> = [];
               const invalidAgents: Array<InvalidAgent> = [];
               for (const entry of parsed.agents) {
-                if (Result.isSuccess(entry.result)) agents.push(entry.result.success);
-                else {
+                if (Result.isFailure(entry.result)) {
                   invalidAgents.push(
                     InvalidAgent.make({ file: entry.file, error: entry.result.failure }),
                   );
+                  continue;
                 }
+                const referenceFailure = agentReferenceFailure(entry.file, entry.result.success, {
+                  workerNames,
+                });
+                if (Option.isSome(referenceFailure)) {
+                  invalidAgents.push(
+                    InvalidAgent.make({ file: entry.file, error: referenceFailure.value }),
+                  );
+                } else agents.push(entry.result.success);
               }
 
               const references = referenceIndex(config, agents);

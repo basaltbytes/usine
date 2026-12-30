@@ -8,7 +8,18 @@ export const ToolRegistry: Context.Reference<ReadonlyArray<ToolSpec>> = Context.
   ReadonlyArray<ToolSpec>
 >("@usine/config/tool/ToolRegistry", { defaultValue: () => [] });
 
-export const toolProblem = (specs: ReadonlyArray<ToolSpec>, file: InstancePath, loop: LoopFile) => {
+/**
+ * Whether a check refuses a tool or an effect that no loaded plugin registers, as it does by
+ * default. Allow it for a loop whose plugin isn't loaded, because that plugin can register it.
+ */
+export type Unregistered = "refused" | "allowed";
+
+export const toolProblem = (
+  specs: ReadonlyArray<ToolSpec>,
+  file: InstancePath,
+  loop: LoopFile,
+  unregistered?: Unregistered,
+) => {
   const details: Array<{ path: ReadonlyArray<string | number>; message: string }> = [];
   const seen = new Set<string>();
   for (const [index, entry] of loop.tools.entries()) {
@@ -18,7 +29,7 @@ export const toolProblem = (specs: ReadonlyArray<ToolSpec>, file: InstancePath, 
     seen.add(use);
     const spec = specs.find(({ name }) => name === use);
     if (spec === undefined) {
-      details.push({ path, message: `Unknown tool ${use}` });
+      if (unregistered !== "allowed") details.push({ path, message: `Unknown tool ${use}` });
       continue;
     }
     if (spec.streams !== "any" && !spec.streams.includes(loop.trigger.on))

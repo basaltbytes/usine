@@ -32,6 +32,7 @@ export class RunAgainRequest extends Schema.Class<
   itemMode: Submission.fields.itemMode,
   ciPolicy: Submission.fields.ciPolicy,
   check: Submission.fields.check,
+  loopWorkers: Submission.fields.loopWorkers,
   /** The task, agent, and parent model to save as the new run's effective context. */
   context: AttemptContext,
   /** The operator who requested the new run, or `None` when no login was recorded. */
@@ -80,6 +81,7 @@ export const runAgainSubmission = (
     itemMode: request.itemMode,
     ciPolicy: request.ciPolicy,
     check: request.check,
+    loopWorkers: request.loopWorkers,
     cycleLimit: request.cycleLimit,
     cycleGeneration: identity.generation,
     repository: ran.repository,

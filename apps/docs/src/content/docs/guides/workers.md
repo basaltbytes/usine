@@ -22,7 +22,7 @@ Workers run the child sessions of attempts. Add capacity where your builds shoul
 4. [Pause a worker](/guides/pause-a-worker/)
 5. [Remove a worker](/guides/remove-a-worker/)
 
-The scheduler assigns each new attempt to the first worker (in configured `workers` order) with an available slot. To send work to a specific worker, pause the workers listed ahead of it.
+The scheduler assigns each new attempt to the first worker (in configured `workers` order) with an available slot. To send work to specific workers, set `workers` on the agent or the loop. See [Worker targeting](/reference/configuration/loops/#worker-targeting).
 
 ## Remote child recovery and memory diagnostics
 

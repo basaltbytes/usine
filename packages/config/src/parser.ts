@@ -1,10 +1,11 @@
 import { checkRules } from "./rule.ts";
-import { ToolRegistry, toolProblem } from "./tool.ts";
+import { ToolRegistry, toolProblem, type Unregistered } from "./tool.ts";
 import { toolFields } from "@usine/core/tool";
 import type { ToolSpec } from "@usine/plugin/tool";
 import {
   EffectRegistry,
   effectProblem,
+  toolOrEffectProblem,
   effectEnvironment,
   effectTemplates,
   type PluginSettingsTable,
@@ -15,6 +16,7 @@ import { catalog } from "@usine/agents/harness";
 import { boardRepositories, loopProject, repositoryProject } from "./project/operations.ts";
 import type { Project } from "./project/project.ts";
 import { StepName } from "@usine/core/step";
+import { TargetWorkers } from "@usine/core/worker";
 import { CiPolicy } from "@usine/core/ci";
 import { ApprovalRequirement, LoopGreenLabels, LoopName } from "@usine/core/loop";
 import {
@@ -147,6 +149,7 @@ class LoopFrontmatter extends Schema.Class<
     approval: LoopApproval.pipe(Schema.withDecodingDefaultKey(Effect.succeed("none"))),
     step: StepName.pipe(Schema.withDecodingDefaultKey(Effect.succeed("run"))),
     agent: AgentName,
+    workers: Schema.OptionFromOptionalKey(TargetWorkers),
     item: LoopFile.fields.item,
     maxCycles: LoopFile.fields.maxCycles,
     permissions: LoopFile.fields.permissions,
@@ -329,6 +332,7 @@ class AgentFrontmatter extends Schema.Class<
   model: ModelId,
   effort: Effort,
   decision: Schema.OptionFromOptionalKey(DecisionBrain),
+  workers: Schema.OptionFromOptionalKey(TargetWorkers),
 }) {}
 
 /**
@@ -1010,13 +1014,13 @@ const makeCheckLoopDraft = (
       )),
     );
     const agent = Schema.decodeUnknownOption(Schema.Struct({ agent: AgentName }))(value);
-    const selector = Schema.decodeUnknownOption(
-      Schema.Struct({
-        selector: authored
-          ? LoopFrontmatter.fields.selector
-          : Schema.toCodecJson(LoopFile.fields.selector),
-      }),
+    const workers = Schema.decodeUnknownOption(
+      Schema.Struct({ workers: LoopFrontmatter.fields.workers }),
     )(value);
+    const selectorField = authored
+      ? LoopFrontmatter.fields.selector
+      : Schema.toCodecJson(LoopFile.fields.selector);
+    const selector = Schema.decodeUnknownOption(Schema.Struct({ selector: selectorField }))(value);
     const reference = Option.flatMap(references, (index) =>
       loopReferenceFailure(
         file,
@@ -1024,16 +1028,14 @@ const makeCheckLoopDraft = (
           agent: Option.getOrUndefined(Option.map(agent, ({ agent }) => agent)),
           trigger: Result.isSuccess(parsed) ? parsed.success.trigger : undefined,
           selector: Option.flatMap(selector, ({ selector }) => selector),
+          workers: Option.flatMap(workers, ({ workers }) => workers),
         },
         index,
       ),
     );
     if (Option.isSome(reference)) problems.push(reference.value);
     yield* Effect.logDebug("Checked independent loop fields", { file, problems: problems.length });
-    return {
-      loop: Option.flatMap(checked, Result.getSuccess),
-      problems,
-    };
+    return { loop: Option.flatMap(checked, Result.getSuccess), problems };
   });
 
 const makeParseLoopFile = (
@@ -1046,9 +1048,7 @@ const makeParseLoopFile = (
     (file: InstancePath, source: string): Effect.Effect<LoopFile, ConfigFileError> =>
       Effect.gen(function* () {
         const draft = yield* parseLoopDraft(file, source);
-        const invalid = Option.orElse(toolProblem(tools, file, draft), () =>
-          effectProblem(effects, file, draft),
-        );
+        const invalid = toolOrEffectProblem(tools, effects, file, draft);
         if (Option.isSome(invalid)) return yield* invalid.value;
         const descriptor = yield* streamDescriptor(streams, file, draft.trigger.on);
         const loop = yield* Effect.fromResult(
@@ -1182,15 +1182,17 @@ export class ConfigParser extends Context.Service<
       config: UsineConfig,
       loops: ReadonlyArray<LoopFile>,
     ) => Effect.Effect<ReadonlyArray<ConfigWarning>, ExpressionCheckError>;
-    /**
-     * Returns the problem of a loop `value`, in either form, whose `trigger.on` names no
-     * registered stream, or `None`.
-     */
+    /** Returns the problem of the tools or effects of `loop`, given each plugin's `settings`. */
     readonly invalidEffects: (
       file: InstancePath,
       loop: LoopFile,
       settings: PluginSettingsTable,
+      unregistered?: Unregistered,
     ) => Option.Option<ConfigFileError>;
+    /**
+     * Returns the problem of a loop `value`, in either form, whose `trigger.on` names no
+     * registered stream, or `None`.
+     */
     readonly unknownStream: (
       file: InstancePath,
       value: Schema.Json,
@@ -1248,10 +1250,8 @@ export const makeConfigParser = (
   parseUsineYaml: makeParseUsineYaml(plugins, streams, engine),
   parseAgentFile,
   parseLoopFile: makeParseLoopFile(tools, effects, engine, streams),
-  invalidEffects: (file, loop, settings) =>
-    Option.orElse(toolProblem(tools, file, loop), () =>
-      effectProblem(effects, file, loop, settings),
-    ),
+  invalidEffects: (file, loop, settings, unregistered) =>
+    toolOrEffectProblem(tools, effects, file, loop, settings, unregistered),
   allowsLabelChanges: (value) =>
     Option.exists(
       Option.flatMap(decodeStreamName(value), ({ trigger }) => streams.get(trigger.on)),

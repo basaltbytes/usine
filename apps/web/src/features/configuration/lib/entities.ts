@@ -131,7 +131,15 @@ export const entityReferences = (
           ?.repositories.map((name) => `project ${name}`) ?? []
       );
     case "worker":
-      return configuration.repositories.map(({ name }) => `project ${name}`);
+      return [
+        ...configuration.agents
+          .filter(({ workers }) => workers?.some((name) => name === identifier) === true)
+          .map(({ name }) => `agent ${name}`),
+        ...configuration.loops
+          .filter(({ workers }) => workers?.some((name) => name === identifier) === true)
+          .map(({ name }) => `loop ${name}`),
+        ...configuration.repositories.map(({ name }) => `project ${name}`),
+      ];
     case "settings":
       return configuration.repositories.map(({ name }) => `project ${name}`);
     case "rule":

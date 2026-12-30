@@ -11,6 +11,7 @@ import {
   ConfigurationStore,
   ConfigurationStoreError,
   configurationEntities,
+  quarantinedStoredLoops,
   validateConfiguration,
   resolveConfigurationEntityKey,
   qualifyLoopValue,
@@ -60,10 +61,18 @@ export const configurationLoopOperations = Effect.gen(function* () {
           message: "Loop is ambiguous. Use project/loop.",
         });
       const key = resolved.value;
-      const instance = yield* validateConfiguration(parser, [
-        ...entities.filter((entity) => entity.key.key !== key.key),
-        ConfigurationEntity.make({ key, value: qualifyLoopValue(key, input.value) }),
-      ]);
+      const quarantined = Option.match(snapshot.instance, {
+        onNone: () => [],
+        onSome: quarantinedStoredLoops,
+      });
+      const instance = yield* validateConfiguration(
+        parser,
+        [
+          ...entities.filter((entity) => entity.key.key !== key.key),
+          ConfigurationEntity.make({ key, value: qualifyLoopValue(key, input.value) }),
+        ],
+        quarantined.flatMap(({ entity }) => (entity.key.key === key.key ? [] : [entity])),
+      );
       const loop = instance.loops.find((loop) => loop.name === LoopName.make(key.identifier));
       if (loop === undefined)
         return yield* ConfigurationNotFound.make({

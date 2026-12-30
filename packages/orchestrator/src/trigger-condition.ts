@@ -34,9 +34,10 @@ const logFields = (submission: Submission) => ({
  * Returns `ItemGone` when the source reports the Item gone, and `Undetermined` when the source
  * can't tell, isn't running, or doesn't answer within five seconds, or when the Item's labels
  * can't be read or its `if:` can't be evaluated. A queued CI fix goes to `CiFixRecheck`. A queued
- * trigger match keeps its saved settings and takes the loaded definition of its Loop's Agent, so a
- * run held for the Agent's configuration opens with the corrected Agent. The settings don't
- * depend on the Item, so an `Undetermined` recheck carries them too.
+ * trigger match keeps its saved settings, except that it takes its Loop's current item mode and
+ * worker targets, and the loaded definition of its Loop's Agent, so a run held for the Agent's
+ * configuration opens with the corrected Agent. The settings don't depend on the Item, so an
+ * `Undetermined` recheck carries them too.
  */
 export const triggerConditionLayer: Layer.Layer<
   TriggerCondition,
@@ -107,7 +108,8 @@ export const triggerConditionLayer: Layer.Layer<
       saved: AdmissionSettings,
     ) {
       const stream = yield* descriptorOf(loop);
-      const settings = { ...saved, itemMode: runSettings(loop, stream).itemMode };
+      const { itemMode, loopWorkers } = runSettings(loop, stream);
+      const settings = { ...saved, itemMode, loopWorkers };
       const fields = { ...logFields(submission), stream: loop.trigger.on };
       const undetermined = TriggerRecheck.Undetermined({ settings });
       if (stream.subject === "none") return TriggerRecheck.Matches({ settings });

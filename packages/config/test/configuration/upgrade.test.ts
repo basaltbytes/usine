@@ -652,7 +652,7 @@ it.live("loads stored agents and settings that keep the removed coordinator and 
     }>`SELECT value FROM usine_configuration_entities`;
     expect(stored.filter(({ value }) => /coordinator|parent/u.test(value))).toEqual([]);
 
-    // Revert and the revision stream replay the history that still holds the keys.
+    // The revision stream replays the history that still holds the keys.
     let replayed = Configuration.empty;
     for (const revision of yield* reopened.list(Option.none()))
       replayed = (yield* replay(parser, replayed, replayed.number, revision.changes, revision))
@@ -788,7 +788,7 @@ it.live("reverts a revision over a history that holds an exe.dev worker", () =>
         const target = yield* store.revision(ConfigurationRevisionNumber.make(number));
         assert(Option.isSome(target));
         const history = yield* store.list(Option.none());
-        const changes = yield* revertConfiguration(parser, target.value, history, current);
+        const changes = yield* revertConfiguration(target.value, history, current);
         return yield* store.commit({ expected: current.number, changes, ...metadata });
       });
     const seeded = yield* store.read;
@@ -800,7 +800,7 @@ it.live("reverts a revision over a history that holds an exe.dev worker", () =>
       ...metadata,
     });
 
-    // Reverting revision 4 replays revision 2, which holds the exe.dev worker.
+    // The history before revision 4 holds the exe.dev worker.
     const reverted = yield* revertOf(4);
     expect(reverted.number).toBe(5);
     const current = yield* store.read;

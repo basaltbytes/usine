@@ -3,7 +3,12 @@ import { GitHubItemNumber } from "@usine/github/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
 import { BoardLaneId, BoardLaneReference, laneErrorData } from "@usine/api/board";
-import { LaneNotFound, LaneReadOnly, RepositoryNotInProject } from "@usine/api/errors";
+import {
+  LaneNotFound,
+  LaneReadOnly,
+  RepositoryNotInProject,
+  RunRetryAgentLimited,
+} from "@usine/api/errors";
 import { apiError, mergeRefusalError } from "@usine/api/messages";
 import { MergeRefusal } from "@usine/core/merge";
 import { plainText } from "@usine/core/message";
@@ -135,6 +140,29 @@ export class RosterAgentNotFoundError extends Schema.TaggedError<
   /** The diagnostic text to show to the operator. */
   message: Schema.String,
 }) {}
+
+/**
+ * An edited retry names another Agent than the one that the Run opened with, and one of the two
+ * targets Workers. The scheduler places a retry by the Agent that the Run opened with, so the other
+ * Agent could run on a Worker that it doesn't target.
+ */
+export class RetryAgentLimitedError extends Schema.TaggedError<
+  RetryAgentLimitedError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/RetryAgentLimitedError">
+>("@usine/orchestrator/RetryAgentLimitedError")("RetryAgentLimitedError", {
+  runId: RunId,
+  /** The agent that the run opened with. */
+  openedWith: AgentName,
+  /** The agent that the edit names. */
+  agent: AgentName,
+}) {
+  get data(): RunRetryAgentLimited["data"] {
+    return { runId: this.runId, openedWith: this.openedWith, agent: this.agent };
+  }
+  override get message() {
+    return plainText(apiError(RunRetryAgentLimited, this.data).message);
+  }
+}
 
 /** The Run's Loop isn't in the loaded instance, so a new Run of it can't be opened. */
 export class LoopNotFoundError extends Schema.TaggedError<

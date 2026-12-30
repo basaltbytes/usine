@@ -21,6 +21,7 @@ import {
   PromptTemplate,
 } from "@usine/core/loop";
 import { StepName } from "@usine/core/step";
+import { TargetWorkers } from "@usine/core/worker";
 import { type Brand, Effect, Option, Predicate, Schema } from "effect";
 import { ExpressionEngine, ExpressionEvaluationError } from "@usine/expression/expression-engine";
 import { RepositoryName } from "@usine/core/repository";
@@ -263,6 +264,10 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
     step: StepName,
     /** The rostered agent that runs the step. */
     agent: AgentName,
+    /** The configured workers this loop targets, or `None` when any worker is eligible. */
+    workers: Schema.OptionFromOptionalKey(TargetWorkers).pipe(
+      Schema.withConstructorDefault(Effect.succeedNone),
+    ),
     /** The Markdown task template with scalar CEL interpolations in `{{ ... }}`. */
     body: PromptTemplate,
   }).check(

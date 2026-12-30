@@ -133,6 +133,7 @@ const snapshot = (attempts: ReadonlyArray<Attempt>) =>
     revision: RepositoryRevision.make("main"),
     task: AttemptTask.make("Implement #247."),
     agent,
+    openedWith: agent,
     permissions: "write",
   });
 const reviewRun = RunSummary.make({

@@ -34,6 +34,7 @@ import {
   SshDestination,
   SshIdentityFile,
   SshPort,
+  TargetWorkers,
   WorkerKind,
   WorkerName,
   WorkerRoot,
@@ -126,6 +127,14 @@ export class LoopFileView extends Schema.Class<
   step: StepName,
   /** The referenced agent name. */
   agent: AgentName,
+  /**
+   * The workers that the loop's own `workers` list names, or null when it has none or the reader
+   * isn't an instance admin. The agent's list also restricts the loop's runs.
+   */
+  workers: Schema.NullOr(TargetWorkers).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null)),
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
   /** The Markdown prompt template, with its `{{ }}` expressions as written. */
   prompt: PromptTemplate,
   /** Whether runtime loop control prevents new trigger submissions. */
@@ -185,6 +194,14 @@ export class AgentFileView extends Schema.Class<
   persona: AgentPersona,
   /** The loaded Loops that use this Agent. */
   loops: Schema.Array(LoopName),
+  /**
+   * The workers that the agent's own `workers` list names, or null when it has none or the reader
+   * isn't an instance admin. A loop's list also restricts the runs that it opens with the agent.
+   */
+  workers: Schema.NullOr(TargetWorkers).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null)),
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
   modelWarnings: AgentModelWarnings,
 }) {}
 

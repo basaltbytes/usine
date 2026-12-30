@@ -49,9 +49,35 @@ pub(super) fn config(state: &AppState, worker: &str) -> EntityEditorConfig {
         can_delete: is_admin,
         direct_edit: true,
         history_route: is_admin.then_some(Route::InstanceHistory),
-        references: Vec::new(),
+        references: worker_references(state, worker),
         allow_text_toggle: true,
     }
+}
+
+fn worker_references(state: &AppState, worker: &str) -> Vec<String> {
+    let Some(cfg) = state.configuration.as_ref() else {
+        return Vec::new();
+    };
+    let mut refs = Vec::new();
+    for agent in &cfg.agents {
+        if agent
+            .workers
+            .as_deref()
+            .is_some_and(|list| list.iter().any(|name| name == worker))
+        {
+            refs.push(format!("agent:{}", agent.name));
+        }
+    }
+    for lp in &cfg.loops {
+        if lp
+            .workers
+            .as_deref()
+            .is_some_and(|list| list.iter().any(|name| name == worker))
+        {
+            refs.push(lp.name.clone());
+        }
+    }
+    refs
 }
 
 fn live_worker(state: &AppState) -> Option<&WorkerConfigurationView> {

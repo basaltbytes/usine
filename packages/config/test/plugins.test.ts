@@ -354,8 +354,12 @@ describe("plugin entries", () => {
       after: Option.some({
         name: "pings",
         trigger: { on: stream },
+        selector: { _tag: "None" },
+        approval: "none",
+        priority: { _tag: "None" },
         agent: "developer",
-        prompt: "Answer the ping.",
+        step: "run",
+        body: "Answer the ping.",
       }),
     });
 

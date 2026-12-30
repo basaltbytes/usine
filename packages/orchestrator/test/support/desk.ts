@@ -291,6 +291,7 @@ const misconfigured = (
       revision: RepositoryRevision.make("main"),
       task: AttemptTask.make("Work on it."),
       agent: runAgent,
+      openedWith: runAgent,
       permissions: "write",
     }),
   );

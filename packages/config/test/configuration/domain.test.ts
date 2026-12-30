@@ -28,7 +28,9 @@ import {
   ConfigurationEntity,
   ConfigurationEntityKey,
   ConfigurationEntityId,
+  type ConfigurationRevision,
   replay,
+  revertConfiguration,
   validateConfiguration,
 } from "../../src/configuration/store.ts";
 import { fixture, initialChanges, metadata, parser, zero } from "./support.ts";
@@ -176,7 +178,7 @@ Check the build.
           InstancePath.make("agents/go.md"),
           "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
         );
-        const problems = brainAdmissionProblems(config, [agent]);
+        const problems = brainAdmissionProblems(config, [agent], []);
         expect(problems.map(({ message }) => message)).toEqual([
           'Agent "go" on worker "openai-responses-worker": opencode cannot run as coding-agent at container: lacks credential-route (OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go or Google key held by the gateway; it uses no login of its own)',
         ]);
@@ -256,7 +258,7 @@ workers:
         // OpenCode stays on api-key on managed_sign_ins: true workers (mixed-pool instances and
         // per-worker targeting pass admission; preflight enforces api_keys / gateway).
         expect(
-          brainAdmissionProblems(config, [claude, codex, antigravity, opencode]).map(
+          brainAdmissionProblems(config, [claude, codex, antigravity, opencode], []).map(
             ({ message }) => message,
           ),
         ).toEqual([
@@ -286,7 +288,7 @@ workers:
           ...opencode,
           model: ModelId.make("anthropic/claude-x"),
         });
-        const stored = storedBrainRefusals(boxdOnlyConfig, [legacyOpencode]);
+        const stored = storedBrainRefusals(boxdOnlyConfig, [legacyOpencode], []);
         expect(stored.rejected).toEqual([]);
         expect(stored.tolerated).toHaveLength(1);
 
@@ -336,7 +338,7 @@ workers:
           credentialReason: "Requires host-login in containers",
         });
         const customCatalog = HarnessCatalog.make({ descriptors: [hostLoginOnly] });
-        const hostLoginProblems = brainAdmissionProblems(config, [claude], customCatalog);
+        const hostLoginProblems = brainAdmissionProblems(config, [claude], [], customCatalog);
         expect(hostLoginProblems.map(({ message }) => message)).toEqual([
           'Agent "claude" on worker "boxd-isolated": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
           'Agent "claude" on worker "hetzner-pool": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
@@ -356,6 +358,7 @@ workers:
           brainAdmissionProblems(
             boxdOnlyConfig,
             [antigravity],
+            [],
             HarnessCatalog.make({ descriptors: [managedLogin] }),
           ),
         ).toEqual([]);
@@ -373,6 +376,7 @@ workers:
           brainAdmissionProblems(
             boxdOnlyConfig,
             [claude, antigravity],
+            [],
             HarnessCatalog.make({ descriptors: [hostLoginOnly, unmanagedLogin] }),
           ).map(({ message }) => message),
         ).toEqual([
@@ -399,7 +403,7 @@ workers:
 `,
         );
         expect(
-          brainAdmissionProblems(keyedConfig, [claude], customCatalog).map(
+          brainAdmissionProblems(keyedConfig, [claude], [], customCatalog).map(
             ({ message }) => message,
           ),
         ).toEqual([
@@ -420,7 +424,7 @@ workers:
             }),
           ],
         });
-        expect(brainAdmissionProblems(boxdOnlyConfig, [claude], localLogin)).toEqual([]);
+        expect(brainAdmissionProblems(boxdOnlyConfig, [claude], [], localLogin)).toEqual([]);
       }),
   );
 
@@ -689,6 +693,64 @@ workers:
         ["worker:local", 1],
       ]);
       expect(changes.every(({ before, after }) => Equal.equals(before, after))).toBe(true);
+    }),
+  );
+
+  it.effect("puts a deleted worker back where earlier additions, moves, and removals left it", () =>
+    Effect.gen(function* () {
+      const initial = yield* fixture;
+      const entities = configurationEntities(initial);
+      const others = entities.filter(({ key }) => key.kind !== "worker");
+      const worker = (name: string, attempts: number) =>
+        ConfigurationEntity.make({
+          key: ConfigurationEntityKey.make({
+            kind: "worker",
+            identifier: ConfigurationEntityId.make(name),
+          }),
+          value: { name, kind: "local", max_concurrent_attempts: attempts },
+        });
+      const orderOf = ({ instance }: Configuration) =>
+        Option.match(instance, {
+          onNone: () => [],
+          onSome: ({ config }) => config.workers.map(({ name }): string => name),
+        });
+      let current = Configuration.empty;
+      let previous: ReadonlyArray<ConfigurationEntity> = [];
+      const history: Array<ConfigurationRevision> = [];
+      for (const names of [
+        ["a", "b", "c", "d"],
+        // Moves `d` and `c`, then removes `a`, and then adds `e` between the others.
+        ["d", "a", "c", "b"],
+        ["d", "c", "b"],
+        ["d", "c", "e", "b"],
+        // Resizes `c`, which keeps its place.
+        ["d", "c", "e", "b"],
+        // The revision to revert.
+        ["d", "e", "b"],
+        // A later revision adds a worker, which stays.
+        ["d", "e", "b", "f"],
+      ]) {
+        const next = [
+          ...others,
+          ...names.map((name) => worker(name, name === "c" && history.length > 3 ? 2 : 1)),
+        ];
+        const saved = yield* commit(
+          parser,
+          current,
+          current.number,
+          configurationDiff(previous, next),
+          metadata,
+        );
+        current = saved.configuration;
+        expect(orderOf(current)).toEqual(names);
+        history.push(saved.revision);
+        const instance = yield* Effect.fromOption(current.instance);
+        previous = configurationEntities(instance);
+      }
+      const target = yield* Effect.fromOption(Arr.get(history, 5));
+      const changes = yield* revertConfiguration(target, [...history].reverse(), current);
+      const reverted = yield* commit(parser, current, current.number, changes, metadata);
+      expect(orderOf(reverted.configuration)).toEqual(["d", "c", "e", "b", "f"]);
     }),
   );
 

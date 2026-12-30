@@ -181,6 +181,21 @@ pub fn read_flow_loop(id: &str, value: &Value) -> Result<FlowLoop, String> {
         .ok_or_else(|| "Expected a non-empty string for `agent`".to_owned())?
         .to_owned();
 
+    let workers = match obj.get("workers") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(items)) => {
+            let mut list = Vec::with_capacity(items.len());
+            for item in items {
+                let Some(name) = item.as_str().filter(|s| !s.trim().is_empty()) else {
+                    return Err("Expected an array of worker names for `workers`".to_owned());
+                };
+                list.push(name.to_owned());
+            }
+            (!list.is_empty()).then_some(list)
+        }
+        Some(_) => return Err("Expected an array of worker names for `workers`".to_owned()),
+    };
+
     let body = obj
         .get("body")
         .and_then(Value::as_str)
@@ -210,6 +225,7 @@ pub fn read_flow_loop(id: &str, value: &Value) -> Result<FlowLoop, String> {
         priority,
         step,
         agent,
+        workers,
         body,
         raw: value.clone(),
     })
@@ -299,6 +315,7 @@ pub fn write_flow_loop(flow: &FlowLoop) -> Value {
     );
     map.insert("step".to_owned(), Value::String(flow.step.clone()));
     map.insert("agent".to_owned(), Value::String(flow.agent.clone()));
+    write_workers(&mut map, flow.workers.as_deref());
     map.insert("body".to_owned(), Value::String(flow.body.clone()));
 
     Value::Object(map)
@@ -348,6 +365,14 @@ pub fn write_flow_loop_labels_with_baseline(
         }
     }
     Value::Object(map)
+}
+
+fn write_workers(map: &mut Map<String, Value>, workers: Option<&[String]>) {
+    if let Some(list) = workers.filter(|list| !list.is_empty()) {
+        map.insert("workers".to_owned(), string_array_json(list));
+    } else {
+        map.remove("workers");
+    }
 }
 
 fn write_item_access(map: &mut Map<String, Value>, flow: &FlowLoop) {
@@ -416,6 +441,9 @@ pub fn patch_flow_loop_value(
     }
     if prev.agent != next.agent {
         map.insert("agent".to_owned(), Value::String(next.agent.clone()));
+    }
+    if prev.workers != next.workers {
+        write_workers(&mut map, next.workers.as_deref());
     }
     if prev.body != next.body {
         map.insert("body".to_owned(), Value::String(next.body.clone()));
@@ -684,4 +712,46 @@ fn label_change_json(base: &Value, change: &LabelChange) -> Value {
 
 fn string_array_json(items: &[String]) -> Value {
     Value::Array(items.iter().cloned().map(Value::String).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn round_trips_and_patches_optional_loop_workers() {
+        let base = json!({
+            "name": "core/implement",
+            "trigger": { "on": "github.issue", "label": ["ready"] },
+            "approval": "none",
+            "maxCycles": 3,
+            "permissions": "write",
+            "step": "run",
+            "agent": "developer",
+            "body": "Implement."
+        });
+        let untargeted = read_flow_loop("core/implement", &base).expect("untargeted loop");
+        assert_eq!(untargeted.workers, None);
+        assert!(write_flow_loop(&untargeted).get("workers").is_none());
+
+        let mut targeted = untargeted.clone();
+        targeted.workers = Some(vec!["worker-a".to_owned(), "worker-b".to_owned()]);
+        let patched = patch_flow_loop_value(&base, &base, &untargeted, &targeted);
+        assert_eq!(patched["workers"], json!(["worker-a", "worker-b"]));
+
+        // The raw JSON of `targeted` has no workers, so only the full write can add them.
+        let written = write_flow_loop(&targeted);
+        assert_eq!(written["workers"], json!(["worker-a", "worker-b"]));
+        let reparsed = read_flow_loop("core/implement", &written).expect("targeted loop");
+        assert_eq!(reparsed.workers, targeted.workers);
+
+        // The raw JSON of `reparsed` has workers, which the full write must remove.
+        let mut unset = reparsed.clone();
+        unset.workers = None;
+        assert!(write_flow_loop(&unset).get("workers").is_none());
+
+        let cleared = patch_flow_loop_value(&patched, &base, &reparsed, &untargeted);
+        assert!(cleared.get("workers").is_none());
+    }
 }

@@ -197,6 +197,7 @@ pub struct FlowLoop {
     pub priority: Option<Value>,
     pub step: String,
     pub agent: String,
+    pub workers: Option<Vec<String>>,
     pub body: String,
     /// Original form JSON value used to preserve unknown fields during round-trip writes.
     pub raw: Value,

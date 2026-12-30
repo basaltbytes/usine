@@ -1543,6 +1543,25 @@ workers:
     }).pipe(Effect.provide(testParserLayer)),
   );
 
+  it.effect("reports only the missing field of a draft without an agent", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const config = yield* parser.parseUsineYaml(
+        InstancePath.make("usine.yaml"),
+        "version: 2\nrepos: []\n",
+      );
+      const { problems } = yield* parser.checkLoopDraft(
+        InstancePath.make("loops/review.md"),
+        { text: "---\ntrigger:\n  on: github.pr\n  if: 'true'\n---\nReview it." },
+        Option.some(referenceIndex(config, [])),
+      );
+      expect(problems.flatMap(({ details }) => details?.map(({ path }) => path))).toEqual([
+        ["agent"],
+      ]);
+      expect(problems.map(({ stage }) => stage)).toEqual(["schema"]);
+    }).pipe(Effect.provide(testParserLayer)),
+  );
+
   it.effect("rejects named outcomes on a schedule loop", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;

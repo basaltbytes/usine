@@ -40,6 +40,15 @@ export interface LeaseCandidate {
   readonly order: number;
 }
 
+/** A queued reservation with the Workers it can use under the current configuration. */
+export interface TargetedCandidate extends LeaseCandidate {
+  /**
+   * If set, the configured Workers eligible for a new Attempt of this Run. Ignored when `worker` is
+   * set for a reattached Attempt.
+   */
+  readonly targetWorkers: Option.Option<ReadonlySet<WorkerName>>;
+}
+
 const positionOrder = Order.combineAll([
   Order.mapInput(Order.flip(Order.Number), (position: PipelinePosition) => position.priority),
   Order.mapInput(Order.flip(Order.Number), (position: PipelinePosition) =>
@@ -81,26 +90,52 @@ export const passedCount = (
 const namingCount = (candidates: ReadonlyArray<LeaseCandidate>, worker: WorkerName): number =>
   candidates.filter((candidate) => Option.contains(candidate.worker, worker)).length;
 
+const canUseWorker = (candidate: TargetedCandidate, worker: WorkerName): boolean =>
+  Option.match(candidate.worker, {
+    onSome: (named) => named === worker,
+    onNone: () =>
+      Option.match(candidate.targetWorkers, {
+        onNone: () => true,
+        onSome: (targets) => targets.has(worker),
+      }),
+  });
+
 /**
  * Returns the fewest reservations in `earlier`, the reservations ranked before `waiting` in lease
  * order, that take a Worker slot before `waiting`. `open` lists the Workers that take new Attempts.
  *
- * A reservation that names a Worker takes that Worker's next free slot. A `waiting` that names no
- * Worker comes after every reservation in `earlier` that names none, and after every one that names
- * the Worker in `open` that the fewest reservations name.
+ * A reservation that names a Worker (reattachment) takes that Worker's next free slot. Any other
+ * reservation takes the next free slot of its eligible Workers in `open` (or of its configured
+ * `targetWorkers` when none of them is open), so it comes after the fewest earlier reservations
+ * eligible for any one of those Workers.
  */
 export const aheadCount = (
-  earlier: ReadonlyArray<LeaseCandidate>,
-  waiting: LeaseCandidate,
+  earlier: ReadonlyArray<TargetedCandidate>,
+  waiting: TargetedCandidate,
   open: ReadonlyArray<WorkerName>,
 ): number =>
   Option.match(waiting.worker, {
     onSome: (worker) => namingCount(earlier, worker),
     onNone: () => {
-      const naming = open.map((worker) => namingCount(earlier, worker));
-      return (
-        earlier.filter(({ worker }) => Option.isNone(worker)).length +
-        (EffectArray.isReadonlyArrayNonEmpty(naming) ? EffectArray.min(naming, Order.Number) : 0)
+      const eligible = Option.match(waiting.targetWorkers, {
+        onNone: () => open,
+        onSome: (targets) => open.filter((worker) => targets.has(worker)),
+      });
+      const workers =
+        eligible.length > 0
+          ? eligible
+          : Option.match(waiting.targetWorkers, {
+              onNone: (): ReadonlyArray<WorkerName> => [],
+              onSome: (targets) => [...targets],
+            });
+      const counts = workers.map(
+        (worker) => earlier.filter((candidate) => canUseWorker(candidate, worker)).length,
       );
+      return EffectArray.isReadonlyArrayNonEmpty(counts)
+        ? EffectArray.min(counts, Order.Number)
+        : earlier.filter(
+            (candidate) =>
+              Option.isNone(candidate.worker) && Option.isNone(candidate.targetWorkers),
+          ).length;
     },
   });

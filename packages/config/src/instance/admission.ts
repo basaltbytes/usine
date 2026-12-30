@@ -11,8 +11,10 @@ import {
 import { BrainSpec, Effort, type Harness, ModelId } from "@usine/core/agent/brain";
 import { Array as Arr, Option, Result } from "effect";
 import type { AgentFile } from "../agent.ts";
-import type { UsineConfig } from "../factory.ts";
+import type { UsineConfig, Worker } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
+import type { LoopFile } from "../loop.ts";
+import { eligibleWorkersForAgent } from "./references.ts";
 
 /** The refusal of an agent's brain on a worker that can't run it. */
 export interface BrainRefusal {
@@ -26,7 +28,7 @@ export interface BrainRefusal {
 const machineCredentials = ({
   gateway,
   provisioner,
-}: Extract<UsineConfig["workers"][number], { readonly kind: "ssh" }>): MachineCredentials => ({
+}: Extract<Worker, { readonly kind: "ssh" }>): MachineCredentials => ({
   llmProviders: Option.toArray(gateway).flatMap(({ llmProviders }) => llmProviders),
   provisioned: Option.map(provisioner, (settings) => ({
     apiKeys: settings.apiKeys,
@@ -34,31 +36,43 @@ const machineCredentials = ({
   })),
 });
 
+/** Returns the placement of `worker` and the credential route that `brain` has there. */
+const admissionContext = (
+  harnesses: HarnessCatalog,
+  brain: BrainSpec,
+  worker: Worker,
+): AdmissionContext => {
+  switch (worker.kind) {
+    case "local":
+      return AdmissionContext.make({ placement: "local", credential: "host-login" });
+    case "cloudflare":
+      return AdmissionContext.make({ placement: "sandbox", credential: "api-key" });
+    case "exe.dev":
+      return AdmissionContext.make({ placement: "ssh", credential: "host-login" });
+    case "ssh":
+      return AdmissionContext.make({
+        placement: "container",
+        credential: harnesses.machineRoute(brain, machineCredentials(worker)),
+      });
+  }
+};
+
+const admitOnWorker = (harnesses: HarnessCatalog, brain: BrainSpec, worker: Worker) =>
+  admitBrain(harnesses, codingAgent, brain, admissionContext(harnesses, brain, worker));
+
+/** Returns whether `worker` can run `brain`, from the configuration alone. */
+export const admitsBrain = (brain: BrainSpec, worker: Worker): boolean =>
+  Result.isSuccess(admitOnWorker(catalog, brain, worker));
+
 const brainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
-  harnesses: HarnessCatalog = catalog,
+  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
+  harnesses: HarnessCatalog,
 ): Array<BrainRefusal> =>
   agents.flatMap((file) =>
-    config.workers.flatMap((worker) => {
-      const brain = file.agent.brain;
-      const context = AdmissionContext.make({
-        placement:
-          worker.kind === "local"
-            ? "local"
-            : worker.kind === "cloudflare"
-              ? "sandbox"
-              : worker.kind === "ssh"
-                ? "container"
-                : "ssh",
-        credential:
-          worker.kind === "ssh"
-            ? harnesses.machineRoute(brain, machineCredentials(worker))
-            : worker.kind === "cloudflare"
-              ? "api-key"
-              : "host-login",
-      });
-      const admitted = admitBrain(harnesses, codingAgent, brain, context);
+    eligibleWorkersForAgent(config.workers, file, loops).flatMap((worker) => {
+      const admitted = admitOnWorker(harnesses, file.agent.brain, worker);
       return Result.isSuccess(admitted)
         ? []
         : [
@@ -78,17 +92,19 @@ const brainRefusals = (
   );
 
 /**
- * Returns the refusals of the configured agents on every worker: for a role, placement, or
- * credential route, or for a model whose provider the harness doesn't list.
+ * Returns the refusals of the configured agents on their eligible workers: for a role, placement,
+ * or credential route, or for a model whose provider the harness doesn't list.
  */
 export const brainAdmissionProblems = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
+  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
   harnesses: HarnessCatalog = catalog,
-): Array<ConfigFileError> => brainRefusals(config, agents, harnesses).map(({ problem }) => problem);
+): Array<ConfigFileError> =>
+  brainRefusals(config, agents, loops, harnesses).map(({ problem }) => problem);
 
 /**
- * Splits the refusals of the configured agents on every worker into those that a stored
+ * Splits the refusals of the configured agents on their eligible workers into those that a stored
  * configuration tolerates and those that reject it. A refusal only for the agent's model is
  * tolerated: earlier versions stored such agents, so the configuration still loads, and the agent
  * fails worker preflight.
@@ -96,12 +112,15 @@ export const brainAdmissionProblems = (
 export const storedBrainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
+  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
   harnesses: HarnessCatalog = catalog,
 ) => {
-  const [tolerated, rejected] = Arr.partition(brainRefusals(config, agents, harnesses), (refusal) =>
-    refusal.missing.every(({ capability }) => capability === "model-provider")
-      ? Result.succeed(refusal)
-      : Result.fail(refusal),
+  const [tolerated, rejected] = Arr.partition(
+    brainRefusals(config, agents, loops, harnesses),
+    (refusal) =>
+      refusal.missing.every(({ capability }) => capability === "model-provider")
+        ? Result.succeed(refusal)
+        : Result.fail(refusal),
   );
   return { tolerated, rejected };
 };

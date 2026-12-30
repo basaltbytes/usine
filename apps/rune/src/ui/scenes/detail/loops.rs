@@ -208,6 +208,7 @@ fn seed_loops(
                 effort: "medium".to_owned(),
                 persona: "Implements issues cleanly with unit tests.".to_owned(),
                 loops: vec!["core/implement".to_owned(), "core/fix-ci".to_owned()],
+                workers: None,
                 model_warnings: Vec::new(),
             },
             AgentConfigSummary {
@@ -218,6 +219,7 @@ fn seed_loops(
                 effort: "high".to_owned(),
                 persona: "Reviews diffs for correctness and maintainability.".to_owned(),
                 loops: vec!["core/review".to_owned()],
+                workers: None,
                 model_warnings: Vec::new(),
             },
             AgentConfigSummary {
@@ -228,6 +230,7 @@ fn seed_loops(
                 effort: "low".to_owned(),
                 persona: "Audits repository health on schedule.".to_owned(),
                 loops: vec!["core/nightly-audit".to_owned()],
+                workers: None,
                 model_warnings: Vec::new(),
             },
         ],

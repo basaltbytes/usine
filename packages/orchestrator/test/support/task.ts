@@ -251,6 +251,7 @@ export const summary = (
     repository,
     task: AttemptTask.make("Do the work."),
     agent: developer,
+    openedWith: developer,
   });
 };
 

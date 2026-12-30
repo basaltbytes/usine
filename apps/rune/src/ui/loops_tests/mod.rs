@@ -6,6 +6,7 @@ mod leave;
 mod menu;
 mod read_only;
 mod source;
+mod worker_facts;
 mod yaml;
 
 use std::path::PathBuf;

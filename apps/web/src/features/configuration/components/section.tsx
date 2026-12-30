@@ -4,6 +4,7 @@ import { StatusBadge } from "~/components/status-badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { cn } from "~/lib/utils";
 import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/core/configuration";
+import { workerTargetsCopy } from "~/features/configuration/strings";
 import { ConfigurationHeader } from "~/features/configuration/components/header";
 import { EntityHistoryLink } from "~/features/configuration/components/editor/history/link";
 import { EntityEditor } from "~/features/configuration/components/editor/entity";
@@ -190,6 +191,31 @@ type UnsetProps = { readonly children: ReactNode };
 
 export const Unset = ({ children }: UnsetProps) => (
   <span className="text-muted-foreground">{children}</span>
+);
+
+type WorkersFactProps = {
+  /** The eligible workers, or null when nothing restricts them. */
+  readonly workers: readonly string[] | null;
+  /** The text shown when `workers` is null. */
+  readonly any: string;
+  readonly note?: string | undefined;
+};
+
+export const WorkersFact = ({ workers, any, note }: WorkersFactProps) => (
+  <Fact label={workerTargetsCopy.label}>
+    {workers === null ? (
+      <Unset>{any}</Unset>
+    ) : (
+      <ul className="flex flex-col gap-0.5">
+        {workers.map((worker) => (
+          <li key={worker}>
+            <code className="font-mono text-xs">{worker}</code>
+          </li>
+        ))}
+      </ul>
+    )}
+    {note !== undefined && <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>}
+  </Fact>
 );
 
 type FrontmatterProps = {

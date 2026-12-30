@@ -103,7 +103,7 @@ To use boxd-managed sign-ins:
 
    Each attempt on this worker must run in a container, whichever credential it uses. If a restored machine has neither Podman nor Docker, usine refuses to run the attempt, because the machine's user can read every sign-in on it. The snapshot that `build-snapshot.mjs` saves has Docker.
 
-> **Security trade-off:** Unlike `isolated: true` paired with `usine-gateway`, a non-isolated private boxd machine is not cut off from the member's boxd account, and it holds the sign-in of every connected integration, including Antigravity's refresh token. An attempt's code can read the sign-in file of the harness that it runs. Use `managed_sign_ins: true` only in an instance where you trust every repository and workload: you can't restrict an agent or a loop to a worker, and a new run takes the first available worker, so an `isolated: true` pool in the same instance doesn't keep untrusted work off this one.
+> **Security trade-off:** Unlike `isolated: true` paired with `usine-gateway`, a non-isolated private boxd machine is not cut off from the member's boxd account, and it holds the sign-in of every connected integration, including Antigravity's refresh token. An attempt's code can read the sign-in file of the harness that it runs. Use `managed_sign_ins: true` only in an instance where you trust every repository and workload. By default, a new run takes the first available worker, so an `isolated: true` pool in the same instance doesn't keep untrusted work off this one. [Worker targeting](/reference/configuration/loops/#worker-targeting) can send the runs of an agent or a loop to that pool, but a project maintainer can change the `agent` and `workers` of a loop.
 
 ## Connect to another boxd cluster
 

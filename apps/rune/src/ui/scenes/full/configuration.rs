@@ -424,6 +424,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 check: None,
                 step: "implement".to_owned(),
                 agent: "coding-agent".to_owned(),
+                workers: None,
                 prompt: "Implement the issue thoroughly with focused regression tests.".to_owned(),
                 paused: false,
                 labels: None,
@@ -452,6 +453,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 check: None,
                 step: "review".to_owned(),
                 agent: "reviewer-agent".to_owned(),
+                workers: None,
                 prompt: "Audit the diff against domain invariants and test coverage.".to_owned(),
                 paused: false,
                 labels: None,
@@ -480,6 +482,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 check: None,
                 step: "triage".to_owned(),
                 agent: "triage-agent".to_owned(),
+                workers: None,
                 prompt: "Classify new issues and propose concrete reproduction steps.".to_owned(),
                 paused: false,
                 labels: None,
@@ -499,6 +502,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 persona: "Implement changes cleanly, verify every invariant, and keep diffs focused."
                     .to_owned(),
                 loops: vec!["core/implement".to_owned()],
+                workers: None,
                 model_warnings: Vec::new(),
             },
             AgentConfigSummary {
@@ -510,6 +514,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 persona: "Review pull requests for concurrency bugs, regressions, and API drift."
                     .to_owned(),
                 loops: vec!["core/review".to_owned()],
+                workers: None,
                 model_warnings: Vec::new(),
             },
             AgentConfigSummary {
@@ -521,6 +526,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 persona: "Summarize incoming issues, detect duplicates, and attach severity labels."
                     .to_owned(),
                 loops: vec!["core/triage".to_owned()],
+                workers: None,
                 model_warnings: Vec::new(),
             },
         ],
