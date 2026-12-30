@@ -1,4 +1,5 @@
 import { ChangeBus } from "@usine/core/changes";
+import type { Agent } from "@usine/core/agent";
 import { Attempt, AttemptId } from "@usine/core/attempt";
 import { InfraFailure, isCutBeforeAgentStarted } from "@usine/core/attempt/failure";
 import { BaseMergeRefund } from "@usine/core/cycle-budget";
@@ -7,7 +8,7 @@ import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { type WorkerKind, WorkerName } from "@usine/core/worker";
 import { StepResult } from "@usine/core/step/result";
-import { type Brand, DateTime, Effect, Match, Option, Result, Schema } from "effect";
+import { type Brand, DateTime, Effect, Equal, Match, Option, Result, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import {
   beginAttempt as decideBeginAttempt,
@@ -48,6 +49,12 @@ export class RunClosed extends Schema.TaggedClass<
   RunClosed,
   Brand.Brand<"@usine/engine/store/store/RunClosed">
 >("@usine/engine/internal/RunClosed")("RunClosed", {}) {}
+
+/** An operator retry changed the Run's agent after the Run reserved its Worker slot; no Attempt started. */
+export class AgentAmended extends Schema.TaggedClass<
+  AgentAmended,
+  Brand.Brand<"@usine/engine/store/store/AgentAmended">
+>("@usine/engine/internal/AgentAmended")("AgentAmended", {}) {}
 
 /**
  * Returns the failure of the Run's open Attempt if a restart interrupted it. An Attempt whose agent
@@ -218,6 +225,7 @@ export const attemptOperations = Effect.gen(function* () {
     worker: WorkerName,
     kind: WorkerKind,
     live: Option.Option<AttemptId>,
+    reservedFor?: Agent,
   ) {
     yield* Effect.annotateCurrentSpan({ runId, worker, workerKind: kind });
     return yield* inTransaction((tx) =>
@@ -259,6 +267,13 @@ export const attemptOperations = Effect.gen(function* () {
             }),
             startEffectsOwner: startEffectsOwner(current.attempts, attempt.id),
           });
+        }
+        if (reservedFor !== undefined && !Equal.equals(current.agent, reservedFor)) {
+          yield* Effect.logInfo(
+            "An operator retry changed the Run's agent after the Run reserved its Worker slot; the Run reserves again",
+            { runId, worker, reservedFor: reservedFor.name, agent: current.agent.name },
+          );
+          return AgentAmended.make();
         }
         if (Option.isSome(decision.interrupted)) {
           yield* applyFinish(tx, runId, decision.interrupted.value);

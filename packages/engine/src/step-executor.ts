@@ -130,7 +130,9 @@ export class StepExecutor extends Context.Service<
     ) => Effect.Effect<void, AttemptFailure>;
     /**
      * Waits for a Worker slot for the next Attempt of `runId` and returns its lease, which the
-     * caller releases. If `worker` is set, waits for a slot on that Worker only (#177).
+     * caller releases. If `worker` is set, waits for a slot on that Worker only (#177). The agent
+     * of `submission` is the one that the Attempt runs, which an operator retry can have changed
+     * since the Run opened.
      */
     readonly reserve: (
       runId: RunId,
