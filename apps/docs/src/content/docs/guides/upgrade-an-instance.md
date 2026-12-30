@@ -60,6 +60,46 @@ While the server restarts, a run stays **Running** and shows **Reconnecting**. A
 
 The server and the upgrade helper that run now perform the upgrade, so the first upgrade to a release with this handover still follows the earlier rules. Install that release once after the running attempts finish: select **Upgrade when idle** in **Instance > Settings**, or send `POST /api/upgrade` with `{"timing":"idle"}`. In automatic mode, the earlier release already waits for them.
 
+## From 0.10 to 0.11
+
+An instance that runs 0.10.0 keeps its projects, loops, agents, and run history. Before you start, read [Install the first release with the handover](#install-the-first-release-with-the-handover): 0.10.0 performs this upgrade, with its own rules.
+
+After the upgrade, do the following where it applies:
+
+- **Codex CLI**: install version `0.177.1` on each machine where an attempt runs Codex outside the release's worker image, such as the instance machine for a local worker:
+
+  ```sh
+  npm install --global @openai/codex@0.177.1
+  ```
+
+  Version `0.164.0` is also accepted. A worker with another version, such as `0.172.0`, takes no attempts while an agent that uses Codex can run on it, and **Needs attention** shows the versions to install. Install the version after the upgrade: 0.10.0 refuses `0.177.1`, and doesn't start when no worker passes its check. Then select **Run preflight** on the worker. If you set your own `container.image`, rebuild it with this version. For Cloudflare workers, [redeploy the Worker](/guides/cloudflare-sandboxes/#check-the-result).
+- **Server on macOS**: set `ExitTimeOut` to `420` in the LaunchAgent of the server, so that launchd doesn't kill it during the handover. See [Host usine on a Mac](/guides/host-usine-on-macos/).
+- **Upgrade helper on Linux**: add `ExecStopPost` to `usine-upgrade.service`. See [Start the server again after a killed helper](#start-the-server-again-after-a-killed-helper).
+- **Scripts that pass `--force`**: remove the flag from `usine stop`, `usine restart`, and `usine upgrade`, which refuse it. Without a flag, each command [hands the running attempts over](#what-happens-to-running-attempts) to the next start. To let the running attempts finish first, pass `--wait`, also to a plain `usine stop`, which waits for them in 0.10.0. Without `--wait`, a command whose `--timeout` passes kills the server, and the next start resumes its attempts.
+- **Automatic upgrades**: with `upgrade_mode: automatic`, usine installs a release as soon as a check finds it, and doesn't wait for the running attempts. To choose the moment yourself, set `upgrade_mode` to `propose`.
+- **Exported configuration folders**: `usine config import` refuses a folder that 0.10.0 exported, because these keys moved. The upgrade moves them in the instance's stored configuration, so run `usine config export <folder>` again, or edit `usine.yaml`:
+
+  | 0.10 | 0.11 |
+  | --- | --- |
+  | `settings.poll_interval` | `plugins.github.poll_interval` for GitHub, and `settings.ci_poll_interval` for CI |
+  | `webhooks` | `plugins.github.webhooks` |
+
+  With `mode: endpoint`, also set `plugins.github.secrets.webhook_secret` to `USINE_GITHUB_WEBHOOK_SECRET`. See [Moved keys](/reference/configuration/plugins/#moved-keys). In loops, `on: issue` and `on: pr` are now `on: github.issue` and `on: github.pr`. usine still reads the earlier names, and exports the new ones.
+- **SSH workers that set `container.tmpfs_size_mib`**: the key now sets the size of `/dev/shm`, unless `container.shm_size_mib` is set. The `/tmp` of an attempt is on the worker's disk, under the worker's `root`, without a size limit. The filesystem of `root` must let programs run: preflight fails when it's mounted with `noexec`.
+- **API clients**: update the clients that read these fields:
+
+  | 0.10 | 0.11 |
+  | --- | --- |
+  | Error body `{ error, message }` | `{ code, data, message }`; see [Errors](/reference/operator-api/#errors) |
+  | A run's `state`, such as `"Running"` | `state._tag` |
+  | A run's `canApprove`, `canRetry`, `canResolveFailure`, `canApplyCiLabels`, `canCancel`, and `canRunAgain` | `can.approve.allowed`, `can.retry.allowed`, and so on; see [What you can do](/reference/operator-api/#what-you-can-do-can) |
+  | A run's `approvalReason` | `approvalDecision` |
+  | The `X-Usine-View` header | Ignored. For a transcript, read `GET /api/runs/:runId/transcript`. For the data of a web UI page, read the [views](/reference/operator-api/#views), whose shape can change in any release. |
+
+The first start also replaces some [reasoning efforts](/reference/configuration/agents/#reasoning-effort) in agents, their `decision` settings, and `settings.supervisor` with the value that 0.10.0 sent to the harness: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode. You have nothing to do, and the change is in the configuration history.
+
+To go back to 0.10.0 after the upgrade, stop the instance, install `@usine/server@0.10.0`, and [restore the database backup](/guides/restore-instance-state/) from before the upgrade. On the upgraded database, 0.10.0 stops at startup with `Configuration store error: could not read configuration.` The backup is in `.usine/upgrade/` for a [managed upgrade](#managed-upgrade-backups) and in `.usine/backups/` for an instance-local pin. For a global installation without a service manager, it's the file that you wrote with `usine backup`. If you installed Codex `0.177.1`, install `0.172.0` again.
+
 ## Check the result
 
 Confirm that `usine status` reports the target version and the web UI loads after sign-in.
