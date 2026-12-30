@@ -173,21 +173,31 @@ it("shows no link for a refusal that names no run", async () => {
   await expect.element(card.getByRole("link")).not.toBeInTheDocument();
 });
 
-// The query has no answer to keep while it reads again after a failed first check.
-it("keeps the error of a failed first check until the next answer", async () => {
+// Catches an error that goes away while the check runs again, when the query has no answer to keep,
+// and one that stays after the next check fails for another reason.
+it("keeps the error of a failed first check until the next answer or error", async () => {
   await open("failure");
   await userEvent.hover(mergeButton);
   await expect.element(card).toMatchTextContent("Could not check the pull request");
   await expect.element(card).toMatchTextContent("GitHub is unavailable");
 
-  const release = holdChecks();
-  fake.mergeCan = checksFailed;
+  let release = holdChecks();
+  fake.mergeFailure = "Rate limit exceeded";
   await checkAgain.click();
   await expect.element(checkAgain).toHaveAttribute("aria-disabled", "true");
   await expect.element(card).toMatchTextContent("GitHub is unavailable");
   release();
-  await expect.element(card).toMatchTextContent("A check on the head failed.");
+  await expect.element(card).toMatchTextContent("Rate limit exceeded");
   await expect.element(card).not.toMatchTextContent("GitHub is unavailable");
+
+  release = holdChecks();
+  fake.mergeCan = checksFailed;
+  await checkAgain.click();
+  await expect.element(checkAgain).toHaveAttribute("aria-disabled", "true");
+  await expect.element(card).toMatchTextContent("Rate limit exceeded");
+  release();
+  await expect.element(card).toMatchTextContent("A check on the head failed.");
+  await expect.element(card).not.toMatchTextContent("Rate limit exceeded");
 });
 
 it("reads the reason, reaches the link and the action, and closes with Escape by keyboard", async () => {

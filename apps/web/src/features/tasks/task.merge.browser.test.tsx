@@ -56,8 +56,11 @@ const checkAgain = async () => {
 
 const pushed = CommitSha.make("e".repeat(40));
 
-/** Shows the task with its pull requests at `head`, as a refresh does after a push. */
-const moveHead = (head: CommitSha) => {
+/**
+ * Shows the task with its pull requests at `head`, as a refresh does after a push. A null `head`
+ * leaves them without a recorded one.
+ */
+const moveHead = (head: CommitSha | null) => {
   const task = taskWithChanges();
   app.queryClient.setQueryData(
     taskQuery(taskRepository, PullRequestNumber.make(40)).queryKey,
@@ -69,7 +72,8 @@ const moveHead = (head: CommitSha) => {
             ? item
             : TaskItemView.make({
                 ...item,
-                pullRequest: TaskPullRequestState.make({ ...item.pullRequest, head }),
+                pullRequest:
+                  head === null ? null : TaskPullRequestState.make({ ...item.pullRequest, head }),
               }),
         ),
       }),
@@ -188,6 +192,20 @@ it("closes the confirmation when the head moves, and says so", async () => {
   await checkAgain();
   await expect.element(mergeButton()).toBeEnabled();
   await expect.element(mergeButton()).not.toHaveAccessibleDescription();
+});
+
+// Catches a dialog that still offers the merge at a head that the task no longer records.
+it("closes the confirmation when the task loses the recorded head", async () => {
+  fake.tasks.set("40", taskWithChanges());
+  await mount(40);
+  await mergeButton().click();
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog).toBeVisible();
+
+  moveHead(null);
+  await expect.element(mergeButton()).toHaveAccessibleDescription("Head not recorded yet");
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(fake.merges).toEqual([]);
 });
 
 it("keeps the title that the confirmation opened with when the pull request is renamed", async () => {

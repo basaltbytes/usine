@@ -80,6 +80,8 @@ interface FakeServer {
   /** Why the merge check refuses, or null when usine would merge; `"failure"` answers an error. */
   /** The `can.merge` that the merge check answers, or `failure` for a failed check. */
   mergeCan: Can | "failure";
+  /** GitHub's words in the error of a failed merge check. */
+  mergeFailure: string;
   /** The method that an allowed merge check names. */
   mergeMethod: MergeMethod;
   /** Holds every merge check until it resolves. */
@@ -113,6 +115,7 @@ const initialServer = (): FakeServer => ({
   changedPath: "src/reader.ts",
   results: new Map(),
   mergeCan: allowed,
+  mergeFailure: "GitHub is unavailable",
   mergeMethod: "squash",
   mergeCheckDelay: undefined,
   mergeChecks: [],
@@ -283,8 +286,8 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       return json(
         JSON.stringify({
           code: "code_host.request_failed",
-          data: { operation: "read-merge-state", status: 502, detail: "GitHub is unavailable" },
-          message: 'A GitHub request (read-merge-state) failed: "GitHub is unavailable"',
+          data: { operation: "read-merge-state", status: 502, detail: fake.mergeFailure },
+          message: `A GitHub request (read-merge-state) failed: "${fake.mergeFailure}"`,
         }),
         502,
       );
