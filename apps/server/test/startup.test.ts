@@ -2,18 +2,18 @@
 import { testViewer } from "./support/viewer.ts";
 import { LoopEffects } from "@usine/engine/effects";
 import { NodeCrypto, NodeHttpServer, NodeServices } from "@effect/platform-node";
-import { Event, EventId, DedupKey } from "@usine/core/event";
+import { EventId, DedupKey } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
-import { ItemKey } from "@usine/core/item";
 import { RunId } from "@usine/core/run";
 import { StepResult } from "@usine/core/step/result";
-import { RunEngine, Submission } from "@usine/engine/engine";
-import { layer as engineLayer } from "@usine/engine/local-sqlite";
+import { RunEngine } from "@usine/engine/engine";
+import { layer as engineLayer, localSqliteLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { savedSettings, TriggerCondition, TriggerRecheck } from "@usine/engine/trigger-condition";
 import { Executor, ExecutorError } from "@usine/executor";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import {
+  Array as EffectArray,
   Context,
   Deferred,
   Effect,
@@ -41,6 +41,7 @@ import {
   noGateway,
   COMMIT_AUTHOR,
 } from "../../../packages/executor/test/ssh/support.ts";
+import { copyHistory } from "./operator-reads/history.ts";
 import { startupListener } from "../src/listener.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { apiCatalogs } from "./streams.ts";
@@ -54,39 +55,37 @@ it.live(
         directory: sqliteTempDirectory(),
       });
       const directory = InstanceDirectory.make(currentDirectory);
-      const template = submission({ number: 1 });
+      const value = submission({ number: 1 });
+      const template = RunId.make("finished");
       yield* committedBeforeCrash(directory, (store) =>
         Effect.gen(function* () {
-          for (let index = 0; index < 400; index += 1) {
-            const runId = RunId.make(`finished-${index}`);
-            const value = Submission.make({
-              ...template,
-              itemKey: ItemKey.make(`item-${index}`),
-              event: Event.make({
-                ...template.event,
-                id: EventId.make(`event-${index}`),
-                dedupKey: DedupKey.make(`event-${index}`),
-              }),
-            });
-            yield* store.recordAndClaim(value, runId);
-            const started = yield* store.beginAttempt(runId, WORKER, "local", Option.none());
-            assert(started._tag === "AttemptStarted");
-            yield* store.finishAttempt(
-              started.execution.attempt,
-              Result.succeed(StepResult.make({ message: "done", facts: [] })),
-              "UnlessUnmatched",
-              {
-                picked: Option.none(),
-                greenLabels: {
-                  inherited: [],
-                  inheritedMissing: Option.none(),
-                  loop: Option.none(),
-                },
+          yield* store.recordAndClaim(value, template);
+          const started = yield* store.beginAttempt(template, WORKER, "local", Option.none());
+          assert(started._tag === "AttemptStarted");
+          yield* store.finishAttempt(
+            started.execution.attempt,
+            Result.succeed(StepResult.make({ message: "done", facts: [] })),
+            "UnlessUnmatched",
+            {
+              picked: Option.none(),
+              greenLabels: {
+                inherited: [],
+                inheritedMissing: Option.none(),
+                loop: Option.none(),
               },
-            );
-          }
+            },
+          );
         }),
       );
+      yield* copyHistory(
+        [],
+        EffectArray.makeBy(399, (index) => ({
+          template,
+          itemKey: value.itemKey,
+          eventId: EventId.make(`event-copy-${index}`),
+          dedupKey: DedupKey.make(`event-copy-${index}`),
+        })),
+      ).pipe(Effect.provide(localSqliteLayer(directory)));
       const machine = fakeMachine();
       const connectionWrites: Array<string> = [];
       const executor = executorLayer(machine, mintingProvider(), ADDRESS, undefined, undefined, {
@@ -207,6 +206,7 @@ it.live(
         ),
       ),
     ),
+  // Took at most 6.5 seconds on a 4-core machine with 12 busy processes, and 2 seconds when idle.
   30_000,
 );
 
