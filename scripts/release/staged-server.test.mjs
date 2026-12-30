@@ -11,22 +11,27 @@ const read = (...path) => readFileSync(join(...path), "utf8");
 
 // npm takes the newest version in each range when nothing tells it what pnpm resolved, so the
 // server in the desktop app ran with versions that no test ran against (#2135). A registry that the
-// user configures for one scope has the same effect on the packages of that scope.
+// user or the host configures for one scope has the same effect on the packages of that scope.
 test("the staged server has the versions that pnpm-lock.yaml resolves", (t) => {
   const scratch = mkdtempSync(join(tmpdir(), "usine-staged-server-test-"));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
   const stage = join(scratch, "stage");
+  // npm reads the user's configuration from HOME, and the host's from etc/npmrc in PREFIX. Nothing
+  // listens on port 9, so npm fails when it reads either file.
   const home = join(scratch, "home");
+  const prefix = join(scratch, "prefix");
   mkdirSync(home);
-  // Nothing listens on port 9, so npm fails when it reads this file.
-  writeFileSync(join(home, ".npmrc"), "@aws-sdk:registry=http://127.0.0.1:9/\nfetch-retries=0\n");
+  mkdirSync(join(prefix, "etc"), { recursive: true });
+  const unreachable = (scope) => `${scope}:registry=http://127.0.0.1:9/\nfetch-retries=0\n`;
+  writeFileSync(join(home, ".npmrc"), unreachable("@aws-sdk"));
+  writeFileSync(join(prefix, "etc", "npmrc"), unreachable("@smithy"));
   const staged = spawnSync(
     process.execPath,
     [join(repository, "apps/rune/scripts/stage-server.mjs"), "--out-dir", stage],
     {
       cwd: repository,
       encoding: "utf8",
-      env: { ...process.env, HOME: home },
+      env: { ...process.env, HOME: home, PREFIX: prefix },
       maxBuffer: 64 * 1024 * 1024,
     },
   );
