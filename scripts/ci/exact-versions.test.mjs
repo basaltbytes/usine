@@ -5,19 +5,22 @@ import { repository } from "./fixtures/repository.mjs";
 const manifest = (content) => JSON.stringify(content);
 
 test("each dependency section of each package.json refuses a version that isn't exact", (t) => {
-  const { write, baseline, run } = repository(t, "exact-versions");
+  const { git, write, baseline, run } = repository(t, "exact-versions");
   baseline({});
   const refused = {
     dependencies: { caret: "^1.2.3", tilde: "~1.2.3", partial: "1.2" },
     devDependencies: { comparator: ">=1.2.3", tag: "latest", any: "*" },
     optionalDependencies: { alias: "npm:@acme/tool@^1.2.3", hyphen: "1.2.3 - 2.0.0" },
-    peerDependencies: { either: "1.2.3 || 2.0.0" },
+    peerDependencies: { either: "1.2.3 || 2.0.0", link: "workspace-next", pin: "catalog" },
   };
   write("package.json", manifest({ dependencies: { root: "^1.0.0" } }));
   write("packages/core/package.json", manifest(refused));
+  write("apps/web/package.json", manifest({ devDependencies: { app: "^1.0.0" } }));
+  git("add", "apps/web/package.json");
   const result = run();
   assert.equal(result.status, 1);
   assert.match(result.stderr, /^package\.json: Set root in dependencies /mu);
+  assert.match(result.stderr, /^apps\/web\/package\.json: Set app in devDependencies /mu);
   for (const [section, versions] of Object.entries(refused)) {
     for (const [name, version] of Object.entries(versions)) {
       const message = `packages/core/package.json: Set ${name} in ${section} to an exact version instead of ${version},`;
@@ -52,17 +55,18 @@ test("the default and named catalogs refuse a range, and overrides keep theirs",
 
   write(
     "pnpm-workspace.yaml",
-    "catalog:\n  effect: ^4.1.7\ncatalogs:\n  next:\n    vite: ^8.4.1\n",
+    "catalog:\n  effect: ^4.1.7\ncatalogs:\n  stable:\n    vite: 8.4.1\n  preview:\n    vite: ~8.4.1\n",
   );
   const refused = run();
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /^pnpm-workspace\.yaml: Set effect in catalog /mu);
-  assert.match(refused.stderr, /^pnpm-workspace\.yaml: Set vite in catalogs\.next /mu);
+  assert.match(refused.stderr, /^pnpm-workspace\.yaml: Set vite in catalogs\.preview /mu);
+  assert.doesNotMatch(refused.stderr, /catalogs\.stable/u);
 });
 
-test("an exception requires a reason and covers one dependency in one section", (t) => {
+test("an exception requires a reason and covers one dependency in one section of one file", (t) => {
   const { write, baseline, run } = repository(t, "exact-versions");
-  const file = "packages/plugin/package.json";
+  const file = "examples/plugins/echo/package.json";
   write(file, manifest({ peerDependencies: { effect: "^4.1.7" } }));
   baseline({ [file]: { peerDependencies: { effect: "  " } } });
   assert.equal(run().status, 1);
@@ -78,9 +82,16 @@ test("an exception requires a reason and covers one dependency in one section", 
       peerDependencies: { effect: "^4.1.7", vite: "^8.4.1" },
     }),
   );
+  write("packages/plugin/package.json", manifest({ peerDependencies: { effect: "^4.1.7" } }));
   const refused = run();
   assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /Set effect in devDependencies /u);
-  assert.match(refused.stderr, /Set vite in peerDependencies /u);
-  assert.doesNotMatch(refused.stderr, /Set effect in peerDependencies /u);
+  assert.deepEqual(
+    refused.stderr.match(/^.+?: Set \S+ in \S+/gmu),
+    [
+      `${file}: Set effect in devDependencies`,
+      `${file}: Set vite in peerDependencies`,
+      "packages/plugin/package.json: Set effect in peerDependencies",
+    ],
+    refused.stderr,
+  );
 });
