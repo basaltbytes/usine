@@ -1,7 +1,10 @@
 import type { Attempt } from "@usine/core/attempt";
 import type { AttemptFailure } from "@usine/core/attempt/failure";
 import type { StepCompletion } from "@usine/core/step/result";
-import { Option, type Result } from "effect";
+import { type Effect, Option, type Result } from "effect";
+import type { WorkerLease } from "../step-executor.ts";
+import type { Nomination } from "./capacity/capacity.ts";
+import type { RunStoreError } from "./error.ts";
 
 /**
  * The state of a Run's open Attempt when this process starts driving the Run: a live parent
@@ -15,6 +18,14 @@ export type OpenAttempt =
       readonly result: Result.Result<StepCompletion, AttemptFailure>;
     }
   | { readonly _tag: "Interrupted"; readonly attempt: Attempt };
+
+/** The Worker slot that a Run holds for its next Attempt. */
+export interface HeldSlot {
+  readonly lease: WorkerLease;
+  /** Reads the open Attempt, whose parent task can stop while the Run waits for the slot. */
+  readonly open: Effect.Effect<Option.Option<OpenAttempt>, RunStoreError>;
+  readonly nomination: Nomination["_tag"];
+}
 
 /** Returns the open Attempt if its parent task is live. */
 export const reattaching = (open: Option.Option<OpenAttempt>): Option.Option<Attempt> =>

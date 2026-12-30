@@ -43,7 +43,7 @@ import type { CiGreenLabels, FinishDecision } from "./lifecycle.ts";
 import { effectsFor } from "./effects.ts";
 import { outcomeResultFor } from "./outcome.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
-import { type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
+import { type HeldSlot, type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
 import { currentEnvelopes, reattachedFor } from "./reattach.ts";
 import { startupRecoveryFor } from "./startup-recovery.ts";
 import { retryingStore } from "./store-retry.ts";
@@ -652,17 +652,16 @@ export class RunDriver extends Context.Service<
       });
 
       /**
-       * Runs one Attempt of the Run of `submission` on the reserved Worker and returns the
-       * resulting decision tag. `current` reads the open Attempt once the slot is held. A new
-       * Attempt claims its capacity group first: while the group is at capacity, the Run starts no
-       * Attempt and returns `WaitingForCapacity`, unless its `turn` came. While the Run's Loop is
-       * paused, a new Attempt doesn't start and the Run returns `WaitingForUnpause`.
+       * Runs one Attempt of the Run of `submission` in its slot and returns the resulting decision
+       * tag. A new Attempt claims its capacity group first: while the group is at capacity, the Run
+       * starts no Attempt and returns `WaitingForCapacity`, unless its `turn` came and no other Run
+       * got a slot first. While the Run's Loop is paused, a new Attempt doesn't start and the Run
+       * returns `WaitingForUnpause`.
        */
       const executeAttempt = Effect.fn("RunDriver.attempt")(function* (
         runId: RunId,
         submission: Submission,
-        lease: WorkerLease,
-        current: Effect.Effect<Option.Option<OpenAttempt>, RunStoreError>,
+        { lease, open: current, nomination }: HeldSlot,
         turn: CapacityTurn,
       ) {
         const { worker } = lease;
@@ -686,6 +685,7 @@ export class RunDriver extends Context.Service<
           found._tag === "Finished" ? Option.some(Result.succeed(found)) : Option.none(),
         );
         const starts = startsNewAttempt(open);
+        if (starts && nomination === "Later") return "WaitingForCapacity" as const;
         if (starts && (yield* pauseHold.pausedAfterSlot(runId, submission, worker, turn)))
           return "WaitingForUnpause" as const;
         const brain = store.snapshot(runId).pipe(
@@ -796,14 +796,16 @@ export class RunDriver extends Context.Service<
             Effect.uninterruptibleMask((restore) =>
               Effect.acquireRelease(
                 slotFor(runId, submission, open, restore).pipe(
+                  Effect.bind("nomination", () => capacity.nominate(runId, turn)),
                   Effect.tap(({ lease }) =>
                     Ref.update(slots, (held) => new Map(held).set(runId, lease)),
                   ),
                 ),
-                ({ lease }) => releaseSlot(runId, lease),
+                ({ lease }) =>
+                  capacity.withdraw(runId).pipe(Effect.andThen(releaseSlot(runId, lease))),
               ),
             ),
-            ({ lease, open: current }) => executeAttempt(runId, submission, lease, current, turn),
+            (slot) => executeAttempt(runId, submission, slot, turn),
           );
         } while (
           outcome === "RetryAttempt" ||
