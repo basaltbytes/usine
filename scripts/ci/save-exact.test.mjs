@@ -31,12 +31,27 @@ test("pnpm add saves an exact version with the workspace settings", async (t) =>
 
   cpSync(join(root, "pnpm-workspace.yaml"), join(cwd, "pnpm-workspace.yaml"));
   cpSync(join(root, "patches"), join(cwd, "patches"), { recursive: true });
-  writeFileSync(join(cwd, "package.json"), '{ "name": "fixture", "private": true }');
+  const { packageManager } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  writeFileSync(
+    join(cwd, "package.json"),
+    JSON.stringify({ name: "fixture", private: true, packageManager }),
+  );
+  // Only the workspace file may set the save policy: drop the settings that the parent process
+  // exports, and read the user's configuration from the empty fixture. HOME and XDG_CACHE_HOME
+  // stay, because Corepack keeps its downloaded pnpm there.
+  const inherited = Object.entries(process.env).filter(([name]) => !/^p?npm_config_/iu.test(name));
+  const env = {
+    ...Object.fromEntries(inherited),
+    XDG_CONFIG_HOME: cwd,
+    pnpm_config_cache_dir: join(cwd, "cache"),
+    pnpm_config_userconfig: join(cwd, ".npmrc"),
+  };
   // `--lockfile-only` downloads no tarball. The fixture doesn't install the packages that
-  // `patchedDependencies` names. An empty home keeps the developer's own pnpm settings out.
+  // `patchedDependencies` names.
   await promisify(execFile)(
-    "pnpm",
+    "corepack",
     [
+      "pnpm",
       "add",
       "--workspace-root",
       "--lockfile-only",
@@ -44,7 +59,7 @@ test("pnpm add saves an exact version with the workspace settings", async (t) =>
       `--registry=http://127.0.0.1:${registry.address().port}/`,
       "tool",
     ],
-    { cwd, env: { ...process.env, HOME: cwd, XDG_CONFIG_HOME: cwd, XDG_CACHE_HOME: cwd } },
+    { cwd, env },
   );
   const { dependencies } = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
   assert.deepEqual(dependencies, { tool: "1.2.3" });
