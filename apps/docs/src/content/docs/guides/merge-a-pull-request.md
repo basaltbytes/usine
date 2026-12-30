@@ -16,7 +16,7 @@ Merge a task's pull request from its task page after you review it in usine, wit
 2. Select **Merge** in the task header. A task with several open pull requests has a **Merge #N** button for each one.
 3. Read the confirmation, which names the pull request, the merge method, and the short SHA of the head that the page shows, then confirm. If a new check changes the method before you confirm, the confirmation closes. Select **Merge** again to confirm the new method.
 
-When usine would refuse the merge, or you lack maintainer access, the button is disabled and shows the server's sentence for the reason. Board cards offer no merge; only the task page does.
+When usine would refuse the merge, or you lack maintainer access, the button is unavailable. Hover over it, focus it with the keyboard, or select it to open a card with the server's reason. When a run blocks the merge, the card links to the run. Select **Check again** in the card to ask the server again. Board cards offer no merge; only the task page does.
 
 ## What usine checks
 
