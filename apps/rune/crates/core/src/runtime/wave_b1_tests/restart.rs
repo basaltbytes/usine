@@ -40,7 +40,8 @@ impl SecretStore for RecordingStore {
     }
 }
 
-/// An app on the paused clock of its test, which moves only when the test calls `advance`.
+/// An app on the paused clock of its test, which moves only when the test calls `advance`, or while
+/// the test has released it.
 struct ClockedApp {
     commands: mpsc::UnboundedSender<AppCommand>,
     sink: Arc<EventRecorder>,
@@ -48,7 +49,7 @@ struct ClockedApp {
     /// The saved connections, in the order of the origins.
     connections: Vec<String>,
     _tmp: TempDir,
-    _clock: std::sync::mpsc::Sender<()>,
+    clock: Option<std::sync::mpsc::Sender<()>>,
 }
 
 impl ClockedApp {
@@ -87,8 +88,21 @@ impl ClockedApp {
             store,
             connections,
             _tmp: tmp,
-            _clock: clock,
+            clock: Some(clock),
         }
+    }
+
+    /// Lets the clock move to the next timer by itself, as it also does once a hold expires.
+    ///
+    /// The app's own blocking tasks hold the clock too. The sleep ends once none of them runs.
+    async fn release_clock(&mut self) {
+        drop(self.clock.take());
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+
+    /// Keeps the clock still again, for a new `EVENT_WAIT`.
+    fn hold_clock(&mut self) {
+        self.clock = Some(hold_clock());
     }
 
     /// Moves the clock, and lets the app start what is due.
@@ -324,8 +338,13 @@ async fn launch_reaches_an_instance_that_refused_the_connection() {
     let socket = TcpSocket::new_v4().unwrap();
     socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let origin = format!("http://{}", socket.local_addr().unwrap());
-    let app = ClockedApp::launch(&[&origin]);
+    let mut app = ClockedApp::launch(&[&origin]);
+    app.wait_for_phase(0, ServerPhase::CheckingSavedSignIn)
+        .await;
+    // macOS can leave the connection unanswered, so that only the app's connect timeout ends it.
+    app.release_clock().await;
     app.wait_for_schedule(0, 1).await;
+    app.hold_clock();
 
     let state = default_remote_state("0.14.0", &token(0));
     serve_mock(socket.listen(64).unwrap(), move |req| {
