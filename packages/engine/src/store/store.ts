@@ -1,7 +1,6 @@
 import { poolRateLimitsTag } from "./transcript/attention.ts";
 import { TranscriptCodec } from "./transcript/codec.ts";
 import { InstanceScope } from "@usine/core/access";
-import type { Agent } from "@usine/core/agent";
 import { BillingPools } from "@usine/core/agent/pool";
 import { ChangeBus } from "@usine/core/changes";
 import { changeTransaction, storeChanges } from "./changes.ts";
@@ -48,7 +47,6 @@ import type {
   StopSuppression,
 } from "../engine/lifecycle.ts";
 import {
-  type AgentAmended,
   type AttemptRecoveryFailed,
   type AttemptStarted,
   attemptOperations,
@@ -322,20 +320,14 @@ export class RunStore extends Context.Service<
     ) => Effect.Effect<void, RunStoreError>;
     /**
      * Starts the Run's next Attempt on `worker`, of kind `kind`. If `live` is the open Attempt,
-     * reattaches it and keeps its recorded kind; otherwise fails any open Attempt first. If the
-     * Run's agent is no longer `reservedFor`, the agent that the Run reserved `worker` for, starts
-     * no Attempt and returns `AgentAmended`.
+     * reattaches it and keeps its recorded kind; otherwise fails any open Attempt first.
      */
     readonly beginAttempt: (
       runId: RunId,
       worker: WorkerName,
       kind: WorkerKind,
       live: Option.Option<AttemptId>,
-      reservedFor?: Agent,
-    ) => Effect.Effect<
-      AttemptStarted | AttemptRecoveryFailed | RunClosed | AgentAmended,
-      RunStoreError
-    >;
+    ) => Effect.Effect<AttemptStarted | AttemptRecoveryFailed | RunClosed, RunStoreError>;
     readonly cancel: (runId: RunId) => Effect.Effect<CancelOutcome, RunStoreError>;
     /**
      * Opens the queued Event's Run as `runId` if the item admits it, or returns `None`. The

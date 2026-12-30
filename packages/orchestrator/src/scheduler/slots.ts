@@ -23,7 +23,7 @@ export interface RunTargets {
   readonly workers: Option.Option<ReadonlySet<WorkerName>>;
   /**
    * Whether the configuration no longer has the submitted agent, so its targets are those that it
-   * had when the Run opened, or when an operator retry last changed the Run's agent.
+   * had when the Run opened.
    */
   readonly agentRemoved: boolean;
   /**
@@ -39,10 +39,9 @@ export type TargetsOf = (
 ) => RunTargets;
 
 /**
- * Returns how `instance` resolves the targets of a submission, whose agent is the one that the
- * Run's next Attempt runs. A Run keeps the agent it opened with, whatever agent its loop names now,
- * until an operator retry changes it. So its targets are the current ones of that agent and of the
- * loop, on the Workers that can run that agent's brain. A loop that the instance
+ * Returns how `instance` resolves the targets of a submission. A Run keeps the agent it opened
+ * with, whatever agent its loop names now, so its targets are the current ones of the submitted
+ * agent and of the loop, on the Workers that can run the submitted brain. A loop that the instance
  * keeps without running it, such as one whose plugin isn't loaded, still has its targets. If the
  * instance no longer has the agent or the loop, that side keeps the targets saved with the Run.
  */

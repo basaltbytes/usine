@@ -3,20 +3,17 @@ import type { AttemptFailure } from "@usine/core/attempt/failure";
 import type { StepCompletion } from "@usine/core/step/result";
 import { Option, type Result } from "effect";
 
-/** An open Attempt whose parent task stored its result before this process recorded it. */
-export interface FinishedAttempt {
-  readonly _tag: "Finished";
-  readonly attempt: Attempt;
-  readonly result: Result.Result<StepCompletion, AttemptFailure>;
-}
-
 /**
  * The state of a Run's open Attempt when this process starts driving the Run: a live parent
  * task, a stored result, or neither.
  */
 export type OpenAttempt =
   | { readonly _tag: "Live"; readonly attempt: Attempt }
-  | FinishedAttempt
+  | {
+      readonly _tag: "Finished";
+      readonly attempt: Attempt;
+      readonly result: Result.Result<StepCompletion, AttemptFailure>;
+    }
   | { readonly _tag: "Interrupted"; readonly attempt: Attempt };
 
 /** Returns the open Attempt if its parent task is live. */

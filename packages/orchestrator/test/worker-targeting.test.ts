@@ -4,14 +4,13 @@ import { AgentName } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels } from "@usine/core/agent/capability";
 import { ModelProviderId } from "@usine/core/agent/provider";
-import { AttemptContext, AttemptTask } from "@usine/core/attempt";
 import { PermissionGrant, ProjectScope, RequestPermissions } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
 import { LoopEffects } from "@usine/engine/effects";
-import { RetryRequest, RunEngine } from "@usine/engine/engine";
+import { RunEngine } from "@usine/engine/engine";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { ExecutorOperationError } from "@usine/executor";
@@ -628,36 +627,24 @@ describe("scheduler worker targeting", () => {
     ),
   );
 
-  /**
-   * Runs `use` with an engine on an instance that has `files`, where every Attempt fails while it
-   * prepares. `attempted` has the agent and the worker of each, and `failed` waits until `count`
-   * Attempts started and the Run failed.
-   */
-  const withFailingAttempts = <A, E, R>(
-    files: ReadonlyArray<readonly [string, string]>,
-    use: (
-      fixture: Pick<
-        Parameters<Parameters<typeof withFixture>[2]>[0],
-        "instances" | "root" | "agentOf"
-      > & {
-        readonly engine: RunEngine["Service"];
-        readonly runId: RunId;
-        readonly attempted: ReadonlyArray<{ readonly agent: string; readonly worker: WorkerName }>;
-        readonly failed: (count: number) => Effect.Effect<void>;
-      },
-    ) => Effect.Effect<A, E, R>,
-  ) => {
-    const attempted: Array<{ readonly agent: string; readonly worker: WorkerName }> = [];
+  // Catches a store that drops the loop's targets, so that a retry reads a Run without any.
+  it.live("retries a Run of a deleted loop on the workers that the loop had", () => {
+    const attempted: Array<WorkerName> = [];
     return withFixture(
-      files,
+      [
+        ["usine.yaml", instanceYaml([{ name: "worker-a" }, { name: "worker-b" }])],
+        ["agents/dev.md", agentMd("codex", "gpt-5")],
+        ["projects/app/loops/work.md", loopMd("dev", ["worker-b"])],
+        ["projects/app/loops/any.md", loopMd("dev")],
+      ],
       {
         executor: {
           isLive: () => Effect.succeed(false),
           outcome: () => Effect.succeedNone,
           cancel: () => Effect.void,
-          prepare: ({ agent, worker }) =>
+          prepare: ({ worker }) =>
             Effect.suspend(() => {
-              attempted.push({ agent: agent.name, worker });
+              attempted.push(worker);
               return ExecutorOperationError.make({
                 operation: "prepare",
                 message: "The attempt failed",
@@ -666,7 +653,7 @@ describe("scheduler worker targeting", () => {
             }),
         },
       },
-      ({ steps, instances, root, agentOf, submissionFrom }) =>
+      ({ steps, instances, root, submissionFrom }) =>
         Effect.gen(function* () {
           const context = yield* Layer.build(
             engineLayer(root).pipe(
@@ -682,75 +669,27 @@ describe("scheduler worker targeting", () => {
           const submission = yield* submissionFrom("app/work", 1);
           const submitted = yield* engine.submit(submission);
           assert(submitted._tag === "Claimed");
-          const { runId } = submitted;
-          const failed = (count: number) =>
-            eventually(
-              engine.inspect(runId),
-              ({ run }) => run.state._tag === "Failed" && attempted.length >= count,
-            ).pipe(Effect.orDie, Effect.asVoid);
-          yield* failed(1);
-          return yield* use({ instances, root, agentOf, engine, runId, attempted, failed });
-        }),
-    );
-  };
-
-  // Catches a store that drops the loop's targets, so that a retry reads a Run without any.
-  it.live("retries a Run of a deleted loop on the workers that the loop had", () =>
-    withFailingAttempts(
-      [
-        ["usine.yaml", instanceYaml([{ name: "worker-a" }, { name: "worker-b" }])],
-        ["agents/dev.md", agentMd("codex", "gpt-5")],
-        ["projects/app/loops/work.md", loopMd("dev", ["worker-b"])],
-        ["projects/app/loops/any.md", loopMd("dev")],
-      ],
-      ({ instances, root, engine, runId, attempted, failed }) =>
-        Effect.gen(function* () {
+          const failed = eventually(
+            engine.inspect(submitted.runId),
+            ({ run }) => run.state._tag === "Failed",
+          );
+          yield* failed;
           const before = attempted.length;
+          assert.isAbove(before, 0);
+
           const fs = yield* FileSystem.FileSystem;
           yield* fs.remove(`${root}/projects/app/loops/work.md`);
           yield* instances.reload;
-          yield* engine.retry(runId);
-          yield* failed(before + 1);
-          assert.deepStrictEqual([...new Set(attempted.map(({ worker }) => worker))], [workerB]);
-        }),
-    ),
-  );
-
-  // Catches an edited retry that is placed by the agent that the Run opened with.
-  it.live("retries a Run that the operator gave another agent on that agent's workers", () =>
-    withFailingAttempts(
-      [
-        ["usine.yaml", instanceYaml([{ name: "worker-a" }, { name: "worker-b" }])],
-        ["agents/dev.md", agentMd("codex", "gpt-5", ["worker-a"])],
-        ["agents/second.md", agentMd("codex", "gpt-5", ["worker-b"])],
-        ["projects/app/loops/work.md", loopMd("dev")],
-        ["projects/app/loops/second.md", loopMd("second")],
-      ],
-      ({ agentOf, engine, runId, attempted, failed }) =>
-        Effect.gen(function* () {
-          const before = attempted.length;
-          const second = yield* agentOf("second");
-          yield* engine.retry(
-            runId,
-            RetryRequest.make({
-              requestedBy: Option.none(),
-              amendment: Option.some(
-                AttemptContext.make({
-                  task: AttemptTask.make("The edited task."),
-                  agent: second,
-                }),
-              ),
-            }),
+          yield* engine.retry(submitted.runId);
+          yield* eventually(
+            Effect.sync(() => attempted.length),
+            (count) => count > before,
           );
-          yield* failed(before + 1);
-          const distinct = (attempts: typeof attempted) => [
-            ...new Set(attempts.map(({ agent, worker }) => `${agent} on ${worker}`)),
-          ];
-          assert.deepStrictEqual(distinct(attempted.slice(0, before)), ["dev on worker-a"]);
-          assert.deepStrictEqual(distinct(attempted.slice(before)), ["second on worker-b"]);
+          yield* failed;
+          assert.deepStrictEqual([...new Set(attempted)], [workerB]);
         }),
-    ),
-  );
+    );
+  });
 });
 
 describe("scoped agent model warnings", () => {

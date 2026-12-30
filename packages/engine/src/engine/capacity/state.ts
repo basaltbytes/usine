@@ -287,15 +287,14 @@ export type CapacityTurn = "Due" | "Forced";
 export interface Claimed {
   readonly claim: CapacityClaim;
   readonly forced: boolean;
-  /** The groups that the Run stopped testing because its slot is for another group. */
+  /** The groups that the Run stopped testing because it got a slot for another group. */
   readonly left: ReadonlyArray<string>;
 }
 
 /**
- * Decides whether the Run `runId` of `loop`, which has a Worker slot, starts an Attempt in `group`
- * at `now`. The first Run to claim a group at capacity after its next try tests it. A Run also tests
- * the group if it already does, or if an operator retry forced its turn. Otherwise it waits for the
- * group.
+ * Decides whether the Run `runId` of `loop` starts an Attempt in `group` at `now`. A Run tests a
+ * group at capacity when it was elected to, when no Attempt tests the group and its next try has
+ * come, or when an operator retry forced its turn. Otherwise it waits for the group.
  */
 export const claim = (
   state: CapacityState,
@@ -345,22 +344,19 @@ export const claim = (
 
 /**
  * The next step of a Run's wait for its group: an operator retry ended it (`Forced`), the Run
- * waits for no group (`Free`), the group's next try has come and no Attempt tests it (`Due`), the
- * Run waits until that next try (`Sleep`), or it waits while another Attempt tests the group
- * (`AwaitProbe`).
+ * waits for no group (`Free`), its Attempt tests the group (`Due`), it waits until the group's
+ * next try (`Sleep`), or it waits while another Attempt tests the group (`AwaitProbe`).
  */
 export type TurnStep =
   | { readonly _tag: "Forced" }
   | { readonly _tag: "Free" }
-  | { readonly _tag: "Due"; readonly group: CapacityGroup }
+  | { readonly _tag: "Due"; readonly elected: boolean; readonly group: CapacityGroup }
   | { readonly _tag: "Sleep"; readonly until: DateTime.Utc; readonly group: CapacityGroup }
   | { readonly _tag: "AwaitProbe"; readonly group: CapacityGroup };
 
 /**
- * Returns the next step of the wait of `runId` at `now`. `Due` lets every Run that waits for the
- * group look for a Worker slot, and `claim` lets only the first one that gets a slot test the group.
- * A Run can wait for its Worker without limit, so it must not keep the others from testing the group
- * meanwhile.
+ * Returns the next step of the wait of `runId` at `now`. When no Attempt tests its group and the
+ * next try has come, it elects the Run to test the group, so only one waiting Run does.
  */
 export const turn = (
   state: CapacityState,
@@ -373,11 +369,18 @@ export const turn = (
   const entry = waiter === undefined ? undefined : state.groups.get(waiter.key);
   if (waiter === undefined || entry === undefined) return [{ _tag: "Free" }, state];
   const { group } = entry;
+  if (entry.probes.has(runId)) return [{ _tag: "Due", elected: false, group }, state];
   if (entry.probes.size > 0) return [{ _tag: "AwaitProbe", group }, state];
   const { nextTryAt } = scheduleOf(entry.refusals);
   if (DateTime.isLessThan(now, nextTryAt))
     return [{ _tag: "Sleep", until: nextTryAt, group }, state];
-  return [{ _tag: "Due", group }, state];
+  return [
+    { _tag: "Due", elected: true, group },
+    {
+      ...state,
+      groups: new Map(state.groups).set(waiter.key, { ...entry, probes: new Set([runId]) }),
+    },
+  ];
 };
 
 /** How an Attempt ended, for `settled`: it succeeded, or failed with the failure's tag. */
@@ -428,19 +431,6 @@ export const force = (state: CapacityState, runId: RunId): CapacityState => ({
   ...state,
   forced: new Set([...state.forced, runId]),
 });
-
-/**
- * Gives up the turn of `runId`, which an operator retry ended before an Attempt started: the Run
- * tests no group, and its next wait ends as forced. Returns the groups that it stopped testing. The
- * Run still counts as waiting for its group.
- */
-export const yieldTurn = (
-  state: CapacityState,
-  runId: RunId,
-): readonly [ReadonlyArray<string>, CapacityState] => {
-  const { left, groups } = leaveProbes(state, runId);
-  return [left, dropIdle(force({ ...state, groups }, runId))];
-};
 
 /**
  * Removes `runId` from the waiting Runs, the testing Attempts, and the forced retries, and

@@ -14,7 +14,7 @@ import { PluginName } from "@usine/core/plugin";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
 import { type WorkerKind, WorkerName } from "@usine/core/worker";
-import { CredentialHolders, Submission } from "@usine/engine/engine";
+import { Submission } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { StepExecutor } from "@usine/engine/step-executor";
@@ -140,8 +140,6 @@ export const withFixture = <A, E, R>(
     readonly root: InstanceDirectory;
     readonly steps: StepExecutor["Service"];
     readonly status: WorkerStatus["Service"];
-    /** The credential holders of the declared workers, which key the engine's capacity groups. */
-    readonly holders: (typeof CredentialHolders)["Service"];
     readonly instances: CurrentInstance["Service"];
     readonly checks: Array<string>;
     /** The decision models of each preflight that has any. */
@@ -225,7 +223,6 @@ export const withFixture = <A, E, R>(
       ).pipe(Effect.flatMap(startupChecked));
       const steps = Context.get(built, StepExecutor);
       const status = Context.get(built, WorkerStatus);
-      const holders = Context.get(built, CredentialHolders);
       const operatorConfig = yield* Layer.build(
         OperatorConfiguration.layer.pipe(
           Layer.provide(
@@ -248,7 +245,6 @@ export const withFixture = <A, E, R>(
         root,
         steps,
         status,
-        holders,
         instances,
         checks,
         decided,

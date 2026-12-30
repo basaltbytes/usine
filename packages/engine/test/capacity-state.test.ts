@@ -99,9 +99,12 @@ describe("capacity state", () => {
 
   it("makes a new Run wait while another Attempt tests the group, even after its next try", () => {
     const marked = refusedAll(refusal(run("a"), 0, 0));
-    const [tested, probing] = claimAt(marked, run("a"), 5);
+    const [probing] = turn(marked, run("a"), at(5));
+    assert.strictEqual(probing._tag, "Due");
+    const [, elected] = turn(marked, run("a"), at(5));
+    const [tested] = claimAt(elected, run("a"), 5);
     assert.strictEqual(tested.claim, "Probe");
-    const [late, after] = claimAt(probing, run("b"), 6);
+    const [late, after] = claimAt(claimAt(elected, run("a"), 5)[1], run("b"), 6);
     assert.strictEqual(late.claim, "Wait");
     assert.deepStrictEqual(waitsOf(after)[0]?.runIds, [run("b")]);
   });
@@ -128,18 +131,11 @@ describe("capacity state", () => {
     assert.strictEqual(claimAt(marked, run("c"), 1, worker)[0].claim, "Wait");
   });
 
-  // Catches a Run that keeps the others from testing the group while it waits for its Worker, and
-  // two Runs that test it at once.
-  it("lets every waiting Run look for a slot at the next try, and the first with one test the group", () => {
+  it("elects one waiting Run to test the group at its next try", () => {
     const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
-    const [first, afterFirst] = turn(marked, run("a"), at(5));
-    const [second, afterSecond] = turn(afterFirst, run("b"), at(5));
-    assert.deepStrictEqual([first._tag, second._tag], ["Due", "Due"]);
-    const [tested, probing] = claimAt(afterSecond, run("b"), 5);
-    const [late, waiting] = claimAt(probing, run("a"), 5);
-    assert.deepStrictEqual([tested.claim, late.claim], ["Probe", "Wait"]);
-    // The Run that lost gives its slot back and looks for none while the other tests the group.
-    assert.strictEqual(turn(waiting, run("a"), at(5))[0]._tag, "AwaitProbe");
+    const [first, elected] = turn(marked, run("a"), at(5));
+    const [second] = turn(elected, run("b"), at(5));
+    assert.deepStrictEqual([first._tag, second._tag], ["Due", "AwaitProbe"]);
   });
 
   it("lets an operator retry that arrived before the claim test the group before its next try", () => {
@@ -166,9 +162,10 @@ describe("capacity state", () => {
       refusal(run("b"), 6, 7),
       refusal(run("a"), 2, 3, elsewhere),
     );
-    assert.strictEqual(turn(marked, run("a"), at(8))[0]._tag, "Due");
-    // The Run whose turn came for `remote` got a slot on `local`, whose next try is at 22.
-    const [claimed, waiting] = claimAt(marked, run("a"), 8);
+    const [elected, testing] = turn(marked, run("a"), at(8));
+    assert.strictEqual(elected._tag, "Due");
+    // The Run elected to test `remote` got a slot on `local`, whose next try is at 22.
+    const [claimed, waiting] = claimAt(testing, run("a"), 8);
     assert.strictEqual(claimed.claim, "Wait");
     const [outcome, after] = refused(waiting, refusal(run("a"), 2, 3, elsewhere));
     assert.strictEqual(outcome, "Elsewhere");
@@ -182,7 +179,8 @@ describe("capacity state", () => {
     "releases the waiting Runs when the Attempt that tests the group ends with %s",
     (end) => {
       const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
-      const [, probing] = claimAt(marked, run("a"), 5);
+      const [, elected] = turn(marked, run("a"), at(5));
+      const [, probing] = claimAt(elected, run("a"), 5);
       const [outcome, after] = settled(probing, {
         runId: run("a"),
         group: claude,
@@ -199,7 +197,8 @@ describe("capacity state", () => {
     "lets another waiting Run test the group after the testing Attempt ends with %s",
     (end) => {
       const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
-      const [, probing] = claimAt(marked, run("a"), 5);
+      const [, elected] = turn(marked, run("a"), at(5));
+      const [, probing] = claimAt(elected, run("a"), 5);
       const [outcome, after] = settled(probing, {
         runId: run("a"),
         group: claude,
@@ -209,13 +208,14 @@ describe("capacity state", () => {
       });
       assert.strictEqual(outcome._tag, "Left");
       const [next] = turn(after, run("b"), at(6));
-      assert.deepStrictEqual(next, { _tag: "Due", group: claude });
+      assert.deepStrictEqual(next, { _tag: "Due", elected: true, group: claude });
     },
   );
 
   it("keeps the group at capacity when the testing Attempt is refused", () => {
     const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
-    const [, probing] = claimAt(marked, run("a"), 5);
+    const [, elected] = turn(marked, run("a"), at(5));
+    const [, probing] = claimAt(elected, run("a"), 5);
     const [outcome, after] = settled(probing, {
       runId: run("a"),
       group: claude,

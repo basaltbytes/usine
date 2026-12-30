@@ -34,7 +34,7 @@ export const logSavedTargets = Effect.fn("WorkerScheduler.logSavedTargets")(func
     );
   if (agentRemoved && earlier?.agentRemoved !== true)
     yield* Effect.logInfo(
-      "The configuration no longer has the Run's agent; the Run uses the worker targets saved with its agent",
+      "The configuration no longer has the Run's agent; the Run uses the worker targets that the agent had when it opened",
       { ...fields, agent: submission.agent.name },
     );
 });

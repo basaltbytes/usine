@@ -152,7 +152,6 @@ const makeRunEngine = Effect.gen(function* () {
     if (outcome === "Forced") {
       // A fiber that doesn't wait now takes the retry at its next claim; `launch` keeps it.
       yield* capacity.force(runId);
-      if (Option.isSome(request.amendment)) yield* driver.amended(runId);
       yield* driver.launch(runId);
       return;
     }
