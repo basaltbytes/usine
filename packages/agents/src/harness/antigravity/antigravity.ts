@@ -19,6 +19,7 @@ import {
   Array as Arr,
   Cause,
   Deferred,
+  Duration,
   Effect,
   Exit,
   FiberSet,
@@ -32,7 +33,8 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { isOwnerUnreachable } from "../../child-host/process.ts";
+import { isRemoteHost } from "../../child-host/child-host.ts";
+import { isOwnerUnreachable, OwnerTimedOut, STOP_TIMEOUT } from "../../child-host/process.ts";
 import {
   type AgentSessionError,
   ChildBackend,
@@ -157,6 +159,9 @@ const initializeAcp = Effect.fn("AntigravityRuntime.initialize")(function* (
   );
 });
 
+/** The most time that a reopen gives the worker to answer the command that stops the lost process. */
+const MAX_REOPEN_STOP_TIMEOUT = Duration.minutes(10);
+
 const makeAntigravitySessions = Effect.gen(function* () {
   const acpServer = yield* AntigravityAcpServer;
   const logins = yield* HostLoginLock;
@@ -259,7 +264,9 @@ const makeAntigravitySessions = Effect.gen(function* () {
   /**
    * Starts an ACP session. A new session fails if usine can't reach the worker. A saved session,
    * whose work would be lost, tries again until the worker answers: after 1 second, then after twice
-   * the last delay, up to 30 seconds. Each try takes and releases the login lock on its own.
+   * the last delay, up to 30 seconds. Each try first confirms that the lost process stopped, and then
+   * takes and releases the login lock on its own. After each stop that times out, the next one gets
+   * twice the time.
    */
   const startAcpSession = Effect.fn("AntigravityRuntime.startAcpSession")(function* (
     spec: SessionSpec,
@@ -271,7 +278,26 @@ const makeAntigravitySessions = Effect.gen(function* () {
     const lifecycle = yield* ChildSessionLifecycle.current;
     const start = tryAcpSession(spec, client, resumeSessionId);
     if (Option.isNone(resumeSessionId)) return yield* start;
-    return yield* start.pipe(
+    const stopTimeout = yield* Ref.make(STOP_TIMEOUT);
+    const stopLost = Effect.gen(function* () {
+      const timeout = yield* Ref.get(stopTimeout);
+      yield* acpServer.stop(client, timeout).pipe(
+        Effect.tapError(({ cause }) => {
+          if (!Schema.is(OwnerTimedOut)(cause)) return Effect.void;
+          const next = Duration.min(Duration.times(timeout, 2), MAX_REOPEN_STOP_TIMEOUT);
+          return Ref.set(stopTimeout, next).pipe(
+            Effect.andThen(
+              Effect.logInfo("The worker didn't confirm the stop in time; allowing more time", {
+                ...fields,
+                timeout: Duration.format(timeout),
+                nextTimeout: Duration.format(next),
+              }),
+            ),
+          );
+        }),
+      );
+    });
+    return yield* (isRemoteHost(client.host) ? Effect.andThen(stopLost, start) : start).pipe(
       Effect.retry(($) =>
         $(Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("30 seconds")])).pipe(
           Schedule.while(({ input }) =>
@@ -318,7 +344,7 @@ const makeAntigravitySessions = Effect.gen(function* () {
     const launchTarget = isGeminiApiKeyRoute(spec)
       ? { host: spec.host, environment: spec.environment }
       : withAntigravityHostLogin(spec.host, spec.environment);
-    const launch: AntigravityClient = {
+    const client: AntigravityClient = {
       cwd: spec.cwd,
       sessionId: Option.some(spec.session.id),
       environment: launchTarget.environment,
@@ -327,10 +353,8 @@ const makeAntigravitySessions = Effect.gen(function* () {
       mcpGroups: tools.mcpGroups,
       serveMcp: tools.serveMcp,
     };
-    // ACP sessions persist on disk; always replace on resume so the MCP bridge and ACP handshake
-    // start cleanly instead of hanging on a retained process whose `ready` line already passed.
-    const client: AntigravityClient =
-      start._tag === "StartResume" ? { ...launch, transport: "replace" } : launch;
+    // ACP sessions persist on disk. A resume also starts a new process, so that the MCP bridge and the
+    // ACP handshake don't hang on a retained process whose `ready` line already passed.
     const { connection, acpSession, resolvedModel } = yield* startAcpSession(
       spec,
       client,
@@ -807,7 +831,7 @@ const makeAntigravitySessions = Effect.gen(function* () {
         const currentSessionId = (yield* Ref.get(state)).sessionId;
         const { connection: reopenedConn, acpSession: resumed } = yield* startAcpSession(
           spec,
-          { ...launch, transport: "replace" },
+          client,
           Option.some(currentSessionId),
         );
         yield* Ref.update(state, (current) => ({

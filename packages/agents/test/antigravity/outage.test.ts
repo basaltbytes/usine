@@ -129,6 +129,21 @@ const runtimeOn = Effect.fn("OutageTest.runtimeOn")(function* (cli: ReturnType<t
   return { runtime, queued };
 });
 
+/** Reopens a saved host-login session on a worker with `cli`. */
+const reopenSaved = Effect.fn("OutageTest.reopenSaved")(function* (cli: ReturnType<typeof agyCli>) {
+  const { runtime } = yield* runtimeOn(cli);
+  const spec = makeAntigravitySpec({ credential: "host-login", remote: true, worker });
+  const reference = HarnessSession.make({
+    id: HarnessSessionId.make(sampleSession.sessionId),
+    cwd: spec.cwd,
+    home: Option.none(),
+  });
+  const reopened = yield* openSession(runtime, spec, StartResume.make({ reference })).pipe(
+    Effect.forkScoped,
+  );
+  return { runtime, reopened };
+});
+
 describe("Antigravity sessions on a worker that stops answering", () => {
   for (const { outage, unreachable, readiness } of [
     { outage: "the worker", unreachable: () => true, readiness: "SessionOperationError" },
@@ -244,16 +259,7 @@ describe("Antigravity sessions on a worker that stops answering", () => {
               ? Option.some(ownerOutput(line, options, (method, id) => [reply(method, id)]))
               : Option.none(),
         });
-        const { runtime } = yield* runtimeOn(cli);
-        const spec = makeAntigravitySpec({ credential: "host-login", remote: true, worker });
-        const reference = HarnessSession.make({
-          id: HarnessSessionId.make(sampleSession.sessionId),
-          cwd: spec.cwd,
-          home: Option.none(),
-        });
-        const reopened = yield* openSession(runtime, spec, StartResume.make({ reference })).pipe(
-          Effect.forkScoped,
-        );
+        const { reopened } = yield* reopenSaved(cli);
         yield* TestClock.adjust("5 minutes");
         assert.isUndefined(reopened.pollUnsafe());
         down = false;
@@ -262,6 +268,76 @@ describe("Antigravity sessions on a worker that stops answering", () => {
       }),
     ),
   );
+
+  for (const slow of ["stop", "remove"])
+    it.effect(`reopens a saved session when the ${slow} command always takes 35 seconds`, () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          let busy = true;
+          const cli = agyCli({
+            status: 0,
+            respond: (line, options) => {
+              const mode = ownerMode(line);
+              if (mode === slow && busy)
+                return Option.some(
+                  Effect.sleep("35 seconds").pipe(Stream.fromEffect, Stream.drain),
+                );
+              return mode === "replace"
+                ? Option.some(ownerOutput(line, options, (method, id) => [reply(method, id)]))
+                : Option.none();
+            },
+          });
+          const { reopened } = yield* reopenSaved(cli);
+          yield* TestClock.adjust("5 minutes");
+          assert.isDefined(reopened.pollUnsafe(), "the saved session is still not open");
+          yield* Fiber.join(reopened);
+          busy = false;
+          const modes = cli.commands.map(({ line }) => ownerMode(line));
+          assert.deepStrictEqual(modes.slice(-3), ["stop", "remove", "replace"]);
+          assert.lengthOf(
+            modes.filter((mode) => mode === "replace"),
+            1,
+          );
+        }),
+      ),
+    );
+
+  for (const stuck of ["stop", "remove"])
+    it.effect(
+      `leaves the login free while the ${stuck} command of a reopen hangs, then reopens the session`,
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            let hangs = true;
+            const cli = agyCli({
+              status: 0,
+              respond: (line, options) => {
+                const mode = ownerMode(line);
+                if (mode === stuck && hangs) return Option.some(Stream.never);
+                return mode === "replace"
+                  ? Option.some(ownerOutput(line, options, (method, id) => [reply(method, id)]))
+                  : Option.none();
+              },
+            });
+            const { runtime, reopened } = yield* reopenSaved(cli);
+            yield* TestClock.adjust("40 minutes");
+            assert.isUndefined(reopened.pollUnsafe());
+            const modes = cli.commands.map(({ line }) => ownerMode(line));
+            assert.notInclude(modes, "replace", "nothing confirmed that the old process stopped");
+            const check = yield* runtime
+              .preflight(neonBrain(), remoteProbe())
+              .pipe(Effect.forkScoped);
+            yield* TestClock.adjust("1 second");
+            assert.strictEqual(check.pollUnsafe()?._tag, "Success", "the preflight waits");
+
+            // The command in progress still hangs, for up to 10 minutes.
+            hangs = false;
+            yield* TestClock.adjust("11 minutes");
+            assert.isDefined(reopened.pollUnsafe(), "the saved session is still not open");
+            yield* Fiber.join(reopened);
+          }),
+        ),
+    );
 
   for (const stuck of ["stop", "remove"])
     it.effect(

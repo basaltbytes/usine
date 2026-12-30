@@ -1,7 +1,16 @@
 import type { Effort, ModelId } from "@usine/core/agent/brain";
 import type { AgentSessionId } from "@usine/core/agent/session";
 import type { MessageSizeMib } from "@usine/core/worker";
-import { type Brand, Context, Effect, Option, Schema, type Scope, Stream } from "effect";
+import {
+  type Brand,
+  Context,
+  type Duration,
+  Effect,
+  Option,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import type { ChildHost } from "../../child-host/child-host.ts";
 import { type WorkingDirectory, SessionOperationError } from "../../runtime.ts";
 
@@ -46,8 +55,6 @@ export interface AntigravityClient {
    * Defaults to `report`.
    */
   readonly serverText?: "report" | "withhold";
-  /** Reattach the retained process, or confirm its termination before replacement. */
-  readonly transport?: "replace" | "resume";
   /**
    * Tool group names to expose over loopback HTTP MCP servers inside the remote bridge. Empty when
    * the session serves no usine host tools.
@@ -132,8 +139,14 @@ export interface AntigravityConnection {
 export class AntigravityAcpServer extends Context.Service<
   AntigravityAcpServer,
   {
-    /** Stops the process retained for this child. */
-    readonly stop: (request: AntigravityClient) => Effect.Effect<void, SessionOperationError>;
+    /**
+     * Stops the process retained for this child. Fails with an `OwnerTimedOut` cause if the worker
+     * takes longer than `replyTimeout` to answer a command; without it, the wait has no limit.
+     */
+    readonly stop: (
+      request: AntigravityClient,
+      replyTimeout?: Duration.Duration,
+    ) => Effect.Effect<void, SessionOperationError>;
     /** Opens a scoped ACP JSON-RPC connection on `request.host`. */
     readonly open: (
       request: AntigravityClient,

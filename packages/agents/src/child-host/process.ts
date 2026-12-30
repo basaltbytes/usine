@@ -96,17 +96,19 @@ const decodeFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(Frame));
 const encoder = new TextEncoder();
 const PROCESS_LEASE_MS = 120_000;
 // The owner's `stop` mode waits up to 24 seconds for its processes to end.
-const STOP_TIMEOUT = "30 seconds" satisfies Duration.Input;
+export const STOP_TIMEOUT = Duration.seconds(30);
 const DETACH_CHECKPOINT_TIMEOUT = Duration.seconds(5);
 // Leaves one second of the detach budget for the checkpoint round trip.
 const INPUT_DRAIN_TIMEOUT = Duration.subtract(DETACH_CHECKPOINT_TIMEOUT, Duration.seconds(1));
 
 /**
- * Stops a retained child and removes its journals after confirming termination. Fails if the worker
- * doesn't answer the stop command or the remove command within 30 seconds.
+ * Stops a retained child and removes its journals after confirming termination. Waits up to
+ * `replyTimeout` for the answer to the stop command, and again for the answer to the remove command.
+ * By default, it waits without a limit.
  */
 export const stopChildProcess = Effect.fn("ChildHost.stopChildProcess")(function* (
   target: ProcessTarget,
+  replyTimeout: Duration.Duration = Duration.infinity,
 ) {
   if (Option.isNone(target.sessionId)) return;
   yield* Effect.annotateCurrentSpan({ sessionId: target.sessionId.value });
@@ -118,8 +120,8 @@ export const stopChildProcess = Effect.fn("ChildHost.stopChildProcess")(function
       environment: {},
     }).pipe(
       Effect.timeoutOrElse({
-        duration: STOP_TIMEOUT,
-        orElse: () => Effect.fail(OwnerTimedOut.make({ timeout: STOP_TIMEOUT })),
+        duration: replyTimeout,
+        orElse: () => Effect.fail(OwnerTimedOut.make({ timeout: Duration.format(replyTimeout) })),
       }),
       Effect.mapError((cause) => processError(target, "Could not stop the child process", cause)),
     );
@@ -444,7 +446,7 @@ export const remoteProcess = Effect.fn("ChildHost.remoteProcess")(function* (
     Effect.forkScoped,
   );
   const kill = () =>
-    stopChildProcess(target).pipe(
+    stopChildProcess(target, STOP_TIMEOUT).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.andThen(Fiber.interrupt(monitor)),
     );

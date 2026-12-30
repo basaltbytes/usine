@@ -325,7 +325,6 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
         { ...request, host: target.host, environment: launchEnv },
         command,
         Stream.fromQueue(input),
-        { transport: request.transport },
       ).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.mapError((cause) =>
@@ -842,12 +841,12 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
   );
 
   const stop: AntigravityAcpServer["Service"]["stop"] = Effect.fn("AntigravityAcpServer.stop")(
-    function* (request) {
+    function* (request, replyTimeout) {
       yield* Effect.annotateCurrentSpan({
         harness: Harness.make("antigravity"),
         sessionId: Option.getOrUndefined(request.sessionId),
       });
-      yield* stopChildProcess(request).pipe(
+      yield* stopChildProcess(request, replyTimeout).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );
     },
