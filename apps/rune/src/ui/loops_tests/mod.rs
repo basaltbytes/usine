@@ -6,6 +6,7 @@ mod leave;
 mod menu;
 mod read_only;
 mod source;
+mod streams;
 mod worker_facts;
 mod yaml;
 
@@ -134,7 +135,7 @@ fn flow_scene_renders_nodes_schedule_strip_hud_with_zero_live_only_warnings() {
         "Schedule strip should render below the canvas"
     );
     assert!(
-        rt.find("schedule-strip-core/nightly-audit").is_some(),
+        rt.find("loop-strip-core/nightly-audit").is_some(),
         "nightly-audit schedule loop should render in the Schedule strip"
     );
     for hud_key in ["flow-zoom-out", "flow-zoom-in", "flow-zoom-fit"] {

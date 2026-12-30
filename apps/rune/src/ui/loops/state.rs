@@ -740,8 +740,8 @@ impl LoopsUiState {
         let effective_declared = self.drafts.declared_labels_after(&fallback_labels);
         let effective_declared_names: Vec<String> =
             effective_declared.iter().map(|l| l.name.clone()).collect();
-        // Flow canvas only places issue/PR loops; schedule loops stay in `stored_loops` for
-        // preview, resume, and YAML editing without appearing as canvas nodes.
+        // Flow canvas only places issue/PR loops; every other loop stays in `stored_loops` for
+        // preview, resume, and YAML editing, and shows in a strip below the canvas.
         let effective_loops: Vec<FlowLoop> = self
             .current_loops()
             .map(|(_, stored_lp)| self.drafts.effective_loop(&stored_lp.id, stored_lp).clone())

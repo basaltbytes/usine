@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use tracing::{info, warn};
-use usine_rune_core::api::types::{ConfigurationEntityView, ConfigurationView};
-use usine_rune_core::flow::{FlowLoop, LoopText, StoredEntity, read_flow_loop};
+use usine_rune_core::api::types::{ConfigurationEntityView, ConfigurationView, LoopFileView};
+use usine_rune_core::flow::{FlowLoop, FlowStream, LoopText, StoredEntity, read_flow_loop};
 
 use super::LoopsUiState;
 use super::yaml::YamlRevision;
@@ -207,6 +207,17 @@ impl LoopsUiState {
         self.stored_loops
             .keys()
             .filter_map(|id| self.current_loop(id))
+    }
+
+    /// Returns the stream of a loop of the configuration, with an unsaved change of the stream.
+    pub(in crate::ui::loops) fn effective_stream(&self, view: &LoopFileView) -> Option<FlowStream> {
+        match self.current_loop(&view.name) {
+            Some((_, stored)) => {
+                let flow = self.drafts.effective_loop(&view.name, stored);
+                Some(flow.stream.clone())
+            }
+            None => FlowStream::from_wire(&view.stream),
+        }
     }
 
     /// Removes everything that the app knows about a loop, and its draft. Closes its drawer.
