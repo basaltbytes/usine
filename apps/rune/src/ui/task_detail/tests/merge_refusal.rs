@@ -274,7 +274,8 @@ fn check_again_shows_its_progress_and_the_new_state_in_the_same_card() {
 }
 
 /// Catches progress that never ends, because the actor drops a check when its page closes or the
-/// connection ends, and a late answer to the first check that ends the progress of the second one.
+/// connection ends, and a late answer to the first check that ends the progress of the second one or
+/// closes its card.
 #[test]
 fn a_check_can_start_again_after_the_page_or_the_server_returns() {
     type Interrupt = fn(&mut Runtime<AppState>);
@@ -296,21 +297,31 @@ fn a_check_can_start_again_after_the_page_or_the_server_returns() {
         assert!(shows_progress(&rt), "{what}");
         let first = asked(&mut rx);
         interrupt(&mut rt);
-        if !is_open(&rt) {
-            click_key(&mut rt, BUTTON);
-        }
+        // The pointer rests elsewhere, so that only the focus keeps the card open.
+        rt.pointer_move(400.0, 700.0);
+        wait(&mut rt, 1.0);
+        focus(&mut rt, BUTTON);
+        press(&mut rt, Key::Tab);
         assert!(!shows_progress(&rt), "{what}");
         checks(&mut rx);
-        click_key(&mut rt, RECHECK);
+        press(&mut rt, Key::Text(" ".to_owned()));
         let second = asked(&mut rx);
 
-        let late = failed(142, 188, "HTTP 503: GitHub is unavailable");
-        apply_event(&mut rt, to_operator(first, late.clone()));
+        let late = answer(188, Can::allowed());
+        apply_event(&mut rt, to_operator(first, late));
+        wait(&mut rt, 0.5);
+        assert!(is_open(&rt), "{what}");
         assert!(shows_progress(&rt), "{what}");
-        click_key(&mut rt, RECHECK);
+        assert_eq!(focused(&rt).as_deref(), Some(RECHECK), "{what}");
+        press(&mut rt, Key::Text(" ".to_owned()));
         assert!(checks(&mut rx).is_empty(), "{what}");
-        apply_event(&mut rt, to_operator(second, late));
+
+        let pending = "Checks on the head are still running.";
+        let current = answer(188, pending_checks(pending));
+        apply_event(&mut rt, to_operator(second, current));
+        assert_eq!(card(&rt, 188), [pending, "Check again"], "{what}");
         assert!(!shows_progress(&rt), "{what}");
+        assert_eq!(focused(&rt).as_deref(), Some(RECHECK), "{what}");
     }
 }
 

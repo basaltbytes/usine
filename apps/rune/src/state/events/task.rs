@@ -348,10 +348,18 @@ impl AppState {
     ) {
         if let Some(active) = self.task_for_update(page) {
             if let MergeOrigin::Operator(request) = origin {
-                active.answered(&Pending::MergeCheck {
-                    pull: pull_number,
-                    request,
-                });
+                let pull = pull_number;
+                let current = active.answered(&Pending::MergeCheck { pull, request });
+                if !current && active.checks_merge_of(pull) {
+                    tracing::info!(
+                        task = ?page,
+                        pull_request = pull,
+                        request,
+                        reason = "The page waits for a newer check of the operator",
+                        "Skipped the answer to a merge check"
+                    );
+                    return;
+                }
             }
             active.record_merge_check(pull_number, check);
         }
