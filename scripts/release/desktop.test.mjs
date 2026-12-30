@@ -25,6 +25,7 @@ import {
 import {
   assertSafeServerOutputDir,
   detectNativeBinaryKind,
+  installPackedServer,
   pruneStagedServer,
   resolveStagedClosureVersions,
   verifyStagedServer,
@@ -923,6 +924,30 @@ test("stage-server.mjs protects unrelated files and rejects unsafe output direct
   symlinkSync(unrelatedDir, symlinkOut);
   assert.throws(() => assertSafeServerOutputDir(symlinkOut), /non-directory or symlink/u);
   assert.equal(readFileSync(keepFile, "utf8"), "precious-data\n");
+});
+
+test("stage-server.mjs runs no install script of a package that it stages", (t) => {
+  const scratch = makeScratch(t, "usine-stage-server-scripts-");
+  const source = join(scratch, "source");
+  const stageDir = join(scratch, "stage");
+  mkdirSync(source);
+  mkdirSync(stageDir);
+  writeFileSync(
+    join(source, "package.json"),
+    JSON.stringify({
+      name: "scripted",
+      version: "1.0.0",
+      scripts: { postinstall: `node -e "fs.writeFileSync('ran', '')"` },
+    }),
+  );
+  execFileSync("npm", ["pack", "--pack-destination", scratch], { cwd: source, stdio: "ignore" });
+  writeFileSync(join(stageDir, "package.json"), JSON.stringify({ private: true }));
+
+  installPackedServer(stageDir, [join(scratch, "scripted-1.0.0.tgz")], process.env);
+
+  const installed = join(stageDir, "node_modules", "scripted");
+  assert.ok(existsSync(join(installed, "package.json")));
+  assert.ok(!existsSync(join(installed, "ran")), "npm ran the postinstall script");
 });
 
 test("stage-server.mjs resolves Next and prerelease closure versions, restores manifests, and verifies pins", (t) => {

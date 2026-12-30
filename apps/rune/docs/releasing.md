@@ -35,7 +35,7 @@ Before publishing to npm, the workflow rejects an older run if a newer one alrea
 
 ## Versions in the bundled server
 
-`stage-server.mjs` installs the packed `@usine/*` packages with npm from a local registry that has only the versions in `pnpm-lock.yaml` (`scripts/lockfile-registry/registry.mjs`), so a commit stages the same dependencies on any day. npm downloads each external tarball from `registry.npmjs.org` at its exact version and checks it against the lockfile's integrity. `scripts/release/staged-server.test.mjs` compares the staged packages with the lockfile. The `packed` CI job uses the same registry.
+`stage-server.mjs` installs the packed `@usine/*` packages with npm from a local registry that has only the versions in `pnpm-lock.yaml` (`scripts/lockfile-registry/registry.mjs`), so a commit stages the same dependencies on any day. npm downloads each external tarball from `registry.npmjs.org` at its exact version and checks it against the lockfile's integrity. These installs ignore the npm configuration of the user and the host, such as a registry for one scope in `~/.npmrc`; to use a proxy, set `HTTPS_PROXY`. `scripts/release/staged-server.test.mjs` compares the staged packages with the lockfile. The `packed` CI job uses the same registry.
 
 The registry reads `bin` entries and install scripts from `node_modules`, so run `pnpm install --frozen-lockfile` before you stage the server.
 

@@ -485,6 +485,24 @@ export function verifyStagedVersions(stageDir, stagedClosure) {
   return { version: expectedServerVersion, gatewayVersion: expectedGatewayVersion };
 }
 
+/** Installs the packed `tarballs` in `stageDir` with npm, without running an install script. */
+export function installPackedServer(stageDir, tarballs, environment) {
+  run(
+    "npm",
+    [
+      "install",
+      "--omit=dev",
+      "--no-bin-links",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      ...tarballs,
+    ],
+    stageDir,
+    environment,
+  );
+}
+
 /**
  * Stages the packed `@usine/server` and its workspace packages into `outDir`, with every external
  * package at the version that `pnpm-lock.yaml` resolves for them.
@@ -528,20 +546,7 @@ export async function stageServerBundle({
       JSON.stringify({ name: "usine-bundled-server", private: true, type: "module" }),
     );
 
-    run(
-      "npm",
-      [
-        "install",
-        "--omit=dev",
-        "--no-bin-links",
-        "--ignore-scripts",
-        "--no-audit",
-        "--no-fund",
-        ...tarballs,
-      ],
-      resolvedOut,
-      registry.environment,
-    );
+    installPackedServer(resolvedOut, tarballs, registry.environment);
 
     const pruned = pruneStagedServer(resolvedOut);
     const verified = verifyStagedServer(resolvedOut);

@@ -7,7 +7,7 @@
 // --save-exact; declares it with a loop on echo.ping; starts usine up; and sends a signed delivery
 // to /webhooks/echo. It fails unless a run opens from echo.ping, and when @usine/plugin-sentry is
 // already in the instance's node_modules. Then it installs Sentry and runs the triage fixture.
-// Every npm install takes the versions that pnpm-lock.yaml resolves.
+// Fails when an npm install takes a version that pnpm-lock.yaml doesn't resolve.
 //
 // Usage: node scripts/check-plugin-install.mjs [scratch-directory]
 import { spawn } from "node:child_process";
@@ -17,21 +17,21 @@ import {
   chmodSync,
   cpSync,
   createWriteStream,
-  existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { startLockfileRegistry } from "./lockfile-registry/registry.mjs";
 import {
+  assertLockedVersions,
   dependencyClosure,
+  installedFolders,
   packPackages,
   publishedPackages,
   repository,
@@ -74,6 +74,7 @@ const { environment: npmEnvironment } = await startLockfileRegistry({
 });
 const npm = (args, cwd) => run("npm", ["--no-audit", "--no-fund", ...args], cwd, npmEnvironment);
 
+const packedNames = [...packed.keys(), PLUGIN];
 const tarballsOf = (members) => members.map(({ name }) => packed.get(name));
 if (server.some(({ name }) => name === SENTRY)) {
   console.error(`FAILED  @usine/server depends on ${SENTRY}; an instance installs it on its own.`);
@@ -87,6 +88,7 @@ for (const entry of ["package.json", "tsconfig.json", "README.md", "src"]) {
   cpSync(join(example, entry), join(echo, entry), { recursive: true });
 }
 npm(["install", "--no-save", packed.get("@usine/plugin"), packed.get("@usine/core")], echo);
+assertLockedVersions(echo, packedNames);
 npm(["pack", "--pack-destination", tarballs], echo);
 const { version: pluginVersion } = JSON.parse(readFileSync(join(echo, "package.json"), "utf8"));
 const pluginTarball = join(tarballs, `${PLUGIN}-${pluginVersion}.tgz`);
@@ -95,6 +97,7 @@ const pluginTarball = join(tarballs, `${PLUGIN}-${pluginVersion}.tgz`);
 // the registry before its release, so the npm that it finds on PATH adds the packed tarballs.
 writeFileSync(join(tools, "package.json"), JSON.stringify({ private: true }));
 npm(["install", ...tarballsOf(scaffolder)], tools);
+assertLockedVersions(tools, packedNames);
 mkdirSync(shims);
 writeFileSync(
   join(shims, "npm-with-tarballs.mjs"),
@@ -127,7 +130,9 @@ run(
 );
 
 // The operator installs the plugin, declares it, maps its secret, and writes a loop on its stream.
+assertLockedVersions(instance, packedNames);
 npm(["install", "--save-exact", pluginTarball], instance);
+assertLockedVersions(instance, packedNames);
 const manifest = JSON.parse(readFileSync(join(instance, "package.json"), "utf8"));
 console.log(`Instance dependencies: ${JSON.stringify(manifest.dependencies)}`);
 writeFileSync(
@@ -179,28 +184,15 @@ Answer the ping {{ item.ping.id }}: {{ item.ping.greeting }}. {{ item.ping.messa
 );
 appendFileSync(join(instance, ".env"), `\nECHO_WEBHOOK_SECRET=${WEBHOOK_SECRET}\n`);
 
-/** The folders of the packages named `name` anywhere under `modules`. */
-const installedCopies = (modules, name) => {
-  if (!existsSync(modules)) return [];
-  const found = existsSync(join(modules, name, "package.json")) ? [join(modules, name)] : [];
-  for (const entry of readdirSync(modules, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-    const packages = entry.name.startsWith("@")
-      ? readdirSync(join(modules, entry.name)).map((child) => join(modules, entry.name, child))
-      : [join(modules, entry.name)];
-    for (const folder of packages) {
-      found.push(...installedCopies(join(folder, "node_modules"), name));
-    }
-  }
-  return found;
-};
-
 const failures = [];
-const sentry = installedCopies(join(instance, "node_modules"), SENTRY);
+const installed = installedFolders(join(instance, "node_modules"));
+const installedCopies = (name) =>
+  installed.filter((folder) => folder.endsWith(join(sep, "node_modules", name)));
+const sentry = installedCopies(SENTRY);
 if (sentry.length > 0) failures.push(`${SENTRY} is installed at ${sentry.join(", ")}.`);
 else console.log(`ok      ${SENTRY} isn't in the instance's node_modules`);
 for (const shared of ["effect", "@usine/plugin"]) {
-  const copies = installedCopies(join(instance, "node_modules"), shared);
+  const copies = installedCopies(shared);
   if (copies.length !== 1) failures.push(`The instance has ${copies.length} copies of ${shared}.`);
 }
 
@@ -327,6 +319,7 @@ console.log(
 );
 
 npm(["install", "--save-exact", packed.get(SENTRY)], instance);
+assertLockedVersions(instance, packedNames);
 cpSync(join(repository, "scripts", "sentry-triage.mjs"), join(instance, "sentry-triage.mjs"));
 run(process.execPath, ["sentry-triage.mjs"], instance, {
   ...npmEnvironment,

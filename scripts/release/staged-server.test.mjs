@@ -1,37 +1,34 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, relative } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { installedFolders, repository } from "../packed-workspace.mjs";
 
-const repository = fileURLToPath(new URL("../../", import.meta.url));
 const read = (...path) => readFileSync(join(...path), "utf8");
 
-/** The folders of the packages under `modules`, at any depth. */
-const installedFolders = (modules) =>
-  !existsSync(modules)
-    ? []
-    : readdirSync(modules)
-        .filter((entry) => !entry.startsWith("."))
-        .flatMap((entry) =>
-          entry.startsWith("@")
-            ? readdirSync(join(modules, entry)).map((name) => join(modules, entry, name))
-            : [join(modules, entry)],
-        )
-        .flatMap((folder) => [folder, ...installedFolders(join(folder, "node_modules"))]);
-
 // npm takes the newest version in each range when nothing tells it what pnpm resolved, so the
-// server in the desktop app ran with versions that no test ran against (#2135).
+// server in the desktop app ran with versions that no test ran against (#2135). A registry that the
+// user configures for one scope has the same effect on the packages of that scope.
 test("the staged server has the versions that pnpm-lock.yaml resolves", (t) => {
-  const stage = mkdtempSync(join(tmpdir(), "usine-staged-server-test-"));
-  t.after(() => rmSync(stage, { recursive: true, force: true }));
+  const scratch = mkdtempSync(join(tmpdir(), "usine-staged-server-test-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const stage = join(scratch, "stage");
+  const home = join(scratch, "home");
+  mkdirSync(home);
+  // Nothing listens on port 9, so npm fails when it reads this file.
+  writeFileSync(join(home, ".npmrc"), "@aws-sdk:registry=http://127.0.0.1:9/\nfetch-retries=0\n");
   const staged = spawnSync(
     process.execPath,
     [join(repository, "apps/rune/scripts/stage-server.mjs"), "--out-dir", stage],
-    { cwd: repository, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    {
+      cwd: repository,
+      encoding: "utf8",
+      env: { ...process.env, HOME: home },
+      maxBuffer: 64 * 1024 * 1024,
+    },
   );
   assert.equal(staged.status, 0, staged.stderr);
 
