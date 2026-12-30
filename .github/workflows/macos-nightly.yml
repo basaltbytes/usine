@@ -3,6 +3,7 @@ name: Nightly macOS tests
 on:
   schedule:
     - cron: "17 4 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,3 +12,23 @@ jobs:
   macos:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/macos.yml
+
+  # Runs every test of the desktop workspace, which pull requests run on Linux only. The build is
+  # not cached, because the repository's caches already fill the 10 GB that GitHub keeps.
+  rune:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.99.1
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-nextest@0.9.154
+      - run: cargo nextest run --locked --manifest-path apps/rune/Cargo.toml --workspace
