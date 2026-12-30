@@ -257,23 +257,26 @@ describe("The plugin loader", () => {
     "fails a plugin whose import doesn't settle within 30 seconds, and loads the others",
     () =>
       Effect.gen(function* () {
+        const marker = join(directory, "importing");
         fixture("usine-plugin-echo");
         fixture("usine-plugin-stuck", {
           name: "stuck",
-          prelude: "await new Promise(() => {});",
+          prelude: `import { writeFileSync } from "node:fs"; writeFileSync(${jsonKey(marker)}, "");
+await new Promise(() => {});`,
         });
         instancePackage(["usine-plugin-echo", "usine-plugin-stuck"]);
         const fiber = yield* load([
           { name: "stuck", entry: { package: "usine-plugin-stuck" } },
           echo(),
         ]).pipe(Effect.forkChild);
-        // The import reads files outside the test clock: let it start before the clock moves.
-        for (let tick = 0; tick < 100 && fiber.pollUnsafe() === undefined; tick++) {
-          yield* TestClock.withLive(Effect.sleep("20 millis"));
-          yield* TestClock.adjust("29 seconds");
-          if (tick === 0) assert.isUndefined(fiber.pollUnsafe());
-          yield* TestClock.adjust("1 second");
-        }
+        // Imports read files in real time. The timeout of `stuck` runs once its code does.
+        yield* TestClock.withLive(Effect.sleep("10 millis")).pipe(
+          Effect.repeat({ until: () => existsSync(marker) || fiber.pollUnsafe() !== undefined }),
+        );
+        yield* TestClock.adjust("29 seconds");
+        assert.isUndefined(fiber.pollUnsafe());
+        // The clock stops here, so the timeout of `echo` can't pass while its import runs.
+        yield* TestClock.adjust("1 second");
         const loads = yield* Fiber.join(fiber);
         assert.deepStrictEqual(outcomes(loads), [
           ["stuck", "Failed", "its import didn't settle within 30 seconds"],
