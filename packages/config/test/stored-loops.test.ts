@@ -53,6 +53,14 @@ const getIssue: ToolSpec = {
   description: "Read an issue",
 };
 
+/** The settings of the tracker plugin, which refuses any other key. */
+const isTrackerSettings = (settings: Schema.JsonObject) =>
+  Result.isSuccess(
+    Schema.decodeUnknownResult(Schema.Struct({ project: Schema.NonEmptyString }))(settings, {
+      onExcessProperty: "error",
+    }),
+  );
+
 /** An effect of the same plugin, which runs only when a run fails and needs a `project` setting. */
 const trackerComment: EffectDefinition = {
   name: EffectName.make("tracker.comment"),
@@ -65,9 +73,9 @@ const trackerComment: EffectDefinition = {
   instructions: Option.none(),
   plan: {
     check: (_args, { settings }) =>
-      Option.exists(settings, ({ project }) => project === "app")
+      Option.exists(settings, isTrackerSettings)
         ? []
-        : [{ path: [], message: "The tracker entry has no project" }],
+        : [{ path: [], message: "Invalid tracker settings" }],
     bind: () => Result.fail({ reason: "not run in this test" }),
   },
 };
@@ -337,7 +345,7 @@ describe("stored loops whose plugin isn't loaded", () => {
         },
         {
           change: edit({ effects: [{ use: "tracker.comment", on: ["failed"], with: {} }] }),
-          messages: ["The tracker entry has no project"],
+          messages: ["Invalid tracker settings"],
         },
         { change: elsewhere, messages: ["Expected a loop identifier in an existing project"] },
       ]) {
@@ -394,7 +402,12 @@ describe("stored loops whose plugin isn't loaded", () => {
         const { instance } = yield* (yield* open(testStreams)).read;
         assert(Option.isSome(instance));
         expect(instance.value.quarantinedLoops).toEqual([]);
-        expect(instance.value.loops.map(({ tools }) => tools)).toEqual([["tracker.get_issue"]]);
+        expect(
+          instance.value.loops.map(({ tools, effects }) => [
+            tools,
+            effects.map(({ use, on }) => [use, on]),
+          ]),
+        ).toEqual([[["tracker.get_issue"], [["tracker.comment", ["failed"]]]]]);
       }).pipe(Effect.scoped, Effect.provide(configLayer)),
   );
 

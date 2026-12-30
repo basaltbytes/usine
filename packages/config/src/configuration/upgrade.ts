@@ -13,6 +13,7 @@ import {
   retiredLoopKeys,
   withoutEmptyOutcomeLabels,
 } from "../parser.ts";
+import { PluginEntryFromYaml } from "../plugin/plugin.ts";
 import { loopProject, repositoryProject } from "../project/operations.ts";
 import { labelIdentifier } from "./entities.ts";
 import {
@@ -47,6 +48,7 @@ export const CI_WITHOUT_GREEN_LABELS_MESSAGE =
   "A loop with a CI policy must declare labels.on_green, the labels to change when CI passes. Add on_green: {} to change none";
 
 const jsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
+const decodePluginEntry = Schema.decodeUnknownOption(PluginEntryFromYaml);
 
 /** Returns the value of the stored `Option` field `key` of `fields`, or `None`. */
 const storedOption = (fields: Schema.JsonObject, key: string) =>
@@ -123,7 +125,9 @@ export const retiredLoops = (
   const settings = Object.fromEntries(
     entities.flatMap(({ key, value }) =>
       key.kind === "plugin"
-        ? [[key.identifier, Option.getOrElse(jsonObject(value), () => ({}))]]
+        ? Option.toArray(
+            Option.map(decodePluginEntry(value), (entry) => [key.identifier, entry.settings]),
+          )
         : [],
     ),
   );
