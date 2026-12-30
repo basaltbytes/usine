@@ -35,6 +35,8 @@ In **Tasks**, hover over a task title, status time, or list of loops to see the 
 
 Middle-click a board card, a task row, or a configuration row with a linked name to open its details in a new tab. Buttons and other links in the card or row keep their own actions.
 
+If a run opened an issue, for example from a Sentry issue, that run belongs to the issue's task, even when no other loop has run on the issue. The item that the run came from appears under the title in **Tasks**, and beside the run in the history of the task page.
+
 When you open an item from a board lane, **Tasks**, or another list and go back to the list, it shows the same place. Reloading the browser page clears these positions.
 
 ## Essential mode
@@ -84,4 +86,4 @@ On a project board, each lane appears in one row:
 - **Unmapped** shows tasks that match no configured lane and starts open when it contains an open issue or pull request.
 - Lanes with only closed items (such as **Done**) and an empty **Unmapped** lane start folded to a rail with their count. Select a rail to expand it or use the lane header button to fold it again; your browser remembers the choice per project.
 - Card moves appear optimistically until GitHub confirms the label update; a failed write restores the previous lane and shows the error.
-- **Runs without a card** lists runs whose items have no board card (such as schedule loops).
+- **Runs without a card** lists runs whose items have no board card (such as schedule loops), with the name of each item. If a run opened an issue, its row links to the issue's task.

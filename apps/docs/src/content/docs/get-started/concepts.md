@@ -70,7 +70,7 @@ A worker is an instance-level machine configuration for running an attempt's chi
 
 ## Board and task
 
-A board groups a project's tasks into lanes. A task groups linked issues and pull requests with their runs; its current item is the issue or pull request shown on the board. A lane maps to GitHub labels or item states, and moving a card updates labels on GitHub. [Move a task](/guides/move-a-task/).
+A board groups a project's tasks into lanes. A task groups linked issues and pull requests with their runs, including the run that opened an issue; its current item is the issue or pull request shown on the board. A lane maps to GitHub labels or item states, and moving a card updates labels on GitHub. [Move a task](/guides/move-a-task/).
 
 ## Configuration revision
 

@@ -37,7 +37,7 @@ Confirm that live transcripts follow new activity automatically until you scroll
 
 ## Issues opened by the agent
 
-The run page links to each GitHub issue the agent opened and reported. The issue's task page links back to the run and its source item.
+The run page links to each GitHub issue the agent opened and reported. The issue's task includes that run, even when no other loop has run on the issue, and links to its source item.
 
 The agent reports each issue on its own line, for example `[usine:issue 7]`. If the loop requires an outcome marker, that marker comes first. usine ignores examples in fenced code blocks and repeated numbers. It checks only the issues the agent names in a successful report.
 

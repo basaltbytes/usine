@@ -394,6 +394,8 @@ On **Board**, scroll within a lane to load more cards. **Loading tasks…** appe
 
 Open a task from **Board** or **Tasks**. If the project has several repositories, select a repository in the task header to open **Tasks** for that repository. Select **All** to see tasks across the project.
 
+If a run opened the task's issue, for example from a Sentry issue, **Tasks** shows the item that the run came from under the task's title. **History** shows it beside the run. On **Board**, **Runs without a card** links such a run to the task.
+
 - On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. The app marks outputs removed by the retention policy as **Pruned**.
 - If the server returned only part of an issue or pull request description, select **The rest is on GitHub** to read the full text.
 - Under **History** on **Result**, each succeeded run shows the first paragraph of its result. To read the rest, select **Details**. If a result can't be read, select **Retry**.
