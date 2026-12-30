@@ -27,7 +27,7 @@ test("desktop builds and workers use the repository Rust channel", () => {
 
 test("desktop workers install the same nextest and cargo-deny versions as CI", () => {
   const installed = capture(worker, /^RUN cargo install --locked (.+)$/mu).split(/\s+/u);
-  const tools = stepsUsing("taiki-e/install-action", ["ci.yml"]).flatMap(({ step }) =>
+  const tools = stepsUsing("taiki-e/install-action", workflowFiles()).flatMap(({ step }) =>
     step.with.tool.split(",").map((tool) => tool.trim()),
   );
   for (const tool of ["cargo-nextest", "cargo-deny"]) {
@@ -38,7 +38,7 @@ test("desktop workers install the same nextest and cargo-deny versions as CI", (
       `Expected ${worker} to pin ${tool} with ${arg}`,
     );
     assert.deepEqual(
-      tools.filter((item) => item.startsWith(`${tool}@`)),
+      [...new Set(tools.filter((item) => item.startsWith(`${tool}@`)))],
       [`${tool}@${pin}`],
     );
   }

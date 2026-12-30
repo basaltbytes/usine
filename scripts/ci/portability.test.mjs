@@ -9,6 +9,7 @@ import { parse } from "yaml";
 const root = new URL("../../.github/workflows/", import.meta.url);
 const workflow = parse(readFileSync(new URL("ci.yml", root), "utf8"));
 const macos = parse(readFileSync(new URL("macos.yml", root), "utf8"));
+const nightly = parse(readFileSync(new URL("macos-nightly.yml", root), "utf8"));
 
 // Runs the `script` of a job that detects paths in a scratch repository.
 const pathsFixture = (t, script) => {
@@ -289,7 +290,6 @@ test("a pull request that changes the desktop app's dependencies, updater, or sc
 });
 
 test("macOS runs the shell-out suites on matching pull requests and nightly on main", () => {
-  const nightly = parse(readFileSync(new URL("macos-nightly.yml", root), "utf8"));
   assert.deepEqual(nightly.on.schedule, [{ cron: "17 4 * * *" }]);
   assert.equal(nightly.jobs.macos.if, "github.ref == 'refs/heads/main'");
   assert.equal(nightly.jobs.macos.uses, "./.github/workflows/macos.yml");
@@ -305,6 +305,17 @@ test("macOS runs the shell-out suites on matching pull requests and nightly on m
   const install = commands.indexOf("pnpm install --frozen-lockfile");
   assert.ok(install >= 0 && install < chromium && chromium < tests);
   assert.doesNotMatch(JSON.stringify(macos), /USINE_SANDBOX_TEST_RUNTIME/u);
+});
+
+test("the nightly run and a manual run on any branch run the whole desktop test suite on macOS", () => {
+  assert.ok("workflow_dispatch" in nightly.on);
+  const { steps, ...job } = nightly.jobs.rune;
+  assert.equal(job["runs-on"], "macos-15");
+  assert.equal(job.if, undefined, "a manual run on a branch starts the job");
+  assert.equal(job.needs, undefined, "a server failure doesn't skip the desktop tests");
+  const suite = ({ run }) => run?.startsWith("cargo nextest run ");
+  assert.equal(steps.find(suite)?.run, workflow.jobs.rune.steps.find(suite).run);
+  for (const part of [job, ...steps]) assert.ok(!part["continue-on-error"]);
 });
 
 test("both macOS legs run their suites at the same time, and the failure of either fails CI", () => {
