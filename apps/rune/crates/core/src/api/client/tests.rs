@@ -7,6 +7,7 @@ use tokio::net::TcpListener;
 
 use super::*;
 use crate::commands::EssentialPermissionAnswer;
+use crate::test_clock::loopback_delay;
 
 #[derive(Clone, Debug)]
 pub(crate) struct RecordedRequest {
@@ -60,6 +61,7 @@ where
                     return;
                 };
                 recorded.lock().expect("lock").push(req.clone());
+                loopback_delay().await;
                 let resp = handler(&req);
                 let mut head = format!(
                     "HTTP/1.1 {} OK\r\nContent-Length: {}\r\nConnection: close\r\n",

@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::net::TcpSocket;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use super::reconnect::{configure, loopback, reconnect};
@@ -13,6 +13,7 @@ use crate::config::PersistedConfig;
 use crate::keychain::SecretStoreError;
 use crate::runtime::actor::run_actor;
 use crate::server::HandoverSkip;
+use crate::test_clock::{hold_clock, loopback_delay};
 
 /// Records the items that the app reads, each of which can ask the user on macOS.
 struct RecordingStore {
@@ -39,7 +40,8 @@ impl SecretStore for RecordingStore {
     }
 }
 
-/// An app on the paused clock of its test, which moves only when the test calls `advance`.
+/// An app on the paused clock of its test, which moves only when the test calls `advance`, or while
+/// the test has released it.
 struct ClockedApp {
     commands: mpsc::UnboundedSender<AppCommand>,
     sink: Arc<EventRecorder>,
@@ -47,7 +49,7 @@ struct ClockedApp {
     /// The saved connections, in the order of the origins.
     connections: Vec<String>,
     _tmp: TempDir,
-    _clock: std::sync::mpsc::Sender<()>,
+    clock: Option<std::sync::mpsc::Sender<()>>,
 }
 
 impl ClockedApp {
@@ -72,11 +74,7 @@ impl ClockedApp {
         cfg.secret_store = store.clone();
         cfg.headless = true;
 
-        // Tokio moves a paused clock to the next timer when only the network has work left, except
-        // while a blocking task runs. After `EVENT_WAIT`, it may, so that a stuck wait ends.
-        let (clock, held) = std::sync::mpsc::channel::<()>();
-        tokio::task::spawn_blocking(move || held.recv_timeout(EVENT_WAIT));
-
+        let clock = hold_clock();
         let (commands, received) = mpsc::unbounded_channel();
         tokio::spawn(run_actor(
             cfg,
@@ -90,8 +88,21 @@ impl ClockedApp {
             store,
             connections,
             _tmp: tmp,
-            _clock: clock,
+            clock: Some(clock),
         }
+    }
+
+    /// Lets the clock move to the next timer by itself, as it also does once a hold expires.
+    ///
+    /// The app's own blocking tasks hold the clock too. The sleep ends once none of them runs.
+    async fn release_clock(&mut self) {
+        drop(self.clock.take());
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+
+    /// Keeps the clock still again, for a new `EVENT_WAIT`.
+    fn hold_clock(&mut self) {
+        self.clock = Some(hold_clock());
     }
 
     /// Moves the clock, and lets the app start what is due.
@@ -171,6 +182,73 @@ fn statuses(sink: &EventRecorder, from: usize) -> Vec<ServerPhase> {
             _ => None,
         })
         .collect()
+}
+
+/// An instance behind a proxy that answers 502 to each request.
+///
+/// An attempt to connect sends its requests at the same time, and fails with the answer to the one
+/// for the version. The others reach this instance late: only once the test calls `receive_all`.
+struct RestartingInstance {
+    origin: String,
+    received: Arc<Mutex<Vec<String>>>,
+    late: watch::Sender<bool>,
+}
+
+impl RestartingInstance {
+    async fn start() -> Self {
+        let (origin, listener) = loopback().await;
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let (late, arrival) = watch::channel(false);
+        let targets = received.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let targets = targets.clone();
+                let mut arrival = arrival.clone();
+                tokio::spawn(async move {
+                    let Some(req) = read_request(&mut socket).await else {
+                        return;
+                    };
+                    if req.target != "/api/versions"
+                        && arrival.wait_for(|late| *late).await.is_err()
+                    {
+                        return;
+                    }
+                    targets.lock().unwrap().push(req.target);
+                    loopback_delay().await;
+                    send_reply(&mut socket, answer(502)).await;
+                });
+            }
+        });
+        Self {
+            origin,
+            received,
+            late,
+        }
+    }
+
+    /// Returns how many attempts to connect arrived, by their request for the version.
+    fn attempts(&self) -> usize {
+        let received = self.received.lock().unwrap();
+        let versions = received.iter().filter(|target| *target == "/api/versions");
+        versions.count()
+    }
+
+    /// Waits until the requests that the app sent before this call arrived, the late ones too.
+    ///
+    /// The instance accepts connections in order and records a request before the delay of its
+    /// answer, so the answer to a request of the test comes after the requests of the app.
+    async fn receive_all(&self) {
+        self.late.send_replace(true);
+        let address = self.origin.strip_prefix("http://").unwrap();
+        let mut socket = TcpStream::connect(address).await.unwrap();
+        socket
+            .write_all(b"GET /last HTTP/1.1\r\n\r\n")
+            .await
+            .unwrap();
+        let mut reply = Vec::new();
+        socket.read_to_end(&mut reply).await.unwrap();
+        assert!(reply.starts_with(b"HTTP/1.1 502"));
+    }
 }
 
 fn answer(status: u16) -> MockReply {
@@ -260,8 +338,13 @@ async fn launch_reaches_an_instance_that_refused_the_connection() {
     let socket = TcpSocket::new_v4().unwrap();
     socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let origin = format!("http://{}", socket.local_addr().unwrap());
-    let app = ClockedApp::launch(&[&origin]);
+    let mut app = ClockedApp::launch(&[&origin]);
+    app.wait_for_phase(0, ServerPhase::CheckingSavedSignIn)
+        .await;
+    // macOS can leave the connection unanswered, so that only the app's connect timeout ends it.
+    app.release_clock().await;
     app.wait_for_schedule(0, 1).await;
+    app.hold_clock();
 
     let state = default_remote_state("0.14.0", &token(0));
     serve_mock(socket.listen(64).unwrap(), move |req| {
@@ -365,9 +448,10 @@ async fn a_retry_between_two_attempts_starts_over_and_reads_the_token_again() {
 /// Catches an attempt that connects again after the user signed out.
 #[tokio::test(start_paused = true)]
 async fn sign_out_stops_the_attempts_to_connect_again() {
-    let (origin, requests) = spawn_mock_server(|_| answer(502)).await;
-    let app = ClockedApp::launch(&[&origin]);
+    let instance = RestartingInstance::start().await;
+    let app = ClockedApp::launch(&[&instance.origin]);
     app.wait_for_schedule(0, 1).await;
+    assert_eq!(instance.attempts(), 1);
     app.commands
         .send(AppCommand::SignOut {
             revoke_remote: false,
@@ -379,18 +463,19 @@ async fn sign_out_stops_the_attempts_to_connect_again() {
         })
         .await;
     let signed_out = app.sink.len();
-    let sent = requests.lock().unwrap().len();
     app.advance(10).await;
+    instance.receive_all().await;
     assert_eq!(statuses(&app.sink, signed_out), []);
-    assert_eq!(requests.lock().unwrap().len(), sent);
+    assert_eq!(instance.attempts(), 1);
 }
 
 /// Catches an attempt that starts after the user removed the last connection.
 #[tokio::test(start_paused = true)]
 async fn removing_the_last_connection_stops_the_attempts() {
-    let (origin, requests) = spawn_mock_server(|_| answer(502)).await;
-    let app = ClockedApp::launch(&[&origin]);
+    let instance = RestartingInstance::start().await;
+    let app = ClockedApp::launch(&[&instance.origin]);
     app.wait_for_schedule(0, 1).await;
+    assert_eq!(instance.attempts(), 1);
     let scheduled = app.sink.len();
     let id = app.connections[0].clone();
     app.commands
@@ -399,21 +484,22 @@ async fn removing_the_last_connection_stops_the_attempts() {
     app.wait_for_phase(scheduled, ServerPhase::Idle).await;
 
     let removed = app.sink.len();
-    let sent = requests.lock().unwrap().len();
     app.advance(10).await;
+    instance.receive_all().await;
     assert_eq!(statuses(&app.sink, removed), []);
-    assert_eq!(requests.lock().unwrap().len(), sent);
+    assert_eq!(instance.attempts(), 1);
 }
 
 /// Catches a switch between two attempts that sends the token of the first instance to the second,
 /// and an attempt to reach the first one after it.
 #[tokio::test(start_paused = true)]
 async fn another_connection_gets_its_own_token_and_ends_the_attempts() {
-    let (restarting, first) = spawn_mock_server(|_| answer(502)).await;
+    let restarting = RestartingInstance::start().await;
     let state = default_remote_state("0.14.0", &token(1));
     let (other, second) = spawn_mock_server(move |req| handle_remote_request(&state, req)).await;
-    let app = ClockedApp::launch(&[&restarting, &other]);
+    let app = ClockedApp::launch(&[&restarting.origin, &other]);
     app.wait_for_schedule(0, 1).await;
+    assert_eq!(restarting.attempts(), 1);
     let id = app.connections[1].clone();
     app.commands
         .send(AppCommand::SelectConnection { id })
@@ -421,10 +507,10 @@ async fn another_connection_gets_its_own_token_and_ends_the_attempts() {
     app.wait_for_phase(0, ServerPhase::Ready).await;
 
     let switched = app.sink.len();
-    let sent = first.lock().unwrap().len();
     app.advance(10).await;
+    restarting.receive_all().await;
     assert_eq!(statuses(&app.sink, switched), []);
-    assert_eq!(first.lock().unwrap().len(), sent);
+    assert_eq!(restarting.attempts(), 1);
     let tokens: std::collections::HashSet<_> = second
         .lock()
         .unwrap()
