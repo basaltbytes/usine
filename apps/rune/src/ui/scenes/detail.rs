@@ -5,7 +5,7 @@ mod loops;
 mod task;
 
 use crate::state::{AppState, DisclosureState, Route, RunState};
-use crate::ui::scenes::{demo_brain, ready_server, seed_ready_base};
+use crate::ui::scenes::{RUNS_NOW_MS, demo_brain, ready_server, seed_ready_base};
 use serde_json::json;
 use usine_rune_core::api::types::{
     AgentSessionView, AttemptGitHubChangesView, AttemptOutcomeView, AttemptView, Can, CostView,
@@ -30,6 +30,7 @@ pub(crate) use task::{
 
 pub(crate) fn scene_run(state: &mut AppState) {
     seed_ready_base(state);
+    state.deterministic_now_ms = Some(RUNS_NOW_MS);
     state.route = Route::RunDetail {
         project: Some("core".to_owned()),
         run_id: "run-142".to_owned(),

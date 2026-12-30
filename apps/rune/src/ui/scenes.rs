@@ -46,6 +46,9 @@ use crate::state::AppState;
 
 type SceneEntry = (&'static str, fn(&mut AppState));
 
+/// The fixed time of the scenes about the runs of 8 December: `2026-12-08T21:46:00Z`.
+const RUNS_NOW_MS: i64 = 1_796_766_360_000;
+
 static SCENES: &[SceneEntry] = &[
     ("boot", desktop::scene_boot),
     ("boot-error", desktop::scene_boot_error),

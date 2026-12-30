@@ -3,7 +3,7 @@ use usine_rune_core::api::types::{
     Action, ApprovalBasis, ApprovalDecision, ApprovalLabel, Can, NeedView,
 };
 
-use super::seed_ready_base;
+use super::{RUNS_NOW_MS, seed_ready_base};
 use crate::state::{AppState, NeedAction, OperationCall, Route};
 
 pub(super) fn overview(state: &mut AppState) {
@@ -89,7 +89,7 @@ fn sample_approval() -> NeedView {
 /// Two runs of one loop that wait for approval. Only their items tell them apart.
 pub(super) fn need_approvals(state: &mut AppState) {
     overview(state);
-    state.deterministic_now_ms = Some(1_796_766_360_000);
+    state.deterministic_now_ms = Some(RUNS_NOW_MS);
     let title = "Retry a webhook delivery that the receiver answered with HTTP 503";
     let needs = vec![sample_approval(), approval("need-approval-2", 151, title)];
     if let Some(overview) = &mut state.overview {
@@ -181,7 +181,7 @@ pub(crate) fn removed_worker(id: &str, worker: &str, running: u64) -> NeedView {
 /// and the leftovers of a removed worker.
 pub(super) fn need_kinds(state: &mut AppState) {
     overview(state);
-    state.deterministic_now_ms = Some(1_796_766_360_000);
+    state.deterministic_now_ms = Some(RUNS_NOW_MS);
     let needs =
         sample_needs()
             .into_iter()
@@ -201,7 +201,7 @@ pub(super) fn discard_leftovers(state: &mut AppState) {
 
 pub(super) fn needs_attention(state: &mut AppState) {
     overview(state);
-    state.deterministic_now_ms = Some(1_796_766_360_000);
+    state.deterministic_now_ms = Some(RUNS_NOW_MS);
     let send = OperationCall {
         label: "Send again".into(),
         operation: "usine.retry_effect".into(),
@@ -248,7 +248,7 @@ pub(super) fn needs_attention(state: &mut AppState) {
 /// by half, of one that grew by less, of one whose first run recorded no size, and of an issue.
 pub(super) fn cycle_budgets(state: &mut AppState) {
     overview(state);
-    state.deterministic_now_ms = Some(1_796_766_360_000);
+    state.deterministic_now_ms = Some(RUNS_NOW_MS);
     let budget = |number: u64, kind: &str, facts: Value| {
         let mut need = json!({
             "_tag":"CycleBudgetNeed", "id":format!("budget-{number}"),
@@ -335,7 +335,7 @@ pub(super) fn need_details(state: &mut AppState) {
 /// A failed run, and a supervisor permission request that the server refuses to dismiss.
 pub(super) fn permission_request(state: &mut AppState) {
     overview(state);
-    state.deterministic_now_ms = Some(1_796_766_360_000);
+    state.deterministic_now_ms = Some(RUNS_NOW_MS);
     let answer = json!({"allowed":false, "reason":{"code":"supervisor.answer_required",
         "message":"Answer the request to remove it."}});
     let request = NeedView::from_raw(json!({
@@ -376,7 +376,7 @@ fn label_approval() -> ApprovalDecision {
 
 pub(super) fn overview_approvals(state: &mut AppState) {
     overview(state);
-    state.deterministic_now_ms = Some(1_796_766_360_000);
+    state.deterministic_now_ms = Some(RUNS_NOW_MS);
     if let Some(overview) = &mut state.overview {
         overview.set_attention(vec![], vec![]);
     }
