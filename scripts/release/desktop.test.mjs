@@ -25,12 +25,14 @@ import {
 import {
   assertSafeServerOutputDir,
   detectNativeBinaryKind,
+  installPackedServer,
   pruneStagedServer,
   resolveStagedClosureVersions,
   verifyStagedServer,
   verifyStagedVersions,
   withStagedManifestVersions,
 } from "../../apps/rune/scripts/stage-server.mjs";
+import { startLockfileRegistry } from "../lockfile-registry/registry.mjs";
 
 const rootDir = fileURLToPath(new URL("../../", import.meta.url));
 const releaseDir = join(rootDir, ".github", "release");
@@ -923,6 +925,34 @@ test("stage-server.mjs protects unrelated files and rejects unsafe output direct
   symlinkSync(unrelatedDir, symlinkOut);
   assert.throws(() => assertSafeServerOutputDir(symlinkOut), /non-directory or symlink/u);
   assert.equal(readFileSync(keepFile, "utf8"), "precious-data\n");
+});
+
+test("stage-server.mjs runs no install script of a package that it stages", async (t) => {
+  const scratch = makeScratch(t, "usine-stage-server-scripts-");
+  const source = join(scratch, "source");
+  const stageDir = join(scratch, "stage");
+  mkdirSync(source);
+  mkdirSync(stageDir);
+  writeFileSync(
+    join(source, "package.json"),
+    JSON.stringify({
+      name: "scripted",
+      version: "1.0.0",
+      scripts: { postinstall: `node -e "fs.writeFileSync('ran', '')"` },
+    }),
+  );
+  execFileSync("npm", ["pack", "--pack-destination", scratch], { cwd: source, stdio: "ignore" });
+  writeFileSync(join(stageDir, "package.json"), JSON.stringify({ private: true }));
+
+  // The staging's environment leaves out the developer's npm configuration, where `ignore-scripts`
+  // would hide a missing flag.
+  const registry = await startLockfileRegistry({ members: [] });
+  t.after(registry.close);
+  installPackedServer(stageDir, [join(scratch, "scripted-1.0.0.tgz")], registry.environment);
+
+  const installed = join(stageDir, "node_modules", "scripted");
+  assert.ok(existsSync(join(installed, "package.json")));
+  assert.ok(!existsSync(join(installed, "ran")), "npm ran the postinstall script");
 });
 
 test("stage-server.mjs resolves Next and prerelease closure versions, restores manifests, and verifies pins", (t) => {
