@@ -20,7 +20,7 @@ Inspect the failure message and worker preflight before retrying.
 2. Review the attempt outcome and fix any infrastructure, harness, or credential error first. (For an agent question or blocker, see [Answer an agent question or blocker](/guides/answer-an-agent/).)
 3. Choose how to retry:
    - **Retry**: runs another attempt with the existing prompt and agent definition. Hover over the button to see the harness and model that it uses. The run's entry in **Needs attention** also has this button.
-   - **Retry with current agent** (shown when the agent definition changed after the run opened): keeps the prompt and uses the agent's current saved definition.
+   - **Retry with current agent** (shown when the agent definition changed after the run opened): keeps the prompt and uses the agent's current saved definition. If an earlier edit changed the run's agent, usine refuses this retry when either agent is limited to some workers.
    - **Edit and retry**: lets you modify the prompt or select another agent before selecting **Save and retry**. In the run drawer, it is in the **More actions** menu (`⋯`). You can't change the agent if either agent is limited to some workers (see [Worker targeting](/reference/configuration/loops/#worker-targeting)).
 4. If **Cycle budget exhausted** blocks new work on the item, inspect the completed rounds in **Needs attention** and select **Reset cycle budget**. For a pull request, the entry also shows:
    - The added and removed lines at the first run of the cycle and now, such as `+412 −30 → +1,303 −116`. usine records the size when each run opens, so the sizes appear once the first run of a cycle has one.

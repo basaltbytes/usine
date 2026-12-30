@@ -173,7 +173,7 @@ export class RunRetryBlocked extends ApiError<RunRetryBlocked>()("run.retry_bloc
 }) {}
 
 /**
- * An edited retry names another agent than the one that the run opened with, and one of the two
+ * A retry would use another agent than the one that the run opened with, and one of the two
  * targets workers.
  */
 export class RunRetryAgentLimited extends ApiError<RunRetryAgentLimited>()(

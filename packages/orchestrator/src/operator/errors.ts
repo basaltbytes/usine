@@ -142,7 +142,7 @@ export class RosterAgentNotFoundError extends Schema.TaggedError<
 }) {}
 
 /**
- * An edited retry names another Agent than the one that the Run opened with, and one of the two
+ * A retry would use another Agent than the one that the Run opened with, and one of the two
  * targets Workers. The scheduler places a retry by the Agent that the Run opened with, so the other
  * Agent could run on a Worker that it doesn't target.
  */
@@ -153,7 +153,7 @@ export class RetryAgentLimitedError extends Schema.TaggedError<
   runId: RunId,
   /** The agent that the run opened with. */
   openedWith: AgentName,
-  /** The agent that the edit names. */
+  /** The agent that the retry would use. */
   agent: AgentName,
 }) {
   get data(): RunRetryAgentLimited["data"] {

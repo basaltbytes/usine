@@ -113,7 +113,7 @@ workers: [worker-one]
 - When both set `workers`, runs target their intersection. Configuration validation rejects an empty intersection or an unknown worker name, and refuses deleting a worker still referenced by an agent or loop, including a quarantined loop.
 - A change to `workers` applies to queued runs. A queued run keeps the agent that it was submitted with, so changing the loop's `agent` doesn't move it to the new agent's workers.
 - After you delete or rename a loop, its remaining runs and their retries keep the `workers` that the loop had when each run opened.
-- **Edit and retry** can't change a run's agent if the new agent, or the agent that the run opened with, sets `workers`.
+- **Edit and retry** can't change a run's agent if the new agent, or the agent that the run opened with, sets `workers`. After an edit that changed the agent, **Retry with current agent** is refused if either agent sets `workers` now.
 - Reattaching attempts still return to the worker where the attempt is already running.
 - In the web and desktop apps, only instance admins see workers in the lists and facts of loops and agents. A loop's editor and source show the loop's own `workers` to everyone who can open them.
 
@@ -121,7 +121,7 @@ workers: [worker-one]
 
 - A run limited to a worker that is paused or busy waits for that worker, and after a provider refusal it can keep other runs of the same provider waiting until that worker is free.
 - After a restart, a finished attempt of a run limited to a paused worker stays **Running** until you unpause the worker.
-- If you edit a run to use another agent and that agent gets `workers` afterward, later retries of the run still use the workers of the agent that the run opened with.
+- If you edit a run to use another agent and that agent gets `workers` afterward, **Retry** and automatic retries of the run still use the workers of the agent that the run opened with.
 
 ## Work repository
 
