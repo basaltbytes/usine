@@ -14,7 +14,7 @@ use rune::{Align, Cursor, El, GrowthSpec, ScrollSpec, Span, Tx, col, el, icon, m
 use rune_kit::{Placement, Popover, ScrollBar};
 use usine_rune_core::api::types::{
     BoardItemLink, BoardTaskView, ProjectView, RunSummaryView, StallReasonView, StalledItemView,
-    UsageSummary, is_pr_kind, is_settled_item_state,
+    TaskOpeningView, UsageSummary, is_pr_kind, is_settled_item_state,
 };
 
 use crate::commands::ids;
@@ -29,7 +29,7 @@ use crate::ui::components::{
     repository_mark_with_pixels, state_dot, usine_mark_running_el,
 };
 use crate::ui::live_clock::LiveClock;
-use crate::ui::run::parts::{short_loop_name, short_prefix};
+use crate::ui::run::parts::{run_item_ref_el, short_loop_name, short_prefix};
 use crate::ui::stall::resolve_harness_label;
 
 const UNTIMED_NOTE: &str = "Some attempts have no recorded timing; the real figure is higher";
@@ -611,7 +611,7 @@ mod tests {
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
         AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneSource, BoardLaneView,
-        BoardTaskView, CostView, CycleBudgetAskView, RunSummaryView, StallReasonView,
+        BoardTaskView, CostView, CycleBudgetAskView, ItemRef, RunSummaryView, StallReasonView,
         StalledItemView, TaskPoolUsageView, UsageSummary,
     };
 
@@ -731,6 +731,7 @@ mod tests {
             run_context: Vec::new(),
             loop_states: Vec::new(),
             run,
+            openings: Vec::new(),
             needs_you: false,
             conflicting: false,
             loops: vec!["core/implement".to_owned()],
@@ -740,12 +741,16 @@ mod tests {
     }
 
     fn build_tasks_runtime() -> Runtime<AppState> {
+        build_scene_runtime("tasks")
+    }
+
+    fn build_scene_runtime(scene: &str) -> Runtime<AppState> {
         let (tx, _rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-tasks-test"), Some(tx));
         let (_, setup_fn) = scenes()
             .iter()
-            .find(|(name, _)| *name == "tasks")
-            .expect("tasks scene should exist");
+            .find(|(name, _)| *name == scene)
+            .expect("the scene should exist");
         setup_fn(&mut state);
 
         let mut rt = Runtime::new(state, app_view, (1440.0, 900.0), Env::new(true, 1.0));
@@ -951,6 +956,7 @@ mod tests {
             repository: "acme/core".to_owned(),
             status: "active".to_owned(),
             runs: None,
+            uncarded_runs: None,
             board: usine_rune_core::api::types::BoardView {
                 lanes: vec![BoardLaneView::WritableBoardLane {
                     id: "all".to_owned(),
@@ -974,7 +980,6 @@ mod tests {
                     ],
                     total_items: None,
                 }],
-                carded_item_keys: None,
                 failures: Vec::new(),
             },
             labels: None,
@@ -1000,6 +1005,64 @@ mod tests {
             task_counts(&rows).as_deref(),
             Some("5 in flight · 1 needs attention · 1 done")
         );
+    }
+
+    /// Catches a task that hides the run that opened its issue, or the item that the run came from.
+    #[test]
+    fn a_task_that_a_run_opened_lists_that_run_and_names_the_item_it_came_from() {
+        let rt = build_scene_runtime("tasks-opened-by-run");
+        assert!(rt.find("task-row-acme/core#162").is_some());
+        let opening = "/task-opening-acme/core#162-triage-opened";
+        assert!(rt.elements().iter().any(|el| el.path.contains(opening)
+            && el.text.as_deref() == Some("CORE-M Error: write conflict")));
+        // The other triage opened no issue, so it adds no task.
+        let texts = collect_text(&rt);
+        assert!(!texts.iter().any(|text| text.contains("CORE-N")));
+    }
+
+    /// Catches totals that count a run once for each issue that it opened.
+    #[test]
+    fn totals_count_a_run_that_opened_two_issues_once() {
+        let opening = make_run(
+            "r-triage",
+            "sentry.issue:7",
+            "Succeeded",
+            "2026-12-08T10:00:00Z",
+        );
+        let usage = UsageSummary {
+            duration_millis: 60_000,
+            unmeasured: 1,
+            tokens: 1_000,
+            ..UsageSummary::default()
+        };
+        let opened = |number: u64| {
+            let mut task = make_task("acme/core", number, "issue-open", Some(opening.clone()));
+            task.usage = usage.clone();
+            task.openings = vec![TaskOpeningView {
+                run_id: opening.id.clone(),
+                item: ItemRef {
+                    key: opening.item_key.clone(),
+                    ..ItemRef::default()
+                },
+                usage: usage.clone(),
+            }];
+            task
+        };
+        let tasks = [opened(20), opened(21)];
+        let rows: Vec<TaskRow<'_>> = tasks
+            .iter()
+            .map(|task| TaskRow {
+                lane_name: "Ready",
+                task,
+                last: task.run.as_ref(),
+                status: TaskStatus::Ended(task.run.as_ref()),
+            })
+            .collect();
+
+        let totals = compute_totals(&rows, 0);
+        assert_eq!((totals.tasks, totals.runs), (2, 1));
+        assert_eq!(totals.duration_millis, 60_000);
+        assert_eq!((totals.unmeasured, totals.tokens), (1, 1_000));
     }
 
     #[test]

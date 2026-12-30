@@ -433,6 +433,7 @@ mod tests {
             status: "active".to_owned(),
             board: BoardView::default(),
             runs: None,
+            uncarded_runs: None,
             labels: None,
             preflight_findings: Vec::new(),
             can: None,

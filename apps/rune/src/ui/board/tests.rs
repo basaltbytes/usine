@@ -36,12 +36,19 @@ fn build_board_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppComma
 fn build_board_of_size(
     size: (f32, f32),
 ) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    build_scene("board", size)
+}
+
+fn build_scene(
+    scene: &str,
+    size: (f32, f32),
+) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let mut state = AppState::new(PathBuf::from("/tmp/usine-board-test"), Some(tx));
     let (_, setup_fn) = scenes()
         .iter()
-        .find(|(name, _)| *name == "board")
-        .expect("board scene should exist");
+        .find(|(name, _)| *name == scene)
+        .expect("the scene should exist");
     setup_fn(&mut state);
 
     let mut rt = Runtime::new(state, view, size, Env::new(true, 1.0));
@@ -215,6 +222,7 @@ fn make_task(num: u64, title: &str, labels: &[&str]) -> BoardTaskView {
         run_context: Vec::new(),
         loop_states: Vec::new(),
         run: None,
+        openings: Vec::new(),
         needs_you: false,
         conflicting: false,
         loops: vec!["core/implement".to_owned()],

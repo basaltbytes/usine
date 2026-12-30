@@ -303,7 +303,7 @@ fn listed<'a>(state: &'a AppState, id: &str, list: &RunList) -> Option<ListedRun
                 return None;
             };
             let runs = uncarded::runs_without_card(state.project_by_id(project)?);
-            let summary = runs.into_iter().find(|run| run.id == id)?;
+            let summary = runs.into_iter().find(|shown| shown.run.id == id)?.run;
             Some(ListedRun {
                 summary: Some(summary),
                 project: Some(project.clone()),

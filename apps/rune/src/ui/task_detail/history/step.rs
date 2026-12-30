@@ -11,7 +11,9 @@ use crate::ui::components::{
     Callout, HasRowMenu, Pill, external_pill, item_mark_el, open_external_url, panel_card,
     state_dot, with_shortcut_help,
 };
-use crate::ui::run::parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
+use crate::ui::run::parts::{
+    run_item_ref_el, run_verdict_el, run_who_el, short_loop_name, short_prefix,
+};
 use crate::ui::stall::resolve_harness_label;
 use crate::ui::task_detail::files::dispatch_pr_files;
 use chrono::{DateTime, Utc};
@@ -34,6 +36,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         task_state,
         run,
         item,
+        source,
         project_id,
         now,
         theme,
@@ -106,6 +109,11 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
             Some(&it.url),
             theme,
         ));
+    }
+
+    if let Some(source) = source {
+        let key = format!("task-step-source-{}", run.id);
+        header_left = header_left.children(run_item_ref_el(source, &key, theme));
     }
 
     if !verdict.quiet {

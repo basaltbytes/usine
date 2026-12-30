@@ -21,10 +21,10 @@ fn sample_project(id: &str, repository: &str) -> ProjectView {
         status: "active".to_owned(),
         board: BoardView {
             lanes: Vec::new(),
-            carded_item_keys: None,
             failures: Vec::new(),
         },
         runs: None,
+        uncarded_runs: None,
         labels: None,
         preflight_findings: Vec::new(),
         can: None,

@@ -958,6 +958,7 @@ mod tests {
             repositories: vec![repository.to_owned()],
             status: "ready".to_owned(),
             runs: None,
+            uncarded_runs: None,
             board: BoardView {
                 lanes: vec![BoardLaneView::ReadOnlyBoardLane {
                     id: "done".to_owned(),
@@ -980,6 +981,7 @@ mod tests {
                         run_context: Vec::new(),
                         loop_states: Vec::new(),
                         run: None,
+                        openings: Vec::new(),
                         needs_you: false,
                         conflicting: false,
                         loops: Vec::new(),
@@ -988,7 +990,6 @@ mod tests {
                     }],
                     total_items: Some(1),
                 }],
-                carded_item_keys: None,
                 failures: Vec::new(),
             },
             labels: None,

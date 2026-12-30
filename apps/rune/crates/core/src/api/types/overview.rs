@@ -1091,6 +1091,11 @@ mod tests {
                 "repositories": ["acme/alpha"],
                 "status": "idle",
                 "runs": [],
+                "uncardedRuns": [{
+                    "runId": "run-triage",
+                    "item": { "key": "sentry.issue:7", "label": "ALPHA-7 Error: write conflict" },
+                    "issues": []
+                }],
                 "labels": [{ "name": "in-progress", "color": "0e8a16" }],
                 "board": {
                     "lanes": [{
@@ -1167,6 +1172,7 @@ mod tests {
         assert_eq!(proj.name.as_deref(), Some("Alpha Renamed"));
         assert_eq!(proj.status, "running");
         assert_eq!(proj.runs.as_ref().map(Vec::len), Some(1));
+        assert_eq!(proj.uncarded_runs.as_ref().map(Vec::len), Some(1));
         assert_eq!(proj.board.lanes.len(), 1);
         assert_eq!(proj.board.lanes[0].items().len(), 1);
         assert_eq!(proj.labels.as_ref().map(Vec::len), Some(1));

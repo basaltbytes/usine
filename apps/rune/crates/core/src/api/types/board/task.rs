@@ -1,5 +1,5 @@
 use super::super::{ItemRef, RunSummaryView, VerifiedIssueView};
-use super::{is_open_item_state, is_pr_kind};
+use super::{TaskOpeningView, is_open_item_state, is_pr_kind};
 use serde::{Deserialize, Serialize};
 
 pub type TaskDetailView = TaskView;
@@ -104,6 +104,9 @@ pub struct TaskView {
     pub comment_runs: Vec<TaskCommentRunRef>,
     #[serde(default)]
     pub opened_by: Option<TaskOpenedByView>,
+    /// The runs that opened the task's issues, which `runs` includes.
+    #[serde(default)]
+    pub openings: Vec<TaskOpeningView>,
     #[serde(default)]
     pub issues: Vec<TaskIssueLinkView>,
     #[serde(default)]

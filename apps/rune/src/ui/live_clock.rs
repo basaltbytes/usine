@@ -1212,6 +1212,7 @@ mod tests {
             run_context: Vec::new(),
             loop_states: Vec::new(),
             run: Some(summary_run),
+            openings: Vec::new(),
             needs_you: false,
             conflicting: false,
             loops: Vec::new(),

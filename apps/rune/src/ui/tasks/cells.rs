@@ -3,8 +3,8 @@ use super::{
     LiveClock, Span, TASKS, TaskRow, TaskStatus, Tx, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme, col,
     duration_label_web, el, format_cost, format_int, format_tokens, full_time_label, icon,
     is_pr_kind, item_mark_el, item_state_icon, relative_time, repository_mark_with_pixels, row,
-    short_loop_name, short_prefix, state_dot, status_display, task_duration_ms, text,
-    usine_mark_running_el,
+    run_item_ref_el, short_loop_name, short_prefix, state_dot, status_display, task_duration_ms,
+    text, usine_mark_running_el,
 };
 use crate::commands::{OpensPage, ids, task_target};
 use crate::state::{RowItem, TaskList};
@@ -57,6 +57,12 @@ pub(super) fn task_row_memo_version(
         origin.kind.hash(&mut hasher);
         origin.state.hash(&mut hasher);
         origin.number.hash(&mut hasher);
+    }
+    for opening in &t.openings {
+        opening.run_id.hash(&mut hasher);
+        opening.item.source.hash(&mut hasher);
+        opening.item.label.hash(&mut hasher);
+        opening.item.url.hash(&mut hasher);
     }
     if show_repository {
         state
@@ -173,6 +179,12 @@ pub(super) fn render_task_row(
         );
 
     let mut task_col = col().gap(4.0).child(title_line);
+
+    // The item that a run worked on when it opened the task's issue.
+    task_col = task_col.children(t.openings.iter().filter_map(|opening| {
+        let key = format!("task-opening-{}-{}", t.item_key, opening.run_id);
+        run_item_ref_el(&opening.item, &key, theme).map(|pill| row().w_full().child(pill))
+    }));
 
     if show_repository {
         task_col = task_col.child(

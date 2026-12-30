@@ -1,5 +1,5 @@
 use super::*;
-use usine_rune_core::api::types::BoardProjectionError;
+use usine_rune_core::api::types::{BoardProjectionError, UncardedRunView};
 
 #[test]
 fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() {
@@ -50,6 +50,11 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
                 "Succeeded",
             ),
         ]);
+        proj.uncarded_runs = Some(vec![UncardedRunView {
+            run_id: "run-sched-1".to_owned(),
+            item: None,
+            issues: Vec::new(),
+        }]);
     }
 
     rt.invalidate();
@@ -79,6 +84,10 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
     assert!(rt.find("uncarded-run-row-run-sched-1").is_some());
 
     let texts = collect_visible_text(&rt);
+    assert!(
+        texts.iter().any(|t| t == "None") && !texts.iter().any(|t| t.contains("schedule:core")),
+        "a run whose source names no item must not show the raw item key"
+    );
     assert!(texts.iter().any(|t| t == "1 item not shown on the board"));
     assert!(texts.iter().any(|t| t == "+1"));
     assert!(texts.iter().any(|t| t == "Conflicts with base"));
@@ -96,4 +105,26 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
         Some("run-sched-1"),
         "clicking an uncarded run row/button must open RunDrawer"
     );
+}
+
+/// Catches a panel that shows the item key, or that gives no way to the issue that a run opened.
+#[test]
+fn a_run_without_a_card_shows_its_item_by_name_and_links_to_the_issue_it_opened() {
+    let (mut rt, _rx) = build_scene("board-opened-by-run", (1360.0, 860.0));
+
+    let texts = collect_visible_text(&rt);
+    let shows = |words: &str| texts.iter().any(|text| text.contains(words));
+    assert!(shows("CORE-M Error: write conflict"));
+    assert!(shows("CORE-N Error: request timed out"));
+    assert!(!shows("sentry.issue:"), "the item key must stay hidden");
+
+    rt.update(|_, tx| tx.scroll_to_bottom_instant("board-scroll-y"));
+    assert!(rt.find("uncarded-issue-triage-quiet-162").is_none());
+    click_key(&mut rt, "uncarded-issue-triage-opened-162");
+    assert!(
+        matches!(&rt.state.route, Route::TaskDetail { number: 162, .. }),
+        "the link must open the task, not the run of its row; got {:?}",
+        rt.state.route
+    );
+    assert!(rt.state.run_drawer.is_none());
 }

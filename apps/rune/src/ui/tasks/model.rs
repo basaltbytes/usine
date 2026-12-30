@@ -1,7 +1,7 @@
 use super::{
     AppState, BoardTaskView, DateTime, HashSet, LiveClock, ProjectView, RunSummaryView,
-    StallReasonView, StalledItemView, UsageSummary, is_settled_item_state, resolve_harness_label,
-    short_loop_name,
+    StallReasonView, StalledItemView, TaskOpeningView, UsageSummary, is_settled_item_state,
+    resolve_harness_label, short_loop_name,
 };
 
 /// The 9-variant priority status of a Task in the Tasks list, matching
@@ -351,7 +351,25 @@ pub fn task_duration_ms(usage: &UsageSummary, now_ms: i64) -> u64 {
     usage.duration_millis.saturating_add(live)
 }
 
-/// Computes aggregate totals across `rows` at `now_ms`.
+/// Returns the openings whose run the totals of `rows` already count: another row lists the run's
+/// item, or the same run opened the issue of another row.
+fn repeated_openings<'a>(rows: &[TaskRow<'a>]) -> Vec<&'a TaskOpeningView> {
+    let tasks = || rows.iter().map(|row| row.task);
+    let listed: HashSet<&str> = tasks()
+        .flat_map(|task| &task.items)
+        .map(|item| item.item_key.as_str())
+        .collect();
+    let mut counted: HashSet<&str> = HashSet::new();
+    tasks()
+        .flat_map(|task| &task.openings)
+        .filter(|opening| {
+            listed.contains(opening.item.key.as_str()) || !counted.insert(opening.run_id.as_str())
+        })
+        .collect()
+}
+
+/// Computes aggregate totals across `rows` at `now_ms`. A run that several tasks count, because it
+/// opened their issues, is in the totals once.
 pub fn compute_totals(rows: &[TaskRow<'_>], now_ms: i64) -> TaskTotals {
     let mut runs = 0u64;
     let mut duration_millis = 0u64;
@@ -379,6 +397,15 @@ pub fn compute_totals(rows: &[TaskRow<'_>], now_ms: i64) -> TaskTotals {
                 estimate = true;
             }
         }
+    }
+
+    for opening in repeated_openings(rows) {
+        let usage = &opening.usage;
+        runs = runs.saturating_sub(1);
+        duration_millis = duration_millis.saturating_sub(task_duration_ms(usage, now_ms));
+        unmeasured = unmeasured.saturating_sub(usage.unmeasured);
+        tokens = tokens.saturating_sub(usage.tokens);
+        usd_sum -= usage.cost.as_ref().map_or(0.0, |cost| cost.usd);
     }
 
     TaskTotals {

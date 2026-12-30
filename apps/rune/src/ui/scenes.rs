@@ -10,6 +10,7 @@ pub(crate) mod detail;
 mod factory;
 mod full;
 mod menus;
+mod opened;
 mod permissions;
 pub(crate) mod plugins;
 mod reads;
@@ -72,6 +73,7 @@ static SCENES: &[SceneEntry] = &[
     ("no-project-access", permissions::no_project_access),
     ("board", reads::board),
     ("board-empty", reads::board_empty),
+    ("board-opened-by-run", opened::board),
     ("board-menu-runs", menus::board_runs),
     ("board-menu-lanes", menus::board_lanes),
     ("board-menu-read-only", permissions::board_menu),
@@ -92,6 +94,7 @@ static SCENES: &[SceneEntry] = &[
     ("notification-tray", scene_notification_tray),
     ("tasks", reads::tasks),
     ("tasks-empty", reads::tasks_empty),
+    ("tasks-opened-by-run", opened::tasks),
     ("tasks-row-menu", row_menus::tasks),
     ("task", scene_task),
     ("task-menu-lanes", menus::task_lanes),

@@ -1,6 +1,7 @@
 //! The menu of each kind of item, as a right click on its row opens it.
 
 use rune::PointerPress;
+use usine_rune_core::api::types::{ItemRef, UncardedRunView};
 
 use super::{menus, reads, sample_run_summary, scene_conversations, sidebar, tabs};
 use super::{scene_overview_stats, scene_worker_detail};
@@ -105,6 +106,15 @@ pub(super) fn board_uncarded(state: &mut AppState) {
     for projects in [&mut state.projects, &mut state.projects_full] {
         if let Some(project) = projects.get_mut("core") {
             project.runs = Some(vec![run_142.clone()]);
+            project.uncarded_runs = Some(vec![UncardedRunView {
+                run_id: run_142.id.clone(),
+                item: Some(ItemRef {
+                    key: run_142.item_key.clone(),
+                    label: "core/triage".to_owned(),
+                    ..ItemRef::default()
+                }),
+                issues: Vec::new(),
+            }]);
         }
     }
     let row = "uncarded-run-row-run-142";
