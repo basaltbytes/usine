@@ -1,12 +1,17 @@
 import { GITHUB_LABELS, LABEL_INSTRUCTIONS, OPENED_ISSUE_TARGET } from "@usine/core/effect";
 import { PullRequestNumber, rawItemRef } from "@usine/core/item";
-import { canonicalLabelName } from "@usine/core/label";
+import { canonicalLabelName, GitHubLabelName, uniqueLabelNames } from "@usine/core/label";
 import { LoopLabelChange } from "@usine/core/loop";
 import type { StreamName } from "@usine/core/plugin";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { GitHubItemKey, gitHubItemKey } from "@usine/github/item";
 import { ItemLabelMutation } from "@usine/github/item-writer";
-import { gitHubPluginName, issueStreamName, pullRequestStreamName } from "@usine/github/items";
+import {
+  gitHubPluginName,
+  isGitHubStream,
+  issueStreamName,
+  pullRequestStreamName,
+} from "@usine/github/items";
 import { PluginGitHub } from "@usine/github/plugin";
 import {
   BoundEffect,
@@ -22,7 +27,11 @@ import {
 import { Effect, Layer, Option, Result, Schema } from "effect";
 
 const Arguments = Schema.Struct({
-  ...LoopLabelChange.fields,
+  add: LoopLabelChange.fields.add,
+  // Without a default, so that `check` can refuse a declared `remove` even when it's empty.
+  remove: Schema.optionalKey(
+    Schema.Array(GitHubLabelName).check(uniqueLabelNames((label) => label)),
+  ),
   target: Schema.Literals(["item", "pull_request", OPENED_ISSUE_TARGET]).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("item" as const)),
   ),
@@ -42,8 +51,6 @@ export const labelSpec: EffectSpec<typeof Arguments.Type> = {
   revertible: true,
   instructions: Option.some(LABEL_INSTRUCTIONS),
 };
-/** The streams whose item is a GitHub issue or pull request, which the other targets need. */
-const itemStreams: ReadonlyArray<StreamName> = [issueStreamName, pullRequestStreamName];
 const skip = (reason: string) => Result.fail({ reason });
 const decodeItem = Schema.decodeOption(GitHubItemKey);
 export const labelPlan: EffectPlan<typeof Arguments.Type> = {
@@ -55,14 +62,19 @@ export const labelPlan: EffectPlan<typeof Arguments.Type> = {
           path: ["target"],
           message: `The target opened_issue isn't available at ${moment}. Use it at outcome or outcome.<name>`,
         }));
-      if (remove.length > 0)
+      if (add.length === 0)
+        issues.push({
+          path: ["add"],
+          message: "The target opened_issue needs at least one label to add",
+        });
+      if (remove !== undefined)
         issues.push({
           path: ["remove"],
           message: "The target opened_issue can't remove labels, because the issue is new",
         });
       return issues;
     }
-    const unsupported = itemStreams.includes(stream)
+    const unsupported = isGitHubStream(stream)
       ? []
       : [{ path: ["target"], message: `${GITHUB_LABELS} does not support ${stream}` }];
     if (
@@ -74,12 +86,12 @@ export const labelPlan: EffectPlan<typeof Arguments.Type> = {
         { path: ["target"], message: "Only ci_green on github.issue can target the pull request" },
       ];
     const added = new Set(add.map(canonicalLabelName));
-    return remove.some((label) => added.has(canonicalLabelName(label)))
+    return (remove ?? []).some((label) => added.has(canonicalLabelName(label)))
       ? [...unsupported, { path: ["remove"], message: "A label cannot be both added and removed" }]
       : unsupported;
   },
-  openedIssueRefusal({ add, target }, { outcome }) {
-    if (target !== OPENED_ISSUE_TARGET || add.length === 0) return Option.none();
+  openedIssueRefusal({ target }, { outcome }) {
+    if (target !== OPENED_ISSUE_TARGET) return Option.none();
     const subject = Option.match(outcome, {
       onNone: () => "The loop",
       onSome: (name) => `Outcome ${name}`,
@@ -88,7 +100,7 @@ export const labelPlan: EffectPlan<typeof Arguments.Type> = {
       `${subject} labels the issue that this run opened, and the run reported none.`,
     );
   },
-  bind({ add, remove, target }, context, openedIssue) {
+  bind({ add, remove = [], target }, context, openedIssue) {
     if (add.length === 0 && remove.length === 0) return skip("No labels to add or remove");
     const inWorkRepository = (number: Option.Option<number>, stream: StreamName) =>
       Option.map(number, (value) =>

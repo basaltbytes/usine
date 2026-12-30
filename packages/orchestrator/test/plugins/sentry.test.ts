@@ -7,7 +7,6 @@ import {
   PermissionGrant,
   RequestPermissions,
 } from "@usine/core/access";
-import { DeclaredEffect, GITHUB_LABELS } from "@usine/core/effect";
 import { Source } from "@usine/core/expression";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
@@ -27,6 +26,7 @@ import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { triggerConditionLayer } from "../../src/trigger-condition.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
+import { parsedLoop } from "../support/loop-labels.ts";
 import { itemProjectionReaderLayer } from "../support/polling.ts";
 import { sentryIssue } from "../support/sentry.ts";
 import { instanceWith, pongLoop, repository, supervisedRuntime } from "./support.ts";
@@ -214,16 +214,20 @@ it.effect(
 
 it.effect("tells the agent that usine labels the issues it opens, and nothing about the item", () =>
   Effect.gen(function* () {
-    const opened = LoopFile.make({
-      ...loop("opened", "true"),
-      effects: [
-        DeclaredEffect.make({
-          use: GITHUB_LABELS,
-          on: ["outcome.real"],
-          with: { target: "opened_issue", add: ["ready-for-agent"] },
-        }),
-      ],
-    });
+    const opened = yield* parsedLoop(
+      "opened",
+      `---
+trigger: { on: sentry.issue, if: 'true' }
+repository: ${repository}
+agent: responder
+outcomes: { real: { when: You opened an issue for a defect. } }
+effects:
+  - use: github.labels
+    on: [outcome.real]
+    with: { target: opened_issue, add: [ready-for-agent] }
+---
+Investigate {{ item.title }}.`,
+    );
     let listed = false;
     const { services, recorded } = yield* runtime(
       [opened],

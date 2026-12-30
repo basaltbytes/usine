@@ -4,13 +4,10 @@ import { declaredLabelNames, LoopFile, loopOutcomes } from "@usine/config/loop";
 import { InstancePath } from "@usine/core/configuration";
 import { GitHubLabelName } from "@usine/core/label";
 import { gitHubPlugin } from "@usine/plugin-github";
-import { schedulePlugin } from "@usine/plugin-schedule";
-import sentry from "@usine/plugin-sentry";
 import { webhookPlugin } from "@usine/plugin-webhook";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Effect, Layer, Option, Schema } from "effect";
-import { configurationCodeHost } from "../src/credentials.ts";
 import { withGeneratedInstructions } from "../src/trigger-submission.ts";
+import { labelParserLayer } from "./support/loop-labels.ts";
 import { bundledRegistry } from "./support/registry.ts";
 import { celWithStreams } from "./support/streams.ts";
 
@@ -105,11 +102,6 @@ it.effect("reads older loops with no effects and lists outcomes without requirin
   }).pipe(Effect.provide(parserLayer)),
 );
 
-const labelParserLayer = ConfigParser.layer.pipe(
-  Layer.provide(bundledRegistry([gitHubPlugin, schedulePlugin, sentry])),
-  Layer.provideMerge(MarcbachmannCelLayer),
-  Layer.provide(configurationCodeHost),
-);
 const triggers = {
   "github.issue": "trigger: { on: github.issue, if: 'true' }",
   "github.pr": "trigger: { on: github.pr, if: 'true' }",
@@ -119,7 +111,7 @@ const triggers = {
 };
 const labelLoop = (stream: keyof typeof triggers, on: string, args: string) => `---
 ${triggers[stream]}
-agent: developer
+agent: developer${on === "ci_green" ? "\nci: { fix_loop: api/fix, timeout_seconds: 3600 }" : ""}
 outcomes: { real: { when: Defect } }
 effects: [{ use: github.labels, on: [${on}], with: ${args} }]
 ---
@@ -141,12 +133,14 @@ it.effect("accepts opened_issue at an outcome on every stream and reads its labe
   }).pipe(Effect.provide(labelParserLayer)),
 );
 
-it.effect("refuses a label target that the loop's stream or moment can't have", () =>
+it.effect("refuses labels that the target, the stream or the moment can't have", () =>
   Effect.gen(function* () {
     const parser = yield* ConfigParser;
     const unavailable = (moment: string) =>
       `The target opened_issue isn't available at ${moment}. Use it at outcome or outcome.<name>`;
     const opened = "{ target: opened_issue, add: [ready-for-agent] }";
+    const noLabel = "The target opened_issue needs at least one label to add";
+    const noRemoval = "The target opened_issue can't remove labels, because the issue is new";
     for (const [stream, on, args, key, message] of [
       ["sentry.issue", "start", opened, "target", unavailable("start")],
       ["sentry.issue", "outcome.real, succeeded", opened, "target", unavailable("succeeded")],
@@ -154,9 +148,32 @@ it.effect("refuses a label target that the loop's stream or moment can't have", 
       [
         "sentry.issue",
         "outcome.real",
-        "{ target: opened_issue, remove: [triage] }",
+        "{ target: opened_issue, add: [ready-for-agent], remove: [triage] }",
         "remove",
-        "The target opened_issue can't remove labels, because the issue is new",
+        noRemoval,
+      ],
+      [
+        "sentry.issue",
+        "outcome.real",
+        "{ target: opened_issue, add: [ready-for-agent], remove: [] }",
+        "remove",
+        noRemoval,
+      ],
+      ["sentry.issue", "outcome.real", "{ target: opened_issue }", "add", noLabel],
+      ["sentry.issue", "outcome.real", "{ target: opened_issue, add: [] }", "add", noLabel],
+      [
+        "github.pr",
+        "ci_green",
+        "{ target: pull_request, add: [tested] }",
+        "target",
+        "Only ci_green on github.issue can target the pull request",
+      ],
+      [
+        "github.issue",
+        "outcome.real",
+        "{ target: item, add: [Foo], remove: [fOO] }",
+        "remove",
+        "A label cannot be both added and removed",
       ],
       [
         "sentry.issue",

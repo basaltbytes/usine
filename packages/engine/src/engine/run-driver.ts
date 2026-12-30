@@ -1,5 +1,3 @@
-import { CiMissingLoopLabels } from "@usine/core/ci";
-import { PullRequestNumber } from "@usine/core/item";
 import { StepOutputContext, StepOutputStore } from "../step-outputs/store.ts";
 import { ChangeBus } from "@usine/core/changes";
 import type { Attempt, AttemptId } from "@usine/core/attempt";
@@ -39,7 +37,7 @@ import type {
   RunRetryBlockedError,
   RunStoreError,
 } from "./error.ts";
-import type { CiGreenLabels, FinishDecision } from "./lifecycle.ts";
+import type { FinishDecision } from "./lifecycle.ts";
 import { effectsFor } from "./effects.ts";
 import { outcomeResultFor } from "./outcome.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
@@ -483,40 +481,7 @@ export class RunDriver extends Context.Service<
             .pipe(retryingStore(attempt.runId, "write the step outputs"));
         }
         const { result, picked } = yield* outcomeResult(attempt, completion, submission);
-        const pushed = Result.isSuccess(completion)
-          ? completion.success.result.facts.find(
-              (fact) => fact._tag === "PullRequest" && Option.isSome(fact.head),
-            )
-          : undefined;
-        const prepared =
-          Option.isSome(submission.ciPolicy) && pushed?._tag === "PullRequest"
-            ? yield* loopEffects.prepare("ci_green", attempt, submission, {
-                pullRequest: Option.some(PullRequestNumber.make(pushed.number)),
-              })
-            : undefined;
-        const refusals = prepared?.entries.filter((entry) => Option.isSome(entry.refusal)) ?? [];
-        if (prepared !== undefined) {
-          for (const entry of refusals)
-            yield* runner.apply([entry], prepared.run, prepared.context, "driver").pipe(
-              Effect.catch(({ message }) =>
-                Effect.logWarning("Could not bind CI effect", {
-                  runId: attempt.runId,
-                  effect: entry.bound.effect,
-                  message,
-                }),
-              ),
-            );
-        }
-        const greenLabels: CiGreenLabels = {
-          inherited: submission.ciOnGreen,
-          inheritedMissing:
-            refusals.length === 0
-              ? submission.ciInheritedMissingLabels
-              : Option.some(CiMissingLoopLabels.make({ loop: submission.loop, reason: "unbound" })),
-          loop: Option.map(prepared?.declared ?? Option.none(), (effects) =>
-            effects.filter((entry) => Option.isNone(entry.refusal)).map((entry) => entry.bound),
-          ),
-        };
+        const greenLabels = yield* loopEffects.greenLabels(attempt, completion, submission);
         return yield* loopEffects.finish(
           attempt,
           result,

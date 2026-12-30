@@ -353,7 +353,7 @@ If usine stops during a closing label change, it retries the change on restart. 
 | --- | --- | --- | --- |
 | `item` (default) | The triggering issue or pull request. | `github.issue`, `github.pr` | All |
 | `pull_request` | The pull request whose CI passed. | `github.issue` | `ci_green` |
-| `opened_issue` | Every issue that the run opened. Accepts `add` only. | All | `outcome`, `outcome.<name>` |
+| `opened_issue` | Every issue that the run opened. Needs at least one label in `add`, and doesn't accept `remove`. | All | `outcome`, `outcome.<name>` |
 
 Use `opened_issue` to hand the issue that a run opens to another loop. For example, this loop labels the issue when the agent reports a defect:
 
