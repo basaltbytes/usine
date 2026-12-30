@@ -1,6 +1,6 @@
 // Packs every published workspace package, installs the tarballs with npm into an empty project,
-// and imports each entry point. Fails when an installed @earendil-works package is not at a
-// version that pnpm-lock.yaml resolves for the workspace.
+// with the versions that pnpm-lock.yaml resolves for their dependencies, and imports each entry
+// point. Fails when an installed @earendil-works package is not at a version of the lockfile.
 // Usage: node scripts/check-packed-install.mjs [scratch-directory]
 import { spawnSync } from "node:child_process";
 import {
@@ -16,6 +16,7 @@ import { createServer } from "node:net";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { startLockfileRegistry } from "./lockfile-registry/registry.mjs";
 import { packPackages, publishedPackages, repository, run } from "./packed-workspace.mjs";
 import { assertPackageRepository } from "./release/next.mjs";
 
@@ -39,7 +40,9 @@ writeFileSync(
   join(project, "package.json"),
   JSON.stringify({ name: "usine-packed-install", private: true, type: "module" }),
 );
-run("npm", ["install", "--no-audit", "--no-fund", ...packed], project);
+const registry = await startLockfileRegistry({ members: published });
+run("npm", ["install", "--no-audit", "--no-fund", ...packed], project, registry.environment);
+await registry.close();
 
 for (const { name, path } of published) {
   const file = join(project, "node_modules", name, "package.json");
@@ -190,9 +193,9 @@ if (
   !scaffoldTemplates ||
   drift.length > 0
 ) {
-  console.error("A plain npm install of the packed packages is broken.");
+  console.error("An npm install of the packed packages is broken.");
   process.exit(1);
 }
 console.log(
-  "Every entry point loads from a plain npm install of the packed packages, and its @earendil-works packages match pnpm-lock.yaml.",
+  "Every entry point loads from an npm install of the packed packages, and its @earendil-works packages match pnpm-lock.yaml.",
 );

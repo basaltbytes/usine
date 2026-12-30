@@ -7,6 +7,7 @@
 // --save-exact; declares it with a loop on echo.ping; starts usine up; and sends a signed delivery
 // to /webhooks/echo. It fails unless a run opens from echo.ping, and when @usine/plugin-sentry is
 // already in the instance's node_modules. Then it installs Sentry and runs the triage fixture.
+// Every npm install takes the versions that pnpm-lock.yaml resolves.
 //
 // Usage: node scripts/check-plugin-install.mjs [scratch-directory]
 import { spawn } from "node:child_process";
@@ -28,6 +29,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { startLockfileRegistry } from "./lockfile-registry/registry.mjs";
 import {
   dependencyClosure,
   packPackages,
@@ -47,15 +49,6 @@ const PLUGIN = "usine-plugin-echo";
 const SENTRY = "@usine/plugin-sentry";
 const WEBHOOK_SECRET = randomBytes(24).toString("hex");
 
-// npm runs without the settings that pnpm passes to the scripts it starts, such as its user agent,
-// which create-usine reads to choose its installer.
-const npmEnvironment = {
-  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^p?npm_/iu.test(name))),
-  npm_config_user_agent: "npm",
-};
-const npm = (args, cwd, env = npmEnvironment) =>
-  run("npm", ["--no-audit", "--no-fund", ...args], cwd, env);
-
 for (const folder of [tarballs, tools, echo, instance, shims]) {
   rmSync(folder, { force: true, recursive: true });
 }
@@ -67,14 +60,20 @@ const published = publishedPackages();
 const server = dependencyClosure(published, ["@usine/server", "@usine/plugin"]);
 const sentryPackages = dependencyClosure(published, [SENTRY]);
 const scaffolder = dependencyClosure(published, ["create-usine"]);
-const packed = packPackages(
-  [
-    ...new Map(
-      [...server, ...scaffolder, ...sentryPackages].map((member) => [member.name, member]),
-    ).values(),
-  ],
-  tarballs,
-);
+const members = [
+  ...new Map(
+    [...server, ...scaffolder, ...sentryPackages].map((member) => [member.name, member]),
+  ).values(),
+];
+const packed = packPackages(members, tarballs);
+// The example plugin builds with typescript. create-usine also reads the user agent in this
+// environment to choose its installer.
+const { environment: npmEnvironment } = await startLockfileRegistry({
+  members,
+  tools: ["typescript"],
+});
+const npm = (args, cwd) => run("npm", ["--no-audit", "--no-fund", ...args], cwd, npmEnvironment);
+
 const tarballsOf = (members) => members.map(({ name }) => packed.get(name));
 if (server.some(({ name }) => name === SENTRY)) {
   console.error(`FAILED  @usine/server depends on ${SENTRY}; an instance installs it on its own.`);
