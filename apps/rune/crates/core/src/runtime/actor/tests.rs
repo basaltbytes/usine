@@ -471,7 +471,9 @@ pub(in crate::runtime) fn test_actor(
     (actor, internal_rx)
 }
 
+/// Handles the internal events until no read is in flight. A paused clock stands still meanwhile.
 async fn finish_reads(actor: &mut RuntimeActor, rx: &mut mpsc::UnboundedReceiver<InternalEvent>) {
+    let _clock = crate::hold_clock();
     let (_, mut cmd_rx) = mpsc::unbounded_channel();
     while actor.refreshes.in_flight_count() > 0 {
         let event = rx.recv().await.expect("read completion");
