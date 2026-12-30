@@ -65,13 +65,13 @@ import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { addedRosters, reloadChecks, rosterFor, rostersOf, type WorkerRosters } from "./roster.ts";
 import { provisioningPausesFor } from "./provisioning.ts";
 import { reattachmentsFor, withinLimitOf } from "./reattachments.ts";
+import { logSavedTargets, targetsField } from "./saved-targets.ts";
 import {
   openWorkers,
   queuedRuns,
   releasedFrom,
   retargeted,
   runTargets,
-  type RunTargets,
   type SlotPool,
   slotPoolOf,
   withLeased,
@@ -118,10 +118,6 @@ const validateWorkers = (
 };
 
 const brainLabel = ({ harness, model, effort }: BrainSpec) => `${harness}/${model}/${effort}`;
-
-/** Returns the target Workers of a Run as a log field. */
-const targetsField = (targets: RunTargets["workers"]) =>
-  Option.match(targets, { onNone: () => "any" as const, onSome: (names) => [...names] });
 
 /**
  * Why the scheduler removes a Worker from its executor: `Removed` for a Worker that startup or an
@@ -385,7 +381,9 @@ export const stepExecutorLayer = (
             return { before: current, waiting: yield* TxPriorityQueue.toArray(pending) };
           }),
         );
-        const refreshed = retargeted(waiting, runTargets(running), runTargets(loaded));
+        const targetsBefore = runTargets(running);
+        const targetsAfter = runTargets(loaded);
+        const refreshed = retargeted(waiting, targetsBefore, targetsAfter);
         yield* bus.publish([
           ...[...new Set([...before.keys(), ...declared.map(({ name }) => name)])].map(
             (worker): ScopedChange => ({
@@ -412,6 +410,9 @@ export const stepExecutorLayer = (
               )
             : Effect.logInfo("Updated the target Workers of a queued Run after a reload", fields);
         });
+        yield* Effect.forEach(waiting, (reservation) =>
+          logSavedTargets(reservation, targetsAfter, targetsBefore),
+        );
         const leasedOn = (worker: WorkerName) => before.get(worker)?.leased ?? 0;
         yield* Effect.forEach(change.resized, ({ worker, from }) =>
           Effect.logInfo("Worker slots resized by a reload; running Attempts continue", {
@@ -766,11 +767,7 @@ export const stepExecutorLayer = (
           ]);
           const targetsOf = yield* currentTargets;
           const { targetWorkers } = withTargets(reservation, targetsOf);
-          if (Option.isNone(worker) && targetsOf(submission).agentRemoved)
-            yield* Effect.logInfo(
-              "The configuration no longer has the Run's agent; the Run uses the worker targets that the agent had when it opened",
-              { ...run, agent: submission.agent.name, targetWorkers: targetsField(targetWorkers) },
-            );
+          yield* logSavedTargets(reservation, targetsOf);
           const open = openWorkers(current);
           const eligibleOpen = Option.match(targetWorkers, {
             onNone: () => open,

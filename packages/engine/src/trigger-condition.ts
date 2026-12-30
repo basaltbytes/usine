@@ -10,6 +10,7 @@ const ADMISSION_SETTING_KEYS = [
   "ciPolicy",
   "ciInstructions",
   "check",
+  "loopWorkers",
   "outcomeInstructions",
   "effectInstructions",
   "cycleLimit",

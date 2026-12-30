@@ -40,7 +40,7 @@ import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repos
 import { RunId } from "@usine/core/run";
 import { APPROVAL_CHANNELS, type ApprovalChannel } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
-import { WorkerKind, WorkerName } from "@usine/core/worker";
+import { type TargetWorkers, WorkerKind, WorkerName } from "@usine/core/worker";
 import { sql } from "drizzle-orm";
 import {
   blob,
@@ -130,6 +130,8 @@ export const triggerEvents = snakeCase.table(
       .$type<LoopPermissions>()
       .notNull()
       .default("write"),
+    // The Workers that the Loop targeted, or null when it targeted none and for older Events.
+    loopWorkersJson: text({ mode: "json" }).$type<TargetWorkers>(),
     cycleLimit: integer().$type<CycleLimit>(),
     // The Item's cycle generation, read before fetching the trigger input.
     cycleGeneration: integer().notNull().default(0),

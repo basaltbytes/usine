@@ -8,10 +8,17 @@ import { PermissionGrant, ProjectScope, RequestPermissions } from "@usine/core/a
 import { ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
-import {} from "@usine/core/worker";
-import { Deferred, Effect, Fiber, FileSystem, Logger, Option } from "effect";
+import type { WorkerName } from "@usine/core/worker";
+import { LoopEffects } from "@usine/engine/effects";
+import { RunEngine } from "@usine/engine/engine";
+import { layer as engineLayer } from "@usine/engine/local-sqlite";
+import { StepExecutor } from "@usine/engine/step-executor";
+import { ExecutorOperationError } from "@usine/executor";
+import { Context, Deferred, Effect, Fiber, FileSystem, Layer, Logger, Option } from "effect";
 import { writeInstanceFiles } from "./support/instance-folder.ts";
 import { assertQueued, eventually, leaseOf } from "./support/leases.ts";
+import { alwaysHoldsLayer } from "./support/polling.ts";
+import { catalogPools } from "./support/pools.ts";
 
 import {
   agentMd,
@@ -554,6 +561,135 @@ describe("scheduler worker targeting", () => {
         }),
     ),
   );
+
+  // Catches a queued Run that any worker can take once the loop that kept it off them is gone.
+  it.live.each([
+    { change: "deleted", added: [] },
+    {
+      change: "renamed",
+      added: [["projects/app/loops/renamed.md", loopMd("dev", ["worker-b"])] as const],
+    },
+  ])("keeps a queued Run on the workers of its loop after the loop is $change", ({ added }) =>
+    withFixture(
+      [
+        ["usine.yaml", instanceYaml([{ name: "worker-a" }, { name: "worker-b", paused: true }])],
+        ["agents/dev.md", agentMd("codex", "gpt-5")],
+        ["projects/app/loops/work.md", loopMd("dev", ["worker-b"])],
+        // Both workers check the agent's model, so only the loop's targets exclude worker-a.
+        ["projects/app/loops/any.md", loopMd("dev")],
+      ],
+      {},
+      ({ steps, status, instances, root, submissionFrom }) =>
+        Effect.gen(function* () {
+          const runId = RunId.make("run-of-removed-loop");
+          const submission = yield* submissionFrom("app/work", 1);
+          const waiting = yield* Effect.forkChild(steps.reserve(runId, submission, Option.none()));
+          yield* assertQueued(status, runId, waiting, "worker-b is paused");
+
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.remove(`${root}/projects/app/loops/work.md`);
+          yield* writeInstanceFiles(root, added);
+          yield* instances.reload;
+          yield* assertQueued(status, runId, waiting, "the loop allowed only worker-b");
+
+          yield* writeInstanceFiles(root, [
+            ["usine.yaml", instanceYaml([{ name: "worker-a" }, { name: "worker-b" }])],
+          ]);
+          yield* instances.reload;
+          const lease = yield* leaseOf(waiting);
+          assert.strictEqual(lease.worker, workerB);
+        }),
+    ),
+  );
+
+  // Catches saved targets that win over an edit of a loop that still exists.
+  it.live("moves a queued Run to the workers that its loop has now, not those saved with it", () =>
+    withFixture(
+      [
+        ["usine.yaml", instanceYaml([{ name: "worker-a", paused: true }, { name: "worker-b" }])],
+        ["agents/dev.md", agentMd("codex", "gpt-5")],
+        ["projects/app/loops/work.md", loopMd("dev", ["worker-a"])],
+      ],
+      {},
+      ({ steps, status, instances, root, submissionFrom }) =>
+        Effect.gen(function* () {
+          const runId = RunId.make("run-of-edited-loop");
+          const submission = yield* submissionFrom("app/work", 1);
+          const waiting = yield* Effect.forkChild(steps.reserve(runId, submission, Option.none()));
+          yield* assertQueued(status, runId, waiting, "worker-a is paused");
+          yield* writeInstanceFiles(root, [
+            ["projects/app/loops/work.md", loopMd("dev", ["worker-b"])],
+          ]);
+          yield* instances.reload;
+          const lease = yield* leaseOf(waiting);
+          assert.strictEqual(lease.worker, workerB);
+        }),
+    ),
+  );
+
+  // Catches a store that drops the loop's targets, so that a retry reads a Run without any.
+  it.live("retries a Run of a deleted loop on the workers that the loop had", () => {
+    const attempted: Array<WorkerName> = [];
+    return withFixture(
+      [
+        ["usine.yaml", instanceYaml([{ name: "worker-a" }, { name: "worker-b" }])],
+        ["agents/dev.md", agentMd("codex", "gpt-5")],
+        ["projects/app/loops/work.md", loopMd("dev", ["worker-b"])],
+        ["projects/app/loops/any.md", loopMd("dev")],
+      ],
+      {
+        executor: {
+          isLive: () => Effect.succeed(false),
+          outcome: () => Effect.succeedNone,
+          cancel: () => Effect.void,
+          prepare: ({ worker }) =>
+            Effect.suspend(() => {
+              attempted.push(worker);
+              return ExecutorOperationError.make({
+                operation: "prepare",
+                message: "The attempt failed",
+                cause: new Error("the attempt failed"),
+              });
+            }),
+        },
+      },
+      ({ steps, instances, root, submissionFrom }) =>
+        Effect.gen(function* () {
+          const context = yield* Layer.build(
+            engineLayer(root).pipe(
+              Layer.provide([
+                Layer.succeed(StepExecutor)(steps),
+                catalogPools,
+                alwaysHoldsLayer,
+                LoopEffects.none,
+              ]),
+            ),
+          );
+          const engine = Context.get(context, RunEngine);
+          const submission = yield* submissionFrom("app/work", 1);
+          const submitted = yield* engine.submit(submission);
+          assert(submitted._tag === "Claimed");
+          const failed = eventually(
+            engine.inspect(submitted.runId),
+            ({ run }) => run.state._tag === "Failed",
+          );
+          yield* failed;
+          const before = attempted.length;
+          assert.isAbove(before, 0);
+
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.remove(`${root}/projects/app/loops/work.md`);
+          yield* instances.reload;
+          yield* engine.retry(submitted.runId);
+          yield* eventually(
+            Effect.sync(() => attempted.length),
+            (count) => count > before,
+          );
+          yield* failed;
+          assert.deepStrictEqual([...new Set(attempted)], [workerB]);
+        }),
+    );
+  });
 });
 
 describe("scoped agent model warnings", () => {

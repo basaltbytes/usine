@@ -21,7 +21,11 @@ import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
 import { EnginePersistenceError, Submission } from "@usine/engine/engine";
-import { savedSettings, TriggerCondition } from "@usine/engine/trigger-condition";
+import {
+  type AdmissionSettings,
+  savedSettings,
+  TriggerCondition,
+} from "@usine/engine/trigger-condition";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubApiError } from "@usine/github/github-app";
 import {
@@ -361,26 +365,30 @@ describe("TriggerCondition", () => {
       }),
   );
 
-  it.effect("refreshes item access without rendering the queued task again", () =>
-    Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
-      const edited = LoadedInstance.make({
-        ...fixtureInstance,
-        loops: [LoopFile.make({ ...issueLoop, item: "exclusive" })],
-      });
-      const queued = Submission.make({
-        ...submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]'),
-        itemMode: Option.some("shared"),
-      });
-      const recheck = yield* TriggerCondition.use((condition) => condition.recheck(queued)).pipe(
-        Effect.provide(layerWith(openIssueGitHub, fixedInstanceLayer(edited))),
-      );
-      assert(recheck._tag === "Matches");
-      assert.deepStrictEqual(recheck.settings, {
-        ...savedSettings(queued),
-        itemMode: Option.some("exclusive"),
-      });
-    }),
+  it.effect(
+    "refreshes item access and worker targets without rendering the queued task again",
+    () =>
+      Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        const workers = Option.some(fixtureInstance.config.workers.map(({ name }) => name));
+        const edited = LoadedInstance.make({
+          ...fixtureInstance,
+          loops: [LoopFile.make({ ...issueLoop, item: "exclusive", workers })],
+        });
+        const queued = Submission.make({
+          ...submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]'),
+          itemMode: Option.some("shared"),
+        });
+        const recheck = yield* TriggerCondition.use((condition) => condition.recheck(queued)).pipe(
+          Effect.provide(layerWith(openIssueGitHub, fixedInstanceLayer(edited))),
+        );
+        assert(recheck._tag === "Matches");
+        assert.deepStrictEqual(recheck.settings, {
+          ...savedSettings(queued),
+          itemMode: Option.some("exclusive"),
+          loopWorkers: workers,
+        } satisfies AdmissionSettings);
+      }),
   );
 
   // Catches a queued run that records the size from before the run that it waited for.

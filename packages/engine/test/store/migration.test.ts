@@ -388,6 +388,8 @@ describe("Run driver migration", () => {
         const upgraded = yield* store.snapshot(runId);
         assert.strictEqual(upgraded.run.state._tag, "Pending");
         assert.deepStrictEqual(upgraded.itemMode, Option.some("exclusive"));
+        // A run stored before loops had workers still opens, without a restriction.
+        assert.deepStrictEqual((yield* store.submission(runId)).loopWorkers, Option.none());
       }).pipe(
         Effect.provide(
           RunStore.layer.pipe(

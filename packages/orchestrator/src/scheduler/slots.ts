@@ -26,16 +26,24 @@ export interface RunTargets {
    * had when the Run opened.
    */
   readonly agentRemoved: boolean;
+  /**
+   * Whether the configuration no longer has the submitted loop, or can't read its targets, so the
+   * loop's targets are those that it had when the Run opened.
+   */
+  readonly loopRemoved: boolean;
 }
 
 /** Returns the `RunTargets` of a submission. */
-export type TargetsOf = (submission: Pick<Submission, "loop" | "agent">) => RunTargets;
+export type TargetsOf = (
+  submission: Pick<Submission, "loop" | "loopWorkers" | "agent">,
+) => RunTargets;
 
 /**
  * Returns how `instance` resolves the targets of a submission. A Run keeps the agent it opened
  * with, whatever agent its loop names now, so its targets are the current ones of the submitted
  * agent and of the loop, on the Workers that can run the submitted brain. A loop that the instance
- * keeps without running it, such as one whose plugin isn't loaded, still has its targets.
+ * keeps without running it, such as one whose plugin isn't loaded, still has its targets. If the
+ * instance no longer has the agent or the loop, that side keeps the targets saved with the Run.
  */
 export const runTargets = (
   instance: Pick<LoadedInstance, "config" | "agents" | "loops" | "quarantinedLoops">,
@@ -61,7 +69,7 @@ export const runTargets = (
     const agent = agents.find(({ name }) => name === submission.agent.name);
     const loop = loops.find(({ name }) => name === submission.loop);
     const targeted = targetedWorkerNames(
-      loop?.workers ?? Option.none(),
+      loop === undefined ? submission.loopWorkers : loop.workers,
       (agent ?? submission.agent).workers,
     );
     // Only a Worker that the Run can use counts, so what other agents run elsewhere never leaves
@@ -78,11 +86,11 @@ export const runTargets = (
       Option.isNone(targeted) && able.length === config.workers.length
         ? Option.none()
         : Option.some(new Set(able));
-    return { workers, agentRemoved: agent === undefined };
+    return { workers, agentRemoved: agent === undefined, loopRemoved: loop === undefined };
   };
 };
 
-type QueuedSubmission = Pick<LeaseCandidate, "worker"> & { readonly submission: Submission };
+export type QueuedSubmission = Pick<LeaseCandidate, "worker"> & { readonly submission: Submission };
 
 /** Returns `reservation` with its current targets, or without any if it names a Worker. */
 export const withTargets = <R extends QueuedSubmission>(

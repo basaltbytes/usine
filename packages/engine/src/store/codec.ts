@@ -30,7 +30,7 @@ import {
   RunApproval,
 } from "@usine/core/run/approval";
 import { StepName, Step } from "@usine/core/step";
-import { WorkerKind, WorkerName } from "@usine/core/worker";
+import { TargetWorkers, WorkerKind, WorkerName } from "@usine/core/worker";
 import * as RunState from "@usine/core/run/state";
 import { Comment, StepResult } from "@usine/core/step/result";
 import { Array as EffectArray, DateTime, Effect, flow, Option, Schema, Struct } from "effect";
@@ -54,6 +54,7 @@ export const EventRouteRow = Schema.Struct({
   itemMode: Schema.OptionFromNullOr(ItemMode),
   permissions: LoopPermissions,
   check: Schema.NullOr(CheckRunName),
+  loopWorkers: Schema.NullOr(TargetWorkers),
   ciPolicy: Schema.NullOr(CiPolicy),
   ciInstructions: Schema.NullOr(Schema.NonEmptyString),
   ciRefund: Schema.NullOr(BaseBranchFailsRefund),
@@ -240,6 +241,7 @@ export const submissionFromRow = (row: EventRouteRow): Submission =>
     itemMode: row.itemMode,
     permissions: row.permissions,
     check: Option.fromNullishOr(row.check),
+    loopWorkers: Option.fromNullishOr(row.loopWorkers),
     ciPolicy: Option.fromNullishOr(row.ciPolicy),
     ciInstructions: Option.fromNullishOr(row.ciInstructions),
     ciRefund: Option.fromNullishOr(row.ciRefund),

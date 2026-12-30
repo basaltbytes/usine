@@ -24,6 +24,7 @@ import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repos
 import { RunId } from "@usine/core/run";
 import { ApprovalDecision } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
+import { TargetWorkers } from "@usine/core/worker";
 import { type Brand, Effect, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { Hex } from "effect/encoding";
@@ -135,6 +136,15 @@ export class Submission extends Schema.Class<
   permissions: LoopPermissions.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("write" as const)),
     Schema.withConstructorDefault(Effect.succeed("write" as const)),
+  ),
+  /**
+   * The Workers that the Loop targeted when the Run opened, or `None` when it targeted none. They
+   * limit the Run only after the instance loses the Loop. An Event recorded before this field
+   * existed reads as `None`: its Loop couldn't have targets then, so it loses no restriction.
+   */
+  loopWorkers: Schema.Option(TargetWorkers).pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+    Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /** The cycle limit; schedule triggers set `None`. */
   cycleLimit: Schema.Option(CycleLimit).pipe(

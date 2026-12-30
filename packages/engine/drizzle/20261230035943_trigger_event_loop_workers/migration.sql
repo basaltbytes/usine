@@ -1,0 +1,1 @@
+ALTER TABLE `usine_trigger_events` ADD `loop_workers_json` text;

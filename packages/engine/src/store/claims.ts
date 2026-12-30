@@ -158,8 +158,8 @@ export const claimOperations = Effect.gen(function* () {
   });
 
   /**
-   * Refreshes the item mode on a new sighting. If the Agent changed, also save its other
-   * settings so a configuration hold can clear.
+   * Refreshes the item mode and the Loop's worker targets on a new sighting. If the Agent changed,
+   * also save its other settings so a configuration hold can clear.
    */
   const withSightedAgent = Effect.fn("RunStore.withSightedAgent")(function* (
     tx: RunQueries,
@@ -170,10 +170,13 @@ export const claimOperations = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan(fields);
     const agentChanged = !sameAgent(recorded.agent, sighted.agent);
     const modeChanged = !Equal.equals(recorded.itemMode, sighted.itemMode);
-    if (!agentChanged && !modeChanged) return recorded;
+    const workersChanged = !Equal.equals(recorded.loopWorkers, sighted.loopWorkers);
+    if (!agentChanged && !modeChanged && !workersChanged) return recorded;
     const refreshed = Submission.make({
       ...recorded,
-      ...(agentChanged ? savedSettings(sighted) : { itemMode: sighted.itemMode }),
+      ...(agentChanged
+        ? savedSettings(sighted)
+        : { itemMode: sighted.itemMode, loopWorkers: sighted.loopWorkers }),
     });
     yield* tx.recordSettings(refreshed);
     if (modeChanged)
@@ -182,6 +185,15 @@ export const claimOperations = Effect.gen(function* () {
         previous: Option.getOrNull(recorded.itemMode),
         current: Option.getOrNull(sighted.itemMode),
       });
+    if (workersChanged)
+      yield* Effect.logInfo(
+        "A new sighting changed the worker targets of the queued event's loop",
+        {
+          ...fields,
+          previous: Option.getOrElse(recorded.loopWorkers, () => "any" as const),
+          current: Option.getOrElse(sighted.loopWorkers, () => "any" as const),
+        },
+      );
     if (agentChanged)
       yield* Effect.logInfo("A new sighting changed the queued event's agent", {
         ...fields,

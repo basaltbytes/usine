@@ -7,6 +7,7 @@ import { LoopName, type ItemMode } from "@usine/core/loop";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
+import { WorkerName } from "@usine/core/worker";
 import { Deferred, Effect, Option } from "effect";
 import { RunEngine } from "../src/engine/engine.ts";
 import { type AdmissionCandidate, claimRun, type OpenRun } from "../src/engine/lifecycle.ts";
@@ -135,6 +136,26 @@ it.effect("a new sighting updates access even when the agent stays the same", ()
       const changed = Submission.make({ ...waiting, itemMode: Option.some("shared") });
       assert.strictEqual((yield* store.recordAndClaim(changed, id)).result._tag, "Claimed");
       assert.deepStrictEqual((yield* store.snapshot(id)).itemMode, Option.some("shared"));
+    }),
+  ),
+);
+
+// Catches a run that opens without the workers its loop got while the event was queued, so that
+// deleting the loop would let any worker take the run.
+it.effect("a new sighting updates the loop's workers even when the agent stays the same", () =>
+  withRunStore(
+    Effect.gen(function* () {
+      const store = yield* RunStore;
+      const first = RunId.make("first");
+      yield* store.recordAndClaim(event(1, "writer"), first);
+      const waiting = event(2, "changed");
+      const id = RunId.make("changed");
+      assert.strictEqual((yield* store.recordAndClaim(waiting, id)).result._tag, "Queued");
+      yield* store.cancel(first);
+      const loopWorkers = Option.some([WorkerName.make("trusted")]);
+      const changed = Submission.make({ ...waiting, loopWorkers });
+      assert.strictEqual((yield* store.recordAndClaim(changed, id)).result._tag, "Claimed");
+      assert.deepStrictEqual((yield* store.submission(id)).loopWorkers, loopWorkers);
     }),
   ),
 );

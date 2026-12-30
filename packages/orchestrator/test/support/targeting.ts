@@ -24,6 +24,7 @@ import { CurrentInstance } from "../../src/current-instance/current-instance.ts"
 import { OperatorConfiguration } from "../../src/operator/configuration/configuration.ts";
 import { TriggerSources } from "../../src/plugins/supervisor.ts";
 import { stepExecutorLayer } from "../../src/scheduler/scheduler.ts";
+import { runSettings } from "../../src/trigger-submission.ts";
 import { WorkerStatus } from "../../src/worker-status.ts";
 import { testAppLayer } from "./github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./instance-folder.ts";
@@ -132,6 +133,8 @@ export const withFixture = <A, E, R>(
     readonly beforeLabels?: Effect.Effect<void>;
     /** The loops that the instance keeps without running them, as when their plugin isn't loaded. */
     readonly unloaded?: ReadonlyArray<string>;
+    /** Replaces operations of the fake executor, which runs no Attempt. */
+    readonly executor?: Partial<Executor["Service"]>;
   },
   use: (fixture: {
     readonly root: InstanceDirectory;
@@ -143,6 +146,8 @@ export const withFixture = <A, E, R>(
     readonly decided: Array<string>;
     /** Returns the Agent `name` of the running instance. */
     readonly agentOf: (name: string) => Effect.Effect<Agent>;
+    /** Returns a submission of the Loop `name` with the settings and the Agent that it has now. */
+    readonly submissionFrom: (name: string, second: number) => Effect.Effect<Submission>;
     readonly readConfig: Effect.Effect<ConfigurationView>;
   }) => Effect.Effect<A, E, R>,
 ) =>
@@ -204,6 +209,7 @@ export const withFixture = <A, E, R>(
           );
           return { ...fullPreflight, models };
         }),
+      ...options.executor,
     });
 
     return yield* Effect.gen(function* () {
@@ -247,6 +253,16 @@ export const withFixture = <A, E, R>(
             const found = loaded.find((entry) => entry.name === name);
             assert(found !== undefined, `the instance has the agent ${name}`);
             return found.agent;
+          }),
+        submissionFrom: (name, second) =>
+          Effect.map(instances.get, (instance) => {
+            const loop = instance.loops.find((entry) => entry.name === name);
+            const found = instance.agents.find((entry) => entry.name === loop?.agent);
+            assert(loop !== undefined && found !== undefined, `the instance has the loop ${name}`);
+            return Submission.make({
+              ...submissionOf(found.agent, second, name),
+              ...runSettings(loop, { subject: "item" }),
+            });
           }),
         readConfig: instances.get.pipe(
           Effect.flatMap(Context.get(operatorConfig, OperatorConfiguration).view),
