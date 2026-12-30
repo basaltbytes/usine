@@ -205,6 +205,13 @@ describe("TriggerSources.pullRequest", () => {
             Option.map(plain(), (reading) =>
               Object.assign(reading, { latestReview: "https://example.com/review" }),
             ),
+          () =>
+            Option.map(plain(), (reading) =>
+              Object.assign(reading, { latestReview: Option.some("bad url") }),
+            ),
+          () => Option.map(plain(), (reading) => Object.assign(reading, { latestReveiw: null })),
+          // A plain object with a valid reading in `value`, which isn't an `Option`.
+          () => Object.assign({}, plain(), { _tag: "Failure" }),
         ]) {
           answer = broken;
           assert.deepStrictEqual(sources.pullRequest(name, ticketStream, {}), Option.none());

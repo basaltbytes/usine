@@ -45,14 +45,9 @@ export const describeWith = (
     });
 };
 
-const Reading = Schema.Struct({
-  size: PullRequestSize,
-  latestReview: Schema.Option(Schema.URL),
-});
-
-/** Throws for an answer that isn't a valid reading, which a plugin's types don't rule out. */
-const parseReading = Option.map(({ size, latestReview }: PullRequestReading): PullRequestReading =>
-  Reading.make({ size: PullRequestSize.make({ ...size }), latestReview }),
+const decodeReading = Schema.decodeUnknownResult(
+  Schema.Option(Schema.Struct({ size: PullRequestSize, latestReview: Schema.Option(Schema.URL) })),
+  { onExcessProperty: "error" },
 );
 
 export const readPullRequestWith = (
@@ -63,7 +58,9 @@ export const readPullRequestWith = (
   return (source, stream, payload) =>
     Option.flatMap(running(source), ({ pullRequest }) => {
       if (pullRequest === undefined) return Option.none();
-      const answer = Result.try(() => parseReading(pullRequest(stream, payload)));
+      const answer = Result.try(() => pullRequest(stream, payload)).pipe(
+        Result.flatMap(decodeReading),
+      );
       return trackReading(source, answer).pipe(Result.getSuccess, Option.flatten);
     });
 };
