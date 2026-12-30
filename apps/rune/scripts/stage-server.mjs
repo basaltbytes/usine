@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, parse, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { startLockfileRegistry } from "../../../scripts/lockfile-registry/registry.mjs";
 import {
   dependencyClosure,
   packPackages,
@@ -484,7 +485,16 @@ export function verifyStagedVersions(stageDir, stagedClosure) {
   return { version: expectedServerVersion, gatewayVersion: expectedGatewayVersion };
 }
 
-export function stageServerBundle({ outDir, version, nodeBin = process.execPath, smoke = true }) {
+/**
+ * Stages the packed `@usine/server` and its workspace packages into `outDir`, with every external
+ * package at the version that `pnpm-lock.yaml` resolves for them.
+ */
+export async function stageServerBundle({
+  outDir,
+  version,
+  nodeBin = process.execPath,
+  smoke = true,
+}) {
   if (version && !SEMVER_PARTS_RE.test(version)) {
     throw new Error(`--version must be a valid SemVer string (got '${version}')`);
   }
@@ -500,12 +510,9 @@ export function stageServerBundle({ outDir, version, nodeBin = process.execPath,
   const tarballsDir = join(workDir, "tarballs");
   mkdirSync(tarballsDir, { recursive: true });
 
-  const npmEnvironment = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^p?npm_/iu.test(name))),
-    npm_config_user_agent: "npm",
-  };
-
+  let registry;
   try {
+    registry = await startLockfileRegistry({ members: stagedClosure });
     const packed = withStagedManifestVersions(stagedClosure, () =>
       packPackages(stagedClosure, tarballsDir),
     );
@@ -533,7 +540,7 @@ export function stageServerBundle({ outDir, version, nodeBin = process.execPath,
         ...tarballs,
       ],
       resolvedOut,
-      npmEnvironment,
+      registry.environment,
     );
 
     const pruned = pruneStagedServer(resolvedOut);
@@ -577,6 +584,7 @@ export function stageServerBundle({ outDir, version, nodeBin = process.execPath,
       removedDirs: pruned.removedDirs,
     };
   } finally {
+    await registry?.close();
     rmSync(workDir, { recursive: true, force: true });
   }
 }
@@ -615,7 +623,7 @@ function parseArgs(argv) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = stageServerBundle(parseArgs(process.argv.slice(2)));
+  const result = await stageServerBundle(parseArgs(process.argv.slice(2)));
   console.log(
     `Staged @usine/server ${result.version} (@usine/gateway ${result.gatewayVersion}, ${result.packageCount} workspace packages, ${result.fileCount} files; pruned ${result.removedFiles} files and ${result.removedDirs} dirs) into ${result.outDir}`,
   );

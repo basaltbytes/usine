@@ -33,6 +33,12 @@ The job compares desktop source files, Cargo inputs, bundled runtime staging inp
 
 Before publishing to npm, the workflow rejects an older run if a newer one already owns `@usine/server@next`. Before updating the desktop channel, it checks that the npm version still matches the app. If a partial upload leaves an invalid manifest or checksum, inspect the release and start a fresh manual Next run on `main` to replace it.
 
+## Versions in the bundled server
+
+`stage-server.mjs` installs the packed `@usine/*` packages with npm from a local registry that has only the versions in `pnpm-lock.yaml` (`scripts/lockfile-registry/registry.mjs`), so a commit stages the same dependencies on any day. npm downloads each external tarball from `registry.npmjs.org` at its exact version and checks it against the lockfile's integrity. `scripts/release/staged-server.test.mjs` compares the staged packages with the lockfile. The `packed` CI job uses the same registry.
+
+The registry reads `bin` entries and install scripts from `node_modules`, so run `pnpm install --frozen-lockfile` before you stage the server.
+
 ## CI security boundary
 
 `.github/workflows/desktop-release.yml` separates unprivileged build/verification jobs from privileged signing/publishing jobs across a strict digest-verified boundary:
