@@ -422,6 +422,7 @@ fn main() -> ExitCode {
     .standard_menus()
     .recover_panics(true)
     .on_frame_drawn(ui::on_frame_drawn)
+    .on_rest(AppState::on_rest)
     .on_ready(move |window| {
         if started.replace(true) {
             return;

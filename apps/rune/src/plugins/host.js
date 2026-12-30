@@ -132,8 +132,31 @@ return (host) => {
   // What the script registered, by ID.
   const commands = new Map();
   const entries = new Map();
+  const cards = new Map();
   // The chords in the order of the calls. A later one goes before an earlier one.
   const keys = [];
+  // Runs code of the script for a command or a control. `title` names it in the toast about an error.
+  const attempt = (id, title, run) => {
+    // What a script returns can call this again and again.
+    let told = false;
+    const failed = (error) => {
+      if (told) return;
+      told = true;
+      host.failed(id, title, error);
+    };
+    try {
+      const result = run();
+      if (result && typeof result.then === "function") result.then(undefined, failed);
+    } catch (error) {
+      failed(error);
+    }
+  };
+  const ui = host.makeUi(host, { check, callable, attempt, warn: engine.console.warn });
+  const read = (view) => {
+    if (ui.drawsRow()) throw new Error("Read data before the list");
+    return host.view(view);
+  };
+
   // The window waits while the app registers these.
   const roomFor = (count, what) => {
     if (count >= MOST) throw new Error(`A script has at most ${MOST} ${what}`);
@@ -146,6 +169,8 @@ return (host) => {
     return true;
   };
   const MOST_ENTRIES = 32;
+  // A card that takes the ID of another one gets a number of its own, and so none of its rows.
+  let lastCard = 0;
   const MOST_LISTENERS = 64;
   const listeners = { overview: new Map(), projects: new Map(), route: new Map() };
   let lastListener = 0;
@@ -172,13 +197,14 @@ return (host) => {
       run(id, target) {
         if (typeof id !== "string") throw new TypeError("commands.run needs the ID of a command");
         // Its answer would have the entry draw again, and so run the command in every frame.
+        if (ui.draws()) throw new Error("draw can't run a command. Run it in onPress.");
         if (host.draws()) throw new Error("show can't run a command. Give the item a command.");
         return host.run(id, target === undefined || target === null ? null : String(target));
       },
     }),
     data: Object.freeze({
-      overview: () => host.view("overview"),
-      projects: () => host.view("projects"),
+      overview: () => read("overview"),
+      projects: () => read("projects"),
       onChange(view, fn) {
         check("view", view);
         return listen(view, callable(fn, "data.onChange"));
@@ -189,9 +215,9 @@ return (host) => {
       host.toast(String(text), tone ? check("tone", tone) : "neutral");
     },
     app: Object.freeze({
-      route: () => host.view("route"),
+      route: () => read("route"),
       onRoute: (fn) => listen("route", callable(fn, "app.onRoute")),
-      connection: () => host.view("connection"),
+      connection: () => read("connection"),
     }),
     format: Object.freeze({
       relativeTime: (time) => host.relativeTime(String(time)),
@@ -229,19 +255,32 @@ return (host) => {
     },
     addEntry(slot, entry) {
       check("slot", slot);
-      const { id, position, show } = entry ?? {};
+      const { id, position, title } = entry ?? {};
       check("id", id);
-      callable(show, `show of the entry ${id}`);
-      if (position !== undefined && position !== null) check("position", position);
-      if (!entries.has(id) && isFull(entries.size, MOST_ENTRIES, "status bar entries")) {
-        return () => {};
+      const isCard = slot === "overview";
+      if (isCard) {
+        if (typeof title !== "string" || title.trim() === "") {
+          throw new TypeError(`The card ${id} needs a title`);
+        }
+        callable(entry.draw, `draw of the card ${id}`);
+      } else {
+        callable(entry.show, `show of the entry ${id}`);
       }
-      const added = { id, position: position ?? null, show: () => entry.show() };
-      entries.set(id, added);
+      if (position !== undefined && position !== null) check("position", position);
+      const [added, what] = isCard ? [cards, "cards"] : [entries, "status bar entries"];
+      if (!added.has(id) && isFull(added.size, MOST_ENTRIES, what)) return () => {};
+      const own = { id, position: position ?? null };
+      if (isCard) {
+        lastCard += 1;
+        Object.assign(own, { title, number: lastCard, draw: () => entry.draw() });
+      } else {
+        own.show = () => entry.show();
+      }
+      added.set(id, own);
       host.changed();
       return () => {
-        if (entries.get(id) !== added) return;
-        entries.delete(id);
+        if (added.get(id) !== own) return;
+        added.delete(id);
         host.changed();
       };
     },
@@ -259,13 +298,13 @@ return (host) => {
   };
 
   // An import of such a module throws at its first use, whatever it takes from the module.
-  const refused = (names, message) => {
+  const refused = (names, message, enumerable = true) => {
     const module = {};
     const refuse = () => {
       throw new Error(message);
     };
     for (const name of ["__esModule", "default", ...names]) {
-      Object.defineProperty(module, name, { enumerable: true, get: refuse });
+      Object.defineProperty(module, name, { enumerable, get: refuse });
     }
     return module;
   };
@@ -294,56 +333,55 @@ return (host) => {
     pair("entry", declared.status_bar, plugin.slots?.status_bar, (id, show) =>
       entries.set(id, { show }),
     );
+    pair("card", declared.overview, plugin.slots?.overview, (id, draw) => cards.set(id, { draw }));
   };
+
+  // The engine reads each node of this module once, when it starts, for the tags of JSX. A script
+  // that imports the module gets the error.
+  const engineModule = refused(["h", "Fragment", "each", "hex"], "Use @usine/desktop/ui", false);
+  for (const [name, node] of Object.entries(ui.nodes)) {
+    if (name === "each") continue;
+    let isRead = false;
+    Object.defineProperty(engineModule, name, {
+      enumerable: true,
+      get() {
+        if (isRead) throw new Error("Use @usine/desktop/ui");
+        isRead = true;
+        return node;
+      },
+    });
+  }
 
   return {
     globals,
     modules: {
       "@usine/desktop": Object.freeze(desktop),
+      "@usine/desktop/ui": ui.nodes,
       "@usine/desktop/init": host.isUsers
         ? Object.freeze(init)
         : refused(Object.keys(init), "Declare it in plugin.json"),
-      "@rune/ui": refused(
-        [
-          "h",
-          "Fragment",
-          "row",
-          "col",
-          "box",
-          "spacer",
-          "text",
-          "rich",
-          "virtualList",
-          "each",
-          "hex",
-        ],
-        "Use @usine/desktop",
-      ),
+      "@rune/ui": engineModule,
       "@rune/signal": refused(["new"], "Use @usine/desktop"),
     },
     adopt,
     listed: () => ({
       commands: [...commands.values()].map(({ id, title }) => ({ id, title })),
       entries: [...entries.values()].map(({ id, position }) => ({ id, position })),
+      cards: [...cards.values()].map(({ id, title, position, number }) => ({
+        id,
+        title,
+        position,
+        number,
+      })),
       keys: keys.map(({ chord, command }) => ({ chord, command })),
     }),
     // The title comes from the app, because the handler can change or remove its own command.
-    run(id, title) {
-      // What a script returns can call this again and again.
-      let told = false;
-      const failed = (error) => {
-        if (told) return;
-        told = true;
-        host.failed(id, title, error);
-      };
-      try {
-        const result = commands.get(id)?.run();
-        if (result && typeof result.then === "function") result.then(undefined, failed);
-      } catch (error) {
-        failed(error);
-      }
-    },
+    run: (id, title) => attempt(id, title, () => commands.get(id)?.run()),
     show: (id) => entries.get(id)?.show(),
+    // `draws` changes with each draw, and `data` with one that has other data. The engine comes
+    // first with a value that the contract doesn't have.
+    draw: (_engine, id, title, number, draws, data) =>
+      ui.draw({ id, title, number, draws, data }, () => cards.get(id)?.draw()),
     // One listener at a time, because each can change what the next one reads.
     notify(view, id) {
       const fn = listeners[view].get(id);

@@ -1,14 +1,14 @@
-//! What a script's status bar entries show.
+//! What a script's status bar entries show, and when an entry has to be drawn again.
 
 use rune::Icon;
 use rune_psychoscript::Data;
 use usine_rune_core::plugins::{contract, one_line};
 
-use super::api::read_call;
-use super::snapshots::{Snapshots, View};
+use super::api::{Ages, Reading, Shared, read_call};
+use super::snapshots::View;
 use crate::commands::{CommandCall, ids};
 use crate::slots::{InNarrowBar, Mark, StatusItem, Tone};
-use crate::state::{AppState, relative_time_at};
+use crate::state::AppState;
 use crate::theme::icons;
 
 /// The longest text of an item. The bar has room for a few words of each entry.
@@ -23,25 +23,53 @@ pub(super) struct Drawn {
     pub press: Option<Result<CommandCall, String>>,
     /// Why a press on the item does nothing, when the script can't run its command.
     pub refused: Option<String>,
-    pub version: u64,
-    pub dark: bool,
-    pub views: Vec<(View, u64)>,
-    pub ages: Vec<(String, String)>,
+    pub basis: Basis,
 }
 
-impl Drawn {
+/// What a script drew an entry from.
+pub(super) struct Basis {
+    /// See [`Engine::version`](super::engine::Engine::version).
+    version: u64,
+    /// The identity of the theme.
+    theme: u64,
+    views: Vec<(View, u64)>,
+    pub ages: Ages,
+}
+
+impl Basis {
+    pub fn new(version: u64, theme: u64, reading: Reading, shared: &Shared) -> Self {
+        let views = reading.views.into_iter();
+        Self {
+            version,
+            theme,
+            views: views
+                .map(|view| (view, shared.snapshots.revision(view)))
+                .collect(),
+            ages: reading.ages,
+        }
+    }
+
     /// Whether the entry can show something else now.
-    pub fn is_stale(&self, version: u64, dark: bool, snapshots: &Snapshots) -> bool {
-        self.version != version
-            || self.dark != dark
-            || self
-                .views
-                .iter()
-                .any(|(view, revision)| snapshots.revision(*view) != *revision)
-            || self
-                .ages
-                .iter()
-                .any(|(time, age)| relative_time_at(time, snapshots.now()) != *age)
+    pub fn is_stale(&self, version: u64, theme: u64, shared: &Shared) -> bool {
+        self.version != version || self.has_other_data(theme, shared)
+    }
+
+    /// Whether what the script read is another now, and not only what the script holds itself.
+    pub fn has_other_data(&self, theme: u64, shared: &Shared) -> bool {
+        let moved = |(view, revision): &(View, u64)| shared.snapshots.revision(*view) != *revision;
+        self.theme != theme || self.views.iter().any(moved) || shared.is_old(&self.ages)
+    }
+
+    /// Adds what an earlier draw read, whose nodes the script can still show.
+    pub fn include(&mut self, earlier: &Self) {
+        for read in &earlier.views {
+            if !self.views.iter().any(|(view, _)| *view == read.0) {
+                self.views.push(*read);
+            }
+        }
+        for (time, age) in &earlier.ages {
+            self.ages.entry(time.clone()).or_insert_with(|| age.clone());
+        }
     }
 }
 
@@ -162,7 +190,7 @@ pub(super) fn tone(name: &str) -> Option<Tone> {
     })
 }
 
-fn icon(name: &str) -> Option<&'static Icon> {
+pub(super) fn icon(name: &str) -> Option<&'static Icon> {
     Some(match name {
         "alert" => &icons::ALERT,
         "archive" => &icons::ARCHIVE,

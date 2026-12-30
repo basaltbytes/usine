@@ -6,25 +6,31 @@ use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use rune::{Tx, Waker};
+use rune::{Provided, Tx, Waker};
 use rune_psychoscript::{
     Compiled, Data, ErrorKind, JsError, Script, ScriptError, ScriptOptions, Sources, Val,
 };
 use usine_rune_core::plugins::ScriptCode;
 
 use super::api::{self, Calls, Reading, Shared};
+use super::cards::Cards;
 use super::draw::Drawn;
 use super::faults::Limit;
 use super::imports::Reach;
 use super::log::ScriptLog;
+use super::nodes::{Look, host_nodes};
 use super::snapshots::{Snapshots, View};
 use super::trial::try_script;
 use super::version::{Accepted, UnknownFields};
 use super::watchdog::{Entered, Watchdog};
+use crate::state::AppState;
+use crate::theme::UsineTheme;
 
 /// The time that a script can use in one go, and that its calls in one frame share.
 pub(super) const TIME_LIMIT: Duration = Duration::from_millis(100);
 const MEMORY_LIMIT: usize = 32 << 20;
+/// The weights of the app's text styles.
+const WEIGHTS: [f32; 4] = [400.0, 500.0, 600.0, 700.0];
 
 /// A version of a script that gets compiled, most often to start.
 pub(super) struct Job {
@@ -59,6 +65,8 @@ pub(super) enum Compiler {
     },
     /// Within the frame, for a scene, which has only one.
     InFrame,
+    /// Never, for a scene of a script that starts.
+    Held,
 }
 
 pub(super) type Work = Box<dyn FnOnce() + Send>;
@@ -116,6 +124,7 @@ impl Job {
             }
         };
         match compiler {
+            Compiler::Held => {}
             Compiler::InFrame => {
                 let code = self.version.code();
                 finish(compile(code, Reach::of(code, |_, _| {})));
@@ -165,6 +174,7 @@ pub(super) struct Kit {
     pub snapshots: Rc<Snapshots>,
     pub waker: Option<Waker>,
     pub watchdog: Option<Rc<Watchdog>>,
+    pub theme: Provided<UsineTheme>,
 }
 
 /// A script that runs.
@@ -184,11 +194,15 @@ pub(crate) struct Running {
 }
 
 pub(super) struct Engine {
-    script: Script,
+    pub(super) script: Script,
     version: Rc<Accepted>,
     shared: Rc<Shared>,
-    calls: Calls,
+    pub(super) calls: Calls,
     watchdog: Option<Rc<Watchdog>>,
+    waker: Option<Waker>,
+    pub(super) cards: Cards,
+    /// How long the script ran since it started, except to draw cards since the last frame.
+    elsewhere: Cell<Duration>,
 }
 
 /// What `init.js` registered.
@@ -196,6 +210,7 @@ pub(super) struct Engine {
 pub(super) struct Listed {
     pub commands: Vec<ListedCommand>,
     pub entries: Vec<ListedEntry>,
+    pub cards: Vec<ListedCard>,
     pub keys: Vec<ListedKey>,
 }
 
@@ -209,6 +224,15 @@ pub(super) struct ListedCommand {
 pub(super) struct ListedEntry {
     pub id: String,
     pub position: Option<u16>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+pub(super) struct ListedCard {
+    pub id: String,
+    pub title: String,
+    pub position: Option<u16>,
+    /// Another one than that of every card before it, also of one with the same ID.
+    pub number: u64,
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -230,13 +254,37 @@ impl Engine {
     ) -> Result<(Self, Listed), ScriptError> {
         let id = version.id().as_str();
         let is_users = version.declared().is_none();
-        let shared = Rc::new(Shared::new(Rc::clone(&kit.snapshots)));
+        let look = Look::new(kit.theme.clone());
+        let shared = Rc::new(Shared::new(Rc::clone(&kit.snapshots), look.clone()));
         let speaks = Rc::new(Cell::new(false));
-        let options = ScriptOptions::new()
-            .with_ui(false)
+        let unknown = version.unknown_fields();
+        let options = host_nodes(&look).fold(ScriptOptions::new(), ScriptOptions::node);
+        let options = options
+            .palette(look.palette())
+            .text(kit.theme.body_sm(), WEIGHTS)
+            .around({
+                let id = id.to_owned();
+                move |state, tx, press| {
+                    if let (Some(state), Some(tx)) = (state.downcast_mut::<AppState>(), tx) {
+                        state.press_in_script(&id, tx, press);
+                    }
+                }
+            })
+            .around_read({
+                let (id, watchdog) = (id.to_owned(), kit.watchdog.clone());
+                let (shared, waker) = (Rc::clone(&shared), kit.waker.clone());
+                move |_, read| {
+                    let entered = enter(watchdog.as_deref(), &id);
+                    read();
+                    drop(entered);
+                    if let Some(waker) = waker.as_ref().filter(|_| shared.has_news()) {
+                        waker();
+                    }
+                }
+            })
             .time_limit(TIME_LIMIT)
             .memory_limit(MEMORY_LIMIT)
-            .strict_props(version.unknown_fields() == UnknownFields::Refuse)
+            .strict_props(unknown == UnknownFields::Refuse)
             .on_log({
                 let (log, speaks) = (Rc::clone(log), Rc::clone(&speaks));
                 let shared = Rc::clone(&shared);
@@ -254,7 +302,7 @@ impl Engine {
             })
             .setup({
                 let shared = Rc::clone(&shared);
-                move |host| api::install(host, &shared, is_users)
+                move |host| api::install(host, &shared, is_users, unknown)
             })
             .start(adopt(version, &shared));
 
@@ -282,6 +330,9 @@ impl Engine {
             shared,
             calls,
             watchdog: kit.watchdog.clone(),
+            waker: kit.waker.clone(),
+            cards: Cards::default(),
+            elsewhere: Cell::default(),
         };
         let listed = if engine.shared.changed.take() {
             let listed = engine.listed();
@@ -289,6 +340,7 @@ impl Engine {
         } else {
             Listed::default()
         };
+        engine.end_frame();
         Ok((engine, listed))
     }
 
@@ -308,6 +360,19 @@ impl Engine {
     /// How long the script ran since it started.
     pub fn time_used(&self) -> Duration {
         self.script.metrics().vm_time
+    }
+
+    /// How long the script drew cards and their rows since [`Self::end_frame`].
+    pub fn time_drawn(&self) -> Duration {
+        self.time_used().saturating_sub(self.elsewhere.get())
+    }
+
+    pub fn end_frame(&self) {
+        self.elsewhere.set(self.time_used());
+    }
+
+    pub fn collect_garbage(&self) {
+        self.watched(|| self.script.collect_garbage());
     }
 
     #[cfg(test)]
@@ -355,11 +420,37 @@ impl Engine {
     /// off the callbacks that are left. The caller ends a script that takes too long, with
     /// [`PluginHost::call_in_frame`](super::PluginHost::call_in_frame).
     pub fn poll(&self, now: f64, tx: &mut Tx) -> Result<bool, Limit> {
-        let entered = enter(self.watchdog.as_deref(), self.version.id().as_str());
-        let ran = self.script.poll(now, tx);
-        drop(entered);
+        let ran = self.enter(|| self.script.poll(now, tx));
         self.check()?;
         Ok(ran)
+    }
+
+    /// Runs `press`, which calls the script for a press on one of its controls.
+    pub fn press(&self, press: impl FnOnce()) -> Result<(), Limit> {
+        self.enter(press);
+        self.check()
+    }
+
+    /// Makes a call into the script that draws no card.
+    fn enter<T>(&self, call: impl FnOnce() -> T) -> T {
+        let before = self.time_used();
+        let result = self.watched(call);
+        let took = self.time_used().saturating_sub(before);
+        self.elsewhere.set(self.elsewhere.get() + took);
+        result
+    }
+
+    /// Makes a call that the watchdog knows as one into this script.
+    pub(super) fn watched<T>(&self, call: impl FnOnce() -> T) -> T {
+        let _entered = enter(self.watchdog.as_deref(), self.version.id().as_str());
+        call()
+    }
+
+    /// Asks for another frame.
+    pub(super) fn wake(&self) {
+        if let Some(waker) = &self.waker {
+            waker();
+        }
     }
 
     fn eval(
@@ -367,9 +458,7 @@ impl Engine {
         call: &rune_psychoscript::JsFn,
         args: &[Data],
     ) -> Result<Result<Data, ScriptError>, Limit> {
-        let entered = enter(self.watchdog.as_deref(), self.version.id().as_str());
-        let result = self.script.eval_fn(call, args);
-        drop(entered);
+        let result = self.enter(|| self.script.eval_fn(call, args));
         self.check()?;
         Ok(result)
     }
@@ -380,9 +469,7 @@ impl Engine {
         args: &[Data],
         tx: &mut Tx,
     ) -> Result<(), Limit> {
-        let entered = enter(self.watchdog.as_deref(), self.version.id().as_str());
-        let result = self.script.spawn_fn(call, args, Some(tx));
-        drop(entered);
+        let result = self.enter(|| self.script.spawn_fn(call, args, Some(tx)));
         match result.map_err(|error| Limit::of(error.kind)) {
             Err(Some(limit)) => Err(limit),
             _ => self.check(),
@@ -390,7 +477,7 @@ impl Engine {
     }
 
     /// Whether a limit ended the engine. Every later call then fails with the reason.
-    fn check(&self) -> Result<(), Limit> {
+    pub(super) fn check(&self) -> Result<(), Limit> {
         if self.script.with_session(|session| session.is_fatal()) != Some(true) {
             return Ok(());
         }
@@ -410,10 +497,14 @@ fn adopt(
     version: &Accepted,
     shared: &Rc<Shared>,
 ) -> impl Fn(&mut rune_psychoscript::HostCtx<'_>, Val, u64) -> Result<(), JsError> + 'static {
-    let declared = version.declared().map(|(commands, entries)| {
+    let declared = version.declared().map(|declared| {
+        let commands = declared.commands.iter().map(|command| &command.id);
+        let entries = declared.entries.iter().map(|entry| &entry.id);
+        let cards = declared.cards.iter().map(|card| &card.id);
         serde_json::json!({
-            "commands": commands.iter().map(|command| &command.id).collect::<Vec<_>>(),
-            "status_bar": entries.iter().map(|entry| &entry.id).collect::<Vec<_>>(),
+            "commands": commands.collect::<Vec<_>>(),
+            "status_bar": entries.collect::<Vec<_>>(),
+            "overview": cards.collect::<Vec<_>>(),
         })
     });
     let (entry, shared) = (version.code().entry().to_owned(), Rc::clone(shared));

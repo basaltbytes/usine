@@ -390,10 +390,12 @@ toast("look", { tone: "attention" });"#;
 #[test]
 fn scripts_have_the_functions_of_the_contract() {
     let init = r#"import * as desktop from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
 import * as init from "@usine/desktop/init";
 const names = (module, before) => Object.keys(module).flatMap((name) =>
   typeof module[name] === "function" ? [before + name] : names(module[name], `${before}${name}.`));
 console.log(names(desktop, "").sort().join(" "));
+console.log(names(ui, "").sort().join(" "));
 console.log(names(init, "").sort().join(" "));"#;
     let (rt, _sent) = mount(vec![user_script(init)], &[]);
     let declared = contract::MODULES.iter().map(|module| {

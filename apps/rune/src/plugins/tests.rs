@@ -1,5 +1,6 @@
 //! Tests of the script host in a window.
 
+mod cards;
 mod console;
 mod display;
 mod guide;
@@ -210,13 +211,13 @@ fn opens(id: &str, key: &str, code: &str) -> ScriptFiles {
     plugin(id, &name, contributes, code)
 }
 
-/// The plugin `builds` for the contract 0.2.
+/// The plugin `builds` for the contract 0.3.
 fn newer(code: &str) -> ScriptFiles {
     let manifest = json!({
         "id": "builds",
         "name": "Builds",
         "version": "0.2.0",
-        "contract": "0.2",
+        "contract": "0.3",
         "contributes": declares("builds", "mod+shift+u"),
     });
     plugin_from(PluginSource::Installed, "builds", &manifest, code)
@@ -551,7 +552,7 @@ fn a_plugin_for_another_contract_is_not_started() {
         state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
     });
     frame(&mut rt);
-    let words = "Builds requires contract 0.2. This version of usine has 0.1.";
+    let words = "Builds requires contract 0.3. This version of usine has 0.2.";
     let mut shown = rt.elements().into_iter().filter_map(|e| e.text);
     assert!(shown.any(|text| text == words));
 }
@@ -586,8 +587,9 @@ fn every_slot_has_a_row_in_the_contract() {
     assert_eq!(named, rows);
     for (name, slot_use) in contract::SLOTS {
         match slot_use {
-            // `draw::decode` reads no other shape.
-            SlotUse::Shape(shape) => assert_eq!(*shape, "status", "{name}"),
+            // The app draws no other shape.
+            SlotUse::Shape("status" | "view") => {}
+            SlotUse::Shape(shape) => panic!("{name}: {shape}"),
             SlotUse::Closed(reason) => assert!(!reason.is_empty(), "{name}"),
         }
     }

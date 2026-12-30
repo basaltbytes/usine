@@ -72,7 +72,9 @@ rm -rf "$SMOKE_DIR"
 - `trial.rs` compiles each script in another process of the app first, because the parser ends its process on code that nests too deeply. A script reaches the parser only through `Compiler`, which does this for every script outside a scene.
 - `imports.rs` finds the files that a script reaches. Only those get compiled, and only a change of those or of `plugin.json` starts the script again. The trial returns them, because the search needs the parser.
 - A save or a reload of a plugin that nothing needs yet only compiles it (`Cause::Checked`).
-- An idle frame enters no script. `Engine::calls_made` tells a test how many calls there were.
+- `ui.js` wraps the engine's nodes and lets only the properties of `contract.json` through. A node that looks like a control of the app goes in `nodes/` and builds the app's own component.
+- `Engine::card` draws a card while the view renders, and keeps it until its script runs or what it read changes. The page asks `AppState::script_card`, never the engine.
+- An idle frame enters no script, and neither does a hover. `Engine::calls_made` tells a test how many calls there were.
 - Read each command ID that a script gives with `read_call` in `api.rs`, which limits its length. `CommandCall::from` doesn't.
 - A command that only opens or arranges something needs `Command::open_to_plugins`. Without it, plugins can't run the command.
 - A new slot needs a row in `slots` of `contract.json`.
