@@ -5,6 +5,7 @@
 
 mod history;
 mod merge;
+mod merge_refusal;
 mod moves;
 
 use std::path::PathBuf;
@@ -17,7 +18,9 @@ use usine_rune_core::api::types::{
     Message, PullRequestMergeCheckView, TaskAttemptChangesView, TaskIssueLinkView, TaskMergeView,
     TaskOpenedByView, TaskOutputView, TaskRunLaneView, VerifiedIssueView,
 };
-use usine_rune_core::commands::{AppCommand, BackendEvent, FileComparison, ReadError, TaskKey};
+use usine_rune_core::commands::{
+    AppCommand, BackendEvent, FileComparison, MergeOrigin, ReadError, TaskKey,
+};
 
 use crate::state::{AppState, PrCompareChoice, TaskTab, scenes};
 use crate::ui::scenes::sample_run_summary;
@@ -50,6 +53,12 @@ fn build_task_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppComman
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     (rt, rx)
+}
+
+/// Whether the accessibility node of a control says that it is unavailable.
+fn is_unavailable(node: &rune::rune_json::Value) -> bool {
+    let states = node["states"].as_array();
+    states.is_some_and(|states| states.iter().any(|state| state == "disabled"))
 }
 
 fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
@@ -324,15 +333,13 @@ fn auto_checked_merge_modal_and_refusal_state() {
                     }),
                 },
             },
+            origin: MergeOrigin::Automatic,
         },
     );
-    let refused_texts = collect_text(&rt);
-    assert!(
-        refused_texts
-            .iter()
-            .any(|t| t == "A check on the head failed.")
-    );
+    let refusal = "A check on the head failed.";
+    assert!(!collect_text(&rt).iter().any(|text| text == refusal));
     click_key(&mut rt, "task-merge-btn-188");
+    assert!(collect_text(&rt).iter().any(|text| text == refusal));
     assert!(
         rt.find("task-merge-confirm-body").is_none(),
         "disabled refused Merge button must not open confirmation modal"
@@ -364,6 +371,7 @@ fn merge_check_closes_confirmation_and_reports_a_changed_or_missing_head() {
                         merge: Can::allowed(),
                     },
                 },
+                origin: MergeOrigin::Automatic,
             },
         );
         assert!(rt.find("task-merge-confirm-body").is_none());
@@ -1350,6 +1358,7 @@ fn task_header_keeps_title_wide_and_aligns_mark_to_first_line() {
                     }),
                 },
             },
+            origin: MergeOrigin::Automatic,
         },
     );
 

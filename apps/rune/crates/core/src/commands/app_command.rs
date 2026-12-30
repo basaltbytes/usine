@@ -253,6 +253,8 @@ pub enum AppCommand {
         task: TaskKey,
         pull_number: u64,
         head: Option<String>,
+        /// The number that the answer returns in [`MergeOrigin::Operator`](super::MergeOrigin::Operator).
+        request: u64,
     },
     MergePull {
         /// The page that asks.

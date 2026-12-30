@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 use tracing::info;
 
-use crate::commands::{DetailKey, TaskKey};
+use crate::commands::{DetailKey, MergeOrigin, TaskKey};
 
 impl From<DetailKey> for RefreshSlot {
     fn from(key: DetailKey) -> Self {
@@ -19,13 +19,6 @@ impl From<DetailKey> for RefreshSlot {
             DetailKey::Run(id) => Self::Run(id),
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum MergeOrigin {
-    #[default]
-    Automatic,
-    Operator,
 }
 
 /// Logical read slot governed by single-flight deduplication.
@@ -173,8 +166,8 @@ impl SlotOptions {
             self.source = RefreshSource::Direct;
         }
         self.merge_head = other.merge_head;
-        if other.merge_origin == MergeOrigin::Operator {
-            self.merge_origin = MergeOrigin::Operator;
+        if other.merge_origin != MergeOrigin::Automatic {
+            self.merge_origin = other.merge_origin;
         }
         self.overview_full |= other.overview_full;
         self.project_full |= other.project_full;

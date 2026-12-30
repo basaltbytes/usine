@@ -1,9 +1,8 @@
-import { useProjectLinks } from "~/hooks/use-project-links";
-import { Link } from "@tanstack/react-router";
 import type { RunView } from "@usine/api/run";
 import { Option } from "effect";
 import { cn } from "~/lib/utils";
 import { dayTimeLabel, timestampLabel } from "~/lib/strings";
+import { RunIdLink } from "~/components/runs/run-id-link";
 import { TextTooltip } from "~/components/text-tooltip";
 
 type RunAgainLineProps = {
@@ -17,7 +16,6 @@ type RunAgainLineProps = {
 export const RunAgainLine = ({ run, source, className }: RunAgainLineProps) => {
   if (run.runAgain === null) return null;
   const { from, requestedBy } = run.runAgain;
-  const id = from.slice(0, 8);
   return (
     <span className={cn("text-muted-foreground", className)}>
       <span className="whitespace-nowrap">
@@ -36,29 +34,11 @@ export const RunAgainLine = ({ run, source, className }: RunAgainLineProps) => {
       <span className="whitespace-nowrap">
         from run{" "}
         {source === "link" ? (
-          <EarlierRunLink run={run} from={from} label={id} />
+          <RunIdLink repository={run.repository} run={from} />
         ) : (
-          <span className="font-mono text-xs">{id}</span>
+          <span className="font-mono text-xs">{from.slice(0, 8)}</span>
         )}
       </span>
     </span>
-  );
-};
-
-type EarlierRunLinkProps = {
-  readonly run: Pick<RunView, "repository">;
-  readonly from: RunView["id"];
-  readonly label: string;
-};
-
-const EarlierRunLink = ({ run, from, label }: EarlierRunLinkProps) => {
-  const projectLinks = useProjectLinks();
-  return (
-    <Link
-      {...projectLinks.run(run.repository, from)}
-      className="relative z-10 font-mono text-xs text-primary underline-offset-4 hover:underline"
-    >
-      {label}
-    </Link>
   );
 };

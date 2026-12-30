@@ -64,7 +64,7 @@ fn asked<const N: usize>(
 }
 
 /// Loses the connection to the server, and finds it again.
-fn reconnect(rt: &mut Runtime<AppState>) {
+pub(super) fn reconnect(rt: &mut Runtime<AppState>) {
     let mut server = rt.state.server.clone();
     for phase in [ServerPhase::Idle, ServerPhase::Ready] {
         server.phase = phase;

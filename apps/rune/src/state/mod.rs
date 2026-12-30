@@ -94,7 +94,7 @@ pub use formatting::{
 };
 pub(crate) use formatting::{ago_label, group_digits, relative_time_at};
 pub use hover_card::{CardKind, HoverCards};
-pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal};
+pub use merge::{MergeCheck, MergeConfirmation, MergeOffer, MergeRefusal, merge_button_key};
 pub use operations::{OperationCall, OperationStatus};
 pub use plugin_operations::PluginOperationsRead;
 pub use preview::TaskPreview;
@@ -265,6 +265,7 @@ pub struct AppState {
     confirms_need: bool,
     pub(crate) operations: operations::Operations,
     review_requests: rune::machine::Seq,
+    merge_requests: rune::machine::Seq,
     pub diff_comments: review::comments::DiffComments,
     pub agents: Vec<String>,
     pub refresh: refresh::RefreshStatus,

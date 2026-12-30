@@ -29,6 +29,16 @@ use super::{
     ThisComputer, TokenView,
 };
 
+/// Who asked for a merge check. A check that the operator asked for can join one that waits, and
+/// then answers the operator's latest request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MergeOrigin {
+    #[default]
+    Automatic,
+    /// The request of the [`AppCommand::CheckMerge`](super::AppCommand::CheckMerge) that asked.
+    Operator(u64),
+}
+
 /// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
 #[derive(Clone, Debug)]
 #[allow(clippy::large_enum_variant)]
@@ -123,11 +133,20 @@ pub enum BackendEvent {
         task: TaskKey,
         pull_number: u64,
         merge: PullRequestMergeCheckView,
+        origin: MergeOrigin,
     },
     MergeCheckFailed {
         task: TaskKey,
         pull_number: u64,
         error: String,
+        origin: MergeOrigin,
+    },
+    /// The operator's check `request` won't run, because the page or its pull request closed while
+    /// the check waited.
+    MergeCheckDropped {
+        task: TaskKey,
+        pull_number: u64,
+        request: u64,
     },
     MergePullFinished {
         task: TaskKey,

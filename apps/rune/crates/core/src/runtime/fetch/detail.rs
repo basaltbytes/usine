@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::types::ItemView;
-use crate::runtime::refresh::MergeOrigin;
+use crate::commands::MergeOrigin;
 
 /// Returns the highest sequence present in `detail.transcript` only.
 ///
@@ -240,6 +240,7 @@ impl FetchCtx {
                     task: task.clone(),
                     pull_number,
                     merge,
+                    origin,
                 });
                 Ok(())
             }
@@ -249,14 +250,15 @@ impl FetchCtx {
                     task: task.clone(),
                     pull_number,
                     error: err.to_string(),
+                    origin,
                 });
                 Err(err)
             }
         };
-        if origin == MergeOrigin::Operator {
-            self.finish_action("Check merge", result);
-        } else if let Err(err) = result {
-            self.observe_api_error(&err);
+        match (origin, result) {
+            (MergeOrigin::Operator(_), result) => self.finish_action("Check merge", result),
+            (MergeOrigin::Automatic, Err(err)) => self.observe_api_error(&err),
+            (MergeOrigin::Automatic, Ok(())) => {}
         }
     }
 }

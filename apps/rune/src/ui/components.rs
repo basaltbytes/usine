@@ -50,7 +50,7 @@ pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row, 
 pub use gate::{gate_card, gate_header, gate_screen, gate_target_row};
 pub use header::page_heading;
 pub(crate) use header::refresh_warning;
-pub(crate) use hover_card::mount_hover_card;
+pub(crate) use hover_card::{CardControl, mount_hover_card};
 pub use keycap::{
     key_legend, keycaps, keycaps_on, keycaps_on_accent, keycaps_width, struck_keycaps,
     tooltip_look, with_shortcut_help,

@@ -91,6 +91,7 @@ export const mergeLabel = (number: number, several: boolean) =>
   several ? `Merge #${number}` : "Merge";
 export const mergeChecking = "Checking the pull request…";
 export const mergeCheckFailed = "Could not check the pull request";
+export const mergeCheckAgain = "Check again";
 export const mergeNoHead = "Head not recorded yet";
 export const merging = (number: number) => `Merging #${number}…`;
 export const mergeFailed = "Could not merge the pull request";

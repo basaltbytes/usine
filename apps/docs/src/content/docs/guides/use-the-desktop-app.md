@@ -372,11 +372,11 @@ During a run, the app combines repeated updates. It refreshes the transcript and
 
 When you hide the window, only **Needs attention**, the unread conversation count, and the running runs in the [menu of the icon](#use-usine-from-the-menu-bar-or-system-tray) keep updating. While the icon is on, changes on the server update the running runs at most once every 10 seconds. An action of your own, such as an approval from the menu, updates them at once. Show the window to refresh each affected view once. Updates continue when you minimize the window or cover it with another window.
 
-On a task page, the app checks each open pull request when you open the task and when the pull request’s head commit or state changes. Select **Re-check merge eligibility** beside the pull request to check it again. If a check fails, the header shows **Could not check the pull request**. Hover over the message to read the error.
+On a task page, the app checks each open pull request when you open the task and when the pull request’s head commit or state changes. To check an available pull request again, select **Re-check merge eligibility** beside it.
 
-If you don't have permission to merge, **Merge** is disabled. Hover over it to read the server's reason.
+When a pull request can't merge, when you don't have permission to merge, or when a check fails, **Merge** is unavailable. Hover over it, focus it with the keyboard, or select it to open a card with the reason. When a run blocks the merge, the card links to the run. Select **Check again** in the card to check the pull request again. With the keyboard, press Tab to move into the card and Escape to close it.
 
-If the head changes while you confirm a merge, the dialog closes and the task page shows the new commit’s short SHA. **Merge** stays disabled until the app checks the new commit. Review the new commits before you select **Merge** again. The dialog also closes when a new check changes the merge method, refuses the merge, or fails. If the method changes after the last check, the server refuses the merge. Select **Re-check merge eligibility**, and then confirm the new method.
+If the head changes while you confirm a merge, the dialog closes and the task page shows the new commit’s short SHA. **Merge** stays disabled until the app checks the new commit. Review the new commits before you select **Merge** again. The dialog also closes when a new check changes the merge method, refuses the merge, or fails. If the method changes after the last check, the server refuses the merge. Check the pull request again, and then confirm the new method.
 
 ## Manage project repositories and lanes
 

@@ -13,6 +13,7 @@ use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::row_menu::link_item;
 use crate::ui::components::{inset_header_corners, open_markdown_link};
 use blocks::render_blocks;
+pub(crate) use chips::run_chip;
 use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::markdown::{
     Block, CodeFrame, DiagramFrame, Inline, MarkdownStyle, Style, parse_cached,

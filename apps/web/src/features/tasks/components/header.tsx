@@ -22,8 +22,9 @@ import {
 } from "~/components/ui/dropdown-menu";
 import { cardLabels, type LabelCatalog } from "~/lib/projects/card";
 import { useBoardMoves } from "~/hooks/projects/moves";
+import { projectId } from "~/lib/overview";
 import { moveProgressMessage } from "~/lib/projects/strings";
-import { MergeButton } from "~/features/tasks/components/merge";
+import { MergeButton } from "~/features/tasks/components/merge/merge";
 import { useMergePullRequest } from "~/features/tasks/hooks/merge";
 import { mergeFailed } from "~/features/tasks/strings";
 
@@ -121,6 +122,7 @@ export const TaskHeader = ({ task, project, disabled }: TaskHeaderProps) => {
                   {open.map((item) => (
                     <MergeButton
                       key={item.itemKey}
+                      project={projectId(project)}
                       task={task}
                       item={item}
                       several={open.length > 1}

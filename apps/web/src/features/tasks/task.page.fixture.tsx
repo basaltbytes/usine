@@ -80,11 +80,15 @@ interface FakeServer {
   /** Why the merge check refuses, or null when usine would merge; `"failure"` answers an error. */
   /** The `can.merge` that the merge check answers, or `failure` for a failed check. */
   mergeCan: Can | "failure";
+  /** GitHub's words in the error of a failed merge check. */
+  mergeFailure: string;
   /** The method that an allowed merge check names. */
   mergeMethod: MergeMethod;
   /** Holds every merge check until it resolves. */
   mergeCheckDelay: Promise<void> | undefined;
   mergeChecks: Array<string>;
+  /** Holds the answer to every merge until it resolves. */
+  mergeDelay: Promise<void> | undefined;
   merges: Array<{ readonly path: string; readonly head: string; readonly method: MergeMethod }>;
   /** The API error that the merge answers with 409, if it fails. */
   mergeRejection:
@@ -111,9 +115,11 @@ const initialServer = (): FakeServer => ({
   changedPath: "src/reader.ts",
   results: new Map(),
   mergeCan: allowed,
+  mergeFailure: "GitHub is unavailable",
   mergeMethod: "squash",
   mergeCheckDelay: undefined,
   mergeChecks: [],
+  mergeDelay: undefined,
   merges: [],
   mergeRejection: undefined,
 });
@@ -280,8 +286,8 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       return json(
         JSON.stringify({
           code: "code_host.request_failed",
-          data: { operation: "read-merge-state", status: 502, detail: "GitHub is unavailable" },
-          message: 'A GitHub request (read-merge-state) failed: "GitHub is unavailable"',
+          data: { operation: "read-merge-state", status: 502, detail: fake.mergeFailure },
+          message: `A GitHub request (read-merge-state) failed: "${fake.mergeFailure}"`,
         }),
         502,
       );
@@ -305,6 +311,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       Schema.Struct({ head: CommitSha, method: MergeMethod }),
     )(JSON.parse(body));
     fake.merges.push({ path: url.pathname, head, method: confirmed });
+    await fake.mergeDelay;
     if (fake.mergeRejection !== undefined) return json(JSON.stringify(fake.mergeRejection), 409);
     return json(
       JSON.stringify(

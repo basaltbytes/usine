@@ -279,7 +279,10 @@ fn all_scenes_take_every_theme() {
             rt.frame(1.0 / 60.0);
             let context = format!("{scene} in {id}");
             assert_eq!(rt.paint_keep_mismatches(), 0, "{context}");
-            let elements = rt.elements();
+            let mut elements = rt.elements();
+            // `check_lit_inks` moves the pointer, which closes a card. While the card fades out, it
+            // keeps the colors of the former theme.
+            elements.retain(|el| !el.exiting);
             assert!(!elements.is_empty(), "{context}");
             check_surfaces(&rt, &elements, &context, SIZES[0], &rt.state.theme);
             switches::check_knobs(&rt, &elements, &context);

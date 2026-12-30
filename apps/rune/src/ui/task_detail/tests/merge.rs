@@ -3,11 +3,18 @@
 use usine_rune_core::api::types::TaskItemView;
 
 use super::*;
+use crate::ui::tests_layout::accessibility_node;
 
-const HEAD: &str = "a91f4c82d1b20e31";
+pub(super) const HEAD: &str = "a91f4c82d1b20e31";
 const NOTE: &str = "Could not check the pull request";
 
-fn loaded(pull: u64, head: Option<&str>, method: Option<&str>, merge: Can) -> BackendEvent {
+/// The answer to a check that the operator didn't ask for.
+pub(super) fn loaded(
+    pull: u64,
+    head: Option<&str>,
+    method: Option<&str>,
+    merge: Can,
+) -> BackendEvent {
     BackendEvent::MergeCheckLoaded {
         task: page_key(142),
         pull_number: pull,
@@ -17,19 +24,31 @@ fn loaded(pull: u64, head: Option<&str>, method: Option<&str>, merge: Can) -> Ba
             method: method.map(str::to_owned),
             can: MergeCan { merge },
         },
+        origin: MergeOrigin::Automatic,
     }
 }
 
-/// The error of a check that the page under `page` asked for.
-fn failed(page: u64, pull: u64, error: &str) -> BackendEvent {
+/// The error of a check of the page under `page` that the operator didn't ask for.
+pub(super) fn failed(page: u64, pull: u64, error: &str) -> BackendEvent {
     BackendEvent::MergeCheckFailed {
         task: page_key(page),
         pull_number: pull,
         error: error.to_owned(),
+        origin: MergeOrigin::Automatic,
     }
 }
 
-fn refused(code: &str, message: &str) -> Can {
+/// `answer` to the operator's check `request`.
+pub(super) fn to_operator(request: u64, mut answer: BackendEvent) -> BackendEvent {
+    if let BackendEvent::MergeCheckLoaded { origin, .. }
+    | BackendEvent::MergeCheckFailed { origin, .. } = &mut answer
+    {
+        *origin = MergeOrigin::Operator(request);
+    }
+    answer
+}
+
+pub(super) fn refused(code: &str, message: &str) -> Can {
     Can::refused(Message {
         code: code.to_owned(),
         data: json!({}),
@@ -43,15 +62,31 @@ fn denied(reason: &str) -> BackendEvent {
     loaded(188, None, None, refused("access.denied", reason))
 }
 
-/// Asserts that **Merge** is disabled with `reason`, and that pressing it submits nothing.
+/// Asserts that the keyboard reaches a greyed **Merge** that says `reason`, and that pressing it
+/// submits nothing.
 fn assert_merge_off(
     rt: &mut Runtime<AppState>,
     rx: &mut mpsc::UnboundedReceiver<AppCommand>,
     reason: &str,
 ) {
+    let button = accessibility_node(rt, "task-merge-btn-188");
+    assert_eq!(button["description"], reason);
+    assert!(is_unavailable(&button));
+    let elements = rt.elements();
+    assert!(keyed(&elements, "task-merge-btn-188").focusable);
+
+    drain_commands(rx);
+    click_key(rt, "task-merge-btn-188");
+    assert!(!confirming(rt));
+    assert!(drain_commands(rx).is_empty());
+}
+
+/// Asserts that the button of a new head waits for its check, and that pressing it submits nothing.
+fn assert_checking(rt: &mut Runtime<AppState>, rx: &mut mpsc::UnboundedReceiver<AppCommand>) {
     let elements = rt.elements();
     let button = keyed(&elements, "task-merge-btn-188");
-    assert_eq!(button.help.as_deref(), Some(reason));
+    let help = "Checking pull request merge eligibility";
+    assert_eq!(button.help.as_deref(), Some(help));
     assert!(!button.focusable);
 
     drain_commands(rx);
@@ -60,12 +95,18 @@ fn assert_merge_off(
     assert!(drain_commands(rx).is_empty());
 }
 
-/// Asserts that the note beside #`pull` says that its check failed with `error`.
-fn assert_failed(rt: &Runtime<AppState>, pull: u64, error: &str) {
-    let elements = rt.elements();
-    let note = keyed(&elements, &format!("task-merge-note-{pull}"));
-    assert_eq!(note.text.as_deref(), Some(NOTE));
-    assert_eq!(note.help.as_deref(), Some(error));
+/// The words of the open card of #`pull`.
+pub(super) fn card(rt: &Runtime<AppState>, pull: u64) -> Vec<String> {
+    let card = format!("task-merge-{pull}-card-card");
+    let shown = rt.elements().into_iter().filter(|el| !el.exiting);
+    let inside = shown.filter(|el| el.path.split('/').any(|part| part == card));
+    inside.filter_map(|el| el.text).collect()
+}
+
+/// Asserts that the card of #`pull` says that its check failed with `error`.
+fn assert_failed(rt: &mut Runtime<AppState>, pull: u64, error: &str) {
+    click_key(rt, &format!("task-merge-btn-{pull}"));
+    assert_eq!(card(rt, pull), [NOTE, error, "Check again"]);
 }
 
 /// #188 on the task page.
@@ -76,7 +117,7 @@ fn pull(rt: &mut Runtime<AppState>) -> &mut TaskItemView {
 }
 
 /// Refreshes the open task page, which records `head` for #188. The refresh carries no merge check.
-fn refresh(rt: &mut Runtime<AppState>, head: &str) {
+pub(super) fn refresh(rt: &mut Runtime<AppState>, head: &str) {
     let page = rt.state.active_task.as_ref().expect("page");
     let key = page.key.clone();
     let mut task = page.task.clone().expect("task");
@@ -94,7 +135,7 @@ fn refresh(rt: &mut Runtime<AppState>, head: &str) {
 }
 
 /// Adds #189 to the task page, with an allowed check at `head`.
-fn add_second_pull(rt: &mut Runtime<AppState>, head: &str) {
+pub(super) fn add_second_pull(rt: &mut Runtime<AppState>, head: &str) {
     let mut second = pull(rt).clone();
     second.number = 189;
     second.item_key = "acme/core#189".to_owned();
@@ -109,11 +150,11 @@ fn confirming(rt: &Runtime<AppState>) -> bool {
     rt.find("task-merge-confirm-body").is_some()
 }
 
-/// The head that **Re-check merge eligibility** sends for #188.
+/// The head that **Check again** in the open card sends for #188, and the request.
 fn recheck(
     rt: &mut Runtime<AppState>,
     rx: &mut mpsc::UnboundedReceiver<AppCommand>,
-) -> Option<String> {
+) -> (Option<String>, u64) {
     drain_commands(rx);
     click_key(rt, "task-recheck-merge-188");
     match drain_commands(rx).as_slice() {
@@ -122,8 +163,9 @@ fn recheck(
                 task,
                 pull_number: 188,
                 head,
+                request,
             },
-        ] if *task == page_key(142) => head.clone(),
+        ] if *task == page_key(142) => (head.clone(), *request),
         sent => panic!("expected one check of #188, got: {sent:?}"),
     }
 }
@@ -158,17 +200,17 @@ fn a_failed_merge_check_shows_the_error_and_a_retry() {
     meta.expect("recorded head").head = recorded.to_owned();
     let error = "HTTP 503: GitHub is unavailable";
     apply_event(&mut rt, failed(142, 188, error));
-    assert_failed(&rt, 188, error);
+    assert_failed(&mut rt, 188, error);
     assert_merge_off(&mut rt, &mut rx, NOTE);
-    assert_eq!(recheck(&mut rt, &mut rx).as_deref(), Some(recorded));
-    assert_failed(&rt, 188, error);
+    let (head, request) = recheck(&mut rt, &mut rx);
+    assert_eq!(head.as_deref(), Some(recorded));
+    assert_failed(&mut rt, 188, error);
 
     let refusal = "A check on the head failed.";
     let can = refused("merge.checks_failed", refusal);
-    apply_event(&mut rt, loaded(188, Some(HEAD), Some("squash"), can));
-    let elements = rt.elements();
-    let note = keyed(&elements, "task-merge-note-188");
-    assert_eq!(note.text.as_deref(), Some(refusal));
+    let answer = loaded(188, Some(HEAD), Some("squash"), can);
+    apply_event(&mut rt, to_operator(request, answer));
+    assert_eq!(card(&rt, 188), [refusal, "Check again"]);
 }
 
 /// Catches a failure that changes a pull request with the same number in another repository, closes
@@ -183,22 +225,23 @@ fn a_failed_merge_check_only_affects_its_own_pull_request() {
 
     apply_event(&mut rt, failed(188, 188, "Another page"));
     assert!(confirming(&rt));
-    assert!(rt.find("task-merge-note-188").is_none());
-
     apply_event(&mut rt, failed(142, 189, "Second failed"));
     assert!(confirming(&rt));
-    assert!(rt.find("task-merge-note-188").is_none());
-    assert_failed(&rt, 189, "Second failed");
+    click_key(&mut rt, "task-merge-cancel-btn");
+    assert_failed(&mut rt, 189, "Second failed");
+    click_key(&mut rt, "task-merge-btn-188");
+    assert!(confirming(&rt));
 
     apply_event(&mut rt, failed(142, 188, "First failed"));
     assert!(!confirming(&rt));
-    assert_failed(&rt, 188, "First failed");
-    assert_failed(&rt, 189, "Second failed");
+    assert_failed(&mut rt, 188, "First failed");
+    assert_failed(&mut rt, 189, "Second failed");
 
     let allowed = loaded(189, Some(HEAD), Some("squash"), Can::allowed());
     apply_event(&mut rt, allowed);
-    assert!(rt.find("task-merge-note-189").is_none());
-    assert_failed(&rt, 188, "First failed");
+    assert_failed(&mut rt, 188, "First failed");
+    click_key(&mut rt, "task-merge-btn-189");
+    assert!(confirming(&rt));
 }
 
 /// Catches a pull request without a recorded head that hides why the server refused the merge or
@@ -218,12 +261,13 @@ fn a_pull_request_without_a_recorded_head_shows_the_latest_answer_and_cannot_mer
 
     let error = "HTTP 503: GitHub is unavailable";
     apply_event(&mut rt, failed(142, 188, error));
-    assert_failed(&rt, 188, error);
+    assert_failed(&mut rt, 188, error);
     assert_merge_off(&mut rt, &mut rx, NOTE);
-    assert_eq!(recheck(&mut rt, &mut rx), None);
+    let (head, request) = recheck(&mut rt, &mut rx);
+    assert_eq!(head, None);
 
     let allowed = loaded(188, Some(HEAD), Some("squash"), Can::allowed());
-    apply_event(&mut rt, allowed);
+    apply_event(&mut rt, to_operator(request, allowed));
     assert_merge_off(&mut rt, &mut rx, "Head not recorded yet");
 }
 
@@ -311,11 +355,10 @@ fn a_new_head_closes_the_confirmation_and_disables_merge_until_its_check() {
     let moved = "Head moved to c0ffee1 while you confirmed";
     assert!(collect_text(&rt).iter().any(|text| text == moved));
 
-    let checking = "Checking pull request merge eligibility";
-    assert_merge_off(&mut rt, &mut rx, checking);
+    assert_checking(&mut rt, &mut rx);
     let late = loaded(188, Some(HEAD), Some("squash"), Can::allowed());
     apply_event(&mut rt, late);
-    assert_merge_off(&mut rt, &mut rx, checking);
+    assert_checking(&mut rt, &mut rx);
 
     let current = loaded(188, Some(new_head), Some("rebase"), Can::allowed());
     apply_event(&mut rt, current);

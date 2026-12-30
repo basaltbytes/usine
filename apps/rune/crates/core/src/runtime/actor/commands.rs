@@ -158,7 +158,8 @@ impl RuntimeActor {
                 task,
                 pull_number,
                 head,
-            } => self.check_merge(task, pull_number, head),
+                request,
+            } => self.check_merge(task, pull_number, head, request),
             cmd @ (AppCommand::CloseTask
             | AppCommand::CloseTaskReview
             | AppCommand::SetTaskReviewConversation(_)) => self.record_view_intent(&cmd),

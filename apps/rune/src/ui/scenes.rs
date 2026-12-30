@@ -82,6 +82,8 @@ static SCENES: &[SceneEntry] = &[
     ("task-not-found", reads::task_missing),
     ("task-refresh-failed", reads::task_refresh_failed),
     ("task-merge-check-failed", reads::merge_check_failed),
+    ("task-merge-refused-run", reads::merge_refused_by_run),
+    ("task-merge-refused", reads::merge_refused_by_method),
     ("task-read-only", permissions::task),
     ("description-failed", reads::description_failed),
     ("setup-banner", reads::setup_banner),
