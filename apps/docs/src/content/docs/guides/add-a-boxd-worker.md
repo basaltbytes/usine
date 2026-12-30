@@ -10,7 +10,7 @@ Add an SSH worker that restores a boxd machine from a snapshot for each attempt.
 - Instance admin access
 - A boxd account with a payment method, available machine slots, and the `boxd` CLI
 - An enabled region for both the snapshot and restored machines (run `boxd manage regions` to list enabled regions, or `boxd manage regions request <id>` to request another; hosted regions include `fra` and `nyc`)
-- A gateway for subscription credentials, provider API keys, or [boxd-managed sign-ins](#use-boxd-managed-sign-ins) for Claude Code and Codex on private non-isolated machines
+- A gateway for subscription credentials, provider API keys, or [boxd-managed sign-ins](#use-boxd-managed-sign-ins) for Antigravity, Claude Code, and Codex on private non-isolated machines
 
 For a self-hosted or bring-your-own-cloud boxd cluster, see [Connect to another boxd cluster](#connect-to-another-boxd-cluster).
 
@@ -54,15 +54,15 @@ For a self-hosted or bring-your-own-cloud boxd cluster, see [Connect to another 
 
 ## Use boxd-managed sign-ins
 
-boxd can sign harnesses in on your private, non-isolated machines, including machines restored from a snapshot. Claude Code and Codex attempts can use these sign-ins instead of a gateway slot or an API key. boxd places each sign-in in a file at the harness's usual path:
+boxd can sign harnesses in on your private, non-isolated machines, including machines restored from a snapshot. Antigravity, Claude Code, and Codex attempts can use these sign-ins instead of a gateway slot or an API key. boxd places each sign-in in a file at the [harness's usual path](/guides/add-an-ssh-worker/#what-attempts-can-read), and an attempt's code can read the file of the harness that it runs:
 
-| Harness | File | Contents | Used by attempts |
-| --- | --- | --- | --- |
-| Claude Code | `~/.claude/.credentials.json` | Access token, no refresh token | Yes |
-| Codex | `~/.codex/auth.json` | Access token valid for about 10 days, no refresh token | Yes |
-| Antigravity | `~/.gemini/antigravity-cli/antigravity-oauth-token` | Access token valid for about an hour, and a **long-lived Google refresh token** | No |
+- **Claude Code**: an access token only.
+- **Codex**: an access token valid for 10 days, and a placeholder instead of a refresh token.
+- **Antigravity**: an access token valid for one hour **and a real Google refresh token**, which stays valid after the attempt ends.
 
-usine doesn't mount the Antigravity file in attempt containers. Antigravity needs a gateway slot or a key in `provisioner.api_keys`, and so does any harness without a login of its own, such as OpenCode.
+Antigravity on such a pool has the same credential exposure as on a fixed SSH worker with a host login: use it only for repositories and loops that you trust. To keep the refresh token away from attempts, don't connect the Antigravity integration, and give Antigravity a gateway slot or a key in `provisioner.api_keys`.
+
+A harness without a login of its own, such as OpenCode, needs a gateway slot or a key in `provisioner.api_keys`.
 
 To use boxd-managed sign-ins:
 
@@ -71,6 +71,7 @@ To use boxd-managed sign-ins:
    ```sh
    boxd manage integrations connect claude
    boxd manage integrations connect codex
+   boxd manage integrations connect antigravity
    ```
 
    You can also connect integrations in the boxd console. Connect only the integrations that your attempts use: boxd places every connected sign-in on all your private machines.
@@ -102,7 +103,7 @@ To use boxd-managed sign-ins:
 
    Each attempt on this worker must run in a container, whichever credential it uses. If a restored machine has neither Podman nor Docker, usine refuses to run the attempt, because the machine's user can read every sign-in on it. The snapshot that `build-snapshot.mjs` saves has Docker.
 
-> **Security trade-off:** Unlike `isolated: true` paired with `usine-gateway`, a non-isolated private boxd machine is not cut off from the member's boxd account, and it holds the sign-in of every connected integration, including Antigravity's refresh token. An attempt's code can read the access token of the harness that it runs. Use `managed_sign_ins: true` only in an instance where you trust every repository and workload: you can't restrict an agent or a loop to a worker, and a new run takes the first available worker, so an `isolated: true` pool in the same instance doesn't keep untrusted work off this one.
+> **Security trade-off:** Unlike `isolated: true` paired with `usine-gateway`, a non-isolated private boxd machine is not cut off from the member's boxd account, and it holds the sign-in of every connected integration, including Antigravity's refresh token. An attempt's code can read the sign-in file of the harness that it runs. Use `managed_sign_ins: true` only in an instance where you trust every repository and workload: you can't restrict an agent or a loop to a worker, and a new run takes the first available worker, so an `isolated: true` pool in the same instance doesn't keep untrusted work off this one.
 
 ## Connect to another boxd cluster
 
@@ -141,7 +142,7 @@ When using a gateway, omit GitHub (`github.com`, `api.github.com`) and the direc
 
 - `*.tailscale.com` for Tailscale coordination and DERP relays (restricted boxd machines block UDP, so tailnet traffic tunnels through DERP over HTTPS).
 - Package registries and container registries (`ghcr.io`, `pkg-containers.githubusercontent.com`).
-- Direct provider API and login hosts (such as `api.anthropic.com`, `platform.claude.com`, `api.openai.com`, `chatgpt.com`, `auth.openai.com`, `generativelanguage.googleapis.com`, `daily-cloudcode-pa.googleapis.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, or `accounts.google.com`) only for providers not routed through the gateway (including Claude Code and Codex with `managed_sign_ins: true`).
+- Direct provider API and login hosts (such as `api.anthropic.com`, `platform.claude.com`, `api.openai.com`, `chatgpt.com`, `auth.openai.com`, `generativelanguage.googleapis.com`, `daily-cloudcode-pa.googleapis.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, or `accounts.google.com`) only for providers not routed through the gateway (including Antigravity, Claude Code, and Codex with `managed_sign_ins: true`).
 
 ## Check the result
 

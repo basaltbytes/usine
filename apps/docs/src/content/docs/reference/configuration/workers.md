@@ -211,7 +211,7 @@ Additional fields under `provisioner` when `provider` is `boxd`:
 | `size` | `<vcpu>x<GiB>` | omitted | Optional assertion checked against the snapshot's CPU and memory at preflight. |
 | `snapshot` | lowercase name (1–63 chars) | required | Ready local snapshot containing the attempt image. |
 | `isolated` | boolean | `true` | Excludes in-machine boxd CLI, integrations, and default private network (applies to `--no-isolated` snapshots). |
-| `managed_sign_ins` | boolean | `false` | Allows Claude Code and Codex to use boxd-managed sign-ins on private machines when neither `gateway.llm_providers` nor `api_keys` serves the model's provider. Requires `isolated: false`. |
+| `managed_sign_ins` | boolean | `false` | Allows Antigravity, Claude Code, and Codex to use boxd-managed sign-ins on private machines when neither `gateway.llm_providers` nor `api_keys` serves the model's provider. Requires `isolated: false`. Antigravity's sign-in gives an attempt's code a Google refresh token; see [Use boxd-managed sign-ins](/guides/add-a-boxd-worker/#use-boxd-managed-sign-ins). |
 | `egress` | list of 1–256 hosts, `*.` wildcards, public IPv4/CIDR (`/8`+), or `[none]` | snapshot allowlist | Replaces the restored machine's egress allowlist. |
 | `tailnet.gateway_address` | IPv4 in `100.64.0.0/10` | required with `gateway` | Gateway tailnet address. |
 | `tailnet.client_id_env` | environment variable name | required with `gateway` | Tailscale OAuth client ID variable. |
