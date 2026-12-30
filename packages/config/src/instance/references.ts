@@ -223,34 +223,17 @@ export const loopTargets = ({
   ),
 ];
 
-/**
- * Returns the error for the worker targets of a stored loop that isn't run, or `None` if they
- * resolve. The loop runs again once its plugin is loaded, so a save must not break them.
- */
-export const storedLoopWorkersFailure = (
-  file: InstancePath,
-  entity: ConfigurationEntity,
-  references: Pick<ReferenceIndex, "agentWorkers" | "workerNames">,
-): Option.Option<ConfigFileError> =>
-  Option.flatMap(storedLoopTargets(entity), (loop) =>
-    referenceFailure(file, Option.toArray(loopWorkersProblem(loop, references))),
-  );
+interface LoopReferences {
+  readonly trigger?: LoopFile["trigger"] | undefined;
+  readonly agent: AgentName | undefined;
+  readonly selector: LoopFile["selector"];
+  readonly workers: LoopFile["workers"];
+}
 
-/**
- * Returns the error for a loop that references an agent, worker, or selector entry the instance
- * doesn't have, or whose worker targets do not overlap with its agent's worker targets, or `None`
- * if every reference resolves.
- */
-export const loopReferenceFailure = (
-  file: InstancePath,
-  loop: {
-    readonly trigger?: LoopFile["trigger"] | undefined;
-    readonly agent: AgentName | undefined;
-    readonly selector: LoopFile["selector"];
-    readonly workers: LoopFile["workers"];
-  },
+const loopReferenceProblems = (
+  loop: LoopReferences,
   references: ReferenceIndex,
-): Option.Option<ConfigFileError> => {
+): ReadonlyArray<ReferenceProblem> => {
   const problems: Array<ReferenceProblem> = [];
   if (loop.trigger !== undefined && isFactoryStream(loop.trigger.on)) {
     const depth = loop.trigger.settings.depth;
@@ -270,7 +253,7 @@ export const loopReferenceFailure = (
 
   problems.push(...Option.toArray(loopWorkersProblem(loop, references)));
 
-  if (Option.isNone(loop.selector)) return referenceFailure(file, problems);
+  if (Option.isNone(loop.selector)) return problems;
   if (Option.isSome(loop.selector.value.repos)) {
     const missing = loop.selector.value.repos.value.filter(
       (name) => !references.repoNames.has(canonicalRepositoryName(name)),
@@ -294,5 +277,36 @@ export const loopReferenceFailure = (
       });
     }
   }
-  return referenceFailure(file, problems);
+  return problems;
 };
+
+/**
+ * Returns the error for a loop that references an agent, worker, or selector entry the instance
+ * doesn't have, or whose worker targets do not overlap with its agent's worker targets, or `None`
+ * if every reference resolves.
+ */
+export const loopReferenceFailure = (
+  file: InstancePath,
+  loop: LoopReferences,
+  references: ReferenceIndex,
+): Option.Option<ConfigFileError> =>
+  referenceFailure(file, loopReferenceProblems(loop, references));
+
+/**
+ * Returns the error for the agent and worker targets of a stored loop that resolve in `before` and
+ * not in `after`, or `None`. A target that `before` already lacks isn't reported again.
+ */
+export const brokenStoredLoopTargets = (
+  file: InstancePath,
+  entity: ConfigurationEntity,
+  before: ReferenceIndex,
+  after: ReferenceIndex,
+): Option.Option<ConfigFileError> =>
+  Option.flatMap(storedLoopTargets(entity), (targets) => {
+    const loop = { ...targets, selector: Option.none() };
+    const known = new Set(loopReferenceProblems(loop, before).map(({ path }) => path[0]));
+    return referenceFailure(
+      file,
+      loopReferenceProblems(loop, after).filter(({ path }) => !known.has(path[0])),
+    );
+  });

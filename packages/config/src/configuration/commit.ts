@@ -12,14 +12,14 @@ import { ConfigFileError, InstancePath } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
 import {
   agentReferenceFailures,
+  brokenStoredLoopTargets,
   loopReferenceFailure,
   referenceIndex,
   storedLoopTargets,
-  storedLoopWorkersFailure,
 } from "../instance/references.ts";
 import { LoopFile, loopPath, QuarantinedStoredLoop } from "../loop.ts";
 import { LoopName } from "@usine/core/loop";
-import { type ConfigParser, formatAgent, retiredLoopKeys } from "../parser.ts";
+import { type ConfigParser, formatAgent, interpolations, retiredLoopKeys } from "../parser.ts";
 import { matchesLoop } from "../project/operations.ts";
 import { writeYaml } from "../yaml/writer.ts";
 import {
@@ -29,6 +29,7 @@ import {
   labelIdentifier,
   LoopJson,
   quarantinedStoredLoops,
+  storedEntities,
 } from "./entities.ts";
 import { depthQuarantine, withMovedGitHubSettings, withoutRemovedKeys } from "./upgrade.ts";
 import {
@@ -66,9 +67,9 @@ const loopProjectProblem = (config: UsineConfig, name: LoopName): Option.Option<
       );
 
 /**
- * Returns the problems of a loop that a save writes while its plugin isn't loaded. The store
- * validates the loop in full only once the plugin is back, and then refuses to read a
- * configuration with an invalid one, so the save checks everything that doesn't need the plugin.
+ * Returns the problems, among those that don't need the plugin, of a loop that a save writes while
+ * its plugin isn't loaded. The store validates the loop in full once the plugin is back, and
+ * quarantines it if it's invalid.
  */
 const unloadedLoopProblems = (
   { config, agents }: LoadedInstance,
@@ -86,6 +87,7 @@ const unloadedLoopProblems = (
           : [problem(entity.key.key, MISMATCHED_NAME_MESSAGE)]),
         ...Option.toArray(loopProjectProblem(config, loop.name)),
         ...Option.toArray(loopReferenceFailure(file, loop, referenceIndex(config, agents))),
+        ...interpolations(file, loop.body).problems,
       ],
     },
   );
@@ -115,10 +117,33 @@ export const configurationWarnings = (
     ),
   );
 
+/** A stored loop that validation rejects, with each of its problems. */
+interface InvalidLoop {
+  /** The loop with its problems joined in one error. */
+  readonly loop: QuarantinedStoredLoop;
+  readonly problems: Arr.NonEmptyReadonlyArray<ConfigFileError>;
+}
+
+const invalidLoop = (
+  entity: ConfigurationEntity,
+  problems: Arr.NonEmptyReadonlyArray<ConfigFileError>,
+): InvalidLoop => {
+  const file = loopPath(LoopName.make(entity.key.identifier));
+  const error = ConfigFileError.make({
+    file,
+    stage: problems[0].stage,
+    expression: problems[0].expression,
+    message: problems.map(({ message }) => message).join("\n"),
+    details: problems.flatMap(({ details, message }) => details ?? [{ path: [], message }]),
+  });
+  return { loop: QuarantinedStoredLoop.make({ file, error, entity }), problems };
+};
+
 /**
- * Validates `entities` like `validateConfiguration`, and returns the snapshot with the
- * `toleratedRefusals` of its agents: a stored configuration loads with them, and a save doesn't.
- * `quarantined` has the stored loops that `entities` leaves out.
+ * Validates `entities` like `validateConfiguration`, and returns the snapshot with what a stored
+ * configuration loads with and a save refuses: the `toleratedRefusals` of its agents, and its
+ * `invalidLoops`, which the snapshot quarantines. `quarantined` has the stored loops that
+ * `entities` leaves out.
  */
 export const validateStoredConfiguration = (
   parser: ConfigParser["Service"],
@@ -257,6 +282,7 @@ export const validateStoredConfiguration = (
     }
     const agents: Array<AgentFile> = [];
     const loops: Array<LoopFile> = [];
+    const invalidLoops: Array<InvalidLoop> = [];
     for (const entry of entities) {
       const { kind, identifier } = entry.key;
       if (
@@ -302,17 +328,26 @@ export const validateStoredConfiguration = (
           references,
         )
         .pipe(Effect.result);
-      if (Result.isFailure(checked)) problems.push(checked.failure);
-      else {
-        problems.push(...checked.success.problems);
-        if (Option.isSome(checked.success.loop)) loops.push(checked.success.loop.value);
-      }
+      const loop = checked.pipe(
+        Result.getSuccess,
+        Option.flatMap(({ loop }) => loop),
+      );
+      const found = [
+        ...(Result.isFailure(checked) ? [checked.failure] : checked.success.problems),
+        ...(Result.isSuccess(config)
+          ? Option.toArray(loopProjectProblem(config.success, LoopName.make(entry.key.identifier)))
+          : []),
+      ];
+      if (Arr.isArrayNonEmpty(found)) invalidLoops.push(invalidLoop(entry, found));
+      else loops.push(...Option.toArray(loop));
     }
     const toleratedRefusals: Array<BrainRefusal> = [];
     if (Result.isSuccess(config)) {
       const { tolerated, rejected } = storedBrainRefusals(config.success, agents, [
         ...loops,
-        ...quarantined.flatMap((entity) => Option.toArray(storedLoopTargets(entity))),
+        ...[...quarantined, ...invalidLoops.map(({ loop }) => loop.entity)].flatMap((entity) =>
+          Option.toArray(storedLoopTargets(entity)),
+        ),
       ]);
       toleratedRefusals.push(...tolerated);
       problems.push(
@@ -320,22 +355,22 @@ export const validateStoredConfiguration = (
         ...supervisorAdmissionProblems(config.success),
       );
     }
-    if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
+    if (Arr.isArrayNonEmpty(problems))
+      return yield* ConfigurationInvalid.make({
+        problems: [...problems, ...invalidLoops.flatMap((invalid) => invalid.problems)],
+      });
     if (Result.isFailure(config))
       return yield* ConfigurationInvalid.make({ problems: [config.failure] });
-    for (const { name } of loops)
-      problems.push(...Option.toArray(loopProjectProblem(config.success, name)));
-    if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
 
     const instance = LoadedInstance.make({
       config: config.success,
       agents,
       loops,
       invalidAgents: [],
-      quarantinedLoops: [],
+      quarantinedLoops: invalidLoops.map(({ loop }) => loop),
       warnings: yield* configurationWarnings(parser, config.success, loops),
     });
-    return { instance, toleratedRefusals };
+    return { instance, toleratedRefusals, invalidLoops };
   });
 
 /**
@@ -351,8 +386,49 @@ export const validateConfiguration = (
   quarantined: ReadonlyArray<ConfigurationEntity> = [],
 ): Effect.Effect<LoadedInstance, ConfigurationInvalid> =>
   validateStoredConfiguration(parser, entities, quarantined).pipe(
-    Effect.map(({ instance }) => instance),
+    Effect.flatMap(({ instance, invalidLoops }) => {
+      const problems = invalidLoops.flatMap((invalid) => invalid.problems);
+      return Arr.isArrayNonEmpty(problems)
+        ? Effect.fail(ConfigurationInvalid.make({ problems }))
+        : Effect.succeed(instance);
+    }),
   );
+
+/**
+ * Returns the problems of the quarantined loops of `instance` for which a save is refused: every
+ * problem that the save can find in a loop that it writes or that ran before it, and the targets
+ * that it takes away from a loop that was already quarantined.
+ */
+const quarantineProblems = (
+  current: Configuration,
+  instance: LoadedInstance,
+  invalidLoops: ReadonlyArray<InvalidLoop>,
+  written: ReadonlySet<string>,
+): ReadonlyArray<ConfigFileError> => {
+  const invalid = new Map(
+    invalidLoops.map(({ loop, problems }) => [loop.entity.key.key, problems] as const),
+  );
+  const references = referenceIndex(instance.config, instance.agents);
+  const before = Option.map(current.instance, ({ config, agents }) =>
+    referenceIndex(config, agents),
+  );
+  const quarantined = new Set(
+    Option.match(current.instance, { onNone: () => [], onSome: quarantinedStoredLoops }).map(
+      ({ entity }) => entity.key.key,
+    ),
+  );
+  return quarantinedStoredLoops(instance).flatMap((loop) => {
+    const { key } = loop.entity.key;
+    if (written.has(key)) return invalid.get(key) ?? unloadedLoopProblems(instance, loop);
+    const problems = quarantined.has(key) ? undefined : invalid.get(key);
+    if (problems !== undefined) return problems;
+    return Option.toArray(
+      Option.flatMap(before, (known) =>
+        brokenStoredLoopTargets(loop.file, loop.entity, known, references),
+      ),
+    );
+  });
+};
 
 /**
  * Validates and applies changes without storage or clock access.
@@ -360,7 +436,8 @@ export const validateConfiguration = (
  * schemas, expressions, or references fail with `ConfigurationInvalid`, as do exe.dev workers,
  * agents whose model their harness rejects, and schedule loops that set `repository` and match
  * multiple repositories. A changed loop whose plugin isn't loaded is checked without the rules of
- * its stream.
+ * its stream. A loop that was already quarantined stops only a save that removes its agent or
+ * workers.
  *
  * @param parser - The parser used to validate the candidate configuration.
  * @param current - The snapshot to which changes apply.
@@ -377,16 +454,14 @@ export const commit = (
   metadata: Pick<ConfigurationRevision, "actor" | "time" | "message" | "saver">,
 ) =>
   apply(parser, current, expected, changes, metadata).pipe(
-    Effect.flatMap(({ committed, toleratedRefusals }) => {
+    Effect.flatMap(({ committed, toleratedRefusals, invalidLoops }) => {
       const problems = Option.match(committed.configuration.instance, {
         onNone: () => [],
         onSome: (instance) => {
           const { config, loops } = instance;
           const written = new Set(changes.map(({ key }) => key.key));
           const errors = [
-            ...quarantinedStoredLoops(instance)
-              .filter(({ entity }) => written.has(entity.key.key))
-              .flatMap((loop) => unloadedLoopProblems(instance, loop)),
+            ...quarantineProblems(current, instance, invalidLoops, written),
             ...config.workers
               .filter(({ kind }) => kind === "exe.dev")
               .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name))),
@@ -442,9 +517,10 @@ const withoutInstanceLabels = (
 
 /**
  * Applies changes like `commit`, but accepts exe.dev workers and agents whose model their harness
- * rejects, skips changes of the instance labels of earlier versions, and moves
- * `settings.poll_interval` and `webhooks` to the `github` plugin's entry. Use it for revisions that
- * the store already accepted, such as those stored before the store refused exe.dev workers.
+ * rejects, quarantines the loops that validation rejects, skips changes of the instance labels of
+ * earlier versions, and moves `settings.poll_interval` and `webhooks` to the `github` plugin's
+ * entry. Use it for revisions that the store already accepted, such as those stored before the
+ * store refused exe.dev workers.
  */
 export const replay = (
   parser: ConfigParser["Service"],
@@ -477,6 +553,7 @@ const apply = (
       readonly revision: ConfigurationRevision;
     };
     readonly toleratedRefusals: ReadonlyArray<BrainRefusal>;
+    readonly invalidLoops: ReadonlyArray<InvalidLoop>;
   },
   StaleRevision | ConfigurationInvalid
 > =>
@@ -554,9 +631,9 @@ const apply = (
       ordered.splice(position, 0, entity);
     }
     if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
-    // The quarantined loops that no change replaces stay quarantined and out of validation, and
-    // so does a changed loop on a stream of a declared or bundled plugin that isn't loaded. Only
-    // their worker targets can stop the save.
+    // Validation quarantines a stored loop again if it still rejects it. A changed loop on a stream
+    // of a declared or bundled plugin that isn't loaded stays out of validation, and so does a loop
+    // that a lower depth limit quarantines.
     const declared = new Set<string>(
       [...entities.values()].flatMap(({ key }) => (key.kind === "plugin" ? [key.identifier] : [])),
     );
@@ -581,30 +658,17 @@ const apply = (
         ),
       );
     });
-    const kept = [
-      ...exceeded,
-      ...quarantined.filter(
-        ({ entity, error }) =>
-          !seen.has(entity.key.key) &&
-          (!(error.details ?? []).some(
-            ({ path }) => path[0] === "trigger" && path[1] === "depth",
-          ) ||
-            Option.isSome(tooDeep(entity))),
-      ),
-      ...unregistered,
-    ];
+    const kept = [...exceeded, ...unregistered];
     for (const { entity } of kept) entities.delete(entity.key.key);
     const validated = yield* validateStoredConfiguration(
       parser,
       [...[...entities.values()].filter(({ key }) => key.kind !== "worker"), ...ordered],
       kept.map(({ entity }) => entity),
     );
-    const references = referenceIndex(validated.instance.config, validated.instance.agents);
-    const broken = kept.flatMap(({ file, entity }) =>
-      Option.toArray(storedLoopWorkersFailure(file, entity, references)),
-    );
-    if (Arr.isArrayNonEmpty(broken)) return yield* ConfigurationInvalid.make({ problems: broken });
-    const instance = LoadedInstance.make({ ...validated.instance, quarantinedLoops: kept });
+    const instance = LoadedInstance.make({
+      ...validated.instance,
+      quarantinedLoops: [...kept, ...validated.instance.quarantinedLoops],
+    });
     if (
       Option.isSome(current.instance) &&
       current.instance.value.config.version === 2 &&
@@ -619,19 +683,16 @@ const apply = (
         ],
       });
     const number = ConfigurationRevisionNumber.make(current.number + 1);
-    const canonicalEntities = configurationEntities(instance);
     return {
       committed: {
         configuration: Configuration.make({ number, instance: Option.some(instance) }),
         revision: ConfigurationRevision.make({
           ...metadata,
           number,
-          changes: configurationDiff(before, [
-            ...canonicalEntities,
-            ...kept.map(({ entity }) => entity),
-          ]),
+          changes: configurationDiff(before, storedEntities(instance)),
         }),
       },
       toleratedRefusals: validated.toleratedRefusals,
+      invalidLoops: validated.invalidLoops,
     };
   });

@@ -425,8 +425,8 @@ const earlierStore = (stored: LoadedInstance, labels: ReadonlyArray<Schema.JsonO
   });
 
 /**
- * Writes `fields` into the stored loop `identifier`. Include a key that only earlier versions
- * accept, such as `outcomeLabels`, so that the store quarantines the loop.
+ * Writes `fields` into the stored loop `identifier`. Include a value that the current rules
+ * reject, such as `outcomeLabels`, so that the store quarantines the loop.
  */
 const quarantineLoop = (sql: SqlClient.SqlClient, identifier: string, fields: Schema.JsonObject) =>
   Effect.gen(function* () {
@@ -619,40 +619,45 @@ for (const names of [
     }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
   );
 
-it.live("adds the project of a quarantined loop to a used label, and narrows no unused one", () =>
-  Effect.gen(function* () {
-    const stored = yield* instance({ alpha: "[]", beta: "[]" });
-    // Alpha's loop triggers on `bug`. No lane or valid loop uses the other labels, and the stored
-    // JSON of every loop has the keys and values `issue`, `ci`, `on`, and `run`.
-    const { open, keys, sql } = yield* earlierStore(
-      stored,
-      ["bug", "Shipped", "issue", "ci", "on", "run", "Triage", "x"].map((name) => ({ name })),
-    );
-    // An earlier version stored beta's loop with outcome labels, so the store quarantines it,
-    // and validation doesn't read the labels that it uses.
-    yield* quarantineLoop(sql, "beta/triage", {
-      outcomeLabels: ["shipped"],
-      trigger: { on: "github.issue", if: "item.labels.nodes.exists(l, l.name == 'bug')" },
-    });
+it.live.each([
+  { reason: "outcome labels", fields: { outcomeLabels: ["shipped"] } },
+  { reason: "an unknown agent", fields: { agent: "ghost" } },
+])(
+  "adds the project of a loop quarantined for $reason to a used label, and narrows no unused one",
+  ({ fields }) =>
+    Effect.gen(function* () {
+      const stored = yield* instance({ alpha: "[]", beta: "[]" });
+      // Alpha's loop triggers on `bug`. No lane or valid loop uses the other labels, and the stored
+      // JSON of every loop has the keys and values `issue`, `ci`, `on`, and `run`.
+      const { open, keys, sql } = yield* earlierStore(
+        stored,
+        ["bug", "Shipped", "issue", "ci", "on", "run", "Triage", "x"].map((name) => ({ name })),
+      );
+      // The current rules reject beta's stored loop, so the store quarantines it, and the
+      // undeclared-label warnings don't include the labels that it uses.
+      yield* quarantineLoop(sql, "beta/triage", {
+        ...fields,
+        trigger: { on: "github.issue", if: "item.labels.nodes.exists(l, l.name == 'bug')" },
+      });
 
-    const store = yield* open;
-    const moved = yield* keys;
-    // `bug` is also in beta, whose quarantined loop compares a label with it. A label that no
-    // validated lane or loop uses is in every project, whatever the quarantined loop holds.
-    expect([...moved].sort()).toEqual(
-      [
-        "label:alpha/bug",
-        "label:beta/bug",
-        ...["Shipped", "issue", "ci", "on", "run", "Triage", "x"].flatMap((name) => [
-          `label:alpha/${name}`,
-          `label:beta/${name}`,
-        ]),
-      ].sort(),
-    );
-    const current = yield* store.read;
-    assert(Option.isSome(current.instance));
-    expect(current.instance.value.quarantinedLoops).toHaveLength(1);
-  }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+      const store = yield* open;
+      const moved = yield* keys;
+      // `bug` is also in beta, whose quarantined loop compares a label with it. A label that no
+      // validated lane or loop uses is in every project, whatever the quarantined loop holds.
+      expect([...moved].sort()).toEqual(
+        [
+          "label:alpha/bug",
+          "label:beta/bug",
+          ...["Shipped", "issue", "ci", "on", "run", "Triage", "x"].flatMap((name) => [
+            `label:alpha/${name}`,
+            `label:beta/${name}`,
+          ]),
+        ].sort(),
+      );
+      const current = yield* store.read;
+      assert(Option.isSome(current.instance));
+      expect(current.instance.value.quarantinedLoops).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 
 /** A version 1 configuration: two repositories with lanes, and a loop on `selector`. */
@@ -777,8 +782,8 @@ it.live("keeps the labels and says why when the store can't move them", () =>
   Effect.gen(function* () {
     const stored = yield* instance({ alpha: "[]", beta: "[]" });
     const { open, keys, sql } = yield* earlierStore(stored, [{ name: "ready" }]);
-    // The stored loop names an agent that the configuration doesn't have.
-    yield* sql`UPDATE usine_configuration_entities SET value = replace(value, '"agent":"developer"', '"agent":"ghost"') WHERE key = 'loop:alpha/fix'`;
+    // The stored agent has another name than its entity.
+    yield* sql`UPDATE usine_configuration_entities SET value = replace(value, '"name":"developer"', '"name":"ghost"') WHERE key = 'agent:developer'`;
     const store = yield* open;
     const left = yield* keys;
     expect(left).toEqual(["label:ready"]);
@@ -789,7 +794,7 @@ it.live("keeps the labels and says why when the store can't move them", () =>
     assert(Schema.is(ConfigurationInvalid)(failure.cause));
     expect(failure.cause.problems.map(({ file, message }) => ({ file, message }))).toEqual([
       { file: "label:ready", message: UNMOVED_LABEL_MESSAGE },
-      { file: expect.stringContaining("alpha"), message: expect.stringContaining("ghost") },
+      { file: "agent:developer", message: "Entity identifier does not match its name" },
     ]);
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );

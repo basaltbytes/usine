@@ -196,7 +196,16 @@ export const sqliteConfigurationLayer = Layer.effect(
       // The labels of an earlier version belong to no project, so validation reads the
       // configuration without them, and then with their copies in the projects.
       const moved = yield* Effect.gen(function* () {
-        const stored = yield* validateConfiguration(parser, withoutLabels, quarantined);
+        // The read quarantines the invalid loops, so they don't stop the upgrade.
+        const { instance: stored } = yield* validateStoredConfiguration(
+          parser,
+          withoutLabels,
+          quarantined,
+        );
+        const withheld = [
+          ...quarantined,
+          ...quarantinedStoredLoops(stored).map(({ entity }) => entity),
+        ];
         // A version 1 configuration has no project yet: its labels stay until the commit that
         // converts its repositories to projects, which moves them.
         if (instanceLabels.length === 0 || stored.config.version === 1)
@@ -205,7 +214,7 @@ export const sqliteConfigurationLayer = Layer.effect(
             labels: Option.none<ProjectLabelUpgrade>(),
             applied: upgrades,
           };
-        const labels = projectLabelUpgrade(instanceLabels, stored, quarantined);
+        const labels = projectLabelUpgrade(instanceLabels, stored, withheld);
         const { changes } = labels;
         const after = new Map(
           [...configurationEntities(stored), ...instanceLabels].map((entity) => [
@@ -217,7 +226,7 @@ export const sqliteConfigurationLayer = Layer.effect(
           if (Option.isSome(value))
             after.set(key.key, ConfigurationEntity.make({ key, value: value.value }));
           else after.delete(key.key);
-        yield* validateConfiguration(parser, [...after.values()], quarantined);
+        yield* validateConfiguration(parser, [...after.values()], withheld);
         return { changes, labels: Option.some(labels), applied: upgrades };
       }).pipe(
         Effect.asSome,
@@ -305,7 +314,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       const latest = yield* latestRevision;
       if (Option.isNone(latest)) return Configuration.empty;
       const entities = yield* readEntities;
-      const { kept, quarantined } = retiredLoops(entities, parser);
+      const { kept, quarantined: retired } = retiredLoops(entities, parser);
       const unmoved = kept.filter(({ key, value }) => isInstanceLabel(key, value));
       const unmovedProblems = unmoved.map(({ key }) =>
         ConfigFileError.make({
@@ -318,7 +327,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       const { instance, toleratedRefusals } = yield* validateStoredConfiguration(
         parser,
         kept.filter(({ key, value }) => !isInstanceLabel(key, value)),
-        quarantined.map(({ entity }) => entity),
+        retired.map(({ entity }) => entity),
       ).pipe(
         // The upgrade at startup left instance labels in place: say so before the problems.
         Effect.mapError((invalid) =>
@@ -331,6 +340,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       // commit that converts its repositories to projects.
       if (Arr.isArrayNonEmpty(unmovedProblems) && instance.config.version !== 1)
         return yield* ConfigurationInvalid.make({ problems: unmovedProblems });
+      const quarantined = [...retired, ...instance.quarantinedLoops];
       for (const { file, error } of quarantined)
         yield* Effect.logWarning(
           "Quarantined a stored loop that the current rules reject; rewrite it as the message says",
@@ -343,12 +353,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         );
       return Configuration.make({
         number: latest.value,
-        instance: Option.some(
-          LoadedInstance.make({
-            ...instance,
-            quarantinedLoops: [...instance.quarantinedLoops, ...quarantined],
-          }),
-        ),
+        instance: Option.some(LoadedInstance.make({ ...instance, quarantinedLoops: quarantined })),
       });
     });
 
