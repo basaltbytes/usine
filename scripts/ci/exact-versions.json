@@ -1,0 +1,13 @@
+{
+  "examples/plugins/echo/package.json": {
+    "peerDependencies": {
+      "@usine/plugin": "A plugin runs with the @usine/plugin of the instance that installs it, so it accepts every compatible release.",
+      "effect": "A plugin runs with the effect of the instance that installs it, so an effect patch doesn't break its install."
+    }
+  },
+  "pnpm-workspace.yaml": {
+    "catalogs.peer": {
+      "effect": "Published packages reference catalog:peer in their peer dependencies, so an effect patch doesn't break a plugin's install."
+    }
+  }
+}
