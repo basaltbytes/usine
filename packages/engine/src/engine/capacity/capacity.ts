@@ -84,9 +84,10 @@ const waitFields = (wait: Capacity.CapacityWait) => ({
 
 /**
  * Tracks the capacity groups whose provider refuses requests, in this process. A refusal marks
- * the group; Runs that need it wait without an Attempt, one Attempt at a time tests it after the
- * backoff, and the first answer from its provider releases the waiting Runs. After a restart, each
- * Run that waits registers its refusals again. The rules are in `state.ts`.
+ * the group; Runs that need it wait without an Attempt. After the backoff, they look for Worker
+ * slots, and the first one that gets a slot tests the group, one Attempt at a time. The first answer
+ * from its provider releases the waiting Runs. After a restart, each Run that waits registers its
+ * refusals again. The rules are in `state.ts`.
  */
 export class ProviderCapacity extends Context.Service<
   ProviderCapacity,
@@ -96,7 +97,8 @@ export class ProviderCapacity extends Context.Service<
      * `runId` of `loop` from oldest to newest, in the group of the newest refusal, unless the
      * claim of the Run's slot made it wait for another group. Then waits for the Run's turn: until
      * the group it waits for is free, or until no Attempt tests the group and its next try has
-     * come. Returns `Forced` when an operator retry ends the wait, and `Due` otherwise.
+     * come, which is the turn of every Run that waits for the group. Returns `Forced` when an
+     * operator retry ends the wait, and `Due` otherwise.
      */
     readonly awaitTurn: (run: {
       readonly runId: RunId;
@@ -105,11 +107,12 @@ export class ProviderCapacity extends Context.Service<
     }) => Effect.Effect<Capacity.CapacityTurn>;
     /**
      * Runs `attempt` of the Run `runId`, unless `claim`, the claim of a new Attempt, finds the
-     * Run's group at capacity when it isn't the Run's turn: then the Run waits for the group, and
-     * `gate` returns `None`. `attempt` passes each transcript envelope to the observer it receives, and a
-     * child's `ProviderAnswered` releases the group. An Attempt that ended settles the group: a
-     * success or a failure that the provider answered releases it, and an infrastructure failure
-     * or a defect ends the Run's test of it. A capacity refusal is registered when the Run waits.
+     * Run's group at capacity when it isn't the Run's turn, or finds that another Run got a slot
+     * first and tests the group that the Run waits for: then the Run waits, and `gate` returns
+     * `None`. `attempt` passes each transcript envelope to the observer it receives, and a child's
+     * `ProviderAnswered` releases the group. An Attempt that ended settles the group: a success or a
+     * failure that the provider answered releases it, and an infrastructure failure or a defect ends
+     * the Run's test of it. A capacity refusal is registered when the Run waits.
      */
     readonly gate: <A, E, R, E2 = never, R2 = never>(
       runId: RunId,
@@ -316,9 +319,16 @@ export class ProviderCapacity extends Context.Service<
         const others = claimed.left.flatMap((other) => Capacity.waitersOf(current, other));
         if (claimed.left.length > 0)
           yield* Effect.logInfo(
-            "The Run elected to test a group at capacity got a slot for another group; the Runs waiting for the first group elect another",
+            "The Run that tested a group at capacity got a slot for another group; another waiting Run tests the first group",
             { ...fields, left: claimed.left },
           );
+        if (claimed.claim === "Stay") {
+          yield* Effect.logInfo(
+            "The Run got a slot for another group, but another Run already tested the group it waits for; it frees the slot and keeps waiting",
+            { ...fields, waitsFor: current.waiting.get(runId)?.key },
+          );
+          return claimed.claim;
+        }
         const wait = Capacity.waitFor(current, capacityGroupKey(group));
         if (claimed.claim === "Free" || Option.isNone(wait)) {
           if (others.length > 0) yield* announce(others);
@@ -347,8 +357,11 @@ export class ProviderCapacity extends Context.Service<
         attempt: (observe: CapacityObserver) => Effect.Effect<Result.Result<EndedAttempt, A>, E, R>,
       ) {
         yield* Effect.annotateCurrentSpan({ runId });
-        if (Option.isSome(request) && (yield* claim(runId, request.value)) === "Wait")
-          return Option.none<Result.Result<EndedAttempt, A>>();
+        if (Option.isSome(request)) {
+          const claimed = yield* claim(runId, request.value);
+          if (claimed === "Wait" || claimed === "Stay")
+            return Option.none<Result.Result<EndedAttempt, A>>();
+        }
         const ran = yield* attempt(observe);
         if (Result.isSuccess(ran)) {
           const { attempt: ended, result } = ran.success;
@@ -383,11 +396,11 @@ export class ProviderCapacity extends Context.Service<
                 return "Forced" as const;
               case "Free":
               case "Due":
-                if (step._tag === "Due" && step.elected)
-                  yield* Effect.logInfo("The Run's next Attempt tests its group at capacity", {
-                    runId,
-                    ...groupFields(step.group),
-                  });
+                if (step._tag === "Due")
+                  yield* Effect.logInfo(
+                    "The next try of the Run's group has come; the Run looks for a worker slot, and the first Run that gets one tests the group",
+                    { runId, ...groupFields(step.group) },
+                  );
                 return "Due" as const;
               case "Sleep": {
                 const delayMillis =

@@ -3889,8 +3889,8 @@ it.effect(
         tested: true,
         retries: true,
       });
-      // The Run that the engine elected to test the group is listed until its Attempt starts.
-      assert.deepStrictEqual(view(waiting, [waiting.run.id]), { tested: false, retries: true });
+      // After the group's next try, no Attempt tests it until a waiting Run gets a Worker slot.
+      assert.deepStrictEqual(view(waiting, []), { tested: false, retries: true });
       // The engine's list of waiting Runs can lag behind a Run that closed.
       const succeeded = RunSnapshot.make({
         ...waiting,

@@ -118,6 +118,10 @@ const scheduleOf = (refusals: EffectArray.NonEmptyReadonlyArray<CapacityRefusal>
   return { steps, latest, nextTryAt };
 };
 
+/** Returns whether the next try of `group` has come at `now` and no Attempt tests it. */
+const isDue = (group: GroupState, now: DateTime.Utc): boolean =>
+  group.probes.size === 0 && !DateTime.isLessThan(now, scheduleOf(group.refusals).nextTryAt);
+
 const without = <K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> => {
   const next = new Map(map);
   next.delete(key);
@@ -272,10 +276,11 @@ export const answered = (
 };
 
 /**
- * What a Run may do in a group: start an Attempt because the group isn't at capacity (`Free`),
- * start the Attempt that tests it (`Probe`), or wait without an Attempt (`Wait`).
+ * What a Run may do in the group of its slot: start an Attempt because the group isn't at capacity
+ * (`Free`), start the Attempt that tests it (`Probe`), or wait for it without an Attempt (`Wait`).
+ * `Stay` means that the Run keeps waiting for another group, where its turn hasn't come.
  */
-type CapacityClaim = "Free" | "Probe" | "Wait";
+type CapacityClaim = "Free" | "Probe" | "Wait" | "Stay";
 
 /**
  * How a Run's wait for its capacity group ended: its turn came or it waited for no group (`Due`),
@@ -287,14 +292,18 @@ export type CapacityTurn = "Due" | "Forced";
 export interface Claimed {
   readonly claim: CapacityClaim;
   readonly forced: boolean;
-  /** The groups that the Run stopped testing because it got a slot for another group. */
+  /** The groups that the Run stopped testing because its slot is for another group. */
   readonly left: ReadonlyArray<string>;
 }
 
 /**
- * Decides whether the Run `runId` of `loop` starts an Attempt in `group` at `now`. A Run tests a
- * group at capacity when it was elected to, when no Attempt tests the group and its next try has
- * come, or when an operator retry forced its turn. Otherwise it waits for the group.
+ * Decides whether the Run `runId` of `loop`, which has a Worker slot, starts an Attempt in `group`
+ * at `now`. The first Run to claim a group at capacity after its next try tests it. A Run also tests
+ * the group if it already does, or if an operator retry forced its turn. Otherwise it waits for the
+ * group.
+ *
+ * A Run that waits for one group can get a slot for another. It keeps waiting for the first one if
+ * another Run got a slot before it and tests that group, or tested it and was refused.
  */
 export const claim = (
   state: CapacityState,
@@ -311,16 +320,19 @@ export const claim = (
   const forced = request.turn === "Forced" || state.forced.has(runId);
   const { left, groups } = leaveProbes(state, runId, key);
   const next: CapacityState = { ...state, groups, forced: withoutRun(state.forced, runId) };
+  const waited = state.waiting.get(runId);
+  if (!forced && waited !== undefined && waited.key !== key) {
+    const awaited = groups.get(waited.key);
+    if (awaited !== undefined && !isDue(awaited, request.now))
+      return [{ claim: "Stay", forced, left }, next];
+  }
   const existing = groups.get(key);
   if (existing === undefined)
     return [
       { claim: "Free", forced, left },
       dropIdle({ ...next, waiting: without(state.waiting, runId) }),
     ];
-  const due =
-    existing.probes.has(runId) ||
-    (existing.probes.size === 0 &&
-      !DateTime.isLessThan(request.now, scheduleOf(existing.refusals).nextTryAt));
+  const due = existing.probes.has(runId) || isDue(existing, request.now);
   if (!forced && !due)
     return [
       { claim: "Wait", forced, left },
@@ -344,19 +356,22 @@ export const claim = (
 
 /**
  * The next step of a Run's wait for its group: an operator retry ended it (`Forced`), the Run
- * waits for no group (`Free`), its Attempt tests the group (`Due`), it waits until the group's
- * next try (`Sleep`), or it waits while another Attempt tests the group (`AwaitProbe`).
+ * waits for no group (`Free`), the group's next try has come and no Attempt tests it (`Due`), the
+ * Run waits until that next try (`Sleep`), or it waits while another Attempt tests the group
+ * (`AwaitProbe`).
  */
 export type TurnStep =
   | { readonly _tag: "Forced" }
   | { readonly _tag: "Free" }
-  | { readonly _tag: "Due"; readonly elected: boolean; readonly group: CapacityGroup }
+  | { readonly _tag: "Due"; readonly group: CapacityGroup }
   | { readonly _tag: "Sleep"; readonly until: DateTime.Utc; readonly group: CapacityGroup }
   | { readonly _tag: "AwaitProbe"; readonly group: CapacityGroup };
 
 /**
- * Returns the next step of the wait of `runId` at `now`. When no Attempt tests its group and the
- * next try has come, it elects the Run to test the group, so only one waiting Run does.
+ * Returns the next step of the wait of `runId` at `now`. `Due` lets every Run that waits for the
+ * group look for a Worker slot, and `claim` lets only the first one that gets a slot test the group.
+ * A Run can wait for its Worker without limit, so it must not keep the others from testing the group
+ * meanwhile.
  */
 export const turn = (
   state: CapacityState,
@@ -369,18 +384,11 @@ export const turn = (
   const entry = waiter === undefined ? undefined : state.groups.get(waiter.key);
   if (waiter === undefined || entry === undefined) return [{ _tag: "Free" }, state];
   const { group } = entry;
-  if (entry.probes.has(runId)) return [{ _tag: "Due", elected: false, group }, state];
   if (entry.probes.size > 0) return [{ _tag: "AwaitProbe", group }, state];
   const { nextTryAt } = scheduleOf(entry.refusals);
   if (DateTime.isLessThan(now, nextTryAt))
     return [{ _tag: "Sleep", until: nextTryAt, group }, state];
-  return [
-    { _tag: "Due", elected: true, group },
-    {
-      ...state,
-      groups: new Map(state.groups).set(waiter.key, { ...entry, probes: new Set([runId]) }),
-    },
-  ];
+  return [{ _tag: "Due", group }, state];
 };
 
 /** How an Attempt ended, for `settled`: it succeeded, or failed with the failure's tag. */

@@ -666,7 +666,10 @@ export class ProviderCapacityNeed extends Schema.TaggedClass<
   message: Schema.NonEmptyString,
   /** When the group started refusing, as an ISO 8601 timestamp. */
   since: Schema.String,
-  /** When the next Attempt tests the group, as an ISO 8601 timestamp; it can be past while one does. */
+  /**
+   * The earliest time that the next Attempt tests the group, as an ISO 8601 timestamp. It can be past
+   * while an Attempt tests the group or while the waiting Runs have no Worker slot.
+   */
   nextTryAt: Schema.String,
   /** The Runs that wait for the group, including the one testing it. */
   waitingRuns: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
