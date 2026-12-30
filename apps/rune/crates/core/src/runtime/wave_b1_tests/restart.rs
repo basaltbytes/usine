@@ -2,7 +2,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tokio::net::TcpSocket;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
@@ -40,8 +39,7 @@ impl SecretStore for RecordingStore {
     }
 }
 
-/// An app on the paused clock of its test, which moves only when the test calls `advance`, or while
-/// the test has released it.
+/// An app on the paused clock of its test, which moves only when the test calls `advance`.
 struct ClockedApp {
     commands: mpsc::UnboundedSender<AppCommand>,
     sink: Arc<EventRecorder>,
@@ -49,7 +47,7 @@ struct ClockedApp {
     /// The saved connections, in the order of the origins.
     connections: Vec<String>,
     _tmp: TempDir,
-    clock: Option<std::sync::mpsc::Sender<()>>,
+    _clock: std::sync::mpsc::Sender<()>,
 }
 
 impl ClockedApp {
@@ -88,21 +86,8 @@ impl ClockedApp {
             store,
             connections,
             _tmp: tmp,
-            clock: Some(clock),
+            _clock: clock,
         }
-    }
-
-    /// Lets the clock move to the next timer by itself, as it also does once a hold expires.
-    ///
-    /// The app's own blocking tasks hold the clock too. The sleep ends once none of them runs.
-    async fn release_clock(&mut self) {
-        drop(self.clock.take());
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-
-    /// Keeps the clock still again, for a new `EVENT_WAIT`.
-    fn hold_clock(&mut self) {
-        self.clock = Some(hold_clock());
     }
 
     /// Moves the clock, and lets the app start what is due.
@@ -334,20 +319,20 @@ async fn launch_shows_at_once_an_error_that_a_restart_cannot_explain() {
 /// Catches a launch that stops, or never tries again, when nothing listens on the address yet.
 #[tokio::test(start_paused = true)]
 async fn launch_reaches_an_instance_that_refused_the_connection() {
-    // A bound socket refuses connections until it listens, and keeps its port from other tests.
-    let socket = TcpSocket::new_v4().unwrap();
-    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let origin = format!("http://{}", socket.local_addr().unwrap());
-    let mut app = ClockedApp::launch(&[&origin]);
-    app.wait_for_phase(0, ServerPhase::CheckingSavedSignIn)
-        .await;
-    // macOS can leave the connection unanswered, so that only the app's connect timeout ends it.
-    app.release_clock().await;
+    // A closed listener refuses connections. A socket that is bound but doesn't listen refuses them
+    // on Linux, but leaves them without an answer on macOS.
+    let (origin, listener) = loopback().await;
+    let address = listener.local_addr().unwrap();
+    // While this connection is open, Linux doesn't give the port to another test.
+    let _client = TcpStream::connect(address).await.unwrap();
+    let _accepted = listener.accept().await.unwrap();
+    drop(listener);
+    let app = ClockedApp::launch(&[&origin]);
     app.wait_for_schedule(0, 1).await;
-    app.hold_clock();
 
     let state = default_remote_state("0.14.0", &token(0));
-    serve_mock(socket.listen(64).unwrap(), move |req| {
+    let listener = TcpListener::bind(address).await.unwrap();
+    serve_mock(listener, move |req| {
         std::future::ready(handle_remote_request(&state, &req))
     });
     app.advance(1).await;
