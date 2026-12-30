@@ -744,7 +744,7 @@ fn an_open_drawer_covers_no_loop_and_the_zoom_buttons_cover_no_label() {
             assert_eq!(top, top_margin, "{context}");
         }
 
-        click_key(&mut rt, "schedule-strip-core/nightly-audit");
+        click_key(&mut rt, "loop-strip-core/nightly-audit");
         assert_eq!(
             rt.state.loops_ui.drawer_loop.as_deref(),
             Some("core/nightly-audit")

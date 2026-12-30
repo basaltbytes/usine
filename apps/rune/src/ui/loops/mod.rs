@@ -18,7 +18,9 @@ use rune::{Cx, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
-use usine_rune_core::flow::{EntitySaveFailure, project_loops, project_quarantined, short_name};
+use usine_rune_core::flow::{
+    EntitySaveFailure, FlowStream, project_loops, project_quarantined, short_name,
+};
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
@@ -495,23 +497,22 @@ fn flow_workspace(
     overlays: &mut Vec<El>,
 ) -> El {
     let config = state.configuration.as_ref();
-    let schedule_loops: Vec<&LoopFileView> = config
-        .map(|cfg| {
-            project_loops(cfg, project_id)
-                .into_iter()
-                .filter(|lp| {
-                    usine_rune_core::flow::FlowStream::from_wire(&lp.stream)
-                        == Some(usine_rune_core::flow::FlowStream::Schedule)
-                })
-                .collect()
-        })
+    let loops = config
+        .map(|cfg| project_loops(cfg, project_id))
         .unwrap_or_default();
+    // The canvas has the loops of issues and pull requests, and the strips every other loop.
+    let (schedule_loops, plugin_loops): (Vec<_>, Vec<_>) = loops
+        .iter()
+        .filter_map(|&lp| Some((lp, state.loops_ui.effective_stream(lp)?)))
+        .filter(|(_, stream)| !stream.is_item_stream())
+        .partition(|(_, stream)| *stream == FlowStream::Schedule);
     let quarantined: Vec<&QuarantinedLoopView> = config
         .map(|cfg| project_quarantined(cfg, project_id))
         .unwrap_or_default();
 
-    let canvas_area = if scene.effective_loops.is_empty()
-        && scene.labels.is_empty()
+    let canvas_area = if loops.is_empty()
+        && quarantined.is_empty()
+        && scene.effective_loops.is_empty()
         && !state.loops_ui.loading_entities
     {
         col()
@@ -576,7 +577,7 @@ fn flow_workspace(
         .min_h(0.0)
         .child(stage);
 
-    if !schedule_loops.is_empty() || !quarantined.is_empty() {
+    if !schedule_loops.is_empty() || !plugin_loops.is_empty() || !quarantined.is_empty() {
         let mut strips = col()
             .key("flow-bottom-strips")
             .w_full()
@@ -586,7 +587,13 @@ fn flow_workspace(
             .fill(theme.colors.panel)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
         if !schedule_loops.is_empty() {
-            strips = strips.child(schedule_strip(&schedule_loops, theme));
+            let heading = schedule_heading(theme);
+            strips = strips.child(
+                loop_strip(Some(heading), &schedule_loops, theme).key("flow-schedule-strip"),
+            );
+        }
+        if !plugin_loops.is_empty() {
+            strips = strips.child(loop_strip(None, &plugin_loops, theme).key("flow-plugin-strip"));
         }
         if !quarantined.is_empty() {
             strips = strips.child(quarantined_strip(&quarantined, theme));
@@ -597,14 +604,22 @@ fn flow_workspace(
     workspace
 }
 
-fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
+/// Renders the loops that the canvas has no node for, each with its cron or its stream's name.
+fn loop_strip(
+    heading: Option<El>,
+    loops: &[(&LoopFileView, FlowStream)],
+    theme: &UsineTheme,
+) -> El {
     let mut chips = row().gap(12.0).center_y().flex_wrap();
-    for lp in loops {
-        let cron = lp.effective_cron().unwrap_or("schedule");
+    for (lp, stream) in loops {
+        let starts_on = match stream {
+            FlowStream::Schedule => lp.effective_cron().unwrap_or("schedule"),
+            other => other.as_wire(),
+        };
         let name_click = lp.name.clone();
         chips = chips.child(
             row()
-                .key(format!("schedule-strip-{}", lp.name))
+                .key(format!("loop-strip-{}", lp.name))
                 .h(24.0)
                 .px(8.0)
                 .gap(6.0)
@@ -615,14 +630,14 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .on_press(move |s: &mut AppState| {
                     state::open_loop_drawer(s, &name_click);
                 })
-                .child(icon(&icons::CLOCK, 12.0).color(theme.colors.text_muted))
+                .child(icon(nodes::stream_icon(stream), 12.0).color(theme.colors.text_muted))
                 .child(
                     text(lp.short_name().to_owned())
                         .font(theme.mono_sm())
                         .color(theme.ink(theme.colors.accent)),
                 )
                 .child(
-                    text(cron.to_owned())
+                    text(starts_on.to_owned())
                         .font(theme.mono_sm())
                         .color(theme.detail_ink),
                 )
@@ -635,27 +650,28 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
     }
 
     row()
-        .key("flow-schedule-strip")
         .w_full()
         .gap(12.0)
         .center_y()
         .flex_wrap()
-        .child(
-            row()
-                .gap(6.0)
-                .center_y()
-                .child(
-                    text("Schedule loops")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text),
-                )
-                .child(
-                    text("They start on a clock and change no labels.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.detail_ink),
-                ),
-        )
+        .children(heading)
         .child(chips)
+}
+
+fn schedule_heading(theme: &UsineTheme) -> El {
+    row()
+        .gap(6.0)
+        .center_y()
+        .child(
+            text("Schedule loops")
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text),
+        )
+        .child(
+            text("They start on a clock and change no labels.")
+                .font(theme.kit.ty.small)
+                .color(theme.detail_ink),
+        )
 }
 
 fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {

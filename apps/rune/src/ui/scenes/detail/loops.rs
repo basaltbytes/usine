@@ -12,7 +12,7 @@ use usine_rune_core::api::types::{
     PermissionScope, PreflightCheckView, ProjectCreateEntityCan, RepositoryConfigView,
     RoleBindingView, SupervisorSettingsView, WorkerConfigurationView, WorkerSlots,
 };
-use usine_rune_core::flow::same_label;
+use usine_rune_core::flow::{StoredEntity, read_flow_loop, same_label};
 
 /// The Loops page of a maintainer, who can change the project but can't delete it.
 pub(crate) fn scene_loops(state: &mut AppState) {
@@ -542,4 +542,85 @@ pub(crate) fn scene_loops_label_edit(state: &mut AppState) {
 pub(crate) fn scene_loops_list(state: &mut AppState) {
     scene_loops(state);
     state.loops_ui.view_mode = LoopsViewMode::List;
+}
+
+/// An issue loop, pull request loops, a schedule loop, and an active loop on a plugin's stream.
+pub(crate) fn scene_loops_plugin(state: &mut AppState) {
+    scene_loops(state);
+    add_sentry_loop(state, false);
+}
+
+/// A project without labels whose only loop is paused and on a plugin's stream.
+pub(crate) fn scene_loops_plugin_only(state: &mut AppState) {
+    scene_loops(state);
+    add_sentry_loop(state, true);
+    if let Some(configuration) = state.configuration.as_mut() {
+        configuration
+            .loops
+            .retain(|entry| entry.name == SENTRY_LOOP);
+        for project in &mut configuration.projects {
+            project.labels.clear();
+            project.lanes.clear();
+        }
+    }
+    let ui = &mut state.loops_ui;
+    ui.stored_loops.retain(|id, _| id == SENTRY_LOOP);
+    ui.stored_labels.clear();
+    ui.stored_lanes.clear();
+}
+
+const SENTRY_LOOP: &str = "core/triage-errors";
+
+fn add_sentry_loop(state: &mut AppState, paused: bool) {
+    let condition = "item.level == \"error\"";
+    let prompt = "Find the cause of {{ item.title }} and open a pull request with a fix.";
+    if let Some(configuration) = state.configuration.as_mut() {
+        configuration.loops.push(LoopFileView {
+            name: SENTRY_LOOP.to_owned(),
+            file: "loops/core/triage-errors.md".to_owned(),
+            stream: "sentry.issue".to_owned(),
+            condition: Some(condition.to_owned()),
+            repositories: vec!["acme/core".to_owned()],
+            approval: "none".to_owned(),
+            max_cycles: 3,
+            permissions: "write".to_owned(),
+            step: "triage".to_owned(),
+            agent: "coding-agent".to_owned(),
+            prompt: prompt.to_owned(),
+            paused,
+            ..LoopFileView::default()
+        });
+    }
+    let value = json!({
+        "name": SENTRY_LOOP,
+        "trigger": { "on": "sentry.issue", "if": condition },
+        "selector": { "_tag": "None" },
+        "approval": "none",
+        "maxCycles": 3,
+        "ci": { "_tag": "None" },
+        "check": { "_tag": "None" },
+        "labels": { "_tag": "None" },
+        "permissions": "write",
+        "priority": { "_tag": "None" },
+        "step": "triage",
+        "agent": "coding-agent",
+        "body": prompt
+    });
+    if let Ok(flow) = read_flow_loop(SENTRY_LOOP, &value) {
+        let stored = StoredEntity {
+            can: Some(ConfigurationEntityCan {
+                replace_configuration_entity: Can::allowed(),
+                delete_configuration_entity: Can::allowed(),
+            }),
+            value,
+            text: format!(
+                "---\ntrigger:\n  on: sentry.issue\n  if: {condition}\nagent: coding-agent\n---\n\n{prompt}\n"
+            ),
+            number: 12,
+        };
+        state
+            .loops_ui
+            .stored_loops
+            .insert(SENTRY_LOOP.to_owned(), (stored, flow));
+    }
 }

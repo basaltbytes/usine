@@ -1,3 +1,4 @@
+import type { LoopFileView } from "@usine/api/configuration";
 import { loopParams } from "~/lib/configuration/loops";
 import { Link } from "@tanstack/react-router";
 import { useId, type ReactNode } from "react";
@@ -5,11 +6,9 @@ import { NotLoaded } from "~/features/configuration/components/section";
 import { shortName } from "~/features/configuration/lib/flow/model";
 import { flowCopy } from "~/features/configuration/strings";
 
-type StripProps = {
-  readonly title: string;
-  readonly description?: string;
-  readonly children: ReactNode;
-};
+type StripHeading = { readonly title: string; readonly description?: string };
+
+type StripProps = StripHeading & { readonly children: ReactNode };
 
 const Strip = ({ title, description, children }: StripProps) => {
   const id = useId();
@@ -28,29 +27,36 @@ const Strip = ({ title, description, children }: StripProps) => {
   );
 };
 
-type ScheduleStripProps = {
+type LoopStripProps = {
   readonly project: string;
-  readonly loops: ReadonlyArray<string>;
+  readonly loops: ReadonlyArray<Pick<LoopFileView, "name" | "stream" | "paused">>;
+  /** What the loops have in common. Without it, each loop shows the name of its stream. */
+  readonly heading?: StripHeading;
 };
 
-/** The project's schedule loops by name. They change no labels, so the canvas has no node for them. */
-export const ScheduleStrip = ({ project, loops }: ScheduleStripProps) => (
-  <Strip title={flowCopy.schedules.title} description={flowCopy.schedules.description}>
+/** Loops that change no labels, so the canvas has no node for them. */
+export const LoopStrip = ({ project, loops, heading }: LoopStripProps) => {
+  const list = (
     <ul className="flex flex-wrap gap-x-5 gap-y-1">
-      {loops.map((loop) => (
-        <li key={loop}>
+      {loops.map(({ name, stream, paused }) => (
+        <li key={name} className="flex flex-wrap items-baseline gap-x-2 text-xs">
           <Link
             to="/projects/$project/loops/$loop"
-            params={loopParams(loop, project)}
+            params={loopParams(name, project)}
             className="font-mono text-sm text-primary hover:underline"
           >
-            {shortName(loop)}
+            {shortName(name)}
           </Link>
+          {heading === undefined && (
+            <span className="font-mono text-muted-foreground">{stream}</span>
+          )}
+          {paused && <span className="text-muted-foreground">{flowCopy.paused}</span>}
         </li>
       ))}
     </ul>
-  </Strip>
-);
+  );
+  return heading === undefined ? list : <Strip {...heading}>{list}</Strip>;
+};
 
 export type QuarantinedNode = {
   /** The name that the loop's page has. */

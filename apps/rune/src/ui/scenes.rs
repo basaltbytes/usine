@@ -241,6 +241,8 @@ static SCENES: &[SceneEntry] = &[
     ("loops-source", detail::scene_loops_source),
     ("loops-label-edit", scene_loops_label_edit),
     ("loops-list", scene_loops_list),
+    ("loops-plugin", detail::scene_loops_plugin),
+    ("loops-plugin-only", detail::scene_loops_plugin_only),
     ("conversations", scene_conversations),
     ("conversations-chip-menu", row_menus::chip),
     ("conversations-context-low", scene_conversation_context_low),

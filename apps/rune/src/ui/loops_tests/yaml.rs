@@ -502,7 +502,7 @@ fn the_drawer_asks_before_it_drops_yaml() {
         rt.update(|s, tx| assert!(s.run_command("loop.open:core/review", tx)));
     };
     let escape: Leave = |rt| rt.key(KeyEvent::from(Key::Escape));
-    let other: Leave = |rt| click_key(rt, "schedule-strip-core/nightly-audit");
+    let other: Leave = |rt| click_key(rt, "loop-strip-core/nightly-audit");
     let same: Leave = |rt| click_key(rt, "flow-loop-header-core/implement");
     let close: Leave = |rt| click_key(rt, "drawer-close-btn");
     for (name, leave, opens) in [

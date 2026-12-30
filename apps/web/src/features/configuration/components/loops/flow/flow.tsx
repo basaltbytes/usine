@@ -31,7 +31,7 @@ import { entityQuery } from "~/features/configuration/queries";
 import { flowCopy } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
 import { rejectionMessage } from "~/lib/api";
-import { streamNamed, useStreams } from "~/lib/configuration/capabilities";
+import { changesLabels, useStreams } from "~/lib/configuration/capabilities";
 import { LoopsViewSwitch } from "~/features/configuration/components/loops/view-switch";
 import { LeaveGuard } from "~/features/configuration/components/leave-guard";
 import type { PauseLoop } from "~/features/configuration/components/loops/list";
@@ -39,7 +39,7 @@ import { stringValue } from "~/features/configuration/lib/forms";
 import { objectValue } from "~/lib/configuration/json";
 import type { FlowAgent, LabelEditor, ShownLoop } from "./context";
 import { DeletedLoops, DraftFailures } from "./failures";
-import { QuarantinedStrip, ScheduleStrip, type QuarantinedNode } from "./strips";
+import { LoopStrip, QuarantinedStrip, type QuarantinedNode } from "./strips";
 import { FlowWorkspace } from "./workspace";
 
 /** The route of the Loops page, which the Flow view is on. */
@@ -72,8 +72,10 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
   const drafts = useLoopDrafts(project.id, configuration);
   const streams = useStreams();
   const inProject = projectLoops(configuration, project);
-  const subject = (stream: string) => streamNamed(streams, stream)?.subject;
-  const items = inProject.filter(({ stream }) => subject(stream) === "item");
+  const items = inProject.filter(({ stream }) => changesLabels(streams, stream));
+  const others = inProject.filter(({ stream }) => !changesLabels(streams, stream));
+  const schedules = others.filter(({ stream }) => stream === "schedule");
+  const plugins = others.filter(({ stream }) => stream !== "schedule");
   const reads = useQueries({
     queries: items.map(({ name }) => entityQuery(entityKey("loop", name))),
   });
@@ -249,14 +251,10 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
               />
             </ReactFlowProvider>
           )}
-          {inProject.some(({ stream }) => subject(stream) === "none") && (
-            <ScheduleStrip
-              project={project.id}
-              loops={inProject
-                .filter(({ stream }) => subject(stream) === "none")
-                .map(({ name }) => name)}
-            />
+          {schedules.length > 0 && (
+            <LoopStrip project={project.id} loops={schedules} heading={flowCopy.schedules} />
           )}
+          {plugins.length > 0 && <LoopStrip project={project.id} loops={plugins} />}
           {quarantined.length > 0 && <QuarantinedStrip project={project.id} loops={quarantined} />}
         </div>
       )}
