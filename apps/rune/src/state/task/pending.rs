@@ -16,6 +16,8 @@ pub enum Pending {
     Blob(String),
     /// The merge of a pull request.
     Merge(u64),
+    /// The check that the operator asked for, whether a pull request can merge.
+    MergeCheck(u64),
 }
 
 impl TaskState {

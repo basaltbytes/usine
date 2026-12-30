@@ -1,8 +1,10 @@
 use super::{
-    scene_conversations, scene_run_drawer, scene_setup, scene_task, scene_task_files,
-    seed_ready_base,
+    sample_run_summary, scene_conversations, scene_run_drawer, scene_setup, scene_task,
+    scene_task_files, seed_ready_base,
 };
-use crate::state::{AppState, MergeCheck, Route, TaskState, TaskTab};
+use crate::state::{AppState, CardKind, MergeCheck, Route, TaskState, TaskTab, merge_button_key};
+use serde_json::json;
+use usine_rune_core::api::types::{Can, Message};
 use usine_rune_core::commands::{ReadError, TaskKey};
 
 pub(super) fn board(state: &mut AppState) {
@@ -60,6 +62,46 @@ pub(super) fn merge_check_failed(state: &mut AppState) {
             MergeCheck::Failed("HTTP 503: GitHub is unavailable".to_owned()),
         );
     }
+}
+
+/// The card of a refusal that names a run, which this device knows.
+pub(super) fn merge_refused_by_run(state: &mut AppState) {
+    let run = "5e0f71c2-8a4d-4c1b-9d57-2f6b3a90c4e8";
+    let reason = Message {
+        code: "merge.attempt_running".to_owned(),
+        data: json!({ "runId": run, "state": "Running" }),
+        message: format!("An attempt is running on the task, in run {run}."),
+    };
+    merge_refused(state, reason);
+    let page = state.active_task.as_mut();
+    if let Some(task) = page.and_then(|page| page.task.as_mut()) {
+        let run = sample_run_summary(run, "core/implement", "Running");
+        task.runs.insert(0, run);
+    }
+}
+
+/// The card of a refusal that names no run.
+pub(super) fn merge_refused_by_method(state: &mut AppState) {
+    let reason = Message {
+        code: "merge.merge_method_not_allowed".to_owned(),
+        data: json!({ "method": "squash" }),
+        message:
+            "The repository setting names the squash method, which the repository doesn't allow."
+                .to_owned(),
+    };
+    merge_refused(state, reason);
+}
+
+/// #188 with a merge that the server refuses for `reason`, and the open card that says so.
+fn merge_refused(state: &mut AppState, reason: Message) {
+    scene_task(state);
+    if let Some(active) = &mut state.active_task
+        && let Some(MergeCheck::Checked(check)) = active.merge_checks.get_mut(&188)
+    {
+        check.can.merge = Can::refused(reason);
+    }
+    let button = merge_button_key(188);
+    state.hover_cards.show(CardKind::MergeRefusal, &button);
 }
 
 pub(super) fn description_failed(state: &mut AppState) {

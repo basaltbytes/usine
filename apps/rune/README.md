@@ -36,7 +36,7 @@ A right click on a row opens the [menu of its item](../docs/src/content/docs/gui
 
 ## Task details
 
-On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages. Use `task-merge-check-failed` for a merge check that failed, and `task-results-loading` for the history before the results of its runs arrive.
+On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages. Use `task-merge-check-failed` for a merge check that failed, `task-merge-refused-run` and `task-merge-refused` for the card of a refusal that names a run and of one that doesn't, and `task-results-loading` for the history before the results of its runs arrive.
 
 On **Files**, select line numbers and choose **+** to [comment on a diff](../docs/src/content/docs/guides/use-the-desktop-app.md#comment-on-lines-of-a-diff). Use these debug scenes to inspect it:
 
@@ -79,7 +79,7 @@ On **Overview** and in the notification tray, a pending action disables the othe
 
 Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation. Use `--scene tokens-operations-unread` to inspect a failed read of the operations of the plugins.
 
-A member who can't move a card can't drag it, and its menu has no **Move to**. A member who can't merge sees **Merge** disabled with the reason. **Revert** in the configuration history follows `can.revertConfigurationRevision` of the revision in the same way.
+A member who can't move a card can't drag it, and its menu has no **Move to**. A member who can't merge sees **Merge** greyed, with the reason in its card. **Revert** in the configuration history follows `can.revertConfigurationRevision` of the revision in the same way.
 
 The **Loops** page is read-only unless the last read of the project's configuration entity allows `can.replaceConfigurationEntity`, and **New loop** needs the project's `can.createEntity.loop`. The drawer then shows each field as a fact and doesn't ask the server to check the loop. A failed reload of that entity, such as with **Reload lanes**, also ends edit access.
 
@@ -203,6 +203,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Menu | `rune_kit::Menu`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. If an item opens a page, use `mount_with_pages`, so that a middle click opens it in a tab behind. `MenuItemExt::chord` shows the key of an item. | `board-menu-lanes`, `loops-menu`, `task-menu-run` |
 | Entry of a menu with an icon or an ID at its end, or that asks before it acts | `MenuRow`, with `Menu::custom` | `run-header-menu`, `run-header-menu-confirm` |
 | Card beside what the pointer rests on | `mount_hover_card`. `HoverCards` in the state opens and closes it. | `run-header-card`, `sidebar-running-card` |
+| Card with controls, which a press and the keyboard open too | `CardControl` | `task-merge-refused-run` |
 | Menu of a row | `El::row_menu`, in `src/ui/components/row_menu.rs` | `tasks-row-menu`, `inbox-menu` |
 | Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `agent-detail` |
 | Link to another site | `external_pill`, `item_mark_el` | `controls`, `task` |

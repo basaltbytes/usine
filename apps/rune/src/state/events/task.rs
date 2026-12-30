@@ -64,6 +64,7 @@ impl AppState {
             next.updated.clone_from(&self.refresh.last_updated);
             self.active_task = Some(next);
             self.ensure_active_task_tab_loaded();
+            self.close_settled_refusal();
         } else {
             next.updated = Some(super::super::refresh::local_time());
             self.keep_task(next);
@@ -347,6 +348,7 @@ impl AppState {
         if let Some(active) = self.task_for_update(page) {
             active.record_merge_check(pull_number, MergeCheck::Checked(merge));
         }
+        self.close_settled_refusal();
     }
 
     pub(super) fn on_merge_check_failed(

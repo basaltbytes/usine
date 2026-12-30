@@ -94,7 +94,7 @@ pub use formatting::{
 };
 pub(crate) use formatting::{ago_label, group_digits, relative_time_at};
 pub use hover_card::{CardKind, HoverCards};
-pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal};
+pub use merge::{MergeCheck, MergeConfirmation, MergeOffer, MergeRefusal, merge_button_key};
 pub use operations::{OperationCall, OperationStatus};
 pub use plugin_operations::PluginOperationsRead;
 pub use preview::TaskPreview;

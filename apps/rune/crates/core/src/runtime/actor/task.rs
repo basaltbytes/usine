@@ -72,9 +72,15 @@ impl RuntimeActor {
 
     pub(super) fn check_merge(&mut self, task: TaskKey, pull: u64, head: Option<String>) {
         if self.client.is_none() {
+            let error = "Local server is not running";
+            self.sink.emit(BackendEvent::MergeCheckFailed {
+                task,
+                pull_number: pull,
+                error: error.into(),
+            });
             self.sink.emit(BackendEvent::ActionFinished {
                 label: "Check merge".into(),
-                error: Some("Local server is not running".into()),
+                error: Some(error.into()),
             });
             return;
         }

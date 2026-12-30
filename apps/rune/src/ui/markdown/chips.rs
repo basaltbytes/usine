@@ -222,6 +222,28 @@ fn lit_chip(chip: El, lit: bool, theme: &UsineTheme) -> El {
     }
 }
 
+/// The key of [`run_chip`] under `prefix`.
+fn run_chip_key(run_id: &str, prefix: &str, idx: usize) -> String {
+    format!("ref-run-{prefix}-{}-{idx}", short_id(run_id))
+}
+
+fn short_id(run_id: &str) -> String {
+    run_id.chars().take(8).collect()
+}
+
+/// The chip of a run outside of prose, which Tab reaches, and its key: the mark of its state and its loop, or its short
+/// ID when the app doesn't know them.
+pub(crate) fn run_chip(
+    run: &ResolvedRunRef,
+    key_prefix: &str,
+    state: &AppState,
+    theme: &UsineTheme,
+) -> (El, String) {
+    let (chip, _) = build_run_chip(run, key_prefix, 0, state, theme);
+    let chip = chip.focusable(true);
+    (chip, run_chip_key(&run.run_id, key_prefix, 0))
+}
+
 pub(super) fn build_run_chip(
     run: &ResolvedRunRef,
     key_prefix: &str,
@@ -229,7 +251,7 @@ pub(super) fn build_run_chip(
     state: &AppState,
     theme: &UsineTheme,
 ) -> (El, f32) {
-    let short_id: String = run.run_id.chars().take(8).collect();
+    let short_id = short_id(&run.run_id);
     let label = match run.loop_name.as_deref() {
         Some(lp) if !lp.is_empty() => lp.to_owned(),
         _ => short_id.clone(),
@@ -256,7 +278,7 @@ pub(super) fn build_run_chip(
     let run_id = run.run_id.clone();
     let chord = state.chord(ids::RUN_OPEN.on(run_id.as_str()));
 
-    let key = format!("ref-run-{key_prefix}-{short_id}-{idx}");
+    let key = run_chip_key(&run.run_id, key_prefix, idx);
     let of = RowItem::Link {
         chip: Some(key.clone()),
         page: ids::RUN_OPEN.on(run_id.as_str()),

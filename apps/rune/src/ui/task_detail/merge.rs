@@ -1,22 +1,29 @@
 //! Auto-checked per-PR `Merge` controls and head-pinned confirmation modal matching
-//! `apps/web/src/features/tasks/components/merge.tsx`.
+//! `apps/web/src/features/tasks/components/merge/`.
 
-use crate::ui::components::Callout;
-use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
+use rune::{Align, El, Side, col, row, text};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, Dialog, HoverCard, IconButton, IconButtonVariant,
+};
 use usine_rune_core::api::types::{TaskItemView, TaskView};
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::references::ResolvedRunRef;
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{
-    AppState, MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, Pending, TaskState, merge_refusal,
+    AppState, CardKind, MergeCheck, MergeConfirmation, MergeOffer, MergeRefusal, Pending,
+    TaskState, merge_button_key,
 };
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{Pill, mono_chip, with_shortcut_help};
+use crate::ui::components::{
+    Callout, CardControl, Pill, mono_chip, usine_mark_running_el, with_shortcut_help,
+};
+use crate::ui::markdown::run_chip;
 use crate::ui::run::parts::short_prefix;
 
-const CHECK_FAILED: &str = "Could not check the pull request";
+/// The width of the card that says why a pull request can't merge.
+const REFUSAL_WIDTH: f32 = 288.0;
 const MERGE_BRANCH_DELETED_NOTE: &str =
     "Deletes the head branch when owned by this repo and unprotected.";
 
@@ -28,8 +35,8 @@ fn merge_method_phrase(method: &str) -> &'static str {
     }
 }
 
-/// Renders one auto-checked `Merge #N` control + `Re-check` icon button for every open PR of `task`,
-/// and mounts the head-pinned confirmation dialog into `overlays` when active.
+/// Renders one auto-checked `Merge #N` control for every open PR of `task`, and mounts the card of a
+/// refused one and the head-pinned confirmation dialog into `overlays` when active.
 pub fn merge_controls(
     state: &AppState,
     task: &TaskView,
@@ -54,54 +61,146 @@ pub fn merge_controls(
 
     open_prs
         .into_iter()
-        .map(|pr| pr_merge_control(state, task_state, pr, theme))
+        .map(|pr| pr_merge_control(state, task, task_state, pr, theme, overlays))
         .collect()
 }
 
-/// The disabled `Merge` button of a pull request, with `reason` as its tooltip.
-fn disabled_merge_button(pr_num: u64, reason: &str, theme: &UsineTheme) -> El {
-    Button::new(format!("Merge #{pr_num}"))
+/// The greyed `Merge` button of a pull request that can't merge, and the open card that says why.
+fn refused_merge(
+    state: &AppState,
+    task: &TaskView,
+    task_state: &TaskState,
+    pr: &TaskItemView,
+    refusal: &MergeRefusal,
+    theme: &UsineTheme,
+    overlays: &mut Vec<El>,
+) -> El {
+    let pr_num = pr.number;
+    let control = CardControl {
+        kind: CardKind::MergeRefusal,
+        owner: merge_button_key(pr_num),
+        card: format!("task-merge-{pr_num}-card"),
+    };
+    let open = state.hover_cards.is_open(control.kind, &control.owner);
+    let label = format!("Merge #{pr_num}");
+    if open {
+        mount_refusal_card(state, task, task_state, pr, refusal, &control, overlays);
+    }
+    let (kind, owner) = (control.kind, control.owner.clone());
+    let button = Button::new(label)
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Regular)
-        .disabled(true)
-        .help(reason)
+        .aria_disabled(true)
+        .aria_disabled_pressable(true)
+        .expanded(open)
+        .on_press(move |s: &mut AppState| s.hover_cards.show(kind, &owner))
         .build(&theme.kit)
-        .key(format!("task-merge-btn-{pr_num}"))
+        .description(refusal.reason.clone());
+    control.opened_by(button)
 }
 
-/// Why `Merge` is off, the disabled button, and the control that checks again. `detail` is the
-/// tooltip of `note`.
-fn unavailable_merge(
-    pr_num: u64,
-    note: &str,
-    detail: &str,
-    recheck_btn: El,
-    theme: &UsineTheme,
-) -> El {
-    row()
-        .key(format!("task-merge-ctrl-{pr_num}"))
-        .gap(6.0)
+/// The card of a greyed `Merge` button: the reason, the run that it names, and the action that
+/// checks again.
+fn mount_refusal_card(
+    state: &AppState,
+    task: &TaskView,
+    task_state: &TaskState,
+    pr: &TaskItemView,
+    refusal: &MergeRefusal,
+    control: &CardControl,
+    overlays: &mut Vec<El>,
+) {
+    let theme = &state.theme;
+    let pr_num = pr.number;
+    let words = |words: &str| {
+        text(words.to_owned())
+            .font(theme.kit.ty.small)
+            .wrap()
+            .w_full()
+    };
+    let reason = col()
+        .key(format!("task-merge-reason-{pr_num}"))
+        .role("status")
+        .w_full()
+        .gap(4.0)
+        .child(words(&refusal.reason).color(theme.colors.text))
+        .children(
+            refusal
+                .detail
+                .as_deref()
+                .map(|detail| words(detail).color(theme.colors.text_muted)),
+        );
+    let recheck_key = format!("task-recheck-merge-{pr_num}");
+    let mut recheck = Button::new("Check again")
+        .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::Small)
+        .on_press(recheck_merge(pr));
+    if task_state.waits_for(&Pending::MergeCheck(pr_num)) {
+        // Still focusable, so that the focus stays in the card.
+        recheck = recheck
+            .aria_disabled(true)
+            .leading(usine_mark_running_el(12.0, theme));
+    }
+    let recheck = recheck.build(&theme.kit).key(recheck_key.clone());
+    let run = refusal.run.as_ref().map(|id| {
+        let known = task.runs.iter().find(|run| run.id == *id);
+        let run = ResolvedRunRef {
+            run_id: id.clone(),
+            loop_name: known.map(|run| run.loop_name.clone()),
+            state: known.map(|run| run.state.as_str().to_owned()),
+            project_id: None,
+        };
+        run_chip(&run, &control.card, state, theme)
+    });
+    let (chip, first) = run.map_or((None, recheck_key.clone()), |(chip, key)| (Some(chip), key));
+    let actions = row()
+        .w_full()
+        .gap(8.0)
         .center_y()
+        .justify_between()
+        .children(chip)
+        .child(recheck);
+    let card = HoverCard::new(control.card.clone())
+        .width(REFUSAL_WIDTH)
+        .label(format!("Merge #{pr_num}"))
         .child(
-            text(note)
-                .key(format!("task-merge-note-{pr_num}"))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
-                .max_w(240.0)
-                .truncate()
-                .shrink()
-                .min_w(0.0)
-                .help(detail),
-        )
-        .child(disabled_merge_button(pr_num, note, theme))
-        .child(recheck_btn)
+            col()
+                .w_full()
+                .gap(12.0)
+                .padding(8.0)
+                .child(reason)
+                .child(actions),
+        );
+    let place = (Side::Bottom, Align::End, 4.0);
+    control.mount(card, (first, recheck_key), place, theme, overlays);
+}
+
+/// Asks the server again whether `pr` can merge at the head that the task names.
+fn recheck_merge(pr: &TaskItemView) -> impl Fn(&mut AppState) + 'static {
+    let pr_num = pr.number;
+    let head = pr.pull_request.as_ref().map(|pull| pull.head.clone());
+    move |s: &mut AppState| {
+        let Some(active) = s.active_task.as_mut() else {
+            return;
+        };
+        active.merge_error = None;
+        active.ask(Pending::MergeCheck(pr_num));
+        let task = active.key.clone();
+        s.send(AppCommand::CheckMerge {
+            task,
+            pull_number: pr_num,
+            head: head.clone(),
+        });
+    }
 }
 
 fn pr_merge_control(
     state: &AppState,
+    task: &TaskView,
     task_state: &TaskState,
     pr: &TaskItemView,
     theme: &UsineTheme,
+    overlays: &mut Vec<El>,
 ) -> El {
     let pr_num = pr.number;
     if task_state.merging() == Some(pr_num) {
@@ -120,59 +219,26 @@ fn pr_merge_control(
             );
     }
 
-    let recorded_head = pr.pull_request.as_ref().map(|m| m.head.clone());
-    let recheck_btn = IconButton::new(&icons::REFRESH)
-        .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Regular)
-        .label(format!("Re-check merge for #{pr_num}"))
-        .help("Re-check merge eligibility")
-        .on_press({
-            let head = recorded_head.clone();
-            move |s: &mut AppState| {
-                let Some(active) = s.active_task.as_mut() else {
-                    return;
-                };
-                active.merge_error = None;
-                let task = active.key.clone();
-                s.send(AppCommand::CheckMerge {
-                    task,
-                    pull_number: pr_num,
-                    head: head.clone(),
-                });
-            }
-        })
-        .build(&theme.kit)
-        .key(format!("task-recheck-merge-{pr_num}"));
-
-    let check = match task_state.merge_checks.get(&pr_num) {
-        Some(MergeCheck::Failed(error)) => {
-            return unavailable_merge(pr_num, CHECK_FAILED, error, recheck_btn, theme);
-        }
-        Some(MergeCheck::Checked(check)) => Some(check),
-        None => None,
-    };
-    if let Some(check) = check.filter(|check| !check.can.merge.allowed) {
-        let reason = merge_refusal(check);
-        let refusal = check.can.merge.reason.as_deref();
-        if refusal.is_some_and(|refusal| refusal.code == "access.denied") {
+    let offer = task_state.merge_offer(pr);
+    if let MergeOffer::Refused(refusal) = &offer {
+        if let Some(MergeCheck::Checked(check)) = task_state.merge_checks.get(&pr_num) {
             page::denied(
                 ids::TASK_MERGE.on(pr_num.to_string()),
                 format!("Merge #{pr_num}"),
                 &check.can.merge,
             );
-            return disabled_merge_button(pr_num, &reason, theme);
         }
-        return unavailable_merge(pr_num, &reason, &reason, recheck_btn, theme);
+        return refused_merge(state, task, task_state, pr, refusal, theme, overlays);
     }
-    let Some(recorded) = pr.pull_request.as_ref() else {
-        return unavailable_merge(pr_num, NO_HEAD, NO_HEAD, recheck_btn, theme);
-    };
-    // After a push, the task names the new head before its check arrives.
-    let current = check.filter(|check| {
-        let head = check.head.as_ref();
-        head.is_none_or(|head| *head == recorded.head)
-    });
-    let Some(check) = current else {
+    let recheck_btn = IconButton::new(&icons::REFRESH)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Regular)
+        .label(format!("Re-check merge for #{pr_num}"))
+        .help("Re-check merge eligibility")
+        .on_press(recheck_merge(pr))
+        .build(&theme.kit)
+        .key(format!("task-recheck-merge-{pr_num}"));
+    let MergeOffer::Ready { head, method } = offer else {
         return row()
             .key(format!("task-merge-ctrl-{pr_num}"))
             .gap(6.0)
@@ -184,15 +250,9 @@ fn pr_merge_control(
                     .disabled(true)
                     .help("Checking pull request merge eligibility")
                     .build(&theme.kit)
-                    .key(format!("task-merge-btn-{pr_num}")),
+                    .key(merge_button_key(pr_num)),
             )
             .child(recheck_btn);
-    };
-    let Some(head) = check.head.clone() else {
-        return unavailable_merge(pr_num, NO_HEAD, NO_HEAD, recheck_btn, theme);
-    };
-    let Some(method) = check.method.clone() else {
-        return unavailable_merge(pr_num, NO_METHOD, NO_METHOD, recheck_btn, theme);
     };
 
     let short_head = short_prefix(&head, 7);
@@ -223,7 +283,7 @@ fn pr_merge_control(
             },
         )
         .build(&theme.kit)
-        .key(format!("task-merge-btn-{pr_num}"))
+        .key(merge_button_key(pr_num))
         .label(a11y_label);
     let chord = state.chord_of_supplied(&merge);
 

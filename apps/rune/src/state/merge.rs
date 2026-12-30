@@ -1,11 +1,12 @@
 //! The merge check of each pull request on a Task page, and the confirmation that depends on it.
 
-use usine_rune_core::api::types::PullRequestMergeCheckView;
+use usine_rune_core::api::types::{PullRequestMergeCheckView, TaskItemView};
 
-use super::TaskState;
+use super::{AppState, CardKind, Pending, TaskState};
 
-pub const NO_HEAD: &str = "Head not recorded yet";
-pub const NO_METHOD: &str = "No merge method allowed";
+const NO_HEAD: &str = "Head not recorded yet";
+const NO_METHOD: &str = "No merge method allowed";
+const CHECK_FAILED: &str = "Could not check the pull request";
 const CANNOT_MERGE: &str = "Pull request cannot be merged right now.";
 
 /// The outcome of the latest merge check of a pull request.
@@ -14,6 +15,43 @@ pub enum MergeCheck {
     Checked(PullRequestMergeCheckView),
     /// The check failed with this error, so nobody knows whether the pull request can merge.
     Failed(String),
+}
+
+/// Why a pull request can't merge now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeRefusal {
+    pub reason: String,
+    /// The error of a check that failed.
+    pub detail: Option<String>,
+    /// The run that `reason` names.
+    pub run: Option<String>,
+}
+
+impl MergeRefusal {
+    fn new(reason: &str) -> Self {
+        Self {
+            reason: reason.to_owned(),
+            detail: None,
+            run: None,
+        }
+    }
+}
+
+/// What **Merge** of a pull request does now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MergeOffer {
+    /// Nothing until the server has checked the head that the task names.
+    Checking,
+    Refused(MergeRefusal),
+    Ready {
+        head: String,
+        method: String,
+    },
+}
+
+/// The key of the **Merge** button of a pull request, which owns the card of its refusal.
+pub fn merge_button_key(pull_number: u64) -> String {
+    format!("task-merge-btn-{pull_number}")
 }
 
 /// The merge that the open dialog asks the operator to confirm.
@@ -44,7 +82,7 @@ impl MergeConfirmation {
 }
 
 /// The server's reason for a refused merge.
-pub fn merge_refusal(check: &PullRequestMergeCheckView) -> String {
+fn merge_refusal(check: &PullRequestMergeCheckView) -> String {
     check
         .refusal_message()
         .unwrap_or_else(|| CANNOT_MERGE.to_owned())
@@ -55,6 +93,43 @@ pub(super) fn merge_head_moved(head: &str) -> String {
 }
 
 impl TaskState {
+    pub fn merge_offer(&self, pull: &TaskItemView) -> MergeOffer {
+        let check = match self.merge_checks.get(&pull.number) {
+            Some(MergeCheck::Failed(error)) => {
+                return MergeOffer::Refused(MergeRefusal {
+                    detail: Some(error.clone()),
+                    ..MergeRefusal::new(CHECK_FAILED)
+                });
+            }
+            Some(MergeCheck::Checked(check)) => Some(check),
+            None => None,
+        };
+        if let Some(check) = check.filter(|check| !check.can.merge.allowed) {
+            let data = check.can.merge.reason.as_deref().map(|reason| &reason.data);
+            let run = data.and_then(|data| data["runId"].as_str());
+            return MergeOffer::Refused(MergeRefusal {
+                run: run.map(str::to_owned),
+                ..MergeRefusal::new(&merge_refusal(check))
+            });
+        }
+        let Some(recorded) = pull.pull_request.as_ref() else {
+            return MergeOffer::Refused(MergeRefusal::new(NO_HEAD));
+        };
+        // After a push, the task names the new head before its check arrives.
+        let current = check.filter(|check| {
+            let head = check.head.as_ref();
+            head.is_none_or(|head| *head == recorded.head)
+        });
+        let Some(check) = current else {
+            return MergeOffer::Checking;
+        };
+        match (check.head.clone(), check.method.clone()) {
+            (None, _) => MergeOffer::Refused(MergeRefusal::new(NO_HEAD)),
+            (_, None) => MergeOffer::Refused(MergeRefusal::new(NO_METHOD)),
+            (Some(head), Some(method)) => MergeOffer::Ready { head, method },
+        }
+    }
+
     /// Replaces the merge check of a pull request, and closes its confirmation when the new
     /// outcome no longer supports it.
     pub(super) fn record_merge_check(&mut self, pull_number: u64, check: MergeCheck) {
@@ -73,6 +148,30 @@ impl TaskState {
                 }
             }
         }
+        self.answered(&Pending::MergeCheck(pull_number));
         self.merge_checks.insert(pull_number, check);
+    }
+
+    /// Whether the open pull request whose **Merge** button is `button` can't merge now.
+    fn refuses_merge_of(&self, button: &str) -> bool {
+        let items = self.task.iter().flat_map(|task| &task.items);
+        let mut pulls = items.filter(|item| item.is_pull_request() && item.is_open());
+        pulls.any(|pull| {
+            merge_button_key(pull.number) == button
+                && matches!(self.merge_offer(pull), MergeOffer::Refused(_))
+        })
+    }
+}
+
+impl AppState {
+    /// Closes the card of a refusal that no longer holds, so that a later one doesn't open it.
+    pub(super) fn close_settled_refusal(&mut self) {
+        let Some(button) = self.hover_cards.open(CardKind::MergeRefusal) else {
+            return;
+        };
+        let page = self.active_task.as_ref();
+        if !page.is_some_and(|page| page.refuses_merge_of(button)) {
+            self.hover_cards.close();
+        }
     }
 }
