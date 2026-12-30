@@ -4,7 +4,7 @@ import { StepOutputContext, StepOutputStore } from "../step-outputs/store.ts";
 import { ChangeBus } from "@usine/core/changes";
 import type { Agent } from "@usine/core/agent";
 import type { Attempt, AttemptId } from "@usine/core/attempt";
-import { type AttemptFailure, DefectFailure, InfraFailure } from "@usine/core/attempt/failure";
+import { type AttemptFailure, DefectFailure } from "@usine/core/attempt/failure";
 import type { RunId } from "@usine/core/run";
 import type { StepCompletion } from "@usine/core/step/result";
 import {
@@ -33,18 +33,17 @@ import { queueAdmission, isCiFix } from "./queues.ts";
 import { AttemptAdmission } from "./admission.ts";
 import { type CapacityObserver, type CapacityTurn, ProviderCapacity } from "./capacity/capacity.ts";
 import { checkoutRecoveryFor, without } from "./checkout-recovery.ts";
-import type {
-  EnginePersistenceError,
-  RunNotFoundError,
-  RunOperationRejectedError,
-  RunRetryBlockedError,
-  RunStoreError,
-} from "./error.ts";
+import { asAttemptFailure, type RunStoreError } from "./error.ts";
 import type { CiGreenLabels, FinishDecision } from "./lifecycle.ts";
 import { effectsFor } from "./effects.ts";
 import { outcomeResultFor } from "./outcome.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
-import { type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
+import {
+  type FinishedAttempt,
+  type OpenAttempt,
+  reattaching,
+  startsNewAttempt,
+} from "./open-attempt.ts";
 import { currentEnvelopes, reattachedFor } from "./reattach.ts";
 import { reservationsFor } from "./reservation.ts";
 import { startupRecoveryFor } from "./startup-recovery.ts";
@@ -52,26 +51,11 @@ import { retryingStore } from "./store-retry.ts";
 import { runIdFor, Submission } from "./submission.ts";
 import { UnconfirmedStop } from "./unconfirmed-stops.ts";
 
-// Executor sinks fail with `AttemptFailure`: a persistence error becomes an `InfraFailure`, and
-// other store errors are defects.
-const asAttemptFailure = <A, R>(
-  effect: Effect.Effect<A, RunStoreError, R>,
-): Effect.Effect<A, AttemptFailure, R> =>
-  Effect.catchTags(effect, {
-    EnginePersistenceError: (error: EnginePersistenceError) =>
-      InfraFailure.make({
-        message: `Runtime store error: could not ${error.operation}`,
-        cause: error,
-      }),
-    RunNotFoundError: (error: RunNotFoundError) => Effect.die(error),
-    RunOperationRejectedError: (error: RunOperationRejectedError) => Effect.die(error),
-    RunRetryBlockedError: (error: RunRetryBlockedError) => Effect.die(error),
-  });
-
 /**
  * The service that drives open Runs in this process, one fiber per Run. A fiber parks a gated
  * Run for approval, waits while the Run's Loop is paused, then reserves a Worker, starts or
- * reattaches the Attempt, records its outcome, and repeats until the Run closes. The fiber that
+ * reattaches the Attempt, records its outcome, and repeats until the Run closes. An open Attempt
+ * whose parent task stored a result needs no Worker to record that outcome. The fiber that
  * closes a Run gives the Item's newest queued Event its turn; cancel, supersede, and revoke do that
  * themselves. A fiber that ends without closing its Run leaves it for `resume` or `reconcile`, as
  * one does instead of starting an Attempt while a parent task on its Item isn't confirmed stopped
@@ -588,11 +572,7 @@ export class RunDriver extends Context.Service<
           .pipe(retryingStore(runId, "begin the attempt"));
         if (started._tag === "AttemptRecoveryFailed") return Result.fail("RunFailed" as const);
         if (started._tag === "RunClosed") return Result.fail("Unchanged" as const);
-        if (started._tag === "AgentAmended") {
-          // The claim of the slot can have used the operator retry that changed the agent.
-          yield* capacity.force(runId);
-          return Result.fail("AgentAmended" as const);
-        }
+        if (started._tag === "AgentAmended") return Result.fail("AgentAmended" as const);
 
         if (started.execution.reattach) yield* admission.enterPhase(runId, "reattaching");
         // After the Attempt began, so that removing the trigger label doesn't revoke the Run,
@@ -636,6 +616,23 @@ export class RunDriver extends Context.Service<
       });
 
       /**
+       * Records the stored result of the Run's open Attempt, whose parent task finished, and returns
+       * the resulting decision tag. No parent task starts, so the Run needs no Worker slot.
+       */
+      const recordStored = Effect.fn("RunDriver.recordStored")(function* (
+        runId: RunId,
+        submission: Submission,
+        { attempt, result }: FinishedAttempt,
+      ) {
+        yield* Effect.annotateCurrentSpan({ runId, attemptId: attempt.id });
+        yield* admission.enterPhase(runId, "finishing");
+        yield* capacity.gate(runId, Option.none(), () =>
+          Effect.succeed(Result.succeed({ attempt, result })),
+        );
+        return (yield* finishCompletion(attempt, result, submission))._tag;
+      });
+
+      /**
        * Runs one Attempt of the Run of `submission` on the Worker reserved for `agent` and returns
        * the resulting decision tag. `current` reads the open Attempt once the slot is held. A new
        * Attempt claims its capacity group first: while the group is at capacity, the Run starts no
@@ -669,9 +666,9 @@ export class RunDriver extends Context.Service<
             return "WaitingForStop";
           }
         }
-        const ended = Option.flatMap(open, (found) =>
-          found._tag === "Finished" ? Option.some(Result.succeed(found)) : Option.none(),
-        );
+        // The parent task of a reattaching Run can finish while the Run waits for its slot.
+        if (Option.isSome(open) && open.value._tag === "Finished")
+          return yield* recordStored(runId, submission, open.value);
         const starts = startsNewAttempt(open);
         if (starts && (yield* pauseHold.pausedAfterSlot(runId, submission, worker, turn)))
           return "WaitingForUnpause" as const;
@@ -682,11 +679,7 @@ export class RunDriver extends Context.Service<
         const ran = yield* capacity.gate(
           runId,
           starts ? Option.some({ loop: submission.loop, worker, turn, brain }) : Option.none(),
-          (observe) =>
-            Option.match(ended, {
-              onNone: () => runAttempt(runId, submission, lease, agent, open, observe),
-              onSome: Effect.succeed,
-            }),
+          (observe) => runAttempt(runId, submission, lease, agent, open, observe),
         );
         if (Option.isNone(ran)) return "WaitingForCapacity" as const;
         if (Result.isFailure(ran.value)) return ran.value.failure;
@@ -779,6 +772,13 @@ export class RunDriver extends Context.Service<
               continue;
             }
           }
+          if (Option.isSome(open) && open.value._tag === "Finished") {
+            // The Workers that can run the agent now don't matter to a result that already exists.
+            outcome = yield* admission.withAttempt(runId, Effect.succeed(open.value), (finished) =>
+              recordStored(runId, submission, finished),
+            );
+            continue;
+          }
           outcome = yield* admission.withAttempt(
             runId,
             unlessAmended(
@@ -800,6 +800,8 @@ export class RunDriver extends Context.Service<
                 executeAttempt(runId, submission, lease, agent, current, turn),
             }),
           );
+          // The new agent can wait long for its slot, so the Run doesn't keep testing its old group.
+          if (outcome === "AgentAmended") yield* capacity.yieldTurn(runId);
         } while (
           outcome === "RetryAttempt" ||
           outcome === "WaitingForCapacity" ||

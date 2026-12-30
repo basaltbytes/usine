@@ -121,6 +121,12 @@ export class ProviderCapacity extends Context.Service<
      * fiber of the Run was woken.
      */
     readonly force: (runId: RunId) => Effect.Effect<boolean>;
+    /**
+     * Gives up the turn of `runId` after an operator retry changed its agent before an Attempt
+     * started. Another waiting Run can then test the group, and the Run's next wait ends as
+     * `Forced`.
+     */
+    readonly yieldTurn: (runId: RunId) => Effect.Effect<void>;
     /** Removes `runId` from the waiting Runs, the testing Attempts, and the forced retries. */
     readonly leave: (runId: RunId) => Effect.Effect<void>;
     /** The groups at capacity, ordered by when they started refusing. */
@@ -472,12 +478,24 @@ export class ProviderCapacity extends Context.Service<
         return false;
       });
 
+      const yieldTurn = Effect.fn("ProviderCapacity.yieldTurn")(function* (runId: RunId) {
+        yield* Effect.annotateCurrentSpan({ runId });
+        const groups = yield* Ref.modify(state, (current) => Capacity.yieldTurn(current, runId));
+        yield* Effect.logInfo(
+          groups.length === 0
+            ? "The Run waits for a slot for its amended agent; it tested no group at capacity"
+            : "The Run waits for a slot for its amended agent; another waiting Run tests the group at capacity",
+          { runId, groups },
+        );
+        if (groups.length > 0) yield* announceGroups(groups);
+      });
+
       const waits = Ref.get(state).pipe(
         Effect.map(Capacity.waitsOf),
         Effect.withSpan("ProviderCapacity.waits"),
       );
 
-      return { awaitTurn, gate, force, leave, waits };
+      return { awaitTurn, gate, force, yieldTurn, leave, waits };
     }),
   );
 }

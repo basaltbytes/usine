@@ -142,6 +142,52 @@ describe("an operator retry with another agent while the Run's fiber is active",
     ),
   );
 
+  // Catches a Run that keeps testing the capacity group of its replaced agent while it waits for a
+  // slot for the new one, so the other Runs in that group never start.
+  it.effect("lets another Run test the replaced agent's group while the edited Run waits", () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        let edited = Option.none<RunId>();
+        const waitingFor: Array<string> = [];
+        const { state, attempted, executor } = refusedOnce((runId, agent) =>
+          Option.contains(edited, runId)
+            ? Effect.sync(() => waitingFor.push(agent.name)).pipe(Effect.andThen(Effect.never))
+            : Effect.void,
+        );
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const runId = yield* claimed(engine, submission({ number: 1, item: "item-1" }));
+          edited = Option.some(runId);
+          yield* until(Effect.map(engine.capacityWaits, (waits) => waits.length === 1));
+          const neighbour = yield* claimed(engine, submission({ number: 2, item: "item-2" }));
+          yield* until(
+            Effect.map(engine.capacityWaits, ([wait]) => wait?.runIds.includes(neighbour) === true),
+          );
+          yield* TestClock.adjust(Duration.minutes(5));
+          yield* until(Effect.sync(() => waitingFor.length === 1));
+
+          yield* engine.retry(runId, amendment);
+          yield* until(Effect.sync(() => waitingFor.length === 2));
+          assert.deepStrictEqual(waitingFor, ["developer", "second"]);
+          yield* until(Effect.sync(() => attempted.length === 2));
+          // The provider refuses the neighbour's first Attempt too, and its second one succeeds.
+          yield* until(Effect.map(engine.capacityWaits, ([wait]) => wait?.refusals === 2));
+          yield* TestClock.adjust(Duration.minutes(15));
+          yield* until(
+            Effect.map(engine.inspect(neighbour), ({ run }) => run.state._tag === "Succeeded"),
+          );
+          assert.deepStrictEqual(attempted, [
+            { runId, agent: "developer", worker: "developer", at: 0 },
+            { runId: neighbour, agent: "developer", worker: "developer", at: minutes(5) },
+            { runId: neighbour, agent: "developer", worker: "developer", at: minutes(20) },
+          ]);
+          assert.lengthOf(waitingFor, 2, "the edited Run still waits for its own slot");
+          yield* until(Effect.sync(() => state.leased === 0));
+        }).pipe(Effect.provide(engineLayer(directory, executor)));
+      }),
+    ),
+  );
+
   // Catches an Attempt of the new agent on the slot of the replaced one, and a retry that is lost
   // when the Run gives that slot back.
   it.effect("gives back a slot that it got just before the retry, and still retries now", () =>

@@ -1,4 +1,5 @@
 import { AttemptId } from "@usine/core/attempt";
+import { type AttemptFailure, InfraFailure } from "@usine/core/attempt/failure";
 import { LoopName, OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
@@ -138,3 +139,21 @@ export const RunEngineError = Schema.Union([
 ]);
 
 export type RunEngineError = typeof RunEngineError.Type;
+
+/**
+ * Makes a store operation fail as the sinks of an executor do: a persistence error becomes an
+ * `InfraFailure`, and other store errors are defects.
+ */
+export const asAttemptFailure = <A, R>(
+  effect: Effect.Effect<A, RunStoreError, R>,
+): Effect.Effect<A, AttemptFailure, R> =>
+  Effect.catchTags(effect, {
+    EnginePersistenceError: (error: EnginePersistenceError) =>
+      InfraFailure.make({
+        message: `Runtime store error: could not ${error.operation}`,
+        cause: error,
+      }),
+    RunNotFoundError: (error: RunNotFoundError) => Effect.die(error),
+    RunOperationRejectedError: (error: RunOperationRejectedError) => Effect.die(error),
+    RunRetryBlockedError: (error: RunRetryBlockedError) => Effect.die(error),
+  });

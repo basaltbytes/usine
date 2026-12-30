@@ -433,6 +433,19 @@ export const force = (state: CapacityState, runId: RunId): CapacityState => ({
 });
 
 /**
+ * Gives up the turn of `runId`, which an operator retry ended before an Attempt started: the Run
+ * tests no group, and its next wait ends as forced. Returns the groups that it stopped testing. The
+ * Run still counts as waiting for its group.
+ */
+export const yieldTurn = (
+  state: CapacityState,
+  runId: RunId,
+): readonly [ReadonlyArray<string>, CapacityState] => {
+  const { left, groups } = leaveProbes(state, runId);
+  return [left, dropIdle(force({ ...state, groups }, runId))];
+};
+
+/**
  * Removes `runId` from the waiting Runs, the testing Attempts, and the forced retries, and
  * returns the groups it waited for or tested.
  */

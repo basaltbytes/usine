@@ -649,6 +649,7 @@ describe("engine restart", () => {
             sha256: StepOutputSha256.make("a".repeat(64)),
           });
           const executions = yield* Ref.make(0);
+          const reservations = yield* Ref.make(0);
           const stored = yield* Ref.make<
             ReadonlyMap<AttemptId, Result.Result<StepCompletion, AgentFailure>>
           >(new Map());
@@ -681,12 +682,20 @@ describe("engine restart", () => {
             occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
             sweep: Effect.void,
             discard: () => Effect.void,
+            // After the restart, no free Worker can run the agent. Catches a stored result that
+            // waits for a slot, which leaves its Run open although nothing is left to run.
             reserve: () =>
-              Effect.succeed({
-                worker: WorkerName.make("local"),
-                kind: "local",
-                release: Effect.void,
-              }),
+              Ref.updateAndGet(reservations, (count) => count + 1).pipe(
+                Effect.flatMap((count) =>
+                  count <= 2
+                    ? Effect.succeed({
+                        worker: WorkerName.make("local"),
+                        kind: "local" as const,
+                        release: Effect.void,
+                      })
+                    : Effect.never,
+                ),
+              ),
             // The parent finishes and its result is stored, then the process stops before the Run records it.
             execute: (execution) =>
               Ref.update(executions, (count) => count + 1).pipe(
