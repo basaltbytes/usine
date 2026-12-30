@@ -85,6 +85,7 @@ import {
   type AntigravityClient,
   type AntigravityConnection,
   operationError,
+  OWNER_READY_TIMEOUT,
 } from "./connection.ts";
 import { antigravityCompletion } from "./completion.ts";
 import { ANTIGRAVITY_HOME, antigravity } from "./descriptor.ts";
@@ -159,8 +160,37 @@ const initializeAcp = Effect.fn("AntigravityRuntime.initialize")(function* (
   );
 });
 
-/** The most time that a reopen gives the worker to answer the command that stops the lost process. */
-const MAX_REOPEN_STOP_TIMEOUT = Duration.minutes(10);
+/**
+ * Runs a step of a reopen with a time limit that doubles after each timeout. It has no maximum, so
+ * that a worker that is always slow answers within the limit in the end.
+ */
+const growingTimeout = Effect.fnUntraced(function* (
+  step: "stop" | "connect",
+  initial: Duration.Duration,
+  fields: Readonly<Record<string, string>>,
+) {
+  const limit = yield* Ref.make(initial);
+  return <A, R>(run: (timeout: Duration.Duration) => Effect.Effect<A, AgentSessionError, R>) =>
+    Effect.gen(function* () {
+      const timeout = yield* Ref.get(limit);
+      return yield* run(timeout).pipe(
+        Effect.tapErrorTag("SessionOperationError", ({ cause }) => {
+          if (!Schema.is(OwnerTimedOut)(cause)) return Effect.void;
+          const next = Duration.times(timeout, 2);
+          return Ref.set(limit, next).pipe(
+            Effect.andThen(
+              Effect.logInfo("The worker didn't answer in time; allowing more time", {
+                ...fields,
+                step,
+                timeout: Duration.format(timeout),
+                nextTimeout: Duration.format(next),
+              }),
+            ),
+          );
+        }),
+      );
+    });
+});
 
 const makeAntigravitySessions = Effect.gen(function* () {
   const acpServer = yield* AntigravityAcpServer;
@@ -171,12 +201,14 @@ const makeAntigravitySessions = Effect.gen(function* () {
    * A host-login session keeps the worker's login lock until the startup succeeds, or until its
    * connection closed after a failure or an interruption. The close tries to stop the process and
    * logs a failed stop. When usine shuts down, it detaches from a remote process instead, which
-   * keeps running until its owner's lease expires.
+   * keeps running until its owner's lease expires. The worker has `readyTimeout` to connect usine to
+   * the process.
    */
   const tryAcpSession = Effect.fn("AntigravityRuntime.tryAcpSession")(function* (
     spec: SessionSpec,
     client: AntigravityClient,
     resumeSessionId: Option.Option<string>,
+    readyTimeout: Duration.Duration,
   ) {
     const hostLogin = !isGeminiApiKeyRoute(spec);
     const fields = {
@@ -190,7 +222,7 @@ const makeAntigravitySessions = Effect.gen(function* () {
     const connectionScope = yield* Scope.fork(sessionScope);
     const startup = Effect.gen(function* () {
       yield* Effect.logInfo("Starting the Antigravity ACP session", fields);
-      const connection = yield* acpServer.open(client);
+      const connection = yield* acpServer.open(client, readyTimeout);
       yield* initializeAcp(connection, client);
       const acpSession = yield* Option.match(resumeSessionId, {
         onNone: () =>
@@ -265,8 +297,8 @@ const makeAntigravitySessions = Effect.gen(function* () {
    * Starts an ACP session. A new session fails if usine can't reach the worker. A saved session,
    * whose work would be lost, tries again until the worker answers: after 1 second, then after twice
    * the last delay, up to 30 seconds. Each try first confirms that the lost process stopped, and then
-   * takes and releases the login lock on its own. After each stop that times out, the next one gets
-   * twice the time.
+   * takes and releases the login lock on its own. A stop or a connection that times out gets twice
+   * the time on the next try.
    */
   const startAcpSession = Effect.fn("AntigravityRuntime.startAcpSession")(function* (
     spec: SessionSpec,
@@ -276,28 +308,14 @@ const makeAntigravitySessions = Effect.gen(function* () {
     const fields = { sessionId: spec.session.id, worker: spec.worker };
     yield* Effect.annotateCurrentSpan(fields);
     const lifecycle = yield* ChildSessionLifecycle.current;
-    const start = tryAcpSession(spec, client, resumeSessionId);
-    if (Option.isNone(resumeSessionId)) return yield* start;
-    const stopTimeout = yield* Ref.make(STOP_TIMEOUT);
-    const stopLost = Effect.gen(function* () {
-      const timeout = yield* Ref.get(stopTimeout);
-      yield* acpServer.stop(client, timeout).pipe(
-        Effect.tapError(({ cause }) => {
-          if (!Schema.is(OwnerTimedOut)(cause)) return Effect.void;
-          const next = Duration.min(Duration.times(timeout, 2), MAX_REOPEN_STOP_TIMEOUT);
-          return Ref.set(stopTimeout, next).pipe(
-            Effect.andThen(
-              Effect.logInfo("The worker didn't confirm the stop in time; allowing more time", {
-                ...fields,
-                timeout: Duration.format(timeout),
-                nextTimeout: Duration.format(next),
-              }),
-            ),
-          );
-        }),
-      );
-    });
-    return yield* (isRemoteHost(client.host) ? Effect.andThen(stopLost, start) : start).pipe(
+    const start = (readyTimeout: Duration.Duration) =>
+      tryAcpSession(spec, client, resumeSessionId, readyTimeout);
+    if (Option.isNone(resumeSessionId)) return yield* start(OWNER_READY_TIMEOUT);
+    const stopInTime = yield* growingTimeout("stop", STOP_TIMEOUT, fields);
+    const connectInTime = yield* growingTimeout("connect", OWNER_READY_TIMEOUT, fields);
+    const stopLost = stopInTime((timeout) => acpServer.stop(client, timeout));
+    const reopen = connectInTime(start);
+    return yield* (isRemoteHost(client.host) ? Effect.andThen(stopLost, reopen) : reopen).pipe(
       Effect.retry(($) =>
         $(Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("30 seconds")])).pipe(
           Schedule.while(({ input }) =>

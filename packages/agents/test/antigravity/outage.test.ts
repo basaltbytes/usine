@@ -3,7 +3,17 @@ import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { MachineId } from "@usine/core/worker";
-import { Effect, Fiber, Layer, Option, Predicate, Queue, Schema, Stream } from "effect";
+import {
+  type Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
 import type { ChildProcess } from "effect/process";
 import { TestClock } from "effect/testing";
 import {
@@ -104,6 +114,10 @@ const answerText = (text: string) => ({
     update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
   },
 });
+
+/** Sends `output` only after `time`. */
+const delayed = (time: Duration.Input, output: Stream.Stream<Uint8Array>) =>
+  Stream.concat(Effect.sleep(time).pipe(Stream.fromEffect, Stream.drain), output);
 
 const oneTool: HostToolSet = {
   tools: [
@@ -247,6 +261,61 @@ describe("Antigravity sessions on a worker that stops answering", () => {
         ),
     );
 
+  for (const credential of ["host-login", "api-key"] as const)
+    it.effect(
+      `returns the answer of a ${credential} turn when each replacement takes 65 seconds to connect`,
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            let launches = 0;
+            const replaced = yield* Queue.unbounded<void>();
+            const cli = agyCli({
+              status: 0,
+              respond: (line, options) => {
+                if (ownerMode(line) !== "replace") return Option.none();
+                launches += 1;
+                if (launches === 1)
+                  return Option.some(
+                    ownerOutput(line, options, (method, id) =>
+                      method === "session/prompt" ? "exit" : [reply(method, id)],
+                    ),
+                  );
+                Queue.offerUnsafe(replaced, undefined);
+                return Option.some(
+                  delayed(
+                    "65 seconds",
+                    ownerOutput(line, options, (method, id) =>
+                      method === "session/prompt"
+                        ? [answerText("Recovered answer"), reply(method, id)]
+                        : [reply(method, id)],
+                    ),
+                  ),
+                );
+              },
+            });
+            const { runtime } = yield* runtimeOn(cli);
+            const spec = makeAntigravitySpec({ credential, remote: true, worker });
+            const { running } = yield* openSession(runtime, spec);
+            const result = yield* running.result.pipe(Effect.forkScoped);
+            yield* TestClock.adjust("5 seconds");
+            yield* Queue.take(replaced);
+
+            const check = yield* runtime
+              .preflight(neonBrain(), remoteProbe())
+              .pipe(Effect.forkScoped);
+            yield* TestClock.adjust("30 seconds");
+            // Only a host login keeps the preflight waiting, until the first try gives up.
+            assert.strictEqual(check.pollUnsafe() === undefined, credential === "host-login");
+
+            yield* TestClock.adjust("5 minutes");
+            assert.strictEqual((yield* Fiber.join(check))._tag, "HarnessReady");
+            assert.isDefined(result.pollUnsafe(), "the turn is still reopening");
+            assert.strictEqual((yield* Fiber.join(result)).message, "Recovered answer");
+            assert.strictEqual(launches, 3);
+          }),
+        ),
+    );
+
   it.effect("reopens a saved session once the worker answers again", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -269,8 +338,16 @@ describe("Antigravity sessions on a worker that stops answering", () => {
     ),
   );
 
-  for (const slow of ["stop", "remove"])
-    it.effect(`reopens a saved session when the ${slow} command always takes 35 seconds`, () =>
+  for (const { slow, seconds, within, replacements } of [
+    { slow: "stop", seconds: 35, within: "5 minutes", replacements: 1 },
+    { slow: "remove", seconds: 35, within: "5 minutes", replacements: 1 },
+    { slow: "stop", seconds: 605, within: "30 minutes", replacements: 1 },
+    { slow: "remove", seconds: 605, within: "30 minutes", replacements: 1 },
+    // The first connection times out after 60 seconds.
+    { slow: "replace", seconds: 65, within: "5 minutes", replacements: 2 },
+    { slow: "replace", seconds: 605, within: "30 minutes", replacements: 5 },
+  ] as const)
+    it.effect(`reopens a saved session when each ${slow} command takes ${seconds} seconds`, () =>
       Effect.scoped(
         Effect.gen(function* () {
           let busy = true;
@@ -278,17 +355,16 @@ describe("Antigravity sessions on a worker that stops answering", () => {
             status: 0,
             respond: (line, options) => {
               const mode = ownerMode(line);
-              if (mode === slow && busy)
-                return Option.some(
-                  Effect.sleep("35 seconds").pipe(Stream.fromEffect, Stream.drain),
-                );
-              return mode === "replace"
-                ? Option.some(ownerOutput(line, options, (method, id) => [reply(method, id)]))
-                : Option.none();
+              const output =
+                mode === "replace"
+                  ? ownerOutput(line, options, (method, id) => [reply(method, id)])
+                  : Stream.empty;
+              if (mode === slow && busy) return Option.some(delayed(`${seconds} seconds`, output));
+              return mode === "replace" ? Option.some(output) : Option.none();
             },
           });
           const { reopened } = yield* reopenSaved(cli);
-          yield* TestClock.adjust("5 minutes");
+          yield* TestClock.adjust(within);
           assert.isDefined(reopened.pollUnsafe(), "the saved session is still not open");
           yield* Fiber.join(reopened);
           busy = false;
@@ -296,7 +372,7 @@ describe("Antigravity sessions on a worker that stops answering", () => {
           assert.deepStrictEqual(modes.slice(-3), ["stop", "remove", "replace"]);
           assert.lengthOf(
             modes.filter((mode) => mode === "replace"),
-            1,
+            replacements,
           );
         }),
       ),
@@ -330,9 +406,9 @@ describe("Antigravity sessions on a worker that stops answering", () => {
             yield* TestClock.adjust("1 second");
             assert.strictEqual(check.pollUnsafe()?._tag, "Success", "the preflight waits");
 
-            // The command in progress still hangs, for up to 10 minutes.
+            // The command in progress still hangs until its limit of 32 minutes.
             hangs = false;
-            yield* TestClock.adjust("11 minutes");
+            yield* TestClock.adjust("30 minutes");
             assert.isDefined(reopened.pollUnsafe(), "the saved session is still not open");
             yield* Fiber.join(reopened);
           }),

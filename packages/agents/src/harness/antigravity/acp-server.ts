@@ -36,6 +36,7 @@ import {
   type AntigravityNotification,
   type AntigravityPrintRequest,
   operationError,
+  OWNER_READY_TIMEOUT,
 } from "./connection.ts";
 import { ANTIGRAVITY_HOME, ANTIGRAVITY_HOST_LOGIN_ENV, GEMINI_API_SETTINGS } from "./descriptor.ts";
 import { antigravityEffort } from "./model.ts";
@@ -89,7 +90,6 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 const encoder = new TextEncoder();
 const EXIT_REPORT_GRACE = "1 second";
 const BRIDGE_READY_TIMEOUT = "30 seconds";
-const OWNER_READY_TIMEOUT = "60 seconds";
 
 /** Normalizes a POSIX path by stripping trailing slashes (preserving root `/`). */
 const trimSlash = (value: string): string =>
@@ -267,7 +267,7 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const open: AntigravityAcpServer["Service"]["open"] = Effect.fn("AntigravityAcpServer.open")(
-    function* (request) {
+    function* (request, readyTimeout = OWNER_READY_TIMEOUT) {
       const sessionId = Option.getOrUndefined(request.sessionId);
       yield* Effect.annotateCurrentSpan({
         harness: Harness.make("antigravity"),
@@ -723,14 +723,14 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
       // no time limit.
       const generation = yield* handle.generation.pipe(
         Effect.timeoutOrElse({
-          duration: OWNER_READY_TIMEOUT,
+          duration: readyTimeout,
           orElse: () =>
             Effect.fail(
               operationError(
                 "launch",
                 request,
-                `usine could not start the Antigravity ACP server on the worker within ${OWNER_READY_TIMEOUT}`,
-                OwnerTimedOut.make({ timeout: OWNER_READY_TIMEOUT }),
+                `usine could not start the Antigravity ACP server on the worker within ${Duration.toSeconds(readyTimeout)} seconds`,
+                OwnerTimedOut.make({ timeout: Duration.format(readyTimeout) }),
               ),
             ),
         }),

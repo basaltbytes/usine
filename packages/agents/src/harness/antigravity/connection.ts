@@ -1,16 +1,7 @@
 import type { Effort, ModelId } from "@usine/core/agent/brain";
 import type { AgentSessionId } from "@usine/core/agent/session";
 import type { MessageSizeMib } from "@usine/core/worker";
-import {
-  type Brand,
-  Context,
-  type Duration,
-  Effect,
-  Option,
-  Schema,
-  type Scope,
-  Stream,
-} from "effect";
+import { type Brand, Context, Duration, Effect, Option, Schema, type Scope, Stream } from "effect";
 import type { ChildHost } from "../../child-host/child-host.ts";
 import { type WorkingDirectory, SessionOperationError } from "../../runtime.ts";
 
@@ -135,6 +126,9 @@ export interface AntigravityConnection {
   ) => Effect.Effect<void, SessionOperationError>;
 }
 
+/** The time that a new session gives the worker to connect usine to the session's process. */
+export const OWNER_READY_TIMEOUT = Duration.seconds(60);
+
 /** The service that spawns `agy acp --stdio` (and headless `agy -p` for structured completions). */
 export class AntigravityAcpServer extends Context.Service<
   AntigravityAcpServer,
@@ -147,9 +141,14 @@ export class AntigravityAcpServer extends Context.Service<
       request: AntigravityClient,
       replyTimeout?: Duration.Duration,
     ) => Effect.Effect<void, SessionOperationError>;
-    /** Opens a scoped ACP JSON-RPC connection on `request.host`. */
+    /**
+     * Opens a scoped ACP JSON-RPC connection on `request.host`. Fails with an `OwnerTimedOut` cause
+     * if usine can't connect to the process on the worker within `readyTimeout`, by default
+     * `OWNER_READY_TIMEOUT`.
+     */
     readonly open: (
       request: AntigravityClient,
+      readyTimeout?: Duration.Duration,
     ) => Effect.Effect<AntigravityConnection, SessionOperationError, Scope.Scope>;
     /** Runs a single ephemeral headless print command for structured completions. */
     readonly runPrint: (
