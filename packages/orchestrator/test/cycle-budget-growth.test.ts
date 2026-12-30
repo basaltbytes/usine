@@ -110,6 +110,14 @@ const sizingSources = (
 const stored = size(412, 30, "a");
 const pushed = size(900, 60, "b");
 
+/** Fails to evaluate against the pushed pull request, which has no label. */
+const firstLabelCondition = 'item.labels.nodes[0].name == "in-review"';
+
+const negativeAdditions = Option.map((reading: PullRequestReading) => ({
+  ...reading,
+  size: Object.assign({}, reading.size, { additions: -1 }),
+}));
+
 interface QueuedCase {
   readonly recheck: string;
   readonly ciFailureHead?: Submission["ciFailureHead"];
@@ -117,6 +125,8 @@ interface QueuedCase {
   readonly answer?: (
     reading: Option.Option<PullRequestReading>,
   ) => Option.Option<PullRequestReading>;
+  /** The `if:` of the loop; `true` by default. */
+  readonly triggerIf?: string;
   /** Whether GitHub fails the recheck's read. */
   readonly unreadable?: boolean;
   /** The size that the queued run records. */
@@ -232,7 +242,8 @@ describe("the growth of a pull request at its cycle budget", () => {
 
   // Catches a queued run that records the size from before the run that it waited for, also when
   // the plugin has no valid size for the pull request as it is now, and one that records no size
-  // when the recheck couldn't read the pull request.
+  // when the recheck couldn't read the pull request. Also catches a queued run that records the
+  // stored size when the recheck read the pull request but couldn't evaluate the condition.
   it.live.each<QueuedCase>([
     { recheck: "of a trigger match reads a size", recorded: Option.some(pushed) },
     {
@@ -242,10 +253,7 @@ describe("the growth of a pull request at its cycle budget", () => {
     },
     {
       recheck: "of a trigger match reads an invalid size",
-      answer: Option.map((reading) => ({
-        ...reading,
-        size: Object.assign({}, reading.size, { additions: -1 }),
-      })),
+      answer: negativeAdditions,
       recorded: Option.none(),
       failures: ["supervisor:handler:pullRequest"],
     },
@@ -259,10 +267,30 @@ describe("the growth of a pull request at its cycle budget", () => {
       unreadable: true,
       recorded: Option.some(stored),
     },
+    {
+      recheck: "of a trigger match reads a size but can't evaluate the condition",
+      triggerIf: firstLabelCondition,
+      recorded: Option.some(pushed),
+    },
+    {
+      recheck: "of a trigger match reads an invalid size and can't evaluate the condition",
+      triggerIf: firstLabelCondition,
+      answer: negativeAdditions,
+      recorded: Option.none(),
+      failures: ["supervisor:handler:pullRequest"],
+    },
   ])("records the size of a queued run when the recheck $recheck", (queued) =>
     Effect.gen(function* () {
-      const { answer = identity, ciFailureHead = Option.none(), failures = [] } = queued;
-      const payload = yield* sizedPayload(pushed);
+      const {
+        answer = identity,
+        ciFailureHead = Option.none(),
+        triggerIf = "true",
+        failures = [],
+      } = queued;
+      const payload = PullRequestPayload.make({
+        ...(yield* sizedPayload(pushed)),
+        labels: { totalCount: 0, nodes: [] },
+      });
       const github: GitHubPolling["Service"] = {
         ...unusedGitHub,
         snapshot: () =>
@@ -287,7 +315,11 @@ describe("the growth of a pull request at its cycle budget", () => {
           ? answer(reading)
           : reading;
       });
-      const loaded = LoadedInstance.make({ ...(yield* instance), loops: [pullRequestLoop] });
+      const queuedLoop = LoopFile.make({
+        ...pullRequestLoop,
+        trigger: Trigger.make({ on: pullRequestStream.name, if: Source.make(triggerIf) }),
+      });
+      const loaded = LoadedInstance.make({ ...(yield* instance), loops: [queuedLoop] });
       const condition = triggerConditionLayer.pipe(
         Layer.provide([itemProjectionReaderLayer, CiFixRecheck.layer]),
         Layer.provide([

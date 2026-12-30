@@ -170,6 +170,13 @@ export const triggerConditionLayer: Layer.Layer<
         );
         return TriggerRecheck.ItemGone();
       }
+      const currentSize = () =>
+        Option.flatMap(sources.owner(loop.trigger.on), (owner) =>
+          Option.map(
+            sources.pullRequest(owner, loop.trigger.on, current.payload),
+            (reading) => reading.size,
+          ),
+        );
       const verdict = yield* evaluateTrigger(
         loop,
         stream.repository === "none" ? undefined : { name: source },
@@ -188,7 +195,7 @@ export const triggerConditionLayer: Layer.Layer<
           errorTag: error._tag,
           message: error.message,
         });
-        return undetermined;
+        return TriggerRecheck.Undetermined({ settings, size: currentSize() });
       }
       yield* Effect.logInfo("Queued Event re-evaluated against the Item's current state", {
         ...fields,
@@ -196,13 +203,7 @@ export const triggerConditionLayer: Layer.Layer<
         reason: verdict.success,
       });
       if (verdict.success !== "matched") return TriggerRecheck.NoLongerMatches();
-      const size = Option.flatMap(sources.owner(loop.trigger.on), (owner) =>
-        Option.map(
-          sources.pullRequest(owner, loop.trigger.on, current.payload),
-          (reading) => reading.size,
-        ),
-      );
-      return TriggerRecheck.Matches({ settings, size });
+      return TriggerRecheck.Matches({ settings, size: currentSize() });
     });
 
     const recheck = Effect.fn("TriggerCondition.recheck")(function* (submission: Submission) {
