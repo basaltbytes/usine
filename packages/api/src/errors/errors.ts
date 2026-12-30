@@ -92,6 +92,7 @@ export {
   RunInterventionRejected,
   RunNotFound,
   RunOperationRejected,
+  RunRetryAgentLimited,
   RunRetryBlocked,
   StaleRevisionRefusal,
   StoreFailed,

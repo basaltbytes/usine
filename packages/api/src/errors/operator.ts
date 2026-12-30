@@ -172,6 +172,16 @@ export class RunRetryBlocked extends ApiError<RunRetryBlocked>()("run.retry_bloc
   openLoop: LoopName,
 }) {}
 
+/**
+ * An edited retry names another agent than the one that the run opened with, and one of the two
+ * targets workers.
+ */
+export class RunRetryAgentLimited extends ApiError<RunRetryAgentLimited>()(
+  "run.retry_agent_limited",
+  409,
+  { runId: RunId, openedWith: AgentName, agent: AgentName },
+) {}
+
 /** The attempt no longer runs, or its channel refused the input; `detail` says why. */
 export class RunInterventionRejected extends ApiError<RunInterventionRejected>()(
   "run.intervention_rejected",
@@ -646,6 +656,7 @@ export const operatorErrors = [
   RunNotFound,
   RunOperationRejected,
   RunRetryBlocked,
+  RunRetryAgentLimited,
   RunInterventionRejected,
   OutcomeLabelsRefused,
   CiNotPassed,

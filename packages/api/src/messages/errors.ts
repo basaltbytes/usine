@@ -78,6 +78,7 @@ import {
   RunInterventionRejected,
   RunNotFound,
   RunOperationRejected,
+  RunRetryAgentLimited,
   RunRetryBlocked,
   StaleRevisionRefusal,
   StoreFailed,
@@ -223,6 +224,10 @@ export const errorEntries = {
   "run.retry_blocked": error(
     RunRetryBlocked,
     "Run {runId} can't run again while run {openRunId} of loop {openLoop} is open on the same item. Cancel run {openRunId}, or try again after it closes.",
+  ),
+  "run.retry_agent_limited": error(
+    RunRetryAgentLimited,
+    "This run opened with agent {openedWith}, and its retry can't use agent {agent}, because one of them is limited to some workers. Retry with agent {openedWith}, or make {agent} the loop's agent for new runs.",
   ),
   "run.intervention_rejected": error(
     RunInterventionRejected,
