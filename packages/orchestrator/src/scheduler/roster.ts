@@ -1,8 +1,7 @@
 import { catalog } from "@usine/agents/harness";
 import type { AgentFile } from "@usine/config/agent";
 import type { UsineConfig, Worker } from "@usine/config/factory";
-import { eligibleWorkersForAgent } from "@usine/config/instance";
-import type { LoopFile } from "@usine/config/loop";
+import { eligibleWorkersForAgent, type InstanceLoops, loopTargets } from "@usine/config/instance";
 import { BrainSpec } from "@usine/core/agent/brain";
 import type { WorkerName } from "@usine/core/worker";
 import { Array as Arr, Equal, Option } from "effect";
@@ -44,28 +43,28 @@ type RosterAgent = Pick<
   AgentFile,
   "name" | "harness" | "model" | "effort" | "decision" | "workers"
 >;
-type RosterLoop = Pick<LoopFile, "agent" | "workers">;
+
+/** The parts of an instance that decide which Agents each of its Workers runs. */
+export interface RosterInstance extends InstanceLoops {
+  readonly config: Pick<UsineConfig, "workers">;
+  readonly agents: ReadonlyArray<RosterAgent>;
+}
 
 /** Returns the preflight roster of `worker`: only the brains of agents eligible to run on it. */
-export const rosterFor = (
-  worker: WorkerName,
-  config: Pick<UsineConfig, "workers">,
-  agents: ReadonlyArray<RosterAgent>,
-  loops: ReadonlyArray<RosterLoop>,
-): PreflightRoster =>
-  rosterOf(
-    agents.filter((agent) =>
-      eligibleWorkersForAgent(config.workers, agent, loops).some(({ name }) => name === worker),
+export const rosterFor = (worker: WorkerName, instance: RosterInstance): PreflightRoster => {
+  const loops = loopTargets(instance);
+  return rosterOf(
+    instance.agents.filter((agent) =>
+      eligibleWorkersForAgent(instance.config.workers, agent, loops).some(
+        ({ name }) => name === worker,
+      ),
     ),
   );
+};
 
-/** Returns the eligible preflight roster of every Worker in `config.workers`. */
-export const rostersOf = (
-  config: Pick<UsineConfig, "workers">,
-  agents: ReadonlyArray<RosterAgent>,
-  loops: ReadonlyArray<RosterLoop>,
-): WorkerRosters =>
-  new Map(config.workers.map(({ name }) => [name, rosterFor(name, config, agents, loops)]));
+/** Returns the eligible preflight roster of every Worker of `instance`. */
+export const rostersOf = (instance: RosterInstance): WorkerRosters =>
+  new Map(instance.config.workers.map(({ name }) => [name, rosterFor(name, instance)]));
 
 /** Returns the harness and provider whose model list `brain` needs, or `None` if it needs none. */
 const listKey = (brain: BrainSpec): Option.Option<string> =>
@@ -93,24 +92,14 @@ export interface AddedRosters {
  * Computes the per-worker rosters of `loaded`, the brains and decision brains newly added to each
  * worker's eligible roster compared to `running`, and the names of agents introducing them.
  */
-export const addedRosters = (
-  running: {
-    readonly config: Pick<UsineConfig, "workers">;
-    readonly agents: ReadonlyArray<RosterAgent>;
-    readonly loops: ReadonlyArray<RosterLoop>;
-  },
-  loaded: {
-    readonly config: Pick<UsineConfig, "workers">;
-    readonly agents: ReadonlyArray<RosterAgent>;
-    readonly loops: ReadonlyArray<RosterLoop>;
-  },
-): AddedRosters => {
+export const addedRosters = (running: RosterInstance, loaded: RosterInstance): AddedRosters => {
   const runningWorkers = new Set(running.config.workers.map(({ name }) => name));
   const runningBrains = running.agents.map(({ harness, model, effort }) =>
     BrainSpec.make({ harness, model, effort }),
   );
-  const before = rostersOf(running.config, running.agents, running.loops);
-  const rosters = rostersOf(loaded.config, loaded.agents, loaded.loops);
+  const before = rostersOf(running);
+  const rosters = rostersOf(loaded);
+  const loops = loopTargets(loaded);
   const added = new Map<WorkerName, PreflightRoster>();
   const agentNames = new Set<AgentFile["name"]>();
   for (const { name } of loaded.config.workers) {
@@ -129,7 +118,7 @@ export const addedRosters = (
           effort: agent.effort,
         });
         if (
-          eligibleWorkersForAgent(loaded.config.workers, agent, loaded.loops).some(
+          eligibleWorkersForAgent(loaded.config.workers, agent, loops).some(
             (worker) => worker.name === name,
           ) &&
           brains.some((brain) => Equal.equals(brain, agentBrain)) &&

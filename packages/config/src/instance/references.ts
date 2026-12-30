@@ -1,11 +1,13 @@
 import { isFactoryStream } from "@usine/core/factory-event";
 import { AgentName } from "@usine/core/agent";
 import { canonicalRepositoryName } from "@usine/core/repository";
+import { LoopName } from "@usine/core/loop";
 import type { TargetWorkers, WorkerName } from "@usine/core/worker";
 import { Option, Schema } from "effect";
 import { InstancePath, ConfigFileError } from "../file.ts";
 import { RegistryTag, UsineConfig, type Worker } from "../factory.ts";
-import { LoopFile } from "../loop.ts";
+import { LoopFile, type QuarantinedLoop } from "../loop.ts";
+import type { ConfigurationEntity } from "../configuration/entity.ts";
 import type { AgentFile } from "../agent.ts";
 
 /**
@@ -32,7 +34,7 @@ export const targetedWorkerNames = (
 export const eligibleWorkersForAgent = <W extends Pick<Worker, "name">>(
   workers: ReadonlyArray<W>,
   agent: Pick<AgentFile, "name" | "workers">,
-  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
+  loops: ReadonlyArray<Pick<LoopTargets, "agent" | "workers">>,
 ): ReadonlyArray<W> => {
   const referencing = loops.filter((loop) => loop.agent === agent.name);
   if (referencing.length === 0) {
@@ -179,8 +181,8 @@ const loopWorkersProblem = (
     }),
   );
 
-/** The agent and worker targets of a loop, which decide where its agent can run. */
-export type LoopTargets = Pick<LoopFile, "agent" | "workers">;
+/** The name of a loop with its agent and worker targets, which decide where its agent can run. */
+export type LoopTargets = Pick<LoopFile, "name" | "agent" | "workers">;
 
 /** The fields of a stored loop that `LoopTargets` reads, whatever the loop's stream. */
 const StoredLoopTargets = Schema.Struct({
@@ -189,11 +191,37 @@ const StoredLoopTargets = Schema.Struct({
 });
 
 /**
- * Returns the targets of a stored loop `value` without checking its other fields, so that a loop
- * whose plugin isn't loaded keeps them. Returns `None` if they can't be decoded.
+ * Returns the targets of the stored loop `entity` without checking its other fields, so that a
+ * loop whose plugin isn't loaded keeps them. Returns `None` if they can't be decoded.
  */
-export const storedLoopTargets = (value: Schema.Json): Option.Option<LoopTargets> =>
-  Schema.decodeOption(Schema.toCodecJson(StoredLoopTargets))(value);
+export const storedLoopTargets = ({
+  key,
+  value,
+}: ConfigurationEntity): Option.Option<LoopTargets> =>
+  Option.map(
+    Schema.decodeOption(Schema.toCodecJson(StoredLoopTargets))(value),
+    ({ agent, workers }) => ({ name: LoopName.make(key.identifier), agent, workers }),
+  );
+
+/** The loops of an instance: those that run, and those that it keeps without running them. */
+export interface InstanceLoops {
+  readonly loops: ReadonlyArray<LoopTargets>;
+  readonly quarantinedLoops: ReadonlyArray<QuarantinedLoop>;
+}
+
+/**
+ * Returns the targets of every loop of an instance. A stored loop that isn't run, such as one whose
+ * plugin isn't loaded, still limits the workers of its agent and of the runs that it started.
+ */
+export const loopTargets = ({
+  loops,
+  quarantinedLoops,
+}: InstanceLoops): ReadonlyArray<LoopTargets> => [
+  ...loops,
+  ...quarantinedLoops.flatMap((loop) =>
+    loop._tag === "QuarantinedStoredLoop" ? Option.toArray(storedLoopTargets(loop.entity)) : [],
+  ),
+];
 
 /**
  * Returns the error for the worker targets of a stored loop that isn't run, or `None` if they
@@ -201,10 +229,10 @@ export const storedLoopTargets = (value: Schema.Json): Option.Option<LoopTargets
  */
 export const storedLoopWorkersFailure = (
   file: InstancePath,
-  value: Schema.Json,
+  entity: ConfigurationEntity,
   references: Pick<ReferenceIndex, "agentWorkers" | "workerNames">,
 ): Option.Option<ConfigFileError> =>
-  Option.flatMap(storedLoopTargets(value), (loop) =>
+  Option.flatMap(storedLoopTargets(entity), (loop) =>
     referenceFailure(file, Option.toArray(loopWorkersProblem(loop, references))),
   );
 

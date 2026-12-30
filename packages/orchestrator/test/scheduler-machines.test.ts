@@ -8,7 +8,12 @@ import { assert, describe, it } from "@effect/vitest";
 import { LoadedInstance } from "@usine/config/instance";
 import { CurrentInstance, type WorkerReload } from "../src/current-instance/current-instance.ts";
 import { AgentFile } from "@usine/config/agent";
+import { LoopFile } from "@usine/config/loop";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, DecisionBrain } from "@usine/core/agent";
+import { LoopName, PromptTemplate } from "@usine/core/loop";
+import { StreamName } from "@usine/core/plugin";
+import { StepName } from "@usine/core/step";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { UsineConfig } from "@usine/config/factory";
 import { AttemptId } from "@usine/core/attempt";
@@ -283,69 +288,86 @@ describe("Worker scheduler on a provisioned Worker", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("retries a machine creation with the roster of a reload during the backoff", () =>
-    Effect.gen(function* () {
-      const fake = yield* fakeMachines;
-      fake.failures.push(
-        MachineUnavailableError.make({
-          worker: POOL,
-          provider: "hetzner",
-          reason: "capacity",
-          message: "This product is currently unavailable",
-        }),
-      );
-      const poolOnly = yield* configWithTimings({});
-      const encoded = yield* Schema.encodeEffect(UsineConfig)(poolOnly);
-      const config = yield* Schema.decodeEffect(UsineConfig)({
-        version: 1,
-        repos: [{ name: "acme/demo" }],
-        workers: [
-          ...(encoded.workers ?? []),
-          { name: "fixed", kind: "ssh", destination: "fixed.example", root: "/srv/usine" },
-        ],
-      });
-      const { name, persona, brain } = testAgent;
-      const claude = AgentFile.make({ name, persona, ...brain });
-      const codexOn = (worker: string) =>
-        AgentFile.make({
+  it.effect.each([
+    { retargeted: "an agent", byLoop: false },
+    { retargeted: "the only loop of an unrestricted agent", byLoop: true },
+  ])(
+    "retries a machine creation with the roster after a reload retargets $retargeted",
+    ({ byLoop }) =>
+      Effect.gen(function* () {
+        const fake = yield* fakeMachines;
+        fake.failures.push(
+          MachineUnavailableError.make({
+            worker: POOL,
+            provider: "hetzner",
+            reason: "capacity",
+            message: "This product is currently unavailable",
+          }),
+        );
+        const poolOnly = yield* configWithTimings({});
+        const encoded = yield* Schema.encodeEffect(UsineConfig)(poolOnly);
+        const config = yield* Schema.decodeEffect(UsineConfig)({
+          version: 1,
+          repos: [{ name: "acme/demo" }],
+          workers: [
+            ...(encoded.workers ?? []),
+            { name: "fixed", kind: "ssh", destination: "fixed.example", root: "/srv/usine" },
+          ],
+        });
+        const { name, persona, brain } = testAgent;
+        const claude = AgentFile.make({ name, persona, ...brain });
+        const codex = {
           name: AgentName.make("codex-agent"),
           persona,
           harness: Harness.make("codex"),
           model: ModelId.make("gpt-5"),
           effort: Effort.make("low"),
-          workers: Option.some([WorkerName.make(worker)]),
-        });
-      const instance = (codex: AgentFile) =>
-        LoadedInstance.make({
+        };
+        const codexOn = (worker: string) => {
+          const workers = Option.some([WorkerName.make(worker)] as const);
+          const loop = LoopFile.make({
+            name: LoopName.make("codex-loop"),
+            trigger: Trigger.make({ on: StreamName.make("schedule") }),
+            selector: Option.none(),
+            approval: "none",
+            step: StepName.make("run"),
+            agent: codex.name,
+            workers,
+            body: PromptTemplate.make("Work."),
+          });
+          return LoadedInstance.make({
+            config,
+            agents: [claude, AgentFile.make(byLoop ? codex : { ...codex, workers })],
+            invalidAgents: [],
+            loops: byLoop ? [loop] : [],
+            quarantinedLoops: [],
+            warnings: [],
+          });
+        };
+        const initial = codexOn("pool");
+        const current = yield* Ref.make(initial);
+        const context = yield* scheduler(
+          fake.machines,
           config,
-          agents: [claude, codex],
-          invalidAgents: [],
-          loops: [],
-          quarantinedLoops: [],
-          warnings: [],
-        });
-      const initial = instance(codexOn("pool"));
-      const current = yield* Ref.make(initial);
-      const context = yield* scheduler(
-        fake.machines,
-        config,
-        Layer.succeed(CurrentInstance)({
-          ...fixedInstance(initial),
-          get: Ref.get(current),
-        }),
-      );
-      const steps = Context.get(context, StepExecutor);
-      const run = RunId.make("run-1");
-      yield* steps.reserve(run, submission(1), Option.none());
-      const waiting = yield* Effect.forkChild(
-        steps.execute(executionOf(run, AttemptId.make("run-1/execute/1")), sink).pipe(Effect.flip),
-      );
-      yield* settle;
-      yield* Ref.set(current, instance(codexOn("fixed")));
-      yield* TestClock.adjust("30 seconds");
-      yield* Fiber.join(waiting);
-      assert.deepStrictEqual(fake.required, [["claude", "codex"], ["claude"]]);
-    }).pipe(Effect.scoped),
+          Layer.succeed(CurrentInstance)({
+            ...fixedInstance(initial),
+            get: Ref.get(current),
+          }),
+        );
+        const steps = Context.get(context, StepExecutor);
+        const run = RunId.make("run-1");
+        yield* steps.reserve(run, submission(1), Option.none());
+        const waiting = yield* Effect.forkChild(
+          steps
+            .execute(executionOf(run, AttemptId.make("run-1/execute/1")), sink)
+            .pipe(Effect.flip),
+        );
+        yield* settle;
+        yield* Ref.set(current, codexOn("fixed"));
+        yield* TestClock.adjust("30 seconds");
+        yield* Fiber.join(waiting);
+        assert.deepStrictEqual(fake.required, [["claude", "codex"], ["claude"]]);
+      }).pipe(Effect.scoped),
   );
 
   describe("a check that fails during machine creation", () => {

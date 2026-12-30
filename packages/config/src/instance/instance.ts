@@ -57,6 +57,13 @@ export {
   logConfigWarnings,
 } from "./diagnostics.ts";
 
-export { eligibleWorkersForAgent, referenceIndex, targetedWorkerNames } from "./references.ts";
+export {
+  eligibleWorkersForAgent,
+  type InstanceLoops,
+  loopTargets,
+  type LoopTargets,
+  referenceIndex,
+  targetedWorkerNames,
+} from "./references.ts";
 
 export { admitsBrain, supervisorHarnesses } from "./admission.ts";

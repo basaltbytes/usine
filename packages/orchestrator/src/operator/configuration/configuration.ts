@@ -5,7 +5,7 @@ import { loopStateCan, workerStateCan } from "../can.ts";
 import { LoopName, OutcomeName } from "@usine/core/loop";
 import { type ManagedRepo, type Worker } from "@usine/config/factory";
 import { InstancePath } from "@usine/config/file";
-import type { LoadedInstance } from "@usine/config/instance";
+import { type LoadedInstance, loopTargets } from "@usine/config/instance";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { loopPath } from "@usine/config/loop";
 import { boardRepositories, matchesLoop, repositoryProject } from "@usine/config/project";
@@ -249,6 +249,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         can: loopStateCan({ name: loop.name, paused: paused.has(loop.name) }),
       }),
     );
+    const targets = loopTargets(instance);
     const agents = instance.agents.map((file) =>
       AgentFileView.make({
         name: file.name,
@@ -259,7 +260,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         persona: file.persona,
         loops: instance.loops.filter(({ agent }) => agent === file.name).map(({ name }) => name),
         workers: Option.getOrNull(file.workers),
-        modelWarnings: agentModelWarnings(file, config.workers, preflights, instance.loops),
+        modelWarnings: agentModelWarnings(file, config.workers, preflights, targets),
       }),
     );
     const slotsBy = new Map(slots.map((slot) => [slot.worker, slot]));

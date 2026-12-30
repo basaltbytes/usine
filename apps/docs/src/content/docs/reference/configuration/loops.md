@@ -113,7 +113,7 @@ workers: [worker-one]
 - When both set `workers`, runs target their intersection. Configuration validation rejects an empty intersection or an unknown worker name, and refuses deleting a worker still referenced by an agent or loop, including a stored loop whose plugin isn't loaded.
 - A change to `workers` applies to queued runs. A queued run keeps the agent that it was submitted with, so changing the loop's `agent` doesn't move it to the new agent's workers.
 - Reattaching attempts still return to the worker where the attempt is already running.
-- Only instance admins see the workers of loops and agents in the web and desktop apps.
+- In the web and desktop apps, only instance admins see workers in the lists and facts of loops and agents. A loop's editor and source show the loop's own `workers` to everyone who can open them.
 
 ## Work repository
 

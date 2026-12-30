@@ -543,11 +543,11 @@ export const stepExecutorLayer = (
 
       yield* instances.registerWorkers(prepareReload);
       // A reload can change the roster after the caller read `brains` and before the registration.
-      const { agents, loops } = yield* instances.get;
+      const startup = yield* instances.get;
       const fallbackBrains = EffectArray.dedupe(brains);
       const startupRosters: WorkerRosters =
-        agents.length > 0
-          ? rostersOf({ workers }, agents, loops)
+        startup.agents.length > 0
+          ? rostersOf({ ...startup, config: { workers } })
           : new Map(workers.map(({ name }) => [name, { brains: fallbackBrains, decisions: [] }]));
       yield* preflight.start(workers, startupRosters);
       yield* Effect.forEach(
@@ -898,8 +898,8 @@ export const stepExecutorLayer = (
             return;
           }
           // A reload can change the roster during the waits.
-          const { config: currentConfig, agents, loops } = yield* instances.get;
-          const roster = rosterFor(worker, currentConfig, agents, loops);
+          const current = yield* instances.get;
+          const roster = rosterFor(worker, current);
           const failuresBefore = yield* preflight.failureCount(worker);
           const created = yield* Effect.uninterruptibleMask((restore) =>
             restore(
@@ -1028,10 +1028,10 @@ export const stepExecutorLayer = (
               Effect.tapError((error) =>
                 holdsWorker(error)
                   ? instances.get.pipe(
-                      Effect.flatMap(({ config: currentConfig, agents, loops }) =>
+                      Effect.flatMap((instance) =>
                         preflight.attemptFailed(
                           execution.attempt.worker,
-                          rosterFor(execution.attempt.worker, currentConfig, agents, loops),
+                          rosterFor(execution.attempt.worker, instance),
                           error,
                         ),
                       ),

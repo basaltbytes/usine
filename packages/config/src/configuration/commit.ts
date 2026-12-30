@@ -12,13 +12,14 @@ import { ConfigFileError, InstancePath } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
 import {
   agentReferenceFailures,
+  loopReferenceFailure,
   referenceIndex,
   storedLoopTargets,
   storedLoopWorkersFailure,
 } from "../instance/references.ts";
 import { LoopFile, loopPath, QuarantinedStoredLoop } from "../loop.ts";
 import { LoopName } from "@usine/core/loop";
-import { type ConfigParser, formatAgent } from "../parser.ts";
+import { type ConfigParser, formatAgent, retiredLoopKeys } from "../parser.ts";
 import { matchesLoop } from "../project/operations.ts";
 import { writeYaml } from "../yaml/writer.ts";
 import {
@@ -26,6 +27,7 @@ import {
   configurationDiff,
   configurationEntities,
   labelIdentifier,
+  LoopJson,
   quarantinedStoredLoops,
 } from "./entities.ts";
 import { depthQuarantine, withMovedGitHubSettings, withoutRemovedKeys } from "./upgrade.ts";
@@ -52,6 +54,42 @@ const problem = (file: string, message: string) =>
 /** The validation message of a `label` entity whose identifier names no project. */
 export const LABEL_WITHOUT_PROJECT_MESSAGE =
   "Expected a label identifier in an existing project: project/label";
+
+const MISMATCHED_NAME_MESSAGE = "Entity identifier does not match its name";
+
+/** Returns the problem of the loop `name` if it needs a project of `config` and names none. */
+const loopProjectProblem = (config: UsineConfig, name: LoopName): Option.Option<ConfigFileError> =>
+  config.version !== 2 || config.projects.some(({ id }) => qualifiedBy(name, id))
+    ? Option.none()
+    : Option.some(
+        problem(`loop:${name}`, "Expected a loop identifier in an existing project: project/loop"),
+      );
+
+/**
+ * Returns the problems of a loop that a save writes while its plugin isn't loaded. The store
+ * validates the loop in full only once the plugin is back, and then refuses to read a
+ * configuration with an invalid one, so the save checks everything that doesn't need the plugin.
+ */
+const unloadedLoopProblems = (
+  { config, agents }: LoadedInstance,
+  { file, entity }: QuarantinedStoredLoop,
+): ReadonlyArray<ConfigFileError> => {
+  const retired = retiredLoopKeys(file, entity.value, "stored");
+  if (Option.isSome(retired)) return [retired.value];
+  return Result.match(
+    Schema.decodeResult(LoopJson)(entity.value, { errors: "all", onExcessProperty: "error" }),
+    {
+      onFailure: (error) => [ConfigFileError.fromSchema(file, error)],
+      onSuccess: (loop) => [
+        ...(loop.name === LoopName.make(entity.key.identifier)
+          ? []
+          : [problem(entity.key.key, MISMATCHED_NAME_MESSAGE)]),
+        ...Option.toArray(loopProjectProblem(config, loop.name)),
+        ...Option.toArray(loopReferenceFailure(file, loop, referenceIndex(config, agents))),
+      ],
+    },
+  );
+};
 
 /** Returns whether the project `project` qualifies the loop or label name `identifier`. */
 const qualifiedBy = (identifier: string, project: string) =>
@@ -118,7 +156,7 @@ export const validateStoredConfiguration = (
           (id) => labelIdentifier(id, named.value.name) === entry.key.identifier,
         )
       )
-        problems.push(problem(entry.key.key, "Entity identifier does not match its name"));
+        problems.push(problem(entry.key.key, MISMATCHED_NAME_MESSAGE));
     }
     const config = yield* parser
       .parseUsineYaml(
@@ -232,7 +270,7 @@ export const validateStoredConfiguration = (
           entry.value,
         );
         if (Result.isSuccess(named) && named.success.name !== identifier) {
-          problems.push(problem(entry.key.key, "Entity identifier does not match its name"));
+          problems.push(problem(entry.key.key, MISMATCHED_NAME_MESSAGE));
         }
       }
       if (kind !== "agent") continue;
@@ -274,7 +312,7 @@ export const validateStoredConfiguration = (
     if (Result.isSuccess(config)) {
       const { tolerated, rejected } = storedBrainRefusals(config.success, agents, [
         ...loops,
-        ...quarantined.flatMap(({ value }) => Option.toArray(storedLoopTargets(value))),
+        ...quarantined.flatMap((entity) => Option.toArray(storedLoopTargets(entity))),
       ]);
       toleratedRefusals.push(...tolerated);
       problems.push(
@@ -285,17 +323,8 @@ export const validateStoredConfiguration = (
     if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
     if (Result.isFailure(config))
       return yield* ConfigurationInvalid.make({ problems: [config.failure] });
-    if (config.success.version === 2) {
-      for (const loop of loops) {
-        if (!config.success.projects.some(({ id }) => loop.name.startsWith(`${id}/`)))
-          problems.push(
-            problem(
-              `loop:${loop.name}`,
-              "Expected a loop identifier in an existing project: project/loop",
-            ),
-          );
-      }
-    }
+    for (const { name } of loops)
+      problems.push(...Option.toArray(loopProjectProblem(config.success, name)));
     if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
 
     const instance = LoadedInstance.make({
@@ -330,7 +359,8 @@ export const validateConfiguration = (
  * Rejects a mismatched revision with `StaleRevision`. Invalid before values, positions,
  * schemas, expressions, or references fail with `ConfigurationInvalid`, as do exe.dev workers,
  * agents whose model their harness rejects, and schedule loops that set `repository` and match
- * multiple repositories.
+ * multiple repositories. A changed loop whose plugin isn't loaded is checked without the rules of
+ * its stream.
  *
  * @param parser - The parser used to validate the candidate configuration.
  * @param current - The snapshot to which changes apply.
@@ -350,8 +380,13 @@ export const commit = (
     Effect.flatMap(({ committed, toleratedRefusals }) => {
       const problems = Option.match(committed.configuration.instance, {
         onNone: () => [],
-        onSome: ({ config, loops }) => {
+        onSome: (instance) => {
+          const { config, loops } = instance;
+          const written = new Set(changes.map(({ key }) => key.key));
           const errors = [
+            ...quarantinedStoredLoops(instance)
+              .filter(({ entity }) => written.has(entity.key.key))
+              .flatMap((loop) => unloadedLoopProblems(instance, loop)),
             ...config.workers
               .filter(({ kind }) => kind === "exe.dev")
               .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name))),
@@ -566,7 +601,7 @@ const apply = (
     );
     const references = referenceIndex(validated.instance.config, validated.instance.agents);
     const broken = kept.flatMap(({ file, entity }) =>
-      Option.toArray(storedLoopWorkersFailure(file, entity.value, references)),
+      Option.toArray(storedLoopWorkersFailure(file, entity, references)),
     );
     if (Arr.isArrayNonEmpty(broken)) return yield* ConfigurationInvalid.make({ problems: broken });
     const instance = LoadedInstance.make({ ...validated.instance, quarantinedLoops: kept });

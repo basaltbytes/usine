@@ -2,8 +2,7 @@ import { catalog } from "@usine/agents/harness";
 import { coreMessage } from "@usine/api/messages";
 import type { AgentFile } from "@usine/config/agent";
 import type { Worker } from "@usine/config/factory";
-import { eligibleWorkersForAgent } from "@usine/config/instance";
-import type { LoopFile } from "@usine/config/loop";
+import { eligibleWorkersForAgent, type LoopTargets } from "@usine/config/instance";
 import type { Message } from "@usine/core/message";
 import { Array as Arr, Option } from "effect";
 import type { WorkerPreflight } from "../../worker-status.ts";
@@ -18,7 +17,7 @@ export const agentModelWarnings = (
   agent: Pick<AgentFile, "name" | "harness" | "model" | "decision" | "workers">,
   workers: ReadonlyArray<Pick<Worker, "name" | "paused">>,
   preflights: ReadonlyArray<WorkerPreflight>,
-  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
+  loops: ReadonlyArray<LoopTargets>,
 ): ReadonlyArray<Message> => {
   const lists = eligibleWorkersForAgent(workers, agent, loops)
     .filter(({ paused }) => !paused)

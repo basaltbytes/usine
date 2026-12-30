@@ -1,5 +1,10 @@
 import type { Worker as ConfigWorker } from "@usine/config/factory";
-import { admitsBrain, type LoadedInstance, targetedWorkerNames } from "@usine/config/instance";
+import {
+  admitsBrain,
+  type LoadedInstance,
+  loopTargets,
+  targetedWorkerNames,
+} from "@usine/config/instance";
 import type { BrainSpec } from "@usine/core/agent/brain";
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
@@ -29,47 +34,50 @@ export type TargetsOf = (submission: Pick<Submission, "loop" | "agent">) => RunT
 /**
  * Returns how `instance` resolves the targets of a submission. A Run keeps the agent it opened
  * with, whatever agent its loop names now, so its targets are the current ones of the submitted
- * agent and of the loop, on the Workers that can run the submitted brain.
+ * agent and of the loop, on the Workers that can run the submitted brain. A loop that the instance
+ * keeps without running it, such as one whose plugin isn't loaded, still has its targets.
  */
-export const runTargets = ({
-  config,
-  agents,
-  loops,
-}: Pick<LoadedInstance, "config" | "agents" | "loops">): TargetsOf => {
-  const rosters = rostersOf(config, agents, loops);
+export const runTargets = (
+  instance: Pick<LoadedInstance, "config" | "agents" | "loops" | "quarantinedLoops">,
+): TargetsOf => {
+  const { config, agents } = instance;
+  const loops = loopTargets(instance);
+  const rosters = rostersOf(instance);
   /**
-   * Returns the Workers that preflight checks for `brain`, or else for its harness. If no roster has
-   * that harness, as after the removal of its last agent, returns those that admit `brain`.
+   * Returns the Workers of `candidates` that preflight checks for `brain`, or else for its harness.
+   * If none of their rosters has that harness, as after the removal of its last agent, returns all
+   * of them.
    */
-  const workersFor = (brain: BrainSpec) => {
+  const preferred = (candidates: ReadonlyArray<ConfigWorker>, brain: BrainSpec) => {
     const checkedFor = (matches: (checked: BrainSpec) => boolean) =>
-      config.workers.filter(({ name }) => rosters.get(name)?.brains.some(matches) === true);
+      candidates.filter(({ name }) => rosters.get(name)?.brains.some(matches) === true);
     const exact = checkedFor((checked) => Equal.equals(checked, brain));
     if (exact.length > 0) return exact;
     const sameHarness = checkedFor(({ harness }) => harness === brain.harness);
-    return sameHarness.length > 0
-      ? sameHarness
-      : config.workers.filter((worker) => admitsBrain(brain, worker));
+    return sameHarness.length > 0 ? sameHarness : candidates;
   };
   return (submission) => {
+    const { brain } = submission.agent;
     const agent = agents.find(({ name }) => name === submission.agent.name);
     const loop = loops.find(({ name }) => name === submission.loop);
     const targeted = targetedWorkerNames(
       loop?.workers ?? Option.none(),
       (agent ?? submission.agent).workers,
     );
-    const able = workersFor(submission.agent.brain).map(({ name }) => name);
+    // Only a Worker that the Run can use counts, so what other agents run elsewhere never leaves
+    // the Run without one.
+    const candidates = config.workers.filter(
+      (worker) =>
+        Option.match(targeted, {
+          onNone: () => true,
+          onSome: (names) => names.includes(worker.name),
+        }) && admitsBrain(brain, worker),
+    );
+    const able = preferred(candidates, brain).map(({ name }) => name);
     const workers =
       Option.isNone(targeted) && able.length === config.workers.length
         ? Option.none()
-        : Option.some(
-            new Set(
-              Option.match(targeted, {
-                onNone: () => able,
-                onSome: (names) => names.filter((name) => able.includes(name)),
-              }),
-            ),
-          );
+        : Option.some(new Set(able));
     return { workers, agentRemoved: agent === undefined };
   };
 };

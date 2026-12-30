@@ -1,259 +1,28 @@
 // @module-tag timing
-import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { catalog } from "@usine/agents/harness";
-import type { ConfigurationView } from "@usine/api/configuration";
-import { Agent, AgentName } from "@usine/core/agent";
-import { type BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { HarnessModels, HarnessUnavailableError } from "@usine/core/agent/capability";
+import { AgentName } from "@usine/core/agent";
+import { Harness, ModelId } from "@usine/core/agent/brain";
+import { HarnessModels } from "@usine/core/agent/capability";
 import { ModelProviderId } from "@usine/core/agent/provider";
-import { AttemptTask } from "@usine/core/attempt";
-import { DedupKey, Event, EventId } from "@usine/core/event";
 import { PermissionGrant, ProjectScope, RequestPermissions } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
-import { InstanceDirectory } from "@usine/core/instance";
-import { ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
-import { PluginName } from "@usine/core/plugin";
-import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { StepName } from "@usine/core/step";
-import { type WorkerKind, WorkerName } from "@usine/core/worker";
-import { Submission } from "@usine/engine/engine";
-import { LoopControl } from "@usine/engine/loop-control";
-import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
-import { StepExecutor } from "@usine/engine/step-executor";
-import { Executor, WorkerCapabilityError, fullPreflight } from "@usine/executor";
-import {
-  Context,
-  DateTime,
-  Deferred,
-  Effect,
-  Fiber,
-  FileSystem,
-  Layer,
-  Logger,
-  Option,
-} from "effect";
-import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
-import { TriggerSources } from "../src/plugins/supervisor.ts";
-import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
-import { WorkerStatus } from "../src/worker-status.ts";
-import { testAppLayer } from "./support/github-app.ts";
-import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
-import { cycleFailuresLayer, schedulerTestLayer, sourceReportsLayer } from "./support/sources.ts";
+import {} from "@usine/core/worker";
+import { Deferred, Effect, Fiber, FileSystem, Logger, Option } from "effect";
+import { writeInstanceFiles } from "./support/instance-folder.ts";
 import { assertQueued, eventually, leaseOf } from "./support/leases.ts";
-import { startupChecked } from "./support/startup-checks.ts";
 
-const workerA = WorkerName.make("worker-a");
-const workerB = WorkerName.make("worker-b");
-const workerC = WorkerName.make("worker-c");
-
-const unused = () => Effect.die("unused");
-
-const instanceYaml = (
-  workers: ReadonlyArray<{
-    readonly name: string;
-    readonly slots?: number;
-    readonly paused?: boolean;
-    /** The SSH destination. Without one, the worker is local. */
-    readonly destination?: string;
-  }>,
-) => `version: 2
-repos:
-  - name: acme/app
-projects:
-  - id: app
-    name: App
-    repositories: [acme/app]
-    lanes:
-      - name: Ready
-        sources: [{ label: ready }]
-workers:
-${workers
-  .map(
-    ({ name, slots = 1, paused = false, destination }) => `  - name: ${name}
-    ${destination === undefined ? "kind: local" : `kind: ssh\n    destination: ${destination}\n    root: /srv/usine`}
-    max_concurrent_attempts: ${slots}
-    paused: ${String(paused)}`,
-  )
-  .join("\n")}
-`;
-
-const agentMd = (
-  harness: string,
-  model: string,
-  workers?: ReadonlyArray<string>,
-  decision?: string,
-) => `---
-harness: ${harness}
-model: ${model}
-effort: medium
-${decision === undefined ? "" : `decision: { model: ${decision}, effort: low }\n`}${workers === undefined ? "" : `workers: [${workers.join(", ")}]\n`}---
-Work on the task.
-`;
-
-const loopMd = (agent: string, workers?: ReadonlyArray<string>) => `---
-trigger:
-  on: github.issue
-  if: "true"
-agent: ${agent}
-step: run
-${workers === undefined ? "" : `workers: [${workers.join(", ")}]\n`}---
-Work on #{{ item.number }}.
-`;
-
-const submissionOf = (agent: Agent, second: number, loop: string) =>
-  Submission.make({
-    source: Option.some(PluginName.make("github")),
-    event: Event.make({
-      id: EventId.make(`event-${second}`),
-      dedupKey: DedupKey.make(`dedup-${second}`),
-      payload: {},
-      receivedAt: DateTime.makeUnsafe(`2026-10-19T08:00:${String(second).padStart(2, "0")}Z`),
-    }),
-    itemKey: ItemKey.make(`acme/app#${second}`),
-    loop: LoopName.make(loop),
-    step: StepName.make("run"),
-    approval: "none",
-    repository: RepositoryName.make("acme/app"),
-    revision: RepositoryRevision.make("HEAD"),
-    task: AttemptTask.make(`Task ${second}.`),
-    agent,
-  });
-
-const withFixture = <A, E, R>(
-  files: ReadonlyArray<readonly [string, string]>,
-  options: {
-    readonly failHarnessOn?: ReadonlyMap<WorkerName, ReadonlySet<string>>;
-    readonly offers?: ReadonlyMap<WorkerName, ReadonlyArray<HarnessModels>>;
-    readonly kind?: WorkerKind;
-    /** Runs before the scheduler reads the labels that give a Run its lane. */
-    readonly beforeLabels?: Effect.Effect<void>;
-  },
-  use: (fixture: {
-    readonly root: InstanceDirectory;
-    readonly steps: StepExecutor["Service"];
-    readonly status: WorkerStatus["Service"];
-    readonly instances: CurrentInstance["Service"];
-    readonly checks: Array<string>;
-    /** The decision models of each preflight that has any. */
-    readonly decided: Array<string>;
-    /** Returns the Agent `name` of the running instance. */
-    readonly agentOf: (name: string) => Effect.Effect<Agent>;
-    readonly readConfig: Effect.Effect<ConfigurationView>;
-  }) => Effect.Effect<A, E, R>,
-) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "usine-worker-targeting-" });
-    const root = InstanceDirectory.make(dir);
-    yield* writeInstanceFiles(root, files);
-    const checks: Array<string> = [];
-    const decided: Array<string> = [];
-    const sources = Layer.effect(
-      TriggerSources,
-      Effect.map(TriggerSources, (service) => ({
-        ...service,
-        labels: (...args: Parameters<typeof service.labels>) =>
-          Effect.andThen(options.beforeLabels ?? Effect.void, service.labels(...args)),
-      })),
-    ).pipe(Layer.provideMerge(schedulerTestLayer));
-    const executor = Layer.succeed(Executor)({
-      kind: options.kind ?? "local",
-      recover: unused,
-      isLive: unused,
-      outcome: unused,
-      maxReattachMinutes: unused,
-      prepare: unused,
-      cancel: unused,
-      intervene: unused,
-      sweep: Effect.void,
-      preflight: (worker, brains, _slots, _image, decisions = []) =>
-        Effect.gen(function* () {
-          checks.push(
-            `${worker}: ${brains.map(({ harness, model }) => `${harness}/${model}`).join(",")}`,
-          );
-          if (decisions.length > 0)
-            decided.push(`${worker}: ${decisions.map(({ model }) => model).join(",")}`);
-          const blockedHarnesses = options.failHarnessOn?.get(worker);
-          for (const brain of brains) {
-            if (blockedHarnesses?.has(brain.harness) === true) {
-              const cause = HarnessUnavailableError.make({
-                harness: brain.harness,
-                capability: "login",
-                message: `${brain.harness} is not logged in on ${worker}`,
-              });
-              return yield* WorkerCapabilityError.make({
-                worker,
-                capability: "harness-login",
-                message: cause.message,
-                cause,
-              });
-            }
-          }
-          const asked = [...brains, ...decisions];
-          const models = (options.offers?.get(worker) ?? []).filter(({ harness, provider }) =>
-            asked.some(
-              (brain: BrainSpec) =>
-                brain.harness === harness &&
-                Option.exists(catalog.modelProvider(brain), ({ id }) => id === provider),
-            ),
-          );
-          return { ...fullPreflight, models };
-        }),
-    });
-
-    return yield* Effect.gen(function* () {
-      const instances = yield* CurrentInstance;
-      const { config, agents } = yield* instances.get;
-      const built = yield* Layer.build(
-        stepExecutorLayer(
-          config,
-          agents.map(({ agent }) => agent.brain),
-        ).pipe(Layer.provide(sources), Layer.provide(executor), Layer.provide(testAppLayer)),
-      ).pipe(Effect.flatMap(startupChecked));
-      const steps = Context.get(built, StepExecutor);
-      const status = Context.get(built, WorkerStatus);
-      const operatorConfig = yield* Layer.build(
-        OperatorConfiguration.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.succeed(LoopControl)({
-                awaitUnpaused: unused,
-                isPaused: unused,
-                pause: unused,
-                unpause: unused,
-                states: Effect.succeed([]),
-              }),
-              Layer.succeed(RepositoryLabelProjectionReader)({ get: () => Effect.succeedNone }),
-              Layer.merge(sourceReportsLayer(), cycleFailuresLayer({ poll: Effect.succeedNone })),
-              Layer.succeed(WorkerStatus)(status),
-            ),
-          ),
-        ),
-      );
-      return yield* use({
-        root,
-        steps,
-        status,
-        instances,
-        checks,
-        decided,
-        agentOf: (name) =>
-          Effect.map(instances.get, ({ agents: loaded }) => {
-            const found = loaded.find((entry) => entry.name === name);
-            assert(found !== undefined, `the instance has the agent ${name}`);
-            return found.agent;
-          }),
-        readConfig: instances.get.pipe(
-          Effect.flatMap(Context.get(operatorConfig, OperatorConfiguration).view),
-          Effect.orDie,
-        ),
-      });
-    }).pipe(Effect.provide(reloadableInstanceLayer(root)));
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+import {
+  agentMd,
+  instanceYaml,
+  loopMd,
+  submissionOf,
+  withFixture,
+  workerA,
+  workerB,
+  workerC,
+} from "./support/targeting.ts";
 
 describe("per-worker preflight rosters and reloads", () => {
   it.live(
@@ -838,6 +607,9 @@ describe("scoped agent model warnings", () => {
             ["worker-b"],
           );
           assert.deepStrictEqual(byName.get(onB)?.workers, [workerB]);
+          const loopWorkers = new Map(view.loops.map(({ name, workers }) => [name, workers]));
+          assert.deepStrictEqual(loopWorkers.get(LoopName.make("app/only-b")), [workerB]);
+          assert.isNull(loopWorkers.get(LoopName.make("app/a")));
           // The loop alone keeps loop-on-b away from worker-a, which offers the model.
           assert.deepStrictEqual(
             byName.get(AgentName.make("loop-on-b"))?.modelWarnings.map(({ data }) => data.workers),

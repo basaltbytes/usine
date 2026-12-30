@@ -7,7 +7,7 @@ import { LoadedInstance } from "../../instance/instance.ts";
 import { ConfigParser } from "../../parser.ts";
 import { ConfigFileError, InstancePath } from "../../file.ts";
 import { commit, validateConfiguration, validateStoredConfiguration } from "../commit.ts";
-import { configurationEntities, quarantinedStoredLoops } from "../entities.ts";
+import { configurationEntities, quarantinedStoredLoops, storedEntities } from "../entities.ts";
 import {
   EFFORT_UPGRADE_MESSAGE,
   effortUpgrade,
@@ -96,7 +96,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       return Option.some(number);
     });
 
-    const storedEntities = Effect.gen(function* () {
+    const readEntities = Effect.gen(function* () {
       const stored = yield* sql`SELECT value FROM ${sql(entityTable)} ORDER BY position`;
       return yield* Effect.forEach(stored, (entry) =>
         Schema.decodeUnknownEffect(Row)(entry).pipe(
@@ -140,7 +140,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         return yield* Effect.logInfo("Skipping the one-time upgrade of stored efforts", {
           reason: "the store has no configuration",
         });
-      const entities = yield* storedEntities;
+      const entities = yield* readEntities;
       const changes = effortUpgrade(entities);
       if (changes.length === 0)
         return yield* Effect.logInfo("Skipping the one-time upgrade of stored efforts", {
@@ -169,7 +169,7 @@ export const sqliteConfigurationLayer = Layer.effect(
     yield* Effect.gen(function* () {
       const latest = yield* latestRevision;
       if (Option.isNone(latest)) return;
-      const entities = yield* storedEntities;
+      const entities = yield* readEntities;
       const upgrades = removedKeyUpgrades(entities);
       const instanceLabels = entities.filter(({ key, value }) => isInstanceLabel(key, value));
       if (upgrades.length === 0 && instanceLabels.length === 0) return;
@@ -304,7 +304,7 @@ export const sqliteConfigurationLayer = Layer.effect(
     const read = Effect.gen(function* () {
       const latest = yield* latestRevision;
       if (Option.isNone(latest)) return Configuration.empty;
-      const entities = yield* storedEntities;
+      const entities = yield* readEntities;
       const { kept, quarantined } = retiredLoops(entities, parser);
       const unmoved = kept.filter(({ key, value }) => isInstanceLabel(key, value));
       const unmovedProblems = unmoved.map(({ key }) =>
@@ -362,7 +362,7 @@ export const sqliteConfigurationLayer = Layer.effect(
     ) {
       const { instance } = committed.configuration;
       if (Option.isNone(instance) || instance.value.config.version === 1) return committed;
-      const stored = yield* storedEntities;
+      const stored = yield* readEntities;
       const instanceLabels = stored.filter(({ key, value }) => isInstanceLabel(key, value));
       if (instanceLabels.length === 0) return committed;
       const quarantined = quarantinedStoredLoops(instance.value).map(({ entity }) => entity);
@@ -462,7 +462,7 @@ export const sqliteConfigurationLayer = Layer.effect(
             }
             const entities = Option.match(result.configuration.instance, {
               onNone: () => [],
-              onSome: configurationEntities,
+              onSome: storedEntities,
             });
             yield* Effect.forEach(
               entities,

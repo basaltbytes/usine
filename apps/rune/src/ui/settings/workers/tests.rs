@@ -1,3 +1,4 @@
+mod references;
 mod status;
 
 use std::path::PathBuf;

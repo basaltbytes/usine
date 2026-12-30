@@ -18,22 +18,43 @@ import {
   validateConfiguration,
 } from "../src/configuration/store.ts";
 import { sqliteConfigurationLayer } from "../src/configuration/sqlite/store.ts";
+import { revertConfiguration } from "../src/configuration/revert.ts";
 import { EffectRegistry } from "../src/effect.ts";
+import { PluginCatalog } from "../src/plugin/plugin.ts";
 import { StreamCatalog } from "../src/stream/catalog.ts";
 import { ConfigurationFolder } from "../src/configuration/folder.ts";
-import { InstancePath } from "../src/file.ts";
+import { ConfigFileError, InstancePath } from "../src/file.ts";
 import { InstanceFolder } from "../src/instance-folder.ts";
 import { admitsBrain, brainAdmissionProblems } from "../src/instance/admission.ts";
 import {
   eligibleWorkersForAgent,
   LoadedInstance,
+  loopTargets,
   targetedWorkerNames,
 } from "../src/instance/instance.ts";
-import { ConfigParser, formatAgent, formatLoop } from "../src/parser.ts";
+import { QuarantinedLoopFile, QuarantinedStoredLoop } from "../src/loop.ts";
+import {
+  ConfigParser,
+  formatAgent,
+  formatLoop,
+  RETIRED_OUTCOME_LABELS_MESSAGE,
+} from "../src/parser.ts";
 import { AgentName } from "@usine/core/agent";
 import { InstanceDirectory } from "@usine/core/instance";
+import { LoopName } from "@usine/core/loop";
+import { PluginName } from "@usine/core/plugin";
 import { WorkerName } from "@usine/core/worker";
-import { Context, DateTime, Effect, FileSystem, Layer, Option, Path, SchemaIssue } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+  SchemaIssue,
+} from "effect";
 import { testParserLayer, testStreams } from "./support/streams.ts";
 
 const configLayer = Layer.mergeAll(
@@ -94,6 +115,46 @@ workers:
       admin_token_env: USINE_GATEWAY_ADMIN_TOKEN
       llm_providers: [openai-responses]
 `;
+
+/**
+ * Makes a SQLite store in a new temporary folder. Returns how to open it as a server that has
+ * loaded the plugins of `streams`, with that server's parser.
+ */
+const temporaryStore = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
+  const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
+  return (streams: ReadonlyArray<StreamDescriptor>) =>
+    Layer.build(
+      sqliteConfigurationLayer.pipe(
+        Layer.provideMerge(
+          // Fresh, because the test's own parser knows every stream.
+          Layer.fresh(ConfigParser.layer).pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                MarcbachmannCelLayer,
+                StreamCatalog.make(streams),
+                Layer.succeed(EffectRegistry, { specs: [] }),
+                Layer.succeed(PluginCatalog, {
+                  ...PluginCatalog.defaultValue(),
+                  bundled: [PluginName.make("github")],
+                }),
+              ),
+            ),
+          ),
+        ),
+        Layer.provide(sqlite),
+      ),
+    ).pipe(
+      Effect.map((services) => ({
+        ...Context.get(services, ConfigurationStore),
+        parser: Context.get(services, ConfigParser),
+      })),
+    );
+});
+
+/** The streams of a server whose GitHub plugin isn't loaded. */
+const withoutGitHub = testStreams.filter(({ name }) => name === "schedule");
 
 const metadata = {
   actor: Option.none(),
@@ -388,28 +449,7 @@ describe("worker targeting", () => {
 
   it.live("keeps the targets of a stored loop valid while its plugin isn't loaded", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
-      const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
-      const open = (streams: ReadonlyArray<StreamDescriptor>) =>
-        Layer.build(
-          sqliteConfigurationLayer.pipe(
-            Layer.provideMerge(
-              // Fresh, because the test's own parser knows every stream.
-              Layer.fresh(ConfigParser.layer).pipe(
-                Layer.provide(
-                  Layer.mergeAll(
-                    MarcbachmannCelLayer,
-                    StreamCatalog.make(streams),
-                    Layer.succeed(EffectRegistry, { specs: [] }),
-                  ),
-                ),
-              ),
-            ),
-            Layer.provide(sqlite),
-          ),
-        ).pipe(Effect.map((services) => Context.get(services, ConfigurationStore)));
-
+      const open = yield* temporaryStore;
       const parser = yield* ConfigParser;
       const config = yield* parser.parseUsineYaml(
         InstancePath.make("usine.yaml"),
@@ -441,7 +481,7 @@ describe("worker targeting", () => {
         ...metadata,
       });
 
-      const unloaded = yield* open(testStreams.filter(({ name }) => name === "schedule"));
+      const unloaded = yield* open(withoutGitHub);
       const { instance, number } = yield* unloaded.read;
       assert(Option.isSome(instance));
       expect(instance.value.quarantinedLoops).toHaveLength(1);
@@ -487,6 +527,215 @@ describe("worker targeting", () => {
       expect(restored.instance.value.loops.map(({ name }) => name)).toEqual(["app/on-host"]);
     }).pipe(Effect.scoped, Effect.provide(configLayer)),
   );
+
+  /** Stores `app/work`, on GitHub, for `worker-a`, and returns how to open its store. */
+  const storedGitHubLoop = Effect.gen(function* () {
+    const open = yield* temporaryStore;
+    const parser = yield* ConfigParser;
+    const entities = configurationEntities(
+      LoadedInstance.make({
+        config: yield* parser.parseUsineYaml(InstancePath.make("usine.yaml"), twoWorkerYaml),
+        agents: [
+          yield* parser.parseAgentFile(
+            InstancePath.make("agents/dev.md"),
+            "---\nharness: codex\nmodel: gpt-5\neffort: medium\n---\nWork.\n",
+          ),
+        ],
+        invalidAgents: [],
+        loops: [
+          yield* parser.parseLoopFile(
+            InstancePath.make("projects/app/loops/work.md"),
+            "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: dev\nworkers: [worker-a]\n---\nWork.\n",
+          ),
+        ],
+        quarantinedLoops: [],
+        warnings: [],
+      }),
+    );
+    const stored = (key: string) => {
+      const found = entities.find((entity) => entity.key.key === key);
+      assert(found !== undefined);
+      return found;
+    };
+    const loop = stored("loop:app/work");
+    /** Returns the change of the loop's fields to `fields`. */
+    const edit = (fields: Schema.JsonObject) =>
+      ConfigurationChange.make({
+        key: loop.key,
+        before: Option.some(loop.value),
+        after: Option.some({ ...Object(loop.value), ...fields }),
+      });
+    return { open, entities, stored, loop, edit };
+  });
+
+  it.live("reverts a worker change of a stored loop while its plugin isn't loaded", () =>
+    Effect.gen(function* () {
+      const { open, entities, stored, edit } = yield* storedGitHubLoop;
+      const added = stored("worker:worker-b");
+      const loaded = yield* open(testStreams);
+      yield* loaded.commit({
+        expected: zero,
+        changes: configurationDiff(
+          [],
+          entities.filter((entity) => entity !== added),
+        ),
+        ...metadata,
+      });
+      const target = yield* loaded.commit({
+        expected: ConfigurationRevisionNumber.make(1),
+        changes: [
+          ConfigurationChange.make({
+            key: added.key,
+            before: Option.none(),
+            after: Option.some(added.value),
+          }),
+          edit({ workers: ["worker-b"] }),
+        ],
+        ...metadata,
+      });
+
+      const unloaded = yield* open(withoutGitHub);
+      const current = yield* unloaded.read;
+      const history = yield* unloaded.list(Option.none());
+      const changes = yield* revertConfiguration(unloaded.parser, target, history, current);
+      yield* unloaded.commit({ expected: current.number, changes, ...metadata });
+
+      const { instance } = yield* (yield* open(testStreams)).read;
+      assert(Option.isSome(instance));
+      expect(instance.value.config.workers.map(({ name }) => name)).toEqual([workerA]);
+      expect(instance.value.loops.map(({ name, workers }) => [name, workers])).toEqual([
+        ["app/work", Option.some([workerA])],
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  it.live("stores only a readable edit of a loop whose plugin isn't loaded", () =>
+    Effect.gen(function* () {
+      const { open, entities, loop, edit } = yield* storedGitHubLoop;
+      yield* (yield* open(testStreams)).commit({
+        expected: zero,
+        changes: configurationDiff([], entities),
+        ...metadata,
+      });
+      const unloaded = yield* open(withoutGitHub);
+      const expected = ConfigurationRevisionNumber.make(1);
+
+      const elsewhere = ConfigurationChange.make({
+        key: ConfigurationEntityKey.make({
+          kind: "loop",
+          identifier: ConfigurationEntityId.make("other/work"),
+        }),
+        before: Option.none(),
+        after: Option.some({ ...Object(loop.value), name: "other/work" }),
+      });
+      for (const { change, messages } of [
+        { change: edit({ workers: [] }), messages: ["workers"] },
+        { change: edit({ maxCycles: "many", extra: true }), messages: ["maxCycles", "extra"] },
+        { change: edit({ outcomeLabels: ["review"] }), messages: [RETIRED_OUTCOME_LABELS_MESSAGE] },
+        {
+          change: edit({ name: "app/renamed" }),
+          messages: ["Entity identifier does not match its name"],
+        },
+        { change: edit({ agent: "missing" }), messages: ['Unknown agent "missing"'] },
+        { change: elsewhere, messages: ["Expected a loop identifier in an existing project"] },
+      ]) {
+        const refused = yield* unloaded
+          .commit({ expected, changes: [change], ...metadata })
+          .pipe(Effect.flip);
+        assert(refused._tag === "ConfigurationInvalid");
+        expect(refused.problems.map(({ message }) => message)).toHaveLength(1);
+        for (const message of messages) expect(refused.problems[0]?.message).toContain(message);
+      }
+
+      yield* unloaded.commit({
+        expected,
+        changes: [edit({ body: "Work carefully." })],
+        ...metadata,
+      });
+      const { instance } = yield* (yield* open(testStreams)).read;
+      assert(Option.isSome(instance));
+      expect(instance.value.loops.map(({ name, body }) => [name, body])).toEqual([
+        ["app/work", "Work carefully."],
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  it.live("refuses an entity whose name or project doesn't match its identifier", () =>
+    Effect.gen(function* () {
+      const { open, entities, stored, loop } = yield* storedGitHubLoop;
+      const store = yield* open(testStreams);
+      yield* store.commit({
+        expected: zero,
+        changes: configurationDiff([], entities),
+        ...metadata,
+      });
+      const added = (kind: "agent" | "loop", identifier: string, value: Schema.Json) =>
+        ConfigurationChange.make({
+          key: ConfigurationEntityKey.make({
+            kind,
+            identifier: ConfigurationEntityId.make(identifier),
+          }),
+          before: Option.none(),
+          after: Option.some(value),
+        });
+      for (const { change, message } of [
+        {
+          change: added("agent", "copy", stored("agent:dev").value),
+          message: "Entity identifier does not match its name",
+        },
+        {
+          change: added("loop", "other/work", { ...Object(loop.value), name: "other/work" }),
+          message: "Expected a loop identifier in an existing project: project/loop",
+        },
+      ]) {
+        const refused = yield* store
+          .commit({
+            expected: ConfigurationRevisionNumber.make(1),
+            changes: [change],
+            ...metadata,
+          })
+          .pipe(Effect.flip);
+        assert(refused._tag === "ConfigurationInvalid");
+        expect(refused.problems.map((problem) => problem.message)).toEqual([message]);
+      }
+    }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  it("keeps the targets of the stored loops that an instance doesn't run", () => {
+    const running = {
+      name: LoopName.make("app/runs"),
+      agent: AgentName.make("dev"),
+      workers: Option.none(),
+    };
+    const error = ConfigFileError.make({
+      file: InstancePath.make("projects/app/loops/stored.md"),
+      stage: "schema",
+      expression: Option.none(),
+      message: "Expected a registered stream",
+    });
+    const stored = (value: Schema.Json) =>
+      QuarantinedStoredLoop.make({
+        file: error.file,
+        error,
+        entity: ConfigurationEntity.make({
+          key: ConfigurationEntityKey.make({
+            kind: "loop",
+            identifier: ConfigurationEntityId.make("app/stored"),
+          }),
+          value,
+        }),
+      });
+    expect(
+      loopTargets({
+        loops: [running],
+        quarantinedLoops: [
+          stored({ trigger: { on: "echo.ping" }, agent: "dev", workers: ["worker-b"] }),
+          stored({ agent: "dev", workers: [] }),
+          QuarantinedLoopFile.make({ file: error.file, error }),
+        ],
+      }),
+    ).toEqual([running, { name: "app/stored", agent: "dev", workers: Option.some([workerB]) }]);
+  });
 
   it.effect("refuses deleting a worker still referenced by an agent or a loop", () =>
     Effect.gen(function* () {
