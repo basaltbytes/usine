@@ -129,9 +129,9 @@ export const TEST_AGENT = Agent.make({
   persona: AgentPersona.make("Implement the task."),
 });
 
-/** The OpenCode release that the harness catalog installs on Workers. */
-const OPENCODE_VERSION = catalog.descriptors.find(({ id }) => id === "opencode")?.worker
-  .versions[0];
+/** Returns the release of `harness` that the harness catalog installs on Workers. */
+const releaseOf = (harness: string) =>
+  catalog.descriptors.find(({ id }) => id === harness)?.worker.versions[0];
 
 const NUL = String.fromCharCode(0);
 
@@ -910,8 +910,10 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       return oneShotHandle(state.claudeVersion ?? "", state.claudeVersion === undefined ? 127 : 0);
     if (line === "exec 'mktemp' '-d'") return oneShotHandle(`${TEMPORARY_HOME}\n`, 0);
     if (line === "exec 'node' '--version'") return oneShotHandle("v24.11.0\n", 0);
+    if (line === "exec 'agy' '--version'")
+      return oneShotHandle(`agy ${releaseOf("antigravity")}\n`, 0);
     if (line.includes('opencode "$@"') && line.endsWith("'--version'"))
-      return oneShotHandle(`opencode v${OPENCODE_VERSION}\n`, 0);
+      return oneShotHandle(`opencode v${releaseOf("opencode")}\n`, 0);
     if (
       line ===
       "exec 'codex' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.apps=false' '-c' 'check_for_update_on_startup=false' '-c' 'analytics.enabled=false' '--version'"

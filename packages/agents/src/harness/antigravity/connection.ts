@@ -1,7 +1,7 @@
 import type { Effort, ModelId } from "@usine/core/agent/brain";
 import type { AgentSessionId } from "@usine/core/agent/session";
 import type { MessageSizeMib } from "@usine/core/worker";
-import { type Brand, Context, Effect, Option, Schema, type Scope, Stream } from "effect";
+import { type Brand, Context, Duration, Effect, Option, Schema, type Scope, Stream } from "effect";
 import type { ChildHost } from "../../child-host/child-host.ts";
 import { type WorkingDirectory, SessionOperationError } from "../../runtime.ts";
 
@@ -46,8 +46,6 @@ export interface AntigravityClient {
    * Defaults to `report`.
    */
   readonly serverText?: "report" | "withhold";
-  /** Reattach the retained process, or confirm its termination before replacement. */
-  readonly transport?: "replace" | "resume";
   /**
    * Tool group names to expose over loopback HTTP MCP servers inside the remote bridge. Empty when
    * the session serves no usine host tools.
@@ -128,15 +126,29 @@ export interface AntigravityConnection {
   ) => Effect.Effect<void, SessionOperationError>;
 }
 
+/** The time that a new session gives the worker to connect usine to the session's process. */
+export const OWNER_READY_TIMEOUT = Duration.seconds(60);
+
 /** The service that spawns `agy acp --stdio` (and headless `agy -p` for structured completions). */
 export class AntigravityAcpServer extends Context.Service<
   AntigravityAcpServer,
   {
-    /** Stops the process retained for this child. */
-    readonly stop: (request: AntigravityClient) => Effect.Effect<void, SessionOperationError>;
-    /** Opens a scoped ACP JSON-RPC connection on `request.host`. */
+    /**
+     * Stops the process retained for this child. Fails with an `OwnerTimedOut` cause if the worker
+     * takes longer than `replyTimeout` to answer a command; without it, the wait has no limit.
+     */
+    readonly stop: (
+      request: AntigravityClient,
+      replyTimeout?: Duration.Duration,
+    ) => Effect.Effect<void, SessionOperationError>;
+    /**
+     * Opens a scoped ACP JSON-RPC connection on `request.host`. Fails with an `OwnerTimedOut` cause
+     * if usine can't connect to the process on the worker within `readyTimeout`, by default
+     * `OWNER_READY_TIMEOUT`.
+     */
     readonly open: (
       request: AntigravityClient,
+      readyTimeout?: Duration.Duration,
     ) => Effect.Effect<AntigravityConnection, SessionOperationError, Scope.Scope>;
     /** Runs a single ephemeral headless print command for structured completions. */
     readonly runPrint: (

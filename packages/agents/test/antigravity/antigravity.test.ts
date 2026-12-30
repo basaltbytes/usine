@@ -1,10 +1,9 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
-  ChildSession,
   HarnessSession,
   HarnessSessionId,
   RoleName,
@@ -15,7 +14,7 @@ import {
 import { WorkerName } from "@usine/core/worker";
 import { Cause, Effect, Fiber, Layer, Option, Queue, Result, Schema, Stream } from "effect";
 import { Tool, Toolkit } from "effect/ai";
-import { LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
+import { LocalProcess } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
 import {
   antigravityPrintArgs,
@@ -26,7 +25,6 @@ import {
   antigravityRuntime,
 } from "../../src/harness/antigravity/antigravity.ts";
 import {
-  AcpSessionResult,
   classifyRpcError,
   extractUsage,
   failAntigravityTurn,
@@ -51,7 +49,7 @@ import {
 import { unsupportedAntigravityVersion } from "../../src/harness/antigravity/preflight.ts";
 import { serveAntigravityTools } from "../../src/harness/antigravity/tools.ts";
 import { admitBrain, AdmissionContext } from "../../src/harness/admission.ts";
-import { catalog, codingAgent } from "../../src/harness/catalog.ts";
+import { catalog } from "../../src/harness/catalog.ts";
 import { continuationPolicy } from "../../src/harness/continuation.ts";
 import { SessionSpec, StartPrompt, StartResume } from "../../src/harness/contract.ts";
 import { apiKeys } from "../../src/harness/pool.ts";
@@ -66,98 +64,13 @@ import {
   UnknownModelError,
   WorkingDirectory,
 } from "../../src/runtime.ts";
-
-const neonBrain = (effort = "high", model = "gemini-4-neon") =>
-  BrainSpec.make({
-    harness: Harness.make("antigravity"),
-    model: ModelId.make(model),
-    effort: Effort.make(effort),
-  });
-
-const sampleSession: AcpSessionResult = {
-  sessionId: "conv-123",
-  models: {
-    availableModels: [
-      { modelId: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" },
-      { modelId: "gemini-4-neon-xhigh", name: "Gemini 4 Neon (XHigh)" },
-      { modelId: "gemini-4-carbon-high", name: "Gemini 4 Carbon (High)" },
-      { modelId: "gemini-3.1-pro-high", name: "Gemini 3.1 Pro (High)" },
-    ],
-    currentModelId: "gemini-4-neon-high",
-  },
-  modes: {
-    currentModeId: "default",
-    availableModes: [
-      { id: "default", name: "Default" },
-      { id: "accept-edits", name: "Accept edits" },
-      { id: "plan", name: "Plan" },
-    ],
-  },
-  configOptions: [
-    {
-      id: "model",
-      category: "model",
-      currentValue: "gemini-4-neon",
-      options: [
-        { value: "gemini-4-neon", name: "Gemini 4 Neon" },
-        { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
-        { value: "gemini-3.1-pro", name: "Gemini 3.1 Pro" },
-      ],
-    },
-    {
-      id: "thought_level",
-      category: "thought_level",
-      currentValue: "high",
-      options: [
-        { value: "low", name: "Low" },
-        { value: "medium", name: "Medium" },
-        { value: "high", name: "High" },
-        { value: "xhigh", name: "Extra" },
-      ],
-    },
-  ],
-};
-
-const makeSpec = (options?: {
-  readonly model?: string;
-  readonly effort?: string;
-  readonly credential?: "host-login" | "api-key" | "gateway-api-key";
-  readonly environment?: Record<string, string>;
-  readonly remote?: boolean;
-}) => {
-  const brain = neonBrain(options?.effort ?? "high", options?.model ?? "gemini-4-neon");
-  const isRemote = options?.remote === true;
-  const context = AdmissionContext.make({
-    placement: isRemote ? "ssh" : "local",
-    credential: options?.credential ?? "api-key",
-  });
-  const admitted = admitBrain(catalog, codingAgent, brain, context);
-  assert(Result.isSuccess(admitted));
-  const session = ChildSession.make({
-    id: AgentSessionId.make("session-agy-1"),
-    parentId: AgentSessionId.make("parent-1"),
-    agent: AgentName.make("worker"),
-    brain,
-  });
-  return SessionSpec.make({
-    session,
-    admitted: admitted.success,
-    host: isRemote
-      ? RemoteShell.make({
-          ssh: { command: "ssh", args: [] },
-          sshEnvironment: {},
-          destination: "usine@worker.test",
-        })
-      : LocalProcess.make({}),
-    worker: WorkerName.make("local"),
-    machine: Option.none(),
-    cwd: WorkingDirectory.make("/tmp/workspace"),
-    environment: options?.environment ?? {
-      GEMINI_API_KEY: "test-key",
-      GOOGLE_GEMINI_BASE_URL: "http://llm.gw.test/google",
-    },
-  });
-};
+import {
+  LOGIN_DEFAULTS,
+  makeAntigravitySpec as makeSpec,
+  neonBrain,
+  noLoginLock,
+  sampleSession,
+} from "./support.ts";
 
 describe("Antigravity harness", () => {
   it("resolves USINE_ANTIGRAVITY_HOME into a relative --gemini-dir when inside HOME, or overrides HOME when outside", () => {
@@ -551,7 +464,7 @@ describe("Antigravity harness", () => {
         });
 
         const runtime = yield* antigravityRuntime.pipe(
-          Effect.provide([fakeServer, NodeServices.layer]),
+          Effect.provide([fakeServer, noLoginLock, NodeServices.layer]),
         );
         const spec = makeSpec({ credential: "gateway-api-key" });
         const policy = yield* continuationPolicy(spec, "Run task", RestartState.make({})).pipe(
@@ -611,7 +524,7 @@ describe("Antigravity harness", () => {
           }),
       });
       const runtime = yield* antigravityRuntime.pipe(
-        Effect.provide([fakeServer, NodeServices.layer]),
+        Effect.provide([fakeServer, noLoginLock, NodeServices.layer]),
       );
       const role = RoleSpec.make({
         name: RoleName.make("structured-probe"),
@@ -654,6 +567,7 @@ describe("Antigravity harness", () => {
       assert.strictEqual(captured.model, ModelId.make("gemini-4-neon"));
       assert.strictEqual(captured.effort, Effort.make("medium"));
       assert.strictEqual(captured.modelProvider, "default");
+      assert.deepStrictEqual(captured.environment, LOGIN_DEFAULTS);
     }),
   );
 
@@ -724,7 +638,7 @@ describe("Antigravity harness", () => {
               }),
           });
           const runtime = yield* antigravityRuntime.pipe(
-            Effect.provide([fakeServer, NodeServices.layer]),
+            Effect.provide([fakeServer, noLoginLock, NodeServices.layer]),
           );
           const spec = makeSpec({ remote: true, credential: "api-key" });
           const policy = yield* continuationPolicy(spec, "Run task", RestartState.make({})).pipe(

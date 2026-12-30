@@ -5,10 +5,12 @@ import { MessageSizeMib } from "@usine/core/worker";
 import { Effect, Option, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { type ChildHost, isRemoteHost } from "../../child-host/child-host.ts";
-import { probeBinary } from "../../preflight/command.ts";
-import { WorkingDirectory } from "../../runtime.ts";
-import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } from "../runtime.ts";
+import { probeBinary, probeFailed, probeOutput } from "../../preflight/command.ts";
+import { HostLoginLock, WorkingDirectory } from "../../runtime.ts";
+import type { Placement } from "../capability.ts";
+import { checkedPreflight, harnessModels, loginUnavailable, ProbeTarget } from "../runtime.ts";
 import { meetsMinimum, releaseOf } from "../version.ts";
+import { withAntigravityHostLogin } from "./acp-server.ts";
 import { AcpInitializeResult, AcpSessionResult, decodeResponse } from "./codec.ts";
 import {
   AntigravityAcpServer,
@@ -34,6 +36,12 @@ export const unsupportedAntigravityVersion = (
 };
 
 const PREFLIGHT_FRAME = MessageSizeMib.make(4);
+const AGY_LOGIN_STATUS = ["login", "--status"] as const;
+
+const hostLoginGuidance = (placement: Placement): string =>
+  placement === "local" || placement === "orchestrator"
+    ? "Antigravity is not signed in on this worker. Run `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser` (or `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login`), or configure GEMINI_API_KEY."
+    : "Antigravity is not signed in on this worker. Run `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser` on the worker, or configure GEMINI_API_KEY.";
 
 /** Opens a scoped ACP session on `host` and drains notifications in the background. */
 const openPreflightSession = Effect.fn("AntigravityRuntime.openPreflightSession")(function* (
@@ -42,15 +50,23 @@ const openPreflightSession = Effect.fn("AntigravityRuntime.openPreflightSession"
 ) {
   yield* Effect.annotateCurrentSpan({ worker: target.worker });
   const server = yield* AntigravityAcpServer;
-  const localHome = target.environment.HOME;
+  const resolved =
+    target.credential === "host-login"
+      ? withAntigravityHostLogin(host, target.environment)
+      : { host, environment: target.environment };
+  const localHome = resolved.environment.HOME;
   const cwd = WorkingDirectory.make(
-    isRemoteHost(host) ? "/" : localHome !== undefined && localHome !== "" ? localHome : "/",
+    isRemoteHost(resolved.host)
+      ? "/"
+      : localHome !== undefined && localHome !== ""
+        ? localHome
+        : "/",
   );
   const client: AntigravityClient = {
     cwd,
     sessionId: Option.none(),
-    environment: target.environment,
-    host,
+    environment: resolved.environment,
+    host: resolved.host,
     protocolFrameMib: PREFLIGHT_FRAME,
     serverText,
   };
@@ -108,33 +124,46 @@ const check = Effect.fn("AntigravityRuntime.check")(function* (
     model: brain.model,
     worker: target.worker,
   });
-  const probe = (command: string, args: ReadonlyArray<string>) =>
-    probeBinary(antigravity, target, command, args);
-  if (isRemoteHost(target.host)) yield* probe("node", ["--version"]);
-  const version = yield* probe("agy", ["--version"]);
+  if (isRemoteHost(target.host)) yield* probeBinary(antigravity, target, "node", ["--version"]);
+  const hostLogin = target.credential === "host-login";
+  const agyTarget = hostLogin
+    ? ProbeTarget.make({
+        ...target,
+        ...withAntigravityHostLogin(target.host, target.environment),
+      })
+    : target;
+  const version = yield* probeBinary(antigravity, agyTarget, "agy", ["--version"]);
   const unsupported = unsupportedAntigravityVersion(version);
   if (Option.isSome(unsupported)) return yield* unsupported.value;
-  if (target.credential !== "host-login") {
+  if (!hostLogin) {
     yield* Effect.logInfo("Harness uses an external credential; skipped the host login check", {
       harness: brain.harness,
       credential: target.credential,
       worker: target.worker,
     });
-    return Option.none();
+    return;
   }
-  const session = yield* Effect.scoped(
-    openPreflightSession(target, { host: target.host, serverText: "report" }),
-  ).pipe(
-    Effect.catchIf(
-      ({ cause }) => isRefused(cause) && cause.reason === "authentication",
-      () =>
-        loginUnavailable(
-          brain,
-          "Antigravity is not signed in on this worker. Run `agy login --no-browser` or configure GEMINI_API_KEY.",
-        ),
-    ),
+  const status = yield* probeOutput(
+    agyTarget.host,
+    agyTarget.environment,
+    brain.harness,
+    "login",
+    "agy",
+    AGY_LOGIN_STATUS,
   );
-  return Option.some(harnessModels(brain, google, antigravityModelNames(session)));
+  if (status.exitCode === 0) return;
+  const fields = {
+    harness: brain.harness,
+    worker: target.worker,
+    placement: target.placement,
+    exitCode: status.exitCode,
+  };
+  if (status.exitCode === 1) {
+    yield* Effect.logWarning("Antigravity host login check reported unauthenticated", fields);
+    return yield* loginUnavailable(brain, hostLoginGuidance(target.placement));
+  }
+  yield* Effect.logWarning("Antigravity host login status command failed", fields);
+  return yield* probeFailed(brain.harness, "login", "agy", AGY_LOGIN_STATUS);
 });
 
 const readModels = Effect.fn("AntigravityRuntime.readModels")(
@@ -151,21 +180,47 @@ const readModels = Effect.fn("AntigravityRuntime.readModels")(
         () =>
           loginUnavailable(
             brain,
-            "Google refused the credential that Antigravity uses on the worker. Check GEMINI_API_KEY or sign in again with `agy login --no-browser`.",
+            "Google refused the credential that Antigravity uses on the worker. Check GEMINI_API_KEY or sign in again with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser`.",
           ),
       ),
     ),
 );
 
-/** Captures the process and ACP server services used by Antigravity preflight. */
+/** Serializes host-login checks with child startup; lock waits precede the probe deadline. */
 export const antigravityPreflight = Effect.gen(function* () {
   const context = yield* Effect.context<
     ChildProcessSpawner.ChildProcessSpawner | AntigravityAcpServer
   >();
-  return checkedPreflight(
-    (brain, target) => check(brain, target).pipe(Effect.provideContext(context)),
+  const logins = yield* HostLoginLock;
+  const preflight = checkedPreflight(
+    (brain, target) =>
+      check(brain, target).pipe(Effect.as(Option.none()), Effect.provideContext(context)),
     Option.some((brain, target, host) =>
       readModels(brain, target, host).pipe(Effect.provideContext(context)),
     ),
   );
+  return Effect.fn("AntigravityRuntime.preflight")(function* (
+    brain: BrainSpec,
+    target: ProbeTarget,
+  ) {
+    yield* Effect.annotateCurrentSpan({
+      harness: brain.harness,
+      model: brain.model,
+      worker: target.worker,
+    });
+    if (target.credential !== "host-login") return yield* preflight(brain, target);
+    const fields = {
+      harness: brain.harness,
+      worker: target.worker,
+      ...Option.match(target.machine, { onNone: () => ({}), onSome: (machine) => ({ machine }) }),
+    };
+    yield* Effect.logInfo("Waiting for the host login lock to check the Antigravity login", fields);
+    return yield* Effect.logInfo(
+      "Acquired the host login lock; checking the Antigravity login",
+      fields,
+    ).pipe(
+      Effect.andThen(preflight(brain, target)),
+      logins.withLock(brain.harness, target.worker, target.machine),
+    );
+  });
 });
