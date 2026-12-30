@@ -5,10 +5,11 @@ use serde::Deserialize;
 use crate::{Declaration, DeclaredField, Field, Kind, Module, Shape, SlotUse};
 
 /// The version of the contract.
-pub const VERSION: &str = "0.1";
+pub const VERSION: &str = "0.2";
 
 pub const MODULES: &[Module] = &[
     Module { name: "@usine/desktop", functions: &["definePlugin", "commands.run", "data.overview", "data.projects", "data.onChange", "toast", "app.route", "app.onRoute", "app.connection", "format.relativeTime", "format.duration", "format.number"] },
+    Module { name: "@usine/desktop/ui", functions: &["row", "col", "box", "spacer", "text", "rich", "each", "virtualList", "icon", "pill", "status", "heading", "callout", "empty", "button", "iconButton", "link"] },
     Module { name: "@usine/desktop/init", functions: &["addCommand", "addEntry", "bindKey"] },
 ];
 
@@ -126,6 +127,236 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "BoxProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "w", optional: true },
+            Field { name: "h", optional: true },
+            Field { name: "minW", optional: true },
+            Field { name: "minH", optional: true },
+            Field { name: "maxW", optional: true },
+            Field { name: "maxH", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "m", optional: true },
+            Field { name: "mx", optional: true },
+            Field { name: "my", optional: true },
+            Field { name: "mt", optional: true },
+            Field { name: "mr", optional: true },
+            Field { name: "mb", optional: true },
+            Field { name: "ml", optional: true },
+            Field { name: "pad", optional: true },
+            Field { name: "px", optional: true },
+            Field { name: "py", optional: true },
+            Field { name: "pt", optional: true },
+            Field { name: "pr", optional: true },
+            Field { name: "pb", optional: true },
+            Field { name: "pl", optional: true },
+            Field { name: "gap", optional: true },
+            Field { name: "align", optional: true },
+            Field { name: "justify", optional: true },
+            Field { name: "center", optional: true },
+            Field { name: "wrap", optional: true },
+            Field { name: "cols", optional: true },
+            Field { name: "fill", optional: true },
+            Field { name: "hover", optional: true },
+            Field { name: "press", optional: true },
+            Field { name: "border", optional: true },
+            Field { name: "borderWidth", optional: true },
+            Field { name: "radius", optional: true },
+            Field { name: "clip", optional: true },
+            Field { name: "opacity", optional: true },
+            Field { name: "hoverGroup", optional: true },
+            Field { name: "revealOnHover", optional: true },
+            Field { name: "scrollX", optional: true },
+            Field { name: "scrollY", optional: true },
+            Field { name: "onPress", optional: true },
+            Field { name: "disabled", optional: true },
+            Field { name: "cursor", optional: true },
+            Field { name: "role", optional: true },
+            Field { name: "label", optional: true },
+            Field { name: "help", optional: true },
+        ],
+    },
+    Shape {
+        name: "TextProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "style", optional: true },
+            Field { name: "color", optional: true },
+            Field { name: "w", optional: true },
+            Field { name: "h", optional: true },
+            Field { name: "minW", optional: true },
+            Field { name: "minH", optional: true },
+            Field { name: "maxW", optional: true },
+            Field { name: "maxH", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "m", optional: true },
+            Field { name: "mx", optional: true },
+            Field { name: "my", optional: true },
+            Field { name: "mt", optional: true },
+            Field { name: "mr", optional: true },
+            Field { name: "mb", optional: true },
+            Field { name: "ml", optional: true },
+            Field { name: "wrap", optional: true },
+            Field { name: "truncate", optional: true },
+            Field { name: "maxLines", optional: true },
+            Field { name: "textAlign", optional: true },
+            Field { name: "selectable", optional: true },
+            Field { name: "opacity", optional: true },
+            Field { name: "hoverGroupColor", optional: true },
+            Field { name: "revealOnHover", optional: true },
+            Field { name: "role", optional: true },
+            Field { name: "label", optional: true },
+            Field { name: "help", optional: true },
+        ],
+    },
+    Shape {
+        name: "RichPart",
+        fields: &[
+            Field { name: "text", optional: false },
+            Field { name: "color", optional: true },
+            Field { name: "bold", optional: true },
+            Field { name: "italic", optional: true },
+            Field { name: "underline", optional: true },
+            Field { name: "strike", optional: true },
+            Field { name: "mono", optional: true },
+        ],
+    },
+    Shape {
+        name: "ListProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "count", optional: false },
+            Field { name: "estimatedRowHeight", optional: true },
+            Field { name: "renderRow", optional: false },
+            Field { name: "rowKey", optional: true },
+            Field { name: "version", optional: true },
+            Field { name: "rowVersions", optional: true },
+            Field { name: "scrollToIndex", optional: true },
+            Field { name: "gap", optional: true },
+            Field { name: "w", optional: true },
+            Field { name: "h", optional: true },
+            Field { name: "minW", optional: true },
+            Field { name: "minH", optional: true },
+            Field { name: "maxW", optional: true },
+            Field { name: "maxH", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "m", optional: true },
+            Field { name: "mx", optional: true },
+            Field { name: "my", optional: true },
+            Field { name: "mt", optional: true },
+            Field { name: "mr", optional: true },
+            Field { name: "mb", optional: true },
+            Field { name: "ml", optional: true },
+            Field { name: "role", optional: true },
+            Field { name: "label", optional: true },
+        ],
+    },
+    Shape {
+        name: "IconProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "size", optional: true },
+            Field { name: "color", optional: true },
+            Field { name: "label", optional: true },
+            Field { name: "help", optional: true },
+        ],
+    },
+    Shape {
+        name: "PillProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "tone", optional: true },
+            Field { name: "icon", optional: true },
+            Field { name: "compact", optional: true },
+            Field { name: "code", optional: true },
+            Field { name: "help", optional: true },
+        ],
+    },
+    Shape {
+        name: "StatusProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "label", optional: true },
+            Field { name: "help", optional: true },
+        ],
+    },
+    Shape {
+        name: "HeadingProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "count", optional: true },
+        ],
+    },
+    Shape {
+        name: "CalloutProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "title", optional: true },
+            Field { name: "tone", optional: true },
+        ],
+    },
+    Shape {
+        name: "EmptyProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+        ],
+    },
+    Shape {
+        name: "ButtonProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "onPress", optional: false },
+            Field { name: "icon", optional: true },
+            Field { name: "variant", optional: true },
+            Field { name: "size", optional: true },
+            Field { name: "disabled", optional: true },
+            Field { name: "help", optional: true },
+        ],
+    },
+    Shape {
+        name: "IconButtonProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "label", optional: false },
+            Field { name: "onPress", optional: false },
+            Field { name: "variant", optional: true },
+            Field { name: "size", optional: true },
+            Field { name: "disabled", optional: true },
+        ],
+    },
+    Shape {
+        name: "LinkProps",
+        fields: &[
+            Field { name: "key", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "href", optional: true },
+            Field { name: "onPress", optional: true },
+            Field { name: "icon", optional: true },
+            Field { name: "help", optional: true },
+        ],
+    },
+    Shape {
         name: "Plugin",
         fields: &[
             Field { name: "commands", optional: true },
@@ -149,18 +380,40 @@ pub const SHAPES: &[Shape] = &[
             Field { name: "show", optional: false },
         ],
     },
+    Shape {
+        name: "InitCard",
+        fields: &[
+            Field { name: "id", optional: false },
+            Field { name: "title", optional: false },
+            Field { name: "position", optional: true },
+            Field { name: "draw", optional: false },
+        ],
+    },
+    Shape {
+        name: "InitEntries",
+        fields: &[
+            Field { name: "status_bar", optional: false },
+            Field { name: "overview", optional: false },
+        ],
+    },
 ];
 
 pub const TONES: &[&str] = &["neutral", "good", "waiting", "attention", "bad"];
 
 pub const ICONS: &[&str] = &["alert", "archive", "bell", "board", "book", "chart", "check", "circle", "clock", "code", "conversations", "external", "eye", "folder", "gear", "git-branch", "git-commit", "history", "info", "issue", "key", "layers", "link", "loops", "overview", "pause", "play", "plug", "pull-request", "refresh", "robot", "search", "server", "shield", "sparkles", "tag", "tasks", "terminal", "user", "users"];
 
+pub const COLORS: &[&str] = &["sunken", "panel", "canvas", "surface", "surface-hover", "surface-active", "text", "text-secondary", "text-muted", "text-faint", "ink-on-accent", "accent", "info", "run-active", "run-waiting", "needs-you", "run-failed", "run-succeeded", "run-canceled", "warning", "border-subtle", "border-input", "border-strong", "border-overlay", "hover-subtle", "hover-strong", "overlay-scrim", "shadow", "note-fill", "brand-tile-bg", "chart-series-1", "chart-series-2", "chart-series-3", "chart-series-4", "chart-series-5", "chart-series-6"];
+
+pub const TEXT_STYLES: &[&str] = &["heading-xl", "heading-lg", "document", "body", "body-medium", "body-sm", "ui", "ui-medium", "small", "small-medium", "mono-md", "mono-sm", "mono-table", "tabular-sm", "tabular-ui"];
+
+pub const ROLES: &[&str] = &["alert", "article", "blockquote", "button", "cell", "code", "columnheader", "figure", "grid", "gridcell", "group", "heading", "image", "link", "list", "listitem", "note", "paragraph", "region", "row", "rowheader", "separator", "status", "table", "text"];
+
 pub const SLOTS: &[(&str, SlotUse)] = &[
     ("sidebar", SlotUse::Closed("not yet")),
     ("status_bar", SlotUse::Shape("status")),
     ("inspector.agent", SlotUse::Closed("not yet")),
     ("inspector.worker", SlotUse::Closed("not yet")),
-    ("overview", SlotUse::Closed("not yet")),
+    ("overview", SlotUse::Shape("view")),
     ("app_settings", SlotUse::Closed("not yet")),
     ("menu_bar", SlotUse::Closed("not yet")),
 ];
@@ -181,14 +434,35 @@ pub static ENTRY_DECLARATION: Declaration = Declaration {
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct CardDeclaration {
+    /// The card's name, which the app puts after the plugin's own.
+    pub id: String,
+    /// The heading over the card.
+    pub title: String,
+    /// Where the card shows, lowest first.
+    pub position: Option<u16>,
+}
+
+pub static CARD_DECLARATION: Declaration = Declaration {
+    fields: &[
+        DeclaredField { name: "id", kind: Kind::Id, optional: false },
+        DeclaredField { name: "title", kind: Kind::Text, optional: false },
+        DeclaredField { name: "position", kind: Kind::Position, optional: true },
+    ],
+};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct SlotDeclarations {
     #[serde(default)]
     pub status_bar: Vec<EntryDeclaration>,
+    #[serde(default)]
+    pub overview: Vec<CardDeclaration>,
 }
 
 pub static SLOT_DECLARATIONS: Declaration = Declaration {
     fields: &[
         DeclaredField { name: "status_bar", kind: Kind::List(&ENTRY_DECLARATION), optional: true },
+        DeclaredField { name: "overview", kind: Kind::List(&CARD_DECLARATION), optional: true },
     ],
 };
 

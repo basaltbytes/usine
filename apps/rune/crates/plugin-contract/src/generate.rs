@@ -16,6 +16,10 @@ pub struct Contract {
     shapes: Vec<ShapeSource>,
     tones: Vec<String>,
     icons: Vec<String>,
+    colors: Vec<String>,
+    #[serde(rename = "textStyles")]
+    text_styles: Vec<String>,
+    roles: Vec<String>,
     slots: Vec<SlotSource>,
     manifest: Vec<ShapeSource>,
 }
@@ -66,7 +70,7 @@ enum Content {
 #[serde(untagged)]
 enum Values {
     Words(Vec<String>),
-    /// `tones`, `icons`, or `slots`: that list of the contract.
+    /// `tones`, `icons`, `colors`, `textStyles`, `roles`, or `slots`: that list of the contract.
     List(String),
 }
 
@@ -96,6 +100,9 @@ impl Contract {
             Values::Words(words) => words,
             Values::List(name) if name == "tones" => &self.tones,
             Values::List(name) if name == "icons" => &self.icons,
+            Values::List(name) if name == "colors" => &self.colors,
+            Values::List(name) if name == "textStyles" => &self.text_styles,
+            Values::List(name) if name == "roles" => &self.roles,
             Values::List(name) if name == "slots" => {
                 let open = self.slots.iter().filter(|slot| slot.shape.is_some());
                 return Ok(open.map(|slot| slot.name.as_str()).collect());

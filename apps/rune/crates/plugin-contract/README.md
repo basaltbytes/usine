@@ -10,7 +10,7 @@ cargo run -p usine-rune-plugin-contract -- --write
 
 | File                 | Holds                                                                |
 | -------------------- | -------------------------------------------------------------------- |
-| `usine.d.ts`         | The modules `@usine/desktop` and `@usine/desktop/init`, for editors  |
+| `usine.d.ts`         | The modules that scripts import, for editors                         |
 | `usine.schema.json`  | The JSON schema of `plugin.json`                                     |
 | `src/generated.rs`   | The names that the app registers, and the types of `plugin.json`     |
 

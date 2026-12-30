@@ -42,7 +42,13 @@ use crate::{Declaration, DeclaredField, Field, Kind, Module, Shape, SlotUse};
         out.push_str("        ],\n    },\n");
     }
     out.push_str("];\n\n");
-    for (name, words) in [("TONES", &contract.tones), ("ICONS", &contract.icons)] {
+    for (name, words) in [
+        ("TONES", &contract.tones),
+        ("ICONS", &contract.icons),
+        ("COLORS", &contract.colors),
+        ("TEXT_STYLES", &contract.text_styles),
+        ("ROLES", &contract.roles),
+    ] {
         out.push_str(&format!("pub const {name}: &[&str] = &{words:?};\n\n"));
     }
     out.push_str("pub const SLOTS: &[(&str, SlotUse)] = &[\n");
