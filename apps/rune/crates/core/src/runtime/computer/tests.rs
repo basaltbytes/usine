@@ -702,6 +702,7 @@ fn a_token_goes_only_to_the_server_that_issued_it() {
 
     // The connection of the command line moves to a server that issued no token.
     let work = app.read("pid-9");
+    app.names_saved();
     app.edit(&json!([
         connection("work", "http://127.0.0.1:7", true),
         connection("home", OTHER_ORIGIN, true),
@@ -721,6 +722,7 @@ fn a_token_goes_only_to_the_server_that_issued_it() {
     let home = eventually("the next process", || {
         Some(app.read("pid-10")).filter(|pid| *pid != home)
     });
+    app.names_saved();
     app.store.delete("connection:home").expect("delete");
     app.edit(&json!([renamed(
         connection("home", OTHER_ORIGIN, true),
