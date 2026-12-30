@@ -170,6 +170,30 @@ describe("capacity state", () => {
     assert.strictEqual(turn(refusedAgain, run("a"), at(6))[0]._tag, "Sleep");
   });
 
+  // Catches a Run that goes on with a slot it got too late: once the test ends, it could start beside
+  // the next Run that tests the group.
+  it("makes a Run whose slot comes after another Run's claim wait for that Run's test", () => {
+    const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
+    const [, probing] = claimAt(marked, run("a"), 5);
+    const [nomination, after] = nominate(probing, run("b"), "Due", at(6));
+    assert.strictEqual(nomination._tag, "Later");
+    assert.strictEqual(turn(after, run("b"), at(6))[0]._tag, "AwaitProbe");
+  });
+
+  // Catches a Run that tests the group before its next try, with a slot from the try before it.
+  it("makes a Run whose slot comes after a new refusal wait for the next try", () => {
+    const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
+    const [, probing] = claimAt(marked, run("a"), 5);
+    const [, refusedAgain] = refused(probing, refusal(run("a"), 5, 5));
+    const [nomination, after] = nominate(refusedAgain, run("b"), "Due", at(6));
+    assert.strictEqual(nomination._tag, "Later");
+    assert.deepStrictEqual(turn(after, run("b"), at(6))[0], {
+      _tag: "Sleep",
+      until: at(20),
+      group: claude,
+    });
+  });
+
   it("lets an operator retry that arrived before the claim test the group before its next try", () => {
     const marked = refusedAll(refusal(run("a"), 0, 0));
     // The retry arrived after the Run's wait ended and before it claimed the group.

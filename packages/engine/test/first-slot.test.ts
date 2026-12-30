@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 import { CredentialHolders, RunEngine, Submission } from "../src/engine/engine.ts";
 import { LoopControl } from "../src/loop-control/loop-control.ts";
 import { StepExecutor } from "../src/step-executor.ts";
+import { type Failures, flakyEngineLayer } from "./flaky-database.ts";
 import { engineLayer, submission, withInstance } from "./support.ts";
 import {
   awaitOpen,
@@ -297,6 +298,103 @@ describe("the first Run with a Worker slot in a capacity group", () => {
             assert.deepStrictEqual(started, [...tested, [first, "local", 5]]);
           }),
       ),
+  );
+
+  // Catches a retry that gives back the slot that its Run queued for, and waits for another one.
+  it.effect("starts an operator retry in the slot that its Run already waits for", () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const queued = yield* Deferred.make<void>();
+        const free = yield* Deferred.make<void>();
+        const answer = yield* Deferred.make<void>();
+        const provider = yield* scriptedProvider(minutes(1), { answers: false, holds: [answer] });
+        const executor = gatedSlots(provider.executor, (item, count, reserve) => {
+          if (item === "item-1" || count === 0) return reserve;
+          // No other slot gets free for the second Run.
+          if (count > 1) return Effect.never;
+          return Deferred.succeed(queued, undefined).pipe(
+            Effect.andThen(Deferred.await(free)),
+            Effect.andThen(reserve),
+          );
+        });
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const first = yield* claimed(engine, submission({ number: 1, item: "item-1" }));
+          yield* settle(engine, [first]);
+          const second = yield* claimed(engine, submission({ number: 2, item: "item-2" }));
+          yield* settle(engine, [first, second]);
+
+          yield* TestClock.adjust(Duration.minutes(5));
+          yield* Deferred.await(queued);
+          const testing = yield* awaitOpen(engine, [first, second], 1);
+          assert.deepStrictEqual(testing, [first]);
+
+          yield* engine.retry(second);
+          yield* Deferred.succeed(free, undefined);
+          const open = yield* awaitOpen(engine, [first, second], 2);
+          assert.deepStrictEqual(open, [first, second]);
+
+          yield* Deferred.succeed(answer, undefined);
+          yield* settle(engine, [first, second], (state) => state === "Succeeded");
+        }).pipe(Effect.provide(engineLayer(directory, executor)));
+      }),
+    ),
+  );
+
+  // Catches a group that no Run tests until the slot of a Run that failed on the store is free.
+  it.effect("lets another Run test the group when the store fails for the first with a slot", () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const failures: Failures = { left: 0 };
+        const freeing = yield* Deferred.make<void>();
+        const freed = yield* Deferred.make<void>();
+        const provider = yield* scriptedProvider(minutes(1));
+        // The store fails from the first Run's slot until that Run gives the slot back. The second
+        // Run is in the worker queue meanwhile, so it reads nothing.
+        const executor = gatedSlots(provider.executor, (item, count, reserve) => {
+          if (count !== 1) return reserve;
+          if (item === "item-2") return Effect.andThen(Deferred.await(freeing), reserve);
+          return reserve.pipe(
+            Effect.map((lease) => {
+              failures.left = Number.POSITIVE_INFINITY;
+              return {
+                ...lease,
+                release: Effect.sync(() => {
+                  failures.left = 0;
+                }).pipe(
+                  Effect.andThen(Deferred.succeed(freeing, undefined)),
+                  Effect.andThen(Deferred.await(freed)),
+                  Effect.andThen(lease.release),
+                ),
+              };
+            }),
+          );
+        });
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const first = yield* claimed(engine, submission({ number: 1, item: "item-1" }));
+          yield* settle(engine, [first]);
+          const second = yield* claimed(engine, submission({ number: 2, item: "item-2" }));
+          yield* settle(engine, [first, second]);
+
+          yield* TestClock.adjust(Duration.minutes(5));
+          // The first Run's fiber fails once its store retries are used up.
+          yield* TestClock.adjust("100 millis").pipe(
+            Effect.andThen(Deferred.isDone(freeing)),
+            Effect.repeat({ until: (done) => done, times: 200 }),
+          );
+          yield* settle(engine, [second], (state) => state === "Succeeded");
+          const starts = yield* Ref.get(provider.starts);
+          assert.deepStrictEqual(
+            starts.map(({ runId }) => runId),
+            [first, second],
+          );
+        }).pipe(
+          Effect.ensuring(Deferred.succeed(freed, undefined)),
+          Effect.provide(flakyEngineLayer(directory, failures, executor)),
+        );
+      }),
+    ),
   );
 
   // Catches a Run that keeps its group to itself after it gave back the first slot.
