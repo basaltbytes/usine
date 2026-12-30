@@ -61,6 +61,20 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
           assert.strictEqual(refreshedChanged, true);
           const refreshedSnapshot = yield* reader.get(item.itemKey);
           assert.deepStrictEqual(refreshedSnapshot, Option.some(refreshed));
+
+          // A source can change how it hashes the same payload.
+          const rehashed = ItemProjection.make({
+            ...refreshed,
+            contentHash: ItemContentHash.make("content-2"),
+          });
+          const beforeRehash = yield* runs.revision;
+          assert(Option.isSome(beforeRehash));
+          const rehashedChanged = yield* writer.upsert(rehashed);
+          assert.strictEqual(rehashedChanged, true);
+          const rehashedSnapshot = yield* reader.get(item.itemKey);
+          assert.deepStrictEqual(rehashedSnapshot, Option.some(rehashed));
+          const afterRehash = yield* runs.revision;
+          assert.deepStrictEqual(afterRehash, Option.some(beforeRehash.value + 1));
         }).pipe(Effect.provide(fixture.open));
       }).pipe(Effect.scoped),
     );

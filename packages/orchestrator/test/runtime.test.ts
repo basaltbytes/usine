@@ -6,7 +6,9 @@ import { jsonKey } from "@usine/core/json-key";
 import { generateKeyPairSync } from "node:crypto";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
+import { PullRequestGrowth } from "@usine/api/needs";
 import { BillingPools } from "@usine/core/agent/pool";
+import { CycleLimit } from "@usine/core/cycle-budget";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import { ConfigurationStore } from "@usine/config/configuration";
 import { memoryConfigurationLayer } from "@usine/config/memory";
@@ -55,7 +57,7 @@ import { EnvHttpProxyAgent, type Dispatcher, getGlobalDispatcher } from "undici"
 import { expectTypeOf, vi } from "vitest";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { OutputRetention } from "../src/output-retention.ts";
-import { OperatorObservation } from "../src/operator/operator.ts";
+import { Operator, OperatorObservation } from "../src/operator/operator.ts";
 import {
   appRuntimeGitHub,
   gitHubAppLayer,
@@ -69,11 +71,17 @@ import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { alwaysHoldsLayer } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
+import { sizedPullRequest, sizedPullRequestKey, sizeOf } from "./support/pull-request-size.ts";
 import { instance as fixtureInstance, walkthrough } from "./support/task.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
 import { gitHubItemKey } from "@usine/github/item";
-import { gitHubPluginName, kindStream, payloadLabels as gitHubLabels } from "@usine/github/items";
+import {
+  gitHubPluginName,
+  gitHubPullRequest,
+  kindStream,
+  payloadLabels as gitHubLabels,
+} from "@usine/github/items";
 import { gitHubPlugin } from "@usine/plugin-github";
 import { gitHubSourceStreams } from "@usine/plugin-github";
 import { RunningSources } from "../src/plugins/supervisor.ts";
@@ -201,6 +209,26 @@ Work on #{{ item.number }}.
     ],
   ]);
 
+type WorkerEngine = NonNullable<Parameters<typeof runtimeLayer>[4]>;
+
+/** Builds the runtime over the instance folder `root` with the engine of `workerEngine`. */
+const buildRuntime = (root: InstanceDirectory, github: RuntimeGitHub, workerEngine: WorkerEngine) =>
+  Layer.build(
+    runtimeLayer(
+      root,
+      InstanceId.make("0b6c3e52-8f1d-4a7e-9c2b-5d4e3f2a1b0c"),
+      github,
+      undefined,
+      workerEngine,
+    ).pipe(
+      Layer.provideMerge(reloadableInstanceLayer(root)),
+      Layer.provide(Layer.merge(loadedBundled(shippedPlugins), SourceFailures.layer)),
+      Layer.provide(catalogPools),
+      Layer.provide(memoryConfigurationLayer),
+      Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
+    ),
+  ).pipe(Effect.flatMap(startupChecked));
+
 /**
  * Builds the runtime over the instance folder `root`, with its real scheduler on an executor whose
  * preflight passes and that runs nothing.
@@ -218,24 +246,11 @@ const buildIdleRuntime = (root: InstanceDirectory, github: RuntimeGitHub) => {
     sweep: Effect.void,
     preflight: () => Effect.succeed(fullPreflight),
   });
-  return Layer.build(
-    runtimeLayer(
-      root,
-      InstanceId.make("0b6c3e52-8f1d-4a7e-9c2b-5d4e3f2a1b0c"),
-      github,
-      undefined,
-      (directory, _instanceId, config, brains, _app, database) =>
-        engineLayer(directory, database).pipe(
-          Layer.provideMerge(stepExecutorLayer(config, brains).pipe(Layer.provide(passing))),
-        ),
-    ).pipe(
-      Layer.provideMerge(reloadableInstanceLayer(root)),
-      Layer.provide(Layer.merge(loadedBundled(shippedPlugins), SourceFailures.layer)),
-      Layer.provide(catalogPools),
-      Layer.provide(memoryConfigurationLayer),
-      Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
+  return buildRuntime(root, github, (directory, _instanceId, config, brains, _app, database) =>
+    engineLayer(directory, database).pipe(
+      Layer.provideMerge(stepExecutorLayer(config, brains).pipe(Layer.provide(passing))),
     ),
-  ).pipe(Effect.flatMap(startupChecked));
+  );
 };
 
 it.live("gives the scheduler the sources that the plugin supervisor attaches", () =>
@@ -434,6 +449,68 @@ const walkthroughExecutor = Layer.succeed(StepExecutor)({
       ]),
     ),
 });
+
+// Catches a runtime whose engine can't read a pull request's size, so that no entry shows growth.
+it.live("shows how much a pull request grew since the size that the runtime recorded", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const temporary = yield* fileSystem.makeTempDirectoryScoped({
+      directory: sqliteTempDirectory(),
+      prefix: "usine-runtime-growth-",
+    });
+    const root = InstanceDirectory.make(temporary);
+    yield* writeIdleInstance(root);
+    const context = yield* buildRuntime(
+      root,
+      { identity: testAppLayer, app: Option.none() },
+      (directory, _instanceId, _config, _brains, _app, database) =>
+        engineLayer(directory, database).pipe(
+          Layer.provideMerge(Layer.merge(walkthroughExecutor, WorkerStatus.idle)),
+        ),
+    );
+    yield* Context.get(context, RunningSources).attach({
+      plugin: gitHubPlugin,
+      operations: new Map(),
+      preflight: Option.none(),
+      source: Option.some({
+        streams: gitHubSourceStreams,
+        describe: (key, stream) => rawItemRef(key, undefined, stream),
+        run: () => Effect.never,
+        current: Option.none(),
+        labels: Option.some(gitHubLabels),
+        approval: Option.none(),
+        pullRequest: gitHubPullRequest,
+        refresh: () => Effect.void,
+        delivered: Option.none(),
+      }),
+    });
+    const items = Context.get(context, ItemProjectionWriter);
+    const engine = Context.get(context, RunEngine);
+    const review = (round: number) =>
+      engine.submit(
+        Submission.make({
+          ...submission(round),
+          itemKey: sizedPullRequestKey,
+          repository: RepositoryName.make("basaltbytes/usine"),
+          cycleLimit: Option.some(CycleLimit.make(1)),
+        }),
+      );
+    const first = sizeOf(412, 30, "a");
+    const current = sizeOf(1303, 116, "b");
+    yield* Effect.flatMap(sizedPullRequest(first), items.upsert);
+    const opened = yield* review(1);
+    assert(opened._tag === "Claimed");
+    yield* waitFor(engine, opened.runId, "Succeeded");
+    yield* Effect.flatMap(sizedPullRequest(current), items.upsert);
+    const blocked = yield* review(2);
+    assert.strictEqual(blocked._tag, "CycleBlocked");
+
+    const { needsYou } = yield* Context.get(context, Operator).overview;
+    const need = needsYou.find((entry) => entry._tag === "CycleBudgetNeed");
+    assert(need?._tag === "CycleBudgetNeed");
+    assert.deepStrictEqual(need.growth, PullRequestGrowth.make({ first, current, factor: 3.2 }));
+  }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+);
 
 it.live("keeps a member's walkthrough review marks in the runtime database across restarts", () =>
   Effect.gen(function* () {
