@@ -41,7 +41,7 @@ export const stalledHandle = ChildProcessSpawner.makeHandle({
 
 /** Matches the remote line of a harness that stays open to answer requests for its models. */
 const MODEL_LIST =
-  /exec 'claude' .*'stream-json'|exec 'codex' .*'app-server'|exec 'node' '-e' .*opencode "\$@"/su;
+  /exec 'claude' .*'stream-json'|exec 'codex' .*'app-server'|exec 'agy' 'acp'|exec 'node' '-e' .*opencode "\$@"/su;
 
 /** Returns whether the remote `line` starts a harness that a preflight asks for its models. */
 export const startsModelList = (line: string): boolean => MODEL_LIST.test(line);
@@ -50,6 +50,7 @@ export const startsModelList = (line: string): boolean => MODEL_LIST.test(line);
 export interface ListedModels {
   readonly claude?: ReadonlyArray<string>;
   readonly codex?: ReadonlyArray<string>;
+  readonly antigravity?: ReadonlyArray<string>;
   readonly opencode?: ReadonlyArray<{
     readonly id: string;
     readonly providerID: string;
@@ -69,6 +70,12 @@ const CodexRequest = Schema.fromJsonString(
   Schema.Struct({
     id: Schema.Int,
     method: Schema.Literals(["initialize", "account/read", "model/list"]),
+  }),
+);
+const AcpRequest = Schema.fromJsonString(
+  Schema.Struct({
+    id: Schema.Int,
+    method: Schema.Literals(["initialize", "session/new", "session/close"]),
   }),
 );
 const BridgeRequest = Schema.fromJsonString(
@@ -120,6 +127,24 @@ const codexReply = (input: string, models: ReadonlyArray<string>) =>
     })),
   );
 
+/** Returns the reply of `agy acp` to a preflight's request. */
+const antigravityReply = (input: string, models: ReadonlyArray<string>) =>
+  Schema.decodeEffect(AcpRequest)(input).pipe(
+    Effect.map(({ id, method }) => ({
+      jsonrpc: "2.0",
+      id,
+      result:
+        method === "initialize"
+          ? { protocolVersion: 1 }
+          : method === "session/new"
+            ? {
+                sessionId: "preflight",
+                models: { availableModels: models.map((modelId) => ({ modelId, name: modelId })) },
+              }
+            : {},
+    })),
+  );
+
 /** Returns the answer of the OpenCode bridge to a request for the model list. */
 const openCodeReply = (input: string, models: NonNullable<ListedModels["opencode"]>) =>
   Schema.decodeEffect(BridgeRequest)(input).pipe(
@@ -140,7 +165,7 @@ const outputLine = (reply: Effect.Effect<Schema.Json, Schema.SchemaError>) =>
  */
 export const modelListReply = (
   line: string,
-  { claude, codex, opencode }: ListedModels,
+  { claude, codex, antigravity, opencode }: ListedModels,
   input: string,
 ): Option.Option<Effect.Effect<string>> => {
   if (line.includes("exec 'claude'"))
@@ -150,6 +175,10 @@ export const modelListReply = (
   if (line.includes("exec 'codex'"))
     return Option.map(Option.fromUndefinedOr(codex), (models) =>
       outputLine(codexReply(input, models)),
+    );
+  if (line.includes("exec 'agy'"))
+    return Option.map(Option.fromUndefinedOr(antigravity), (models) =>
+      outputLine(antigravityReply(input, models)),
     );
   return Option.map(Option.fromUndefinedOr(opencode), (models) =>
     outputLine(openCodeReply(input, models)),

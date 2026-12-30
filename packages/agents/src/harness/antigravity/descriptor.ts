@@ -141,6 +141,7 @@ export const antigravity = HarnessDescriptor.make({
       ],
       mounted: [".gemini/antigravity-cli/antigravity-oauth-token"],
       seeded: [".gemini/antigravity-cli/settings.json"],
+      managed: true,
     },
     credential: Option.some(
       HarnessCredential.make({
