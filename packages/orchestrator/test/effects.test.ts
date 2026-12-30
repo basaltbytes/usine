@@ -141,50 +141,64 @@ it.effect("refuses labels that the target, the stream or the moment can't have",
     const opened = "{ target: opened_issue, add: [ready-for-agent] }";
     const noLabel = "The target opened_issue needs at least one label to add";
     const noRemoval = "The target opened_issue can't remove labels, because the issue is new";
-    for (const [stream, on, args, key, message] of [
-      ["sentry.issue", "start", opened, "target", unavailable("start")],
-      ["sentry.issue", "outcome.real, succeeded", opened, "target", unavailable("succeeded")],
-      ["github.issue", "failed", opened, "target", unavailable("failed")],
+    for (const [stream, on, args, at, message] of [
+      ["sentry.issue", "start", opened, ["target"], unavailable("start")],
+      ["sentry.issue", "outcome.real, succeeded", opened, ["target"], unavailable("succeeded")],
+      ["github.issue", "failed", opened, ["target"], unavailable("failed")],
       [
         "sentry.issue",
         "outcome.real",
         "{ target: opened_issue, add: [ready-for-agent], remove: [triage] }",
-        "remove",
+        ["remove"],
         noRemoval,
       ],
       [
         "sentry.issue",
         "outcome.real",
         "{ target: opened_issue, add: [ready-for-agent], remove: [] }",
-        "remove",
+        ["remove"],
         noRemoval,
       ],
-      ["sentry.issue", "outcome.real", "{ target: opened_issue }", "add", noLabel],
-      ["sentry.issue", "outcome.real", "{ target: opened_issue, add: [] }", "add", noLabel],
+      ["sentry.issue", "outcome.real", "{ target: opened_issue }", ["add"], noLabel],
+      ["sentry.issue", "outcome.real", "{ target: opened_issue, add: [] }", ["add"], noLabel],
       [
         "github.pr",
         "ci_green",
         "{ target: pull_request, add: [tested] }",
-        "target",
+        ["target"],
         "Only ci_green on github.issue can target the pull request",
       ],
       [
         "github.issue",
         "outcome.real",
         "{ target: item, add: [Foo], remove: [fOO] }",
-        "remove",
+        ["remove"],
         "A label cannot be both added and removed",
+      ],
+      [
+        "github.issue",
+        "outcome.real",
+        "{ target: item, remove: [Foo, fOO] }",
+        ["remove"],
+        "Expected unique GitHub label names, ignoring case",
+      ],
+      [
+        "github.issue",
+        "outcome.real",
+        "{ target: item, remove: [' '] }",
+        ["remove", 0],
+        "Expected a GitHub label name without surrounding whitespace",
       ],
       [
         "sentry.issue",
         "outcome.real",
         "{ target: item, add: [ready-for-agent] }",
-        "target",
+        ["target"],
         "github.labels does not support sentry.issue",
       ],
     ] as const) {
       const failure = yield* Effect.flip(parser.parseLoopFile(path, labelLoop(stream, on, args)));
-      assert.deepStrictEqual(failure.details, [{ path: ["effects", 0, "with", key], message }]);
+      assert.deepStrictEqual(failure.details, [{ path: ["effects", 0, "with", ...at], message }]);
     }
   }).pipe(Effect.provide(labelParserLayer)),
 );

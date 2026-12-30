@@ -1,15 +1,22 @@
 // @module-tag timing
 import { LoopEffects, EffectRunner, EffectApplications } from "../src/effects/effects.ts";
-import { BoundEffect, EffectName, GITHUB_LABELS, type EffectContext } from "@usine/core/effect";
+import {
+  type BindingContext,
+  BoundEffect,
+  EffectName,
+  GITHUB_LABELS,
+  type EffectContext,
+} from "@usine/core/effect";
 import { ciLabels } from "./label-writer.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
 import { CiFailed, CiHandedOff, CiPassed } from "@usine/core/ci";
-import { ItemKey, PullRequestNumber, rawItemRef } from "@usine/core/item";
+import { IssueNumber, ItemKey, PullRequestNumber, rawItemRef } from "@usine/core/item";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import * as RunState from "@usine/core/run/state";
+import { Issue, PullRequest, StepResult } from "@usine/core/step/result";
 import { CycleBudgets } from "../src/cycle-budget/cycle-budget.ts";
-import { Deferred, Effect, Option, Layer } from "effect";
+import { DateTime, Deferred, Effect, Option, Layer } from "effect";
 import { FactoryEvents } from "../src/factory-events.ts";
 import { RunEngine } from "../src/engine/engine.ts";
 import { Submission } from "../src/engine/submission.ts";
@@ -261,6 +268,67 @@ it.live("records a refused CI binding once and keeps only bound changes on the w
           rows.map(({ state, failure }) => [state, failure]),
           [["unbound", "Invalid template"]],
         );
+      }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
+    }),
+  ),
+);
+
+const openedIssue = Issue.make({
+  number: IssueNumber.make(42),
+  url: new URL("https://github.com/basaltbytes/usine/issues/42"),
+  title: "Follow up",
+  at: DateTime.makeUnsafe("2026-08-24T12:00:00Z"),
+});
+it.live.each([
+  {
+    name: "with the opened issues for a pushed head",
+    source: required(),
+    facts: pushed.facts,
+    state: "AwaitingCi",
+    bindings: [
+      { pullRequest: Option.some(PullRequestNumber.make(815)), openedIssues: [openedIssue.number] },
+    ],
+  },
+  {
+    name: "never for a pull request recorded without its head",
+    source: required(),
+    facts: [
+      PullRequest.make({
+        number: 815,
+        url: new URL("https://github.com/basaltbytes/usine/pull/815"),
+      }),
+    ],
+    state: "Failed",
+    bindings: [],
+  },
+  {
+    name: "never for a loop without a CI policy",
+    source: submission({ number: 1 }),
+    facts: pushed.facts,
+    state: "Succeeded",
+    bindings: [],
+  },
+])("binds ci_green changes $name", ({ source, facts, state, bindings }) =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const worker = yield* slottedExecutor([
+        Effect.succeed(StepResult.make({ ...pushed, facts: [...facts, openedIssue] })),
+      ]);
+      const bound: Array<Pick<BindingContext, "pullRequest" | "openedIssues">> = [];
+      const host = Layer.succeed(LoopEffects)({
+        ...LoopEffects.empty,
+        declared: (_run, { moment, pullRequest, openedIssues }, deferred) =>
+          Effect.sync(() => {
+            if (moment === "ci_green" && !deferred) bound.push({ pullRequest, openedIssues });
+            return Option.some([]);
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const accepted = yield* engine.submit(source);
+        assert(accepted._tag === "Claimed");
+        yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === state);
+        assert.deepStrictEqual(bound, bindings);
       }).pipe(Effect.provide(engineLayer(directory, worker.executor, undefined, host)));
     }),
   ),
