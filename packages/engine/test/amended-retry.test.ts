@@ -55,6 +55,7 @@ const claimed = (engine: RunEngine["Service"], next: Submission) =>
  */
 const refusedOnce = (onSlot: (runId: RunId, agent: Agent) => Effect.Effect<void>) => {
   const state = { leased: 0 };
+  const reserved = new Set<RunId>();
   const attempted: Array<{
     readonly runId: RunId;
     readonly agent: string;
@@ -72,10 +73,11 @@ const refusedOnce = (onSlot: (runId: RunId, agent: Agent) => Effect.Effect<void>
     sweep: Effect.void,
     discard: () => Effect.void,
     reserve: (runId, { agent }) =>
-      (attempted.some((attempt) => attempt.runId === runId)
-        ? onSlot(runId, agent)
-        : Effect.void
-      ).pipe(
+      Effect.suspend(() => {
+        if (reserved.has(runId)) return onSlot(runId, agent);
+        reserved.add(runId);
+        return Effect.void;
+      }).pipe(
         Effect.andThen(
           Effect.sync(() => {
             state.leased += 1;
@@ -107,6 +109,16 @@ const refusedOnce = (onSlot: (runId: RunId, agent: Agent) => Effect.Effect<void>
   });
   return { state, attempted, executor };
 };
+
+/** Makes one Gateway hold every credential, and runs the effect of `onRead` at each read of that. */
+const behindGateway = (onRead: () => Effect.Effect<void>) =>
+  Layer.succeed(CredentialHolders)({
+    current: Effect.suspend(onRead).pipe(
+      Effect.as(() =>
+        GatewayCredentialHolder.make({ destination: SshDestination.make("usine@gateway") }),
+      ),
+    ),
+  });
 
 describe("an operator retry with another agent while the Run's fiber is active", () => {
   // Catches a Run that keeps waiting for a slot that only the replaced agent needs.
@@ -142,48 +154,57 @@ describe("an operator retry with another agent while the Run's fiber is active",
     ),
   );
 
-  // Catches a Run that keeps testing the capacity group of its replaced agent while it waits for a
-  // slot for the new one, so the other Runs in that group never start.
+  // Catches a Run without an Attempt that keeps testing the capacity group of its replaced agent
+  // while it waits for a slot for the new one, so the other Runs in that group never start.
   it.effect("lets another Run test the replaced agent's group while the edited Run waits", () =>
     withInstance((directory) =>
       Effect.gen(function* () {
+        // Runs once, after the edited Run got its slot, when it claims its capacity group.
+        let afterSlot: Effect.Effect<void> = Effect.void;
+        let editAfterSlot: Effect.Effect<void> = Effect.void;
         let edited = Option.none<RunId>();
-        const waitingFor: Array<string> = [];
+        let waitsForSecond = false;
         const { state, attempted, executor } = refusedOnce((runId, agent) =>
-          Option.contains(edited, runId)
-            ? Effect.sync(() => waitingFor.push(agent.name)).pipe(Effect.andThen(Effect.never))
-            : Effect.void,
+          Effect.suspend(() => {
+            if (!Option.contains(edited, runId)) return Effect.void;
+            if (agent.name === second.name) {
+              waitsForSecond = true;
+              return Effect.never;
+            }
+            afterSlot = editAfterSlot;
+            editAfterSlot = Effect.void;
+            return Effect.void;
+          }),
         );
+        const holders = behindGateway(() => {
+          const next = afterSlot;
+          afterSlot = Effect.void;
+          return next;
+        });
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const runId = yield* claimed(engine, submission({ number: 1, item: "item-1" }));
-          edited = Option.some(runId);
+          const refused = yield* claimed(engine, submission({ number: 1, item: "item-1" }));
           yield* until(Effect.map(engine.capacityWaits, (waits) => waits.length === 1));
-          const neighbour = yield* claimed(engine, submission({ number: 2, item: "item-2" }));
+          const runId = yield* claimed(engine, submission({ number: 2, item: "item-2" }));
+          edited = Option.some(runId);
           yield* until(
-            Effect.map(engine.capacityWaits, ([wait]) => wait?.runIds.includes(neighbour) === true),
+            Effect.map(engine.capacityWaits, ([wait]) => wait?.runIds.includes(runId) === true),
           );
-          yield* TestClock.adjust(Duration.minutes(5));
-          yield* until(Effect.sync(() => waitingFor.length === 1));
 
-          yield* engine.retry(runId, amendment);
-          yield* until(Effect.sync(() => waitingFor.length === 2));
-          assert.deepStrictEqual(waitingFor, ["developer", "second"]);
-          yield* until(Effect.sync(() => attempted.length === 2));
-          // The provider refuses the neighbour's first Attempt too, and its second one succeeds.
-          yield* until(Effect.map(engine.capacityWaits, ([wait]) => wait?.refusals === 2));
-          yield* TestClock.adjust(Duration.minutes(15));
+          // The retry makes the Run test the group now, and the edit arrives before its Attempt.
+          editAfterSlot = engine.retry(runId, amendment).pipe(Effect.orDie);
+          yield* engine.retry(runId);
+          yield* until(Effect.sync(() => waitsForSecond));
+          yield* TestClock.adjust(Duration.minutes(5));
           yield* until(
-            Effect.map(engine.inspect(neighbour), ({ run }) => run.state._tag === "Succeeded"),
+            Effect.map(engine.inspect(refused), ({ run }) => run.state._tag === "Succeeded"),
           );
           assert.deepStrictEqual(attempted, [
-            { runId, agent: "developer", worker: "developer", at: 0 },
-            { runId: neighbour, agent: "developer", worker: "developer", at: minutes(5) },
-            { runId: neighbour, agent: "developer", worker: "developer", at: minutes(20) },
+            { runId: refused, agent: "developer", worker: "developer", at: 0 },
+            { runId: refused, agent: "developer", worker: "developer", at: minutes(5) },
           ]);
-          assert.lengthOf(waitingFor, 2, "the edited Run still waits for its own slot");
           yield* until(Effect.sync(() => state.leased === 0));
-        }).pipe(Effect.provide(engineLayer(directory, executor)));
+        }).pipe(Effect.provide(engineLayer(directory, executor).pipe(Layer.provide(holders))));
       }),
     ),
   );
@@ -196,16 +217,10 @@ describe("an operator retry with another agent while the Run's fiber is active",
         // Runs once, after the Run got its slot, when the Run claims its capacity group.
         let afterSlot: Effect.Effect<void> = Effect.void;
         let retryAfterSlot: Effect.Effect<void> = Effect.void;
-        const holders = Layer.succeed(CredentialHolders)({
-          current: Effect.suspend(() => {
-            const next = afterSlot;
-            afterSlot = Effect.void;
-            return next;
-          }).pipe(
-            Effect.as(() =>
-              GatewayCredentialHolder.make({ destination: SshDestination.make("usine@gateway") }),
-            ),
-          ),
+        const holders = behindGateway(() => {
+          const next = afterSlot;
+          afterSlot = Effect.void;
+          return next;
         });
         const { state, attempted, executor } = refusedOnce(() =>
           Effect.sync(() => {

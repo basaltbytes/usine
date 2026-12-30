@@ -475,7 +475,7 @@ describe("provider capacity without a reset time", () => {
                 ["local", 50],
               ],
             );
-            // The Run elected to test `remote` got a slot on `local` and waits for that group
+            // The Run whose turn came for `remote` got a slot on `local` and waits for that group
             // without reserving a slot again until its next try. Each Attempt reserves a slot,
             // and so does each claim that makes a Run wait.
             const counts = yield* Ref.get(provider.reserved);
