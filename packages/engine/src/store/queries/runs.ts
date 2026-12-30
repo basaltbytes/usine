@@ -171,7 +171,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
   const { changedRun, changedAttempt } = changeRecorder(database, record);
   const activity = activityWrites(database, record);
   const { attemptRows } = attemptQueries(database, record);
-  const { eventRouteByRun } = eventQueries(database);
+  const { snapshotRouteByRun } = eventQueries(database);
 
   const selectRuns = () =>
     database
@@ -194,7 +194,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     const [storedRuns, storedAttempts, routes] = yield* Effect.all([
       runRows(runId),
       attemptRows(runId),
-      eventRouteByRun(runId),
+      snapshotRouteByRun(runId),
     ]);
     const storedRun = storedRuns[0];
     const route = routes[0];
