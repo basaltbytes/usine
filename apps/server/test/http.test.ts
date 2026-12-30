@@ -2594,7 +2594,6 @@ it.live("retains all linked card membership when the board read omits settled ca
       assert.strictEqual(response.status, 200);
       const actual27 = yield* Effect.promise(() => response.json());
       const paged = yield* Schema.decodeUnknownEffect(ProjectBoardView)(actual27);
-      assert.deepStrictEqual(paged.board.cardedItemKeys, [member.itemKey, current.itemKey]);
       assert.deepStrictEqual(paged.board.lanes[0]?.items, []);
       assert.strictEqual(paged.board.lanes[0]?.totalItems, 1);
       assert.deepStrictEqual(

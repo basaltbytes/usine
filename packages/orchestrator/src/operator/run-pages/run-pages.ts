@@ -1,4 +1,4 @@
-import { itemReferenceFor } from "../item/reference.ts";
+import { itemReferenceFor, loopStream } from "../item/reference.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { type AccessDenied, requirePermission } from "@usine/core/access";
 import { sameAgent } from "@usine/core/agent";
@@ -234,7 +234,7 @@ const makeRunPages = Effect.gen(function* () {
     const item = yield* describeItem(
       itemReader,
       snapshot.itemKey,
-      instance.loops.find(({ name }) => name === snapshot.run.loop)?.trigger.on,
+      loopStream(instance, snapshot.run.loop),
     );
     const [transcript, sessionState, personalToken] = yield* Effect.all(
       [

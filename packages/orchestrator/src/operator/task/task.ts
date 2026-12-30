@@ -1,4 +1,4 @@
-import { itemReferenceFor } from "../item/reference.ts";
+import { itemReferenceFor, loopStream } from "../item/reference.ts";
 import { LoopMatches } from "../../loop-matches.ts";
 import { RunUsageReader } from "../usage/usage.ts";
 import { OverviewReader } from "../overview/overview.ts";
@@ -155,10 +155,12 @@ const makeTaskReader = Effect.gen(function* () {
     }
     const { lane, task } = placed;
     const memberKeys = task.items.map(({ itemKey }) => itemKey);
-    const [stored, summaries, states, provisioning, reconnecting] = yield* Effect.all(
+    const issueNumbers = task.items.flatMap((item) => (item.kind === "issue" ? [item.number] : []));
+    const [stored, ownRuns, opening, states, provisioning, reconnecting] = yield* Effect.all(
       [
         Effect.forEach(memberKeys, (key) => itemReader.get(key), { concurrency: 4 }),
         reader.forItems(memberKeys),
+        reader.openingRuns(managed.name, issueNumbers),
         controls.states,
         workerStatus.provisioning,
         workerStatus.reconnecting,
@@ -225,12 +227,16 @@ const makeTaskReader = Effect.gen(function* () {
     if (first === undefined) {
       return yield* BoardItemNotFoundError.make({ repository: managed.name, item: number });
     }
-    const memberRuns = [...summaries].sort(
+    // The Runs on the Task's Items, and the Runs that opened its issues from other Items.
+    const summaries = new Map(
+      [...ownRuns, ...opening.values()].map((summary) => [summary.run.id, summary]),
+    );
+    const taskRuns = [...summaries.values()].sort(
       (a, b) =>
         DateTime.toEpochMillis(b.run.openedAt) - DateTime.toEpochMillis(a.run.openedAt) ||
         b.run.id.localeCompare(a.run.id),
     );
-    const runs = memberRuns.map((summary) => runSummaryView(summary, paused, runWorkers, waits));
+    const runs = taskRuns.map((summary) => runSummaryView(summary, paused, runWorkers, waits));
     const summary = TaskSummaryView.make({
       repository: managed.name,
       number: first.number,
@@ -241,6 +247,7 @@ const makeTaskReader = Effect.gen(function* () {
       items: [first, ...rest],
       runs,
       runsTotal: runs.length,
+      openings: task.openings,
       merges: records.map((record) =>
         TaskMergeView.make({
           pullRequest: record.pullRequest,
@@ -259,8 +266,9 @@ const makeTaskReader = Effect.gen(function* () {
       lane: lane.name,
       items: summary.items.length,
       runs: runs.length,
+      openings: task.openings.length,
     };
-    return { summary, fields, managed, details, memberRuns };
+    return { summary, fields, managed, details, taskRuns, opening };
   });
 
   const summary = Effect.fn("TaskReader.summary")(function* (
@@ -278,17 +286,20 @@ const makeTaskReader = Effect.gen(function* () {
     repository: RepositoryName,
     number: GitHubItemNumber,
   ) {
-    const { summary, fields, managed, details, memberRuns } = yield* load(
+    const { summary, fields, managed, details, taskRuns, opening } = yield* load(
       instance,
       repository,
       number,
     );
-    const inspected = yield* Effect.forEach(memberRuns, ({ run }) => reader.inspect(run.id), {
+    const inspected = yield* Effect.forEach(taskRuns, ({ run }) => reader.inspect(run.id), {
       concurrency: 4,
     });
-    const comments = inspected.flatMap(harvestedComments);
-    const attemptChanges = inspected.flatMap(harvestedAttemptChanges);
     const items = summary.items;
+    const members = new Set(items.map(({ itemKey }) => itemKey));
+    // What a Run did on an Item outside the Task isn't a result of the Task.
+    const onMembers = inspected.filter(({ itemKey }) => members.has(itemKey));
+    const comments = onMembers.flatMap(harvestedComments);
+    const attemptChanges = onMembers.flatMap(harvestedAttemptChanges);
     const itemOutputs = yield* Effect.forEach(
       items,
       (item) =>
@@ -342,11 +353,19 @@ const makeTaskReader = Effect.gen(function* () {
       runsWithLaneFromLabels: runLanes.filter(({ view, stored }) => !stored && view.lane !== null)
         .length,
     });
-    const origin = yield* reader.issueOrigin(managed.name, summary.number);
-    const openedBy = Option.isNone(origin)
-      ? null
-      : { runId: origin.value.runId, item: yield* describeItem(itemReader, origin.value.itemKey) };
-    const issues = inspected.flatMap(({ run, step }) =>
+    const origin = opening.get(summary.number);
+    const openedBy =
+      origin === undefined
+        ? null
+        : {
+            runId: origin.run.id,
+            item: yield* describeItem(
+              itemReader,
+              origin.itemKey,
+              loopStream(instance, origin.run.loop),
+            ),
+          };
+    const issues = onMembers.flatMap(({ run, step }) =>
       Option.toArray(step.result).flatMap(({ facts }) =>
         facts.flatMap((issue) => (issue._tag === "Issue" ? [{ runId: run.id, issue }] : [])),
       ),

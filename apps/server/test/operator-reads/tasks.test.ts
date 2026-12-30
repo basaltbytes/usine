@@ -135,6 +135,7 @@ it.live(
           needsYou: false,
           runsTotal: card.runs.length,
           merges: [],
+          openings: [],
         };
         const history = {
           ...summary,

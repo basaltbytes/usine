@@ -1,8 +1,9 @@
 import { nonBlankString } from "@usine/core/checks";
 import { ProjectId, LaneItemState, LaneName, LaneSource } from "@usine/core/project";
-import { ItemKey, PullRequestNumber } from "@usine/core/item";
+import { ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
+import { RunId } from "@usine/core/run";
 import { GitHubLabelName } from "@usine/core/label";
 import { type Brand, Effect, Schema } from "effect";
 import { allowed, Can } from "@usine/core/can";
@@ -62,6 +63,25 @@ export class BoardPullRequestView extends Schema.Class<
 }) {}
 
 /**
+ * A Run that opened one of a Task's issues while it worked on an Item outside the Task. The Task
+ * counts the Run among its own.
+ */
+export class TaskOpeningView extends Schema.Class<
+  TaskOpeningView,
+  Brand.Brand<"@usine/api/board/TaskOpeningView">
+>("@usine/api/TaskOpeningView")({
+  /** The run that opened the issue. */
+  runId: RunId,
+  /** The item that the run worked on, such as a Sentry issue. */
+  item: ItemRef,
+  /**
+   * The run's part of the task's usage. Another task can count the same run: the task of `item`, or
+   * of another issue that the run opened.
+   */
+  usage: TaskUsageView,
+}) {}
+
+/**
  * A Board card for a Task projected from linked Items and placed by its current Item. While the
  * Task's newest open Run is running and the current Item has no lane label, the card stays in the
  * lane that matched when the Run was triggered.
@@ -89,7 +109,9 @@ export class BoardTaskView extends Schema.Class<
    * there is neither.
    */
   pullRequest: Schema.NullOr(BoardPullRequestView),
-  /** The number of saved runs across the task's items. */
+  /** The runs that opened the task's issues from items outside the task, in issue order. */
+  openings: Schema.Array(TaskOpeningView).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+  /** The number of saved runs across the task's items, and its `openings`. */
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The number of attempts across every saved run. */
   attemptCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -99,7 +121,7 @@ export class BoardTaskView extends Schema.Class<
   loopStates: Schema.Array(Schema.Struct({ loop: LoopName, state: RunStateView })),
   /**
    * The newest Run that needs the operator, else the open Run, else the newest Run, or null if
-   * there are no Runs. A failed Run on a closed or merged Item doesn't need the operator.
+   * there are no Runs. A Run of `openings` is here only if the Task's Items have no Run. A failed Run on a closed or merged Item doesn't need the operator.
    */
   run: Schema.NullOr(RunSummaryView),
   /** Whether a run or cycle-budget ask on the task needs operator attention. */
@@ -194,6 +216,19 @@ export class BoardProjectionError extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
+/** One of a project's runs whose item has no card on the board. */
+export class UncardedRunView extends Schema.Class<
+  UncardedRunView,
+  Brand.Brand<"@usine/api/board/UncardedRunView">
+>("@usine/api/UncardedRunView")({
+  /** The run, which the project's `runs` contain. */
+  runId: RunId,
+  /** The run's item, or null when its source can't name it, such as after its plugin is removed. */
+  item: Schema.NullOr(ItemRef),
+  /** The issues that the run opened and that have a card, by number. */
+  issues: Schema.Array(BoardItemLink),
+}) {}
+
 /** The Project's lanes and the Item failures from building their cards. */
 export class BoardView extends Schema.Class<BoardView, Brand.Brand<"@usine/api/board/BoardView">>(
   "@usine/orchestrator/BoardView",
@@ -223,8 +258,6 @@ export class PagedBoardView extends Schema.Class<
 >("@usine/api/PagedBoardView")({
   /** The lanes; a counted lane has no cards and its `totalItems`. */
   lanes: Schema.Array(BoardLaneView),
-  /** The item keys of every card, including the cards of the counted lanes. */
-  cardedItemKeys: Schema.Array(ItemKey),
   /** Items excluded from projection because their stored data could not be decoded. */
   failures: Schema.Array(BoardProjectionError),
 }) {}

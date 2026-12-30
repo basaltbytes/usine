@@ -132,7 +132,7 @@ const readerOf = (
     Layer.provideMerge(Layer.succeed(BillingPools)(pools)),
     Layer.provide(
       Layer.succeed(RunReader)({
-        issueOrigin: () => Effect.succeedNone,
+        openingRuns: () => Effect.succeed(new Map()),
         runForEvent: () => Effect.die("unused"),
         ciFixRuns: () => Effect.succeed(new Map()),
         latestPoolRateLimits: Effect.succeed([]),

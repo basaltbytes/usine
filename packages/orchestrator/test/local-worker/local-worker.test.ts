@@ -280,14 +280,14 @@ describe("local worker", () => {
             assert(accepted._tag === "Claimed");
             const snapshot = yield* waitFor(engine, accepted.runId, state);
             assert.strictEqual(snapshot.attempts.length, 1);
-            const origin = yield* reader.issueOrigin(input.repository, 7);
+            const opening = yield* reader.openingRuns(input.repository, [7]);
             if (state === "Failed") {
               const [failure] = attemptFailures(snapshot.attempts);
               assert.strictEqual(failure?.[0], "AgentFailure");
               assert.include(failure?.[1] ?? "", `#${number}`);
               assert.include(failure?.[1] ?? "", reason);
               assert.isTrue(Option.isNone(snapshot.step.result));
-              assert.isTrue(Option.isNone(origin));
+              assert.strictEqual(opening.size, 0);
               return;
             }
             const view = runView(snapshot, new Set(), declaredWorkers([]));
@@ -295,10 +295,7 @@ describe("local worker", () => {
               view.issues.map((issue) => issue.number),
               [7],
             );
-            assert.deepStrictEqual(
-              origin,
-              Option.some({ runId: accepted.runId, itemKey: input.itemKey }),
-            );
+            assert.strictEqual(opening.get(7)?.run.id, accepted.runId);
           }),
       ),
     LIVE_TEST_TIMEOUT,

@@ -14,6 +14,7 @@ import type { RunUsageView } from "@usine/api/run";
 import { taskUsage, taskHistoryUsage } from "../operator/usage/projection.ts";
 import { runStateView } from "../operator/run-state.ts";
 import { type ProjectedItem, runNeedsAttention } from "./items.ts";
+import { type IssueOpenings, taskOpenings, taskOpeningViews } from "./openings.ts";
 
 const decodeUrl = Schema.decodeUnknownOption(Schema.URLFromString);
 
@@ -47,7 +48,8 @@ const itemLink = (item: ProjectedItem) =>
 /**
  * Joins explicit issue and pull request relationships into Task cards, without stored Task
  * identities. Each card includes its running Run, which sets its Board lane, and its
- * usage per pool of `pools`.
+ * usage per pool of `pools`. A card counts the Runs that opened its issues, from `openings`, but
+ * they set neither its lane nor its current Item.
  */
 export const taskCards = (
   repository: RepositoryName,
@@ -59,6 +61,7 @@ export const taskCards = (
   pools: ReadonlyArray<PoolDescriptor>,
   attentionRuns: ReadonlySet<RunId> = new Set(),
   itemHistory: ReadonlyMap<ItemKey, ItemRunHistory> = new Map(),
+  openings: IssueOpenings = new Map(),
 ): ReadonlyArray<TaskCard> => {
   const runsByItem = EffectArray.groupBy(runs, ({ itemKey }) => itemKey);
   const nodes = items.map((item): TaskItem => ({
@@ -136,13 +139,25 @@ export const taskCards = (
         ? [BoardPullRequestView.make({ number, url, state })]
         : [],
     );
+    const opened = taskOpenings(
+      ordered.map(({ item }) => item.itemKey),
+      openings,
+    );
+    const runs = [...history, ...opened]
+      .map(({ run }) => run)
+      .sort((a, b) => a.openedAt.localeCompare(b.openedAt) || a.id.localeCompare(b.id));
     const preferred =
-      history.find(({ item, run }) => runNeedsAttention(run, isSettledItemState(item.state))) ??
-      active ??
-      history[0];
-    const runs = history.map(({ run }) => run).reverse();
+      history.find(({ item, run }) => runNeedsAttention(run, isSettledItemState(item.state)))
+        ?.run ??
+      active?.run ??
+      history[0]?.run ??
+      runs.at(-1) ??
+      null;
     const links = ordered.map(({ item }) => itemLink(item));
-    const totals = ordered.flatMap(({ item }) => itemHistory.get(item.itemKey) ?? []);
+    const totals = [
+      ...ordered.flatMap(({ item }) => itemHistory.get(item.itemKey) ?? []),
+      ...opened.map(({ history }) => history),
+    ];
     const loopHistory = totals
       .flatMap(({ loops }) => loops)
       .sort(
@@ -160,7 +175,7 @@ export const taskCards = (
       )
         latestLoops.set(loop.loop, loop);
     }
-    const summary = boardRunSummary(runs, preferred?.run ?? null, links, attentionRuns);
+    const summary = boardRunSummary(runs, preferred, links, attentionRuns);
     if (totals.length > 0) {
       summary.runCount = totals.reduce((sum, item) => sum + item.runCount, 0);
       summary.attemptCount = totals.reduce((sum, item) => sum + item.attemptCount, 0);
@@ -177,7 +192,8 @@ export const taskCards = (
       items: links,
       pullRequest,
       ...summary,
-      run: preferred?.run ?? null,
+      run: preferred,
+      openings: taskOpeningViews(opened, pools, runUsage),
       needsYou:
         history.some(({ item, run }) => runNeedsAttention(run, isSettledItemState(item.state))) ||
         members.some(({ item }) => blocked.has(item.itemKey)),

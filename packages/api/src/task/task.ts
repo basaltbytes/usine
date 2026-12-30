@@ -8,7 +8,7 @@ import { StepOutputName, StepOutputType } from "@usine/core/step/output";
 import { RunId } from "@usine/core/run";
 import { Issue, CommentKind } from "@usine/core/step/result";
 import { type Brand, Effect, Schema } from "effect";
-import { BoardItemLink, BoardLaneId } from "../board.ts";
+import { BoardItemLink, BoardLaneId, TaskOpeningView } from "../board.ts";
 import { RunSummaryView } from "../run/view.ts";
 import { TaskMergeView } from "./merge.ts";
 import { AttemptNumber } from "@usine/core/attempt";
@@ -187,7 +187,15 @@ const taskFields = {
   needsYou: Schema.Boolean,
   /** Issues first, then pull requests, each by number; the first is the originating Item. */
   items: Schema.NonEmptyArray(TaskItemView),
-  /** The number of saved Runs on the Task's Items. */
+  /**
+   * The Runs that opened the Task's issues from Items outside the Task, in issue order. `runs`
+   * contains them with the Runs on the Task's Items.
+   */
+  openings: Schema.Array(TaskOpeningView).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
+  /** The number of saved Runs on the Task's Items and in `openings`. */
   runsTotal: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The Task's pull requests that members merged through usine, oldest first. */
   merges: Schema.Array(TaskMergeView).pipe(
@@ -204,11 +212,14 @@ const resultFields = {
     Schema.withConstructorDefault(Effect.succeed([])),
   ),
   /**
-   * The harvested comments and reviews of every Run, newest Run first, and newest first within a
-   * Run.
+   * The harvested comments and reviews of every Run on the Task's Items, newest Run first, and
+   * newest first within a Run.
    */
   comments: Schema.Array(TaskCommentView),
-  /** Recorded attempt commit ranges of every Run, including attempts that pushed no new commits. */
+  /**
+   * Recorded attempt commit ranges of every Run on the Task's Items, including attempts that pushed
+   * no new commits.
+   */
   attemptChanges: Schema.Array(TaskAttemptChangesView),
   /**
    * The lane each Run was triggered from, newest Run first: the lane's name as stored when the

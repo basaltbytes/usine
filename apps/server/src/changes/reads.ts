@@ -40,7 +40,7 @@ export const navigationView = (overview: FactoryOverview): NavigationView => {
       board.lanes.flatMap(({ items }) => items.map((item) => TaskIdentityView.make(item))),
     ),
     projects: overview.projects.map((project) =>
-      NavigationProjectView.make(Struct.omit(project, ["board", "labels"])),
+      NavigationProjectView.make(Struct.omit(project, ["board", "labels", "uncardedRuns"])),
     ),
     webPages: overview.webPages,
   };
@@ -61,9 +61,6 @@ export const projectBoard = (project: ProjectView): ProjectBoardView =>
     ...project,
     board: PagedBoardView.make({
       failures: project.board.failures,
-      cardedItemKeys: project.board.lanes.flatMap(({ items }) =>
-        items.flatMap(({ items }) => items.map(({ itemKey }) => itemKey)),
-      ),
       lanes: project.board.lanes.map((lane) => (historyLane(lane) ? countedLane(lane) : lane)),
     }),
   });
@@ -75,7 +72,7 @@ export const attentionView = (overview: FactoryOverview): AttentionView =>
 /** Returns `project` with each lane's card count instead of its cards, and without runs or labels. */
 export const projectSummary = (project: ProjectView): ProjectSummaryView =>
   ProjectSummaryView.make({
-    ...Struct.omit(project, ["runs", "labels"]),
+    ...Struct.omit(project, ["runs", "labels", "uncardedRuns"]),
     board: BoardView.make({
       failures: project.board.failures,
       lanes: project.board.lanes.map(countedLane),

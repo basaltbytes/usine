@@ -32,7 +32,7 @@ import { Run, RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
 import * as RunState from "@usine/core/run/state";
 import { Step, StepName } from "@usine/core/step";
-import { Comment, Commit, PullRequest, StepResult } from "@usine/core/step/result";
+import { Comment, Commit, Issue, PullRequest, StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
 import {
   ItemContentHash,
@@ -46,6 +46,7 @@ import { RunEvent, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/ru
 import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { OperatorObservation } from "../../src/operator/operator.ts";
 import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
+import { IssueNumber } from "@usine/core/item";
 import { celWithSources, sourceReportsLayer } from "./sources.ts";
 import { WorkerStatus } from "../../src/worker-status.ts";
 import { noCycleBudgets } from "./polling.ts";
@@ -255,6 +256,15 @@ export const summary = (
   });
 };
 
+/** Returns the fact that a Run opened issue `number`. */
+export const openedIssue = (number: number, title: string) =>
+  Issue.make({
+    number: IssueNumber.make(number),
+    title,
+    url: new URL(`https://github.com/${repository}/issues/${number}`),
+    at: at("2026-10-02T09:10:00.000Z"),
+  });
+
 export const succeeded = Option.some(AttemptSucceeded.make());
 
 /**
@@ -281,7 +291,7 @@ export const reviewWalkthrough = walkthrough("a", "Review");
 
 /**
  * Issue #40 with PR #41, linked by the plan Run's result, and PR #42, linked by the issue's closing
- * reference. Issue #50 has no links.
+ * reference. The plan Run also opened issue #50, which has no links.
  */
 export const items = [
   pullRequest(42, "Fix the flaky reader test", { merged: false, mergeable: "CONFLICTING" }),
@@ -330,6 +340,7 @@ export const runs = [
             kind: "issue-comment",
             at: Option.none(),
           }),
+          openedIssue(50, "Unrelated issue"),
         ],
         outputs: [planWalkthrough.ref],
       }),
@@ -463,13 +474,20 @@ export const taskReads = (
   fixtureItems: ReadonlyArray<ItemProjection> = items,
 ) => {
   const reader = Layer.succeed(RunReader)({
-    issueOrigin: (repo, number) =>
-      repo === repository && number === 50
-        ? Effect.succeedSome({
-            runId: RunId.make("run-plan"),
-            itemKey: gitHubItemKey(repository, 40),
-          })
-        : Effect.succeedNone,
+    openingRuns: (repo, numbers) =>
+      Effect.succeed(
+        new Map(
+          fixtureRuns.flatMap((run) =>
+            Option.toArray(run.step.result).flatMap(({ facts }) =>
+              facts.flatMap((fact) =>
+                fact._tag === "Issue" && repo === run.repository && numbers.includes(fact.number)
+                  ? [[fact.number, summarizeRun(run)] as const]
+                  : [],
+              ),
+            ),
+          ),
+        ),
+      ),
     runForEvent: () => Effect.die("unused"),
     ciFixRuns: () => Effect.succeed(new Map()),
     latestPoolRateLimits: Effect.succeed([]),

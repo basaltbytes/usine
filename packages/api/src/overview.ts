@@ -7,7 +7,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Effect, Schema } from "effect";
 import { LabelPreflightFinding } from "./needs/label-preflight.ts";
 import { RunSummaryView } from "./run/view.ts";
-import { BoardItemLink, BoardView, LabelView, PagedBoardView } from "./board.ts";
+import { BoardItemLink, BoardView, LabelView, PagedBoardView, UncardedRunView } from "./board.ts";
 import { NeedView } from "./needs/needs.ts";
 
 /** Item identities used by navigation, notifications, and run headings. */
@@ -67,6 +67,10 @@ const projectFields = {
  * repository.
  */
 const projectRuns = Schema.Array(RunSummaryView);
+/** The runs of `runs` whose item has no card, in the same order. */
+const uncardedRuns = Schema.Array(UncardedRunView).pipe(
+  Schema.withConstructorDefault(Effect.succeed([])),
+);
 /** The repository's label catalog, used to color badges on cards and lanes. */
 const projectLabels = Schema.Array(LabelView);
 
@@ -79,6 +83,7 @@ export class ProjectView extends Schema.Class<
   runs: projectRuns,
   /** The task cards grouped into the project lanes. */
   board: BoardView,
+  uncardedRuns,
   labels: projectLabels,
 }) {}
 
@@ -92,8 +97,9 @@ export class ProjectBoardView extends Schema.Class<
 >("@usine/api/ProjectBoardView")({
   ...projectFields,
   runs: projectRuns,
-  /** The task cards grouped into the project lanes, and the keys of every card. */
+  /** The task cards grouped into the project lanes. */
   board: PagedBoardView,
+  uncardedRuns,
   labels: projectLabels,
 }) {}
 

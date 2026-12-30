@@ -951,7 +951,7 @@ describe("OperatorStatistics", () => {
         let itemReads = 0;
         let historyReads = 0;
         const reader = Layer.succeed(RunReader)({
-          issueOrigin: () => Effect.succeedNone,
+          openingRuns: () => Effect.succeed(new Map()),
           runForEvent: () => Effect.die("unused"),
           ciFixRuns: () => Effect.succeed(new Map()),
           latestPoolRateLimits: Effect.succeed([]),
