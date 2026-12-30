@@ -34,7 +34,7 @@ plugins:
 
 ### Effects
 
-- **`github.labels`**: adds or removes labels on a GitHub issue or pull request. Accepts `add` (list of labels), `remove` (list of labels), and an optional `target` (`item` by default, or `pull_request` on `ci_green` for `github.issue` loops). Changes are idempotent and revertible.
+- **`github.labels`**: adds or removes labels on a GitHub issue or pull request. Accepts `add` (list of labels), `remove` (list of labels), and an optional `target`: `item` by default, `pull_request` at `ci_green` for `github.issue` loops, or `opened_issue` at an outcome for loops on any stream, which adds labels to the issues that the run opened. Changes are idempotent and revertible.
 
 ```markdown
 ---

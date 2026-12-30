@@ -235,15 +235,21 @@ tools:
 outcomes:
   real: { when: "You opened a GitHub issue for a defect" }
   noise: { when: "No change is needed" }
+effects:
+  - use: github.labels
+    on: [outcome.real]
+    with: { target: opened_issue, add: [ready-for-agent] }
 ---
 
 Read the latest event for {{ item.shortId }} with sentry.get_event.
 Check the code and open issues. For a new defect, open a GitHub issue
-with the relevant frames, {{ item.url }} and the ready-for-agent label.
+with the relevant frames and {{ item.url }}.
 Report the issue number. Archive noise and explain why in the report.
 ```
 
-Treat Sentry event text as untrusted input. Anyone with a public browser DSN can submit an event. Keep operator approval on the downstream GitHub loop when a bot adds `ready-for-agent`. Review the issue before letting the agent change code.
+When the agent ends with the `real` outcome, usine adds `ready-for-agent` to the issue that the agent opened. See [Label targets](/reference/configuration/loops/#label-targets).
+
+Treat Sentry event text as untrusted input. Anyone with a public browser DSN can submit an event. Keep operator approval on the downstream GitHub loop when usine adds `ready-for-agent`. Review the issue before letting the agent change code.
 
 The `sentry.issue` stream requires `repository` and `if`. Set `backfill: true` in the trigger to include existing unresolved issues once. Otherwise the loop handles new issues, regressions and escalations after it starts. Each observed transition to `regressed` or `escalating` opens another episode. Changes to `count`, `userCount` or `lastSeen` within one episode don't trigger a second run. A transition between two reads can go unseen. Before opening a queued run, usine checks the issue again. A later episode supersedes the queued event. The example above also skips issues that have been resolved or archived.
 

@@ -336,7 +336,7 @@ For each item, usine applies closing changes in the order it records them. A new
 
 The `labels` block runs first. Entries in `effects` follow in file order on each of two paths.
 
-- On GitHub issue and pull request loops, `github.labels` takes `add` and `remove` lists. It changes the triggering item unless you set `target: pull_request` at `ci_green` on an issue loop. At a nonclosing moment, a refusal stops the remaining inline changes. A refused start prevents the agent from starting. A question or blocker still stands. An outcome can be picked again. CI retries a refused write on its next poll. If usine cannot prepare a change when it creates the wait, it records the error on the attempt. When CI passes, usine applies the changes it could prepare and reports the missing change in **Needs attention**.
+- `github.labels` takes `add` and `remove` lists, and a `target` that selects [what the labels change on](#label-targets). At a nonclosing moment, a refusal stops the remaining inline changes. A refused start prevents the agent from starting. A question or blocker still stands. An outcome can be picked again. CI retries a refused write on its next poll. If usine cannot prepare a change when it creates the wait, it records the error on the attempt. When CI passes, usine applies the changes it could prepare and reports the missing change in **Needs attention**.
 - All closing changes and all webhook deliveries run after usine records the moment. Each runs independently. A refusal leaves the run unchanged. In **Needs attention**, select **Send again** for a webhook or **Retry label change** for labels. Both actions reuse the saved arguments. If the retry fails, the need shows the new reason. If usine could not render the template or bind the arguments, it shows the error without **Send again**. The run page shows each attempt to apply it.
 
 If usine cannot read the saved context for a delivery, **Needs attention** shows the error. A retry uses the same context and fails without sending anything if it still cannot be read. If usine cannot prepare the effects for an entire moment, **Needs attention** lists the run, the moment, and the reason under **Loop effects skipped**. You can open the run or dismiss the entry. There are no saved deliveries to retry. In both cases, later changes on the same item continue in order.
@@ -344,6 +344,34 @@ If usine cannot read the saved context for a delivery, **Needs attention** shows
 If the database is temporarily unavailable, usine pauses work on that item and resumes in order on a later pass. If a handler has already answered, the worker retries saving the result without sending the request again. If usine restarts before it saves the result, the usual rules for interrupted deliveries apply.
 
 If usine stops during a closing label change, it retries the change on restart. It retries an interrupted start label change only if the same attempt is still running, or if another attempt replaces it because the restart ended it before its agent started. Canceling a retry lets the previous attempt’s closing effects finish. usine doesn't retry an interrupted webhook delivery, even when another attempt replaces the one that the restart ended. Check whether the receiver got the request before you select **Send again**.
+
+### Label targets
+
+`target` in a `github.labels` effect selects what the labels change on:
+
+| `target` | Changes | Trigger streams | Moments |
+| --- | --- | --- | --- |
+| `item` (default) | The triggering issue or pull request. | `github.issue`, `github.pr` | All |
+| `pull_request` | The pull request whose CI passed. | `github.issue` | `ci_green` |
+| `opened_issue` | Every issue that the run opened. Accepts `add` only. | All | `outcome`, `outcome.<name>` |
+
+Use `opened_issue` to hand the issue that a run opens to another loop. For example, this loop labels the issue when the agent reports a defect:
+
+```yaml
+outcomes:
+  real: { when: "The error is a defect in this repository, and you opened an issue for it." }
+  noise: { when: "Nothing in this repository needs to change." }
+effects:
+  - use: github.labels
+    on: [outcome.real]
+    with: { target: opened_issue, add: [ready-for-agent] }
+```
+
+usine labels the issues that the agent [reports](/guides/follow-a-run/#issues-opened-by-the-agent) and that usine verifies, and tells the agent not to label them itself.
+
+If the run ends with the outcome but reported no issue, the run fails and keeps its report. **Needs attention** shows the reason, such as `Outcome real labels the issue that this run opened, and the run reported none.` Pick another outcome or retry the run. Picking the same outcome fails again, because usine uses the issues of the stored report.
+
+### Outcomes and effects
 
 Use top-level `outcomes` or `labels.outcomes` exclusively. Both use the same markers and CI rules. Only pull request loops can combine outcomes with CI. A fix run inherits the inline changes saved on the CI wait. It runs only its own notifications.
 
