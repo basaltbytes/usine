@@ -21,6 +21,8 @@ Keep files under `packages/`, `apps/`, and `tooling/` at 1,000 lines or fewer. E
 
 Pin download URLs with a version path segment such as `/v1.2.3/`, a `${TOOL_VERSION}` variable, or a SHA-256 digest. Record exceptions by file and URL with a reason in `scripts/ci/download-pins.json`.
 
+Dependency versions in every `package.json` and in the catalogs of `pnpm-workspace.yaml` are exact; record a range that a published package's consumers need, with its reason, in `scripts/ci/exact-versions.json`.
+
 When adding or removing an Effect suppression, update the diagnostic's count in `scripts/ci/effect-suppressions.json`. Remove the entry when its count reaches zero. End each new suppression with `:off -- <reason>`. The gate checks new lines in `git diff origin/main...HEAD`.
 
 When the workspace root is the root of a Git work tree and `CI` is unset, `pnpm install` sets `core.hooksPath` to `.githooks` for the repository. The pre-push hook runs `pnpm gate` and stops the push if a check fails.
