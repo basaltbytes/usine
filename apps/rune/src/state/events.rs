@@ -17,7 +17,7 @@ use usine_rune_core::commands::{BackendEvent, BrowserAuthState, ServerPhase};
 use crate::ui::components::row_menu::{close_refused_cancel, close_without_row};
 use crate::ui::live_clock::arm_wake_if_needed;
 
-use super::{AppState, LanePage, Route, SetupRead, TabKey};
+use super::{AppState, LanePage, MergeCheck, Route, SetupRead, TabKey};
 use server::server_target_changed;
 
 const MAX_LOG_LINES: usize = 400;
@@ -236,12 +236,14 @@ impl AppState {
                 task,
                 pull_number,
                 merge,
-            } => self.on_merge_check_loaded(&task, pull_number, merge),
+                origin,
+            } => self.on_merge_check(&task, pull_number, MergeCheck::Checked(merge), origin),
             BackendEvent::MergeCheckFailed {
                 task,
                 pull_number,
                 error,
-            } => self.on_merge_check_failed(&task, pull_number, error),
+                origin,
+            } => self.on_merge_check(&task, pull_number, MergeCheck::Failed(error), origin),
             BackendEvent::MergePullFinished {
                 task,
                 pull_number,

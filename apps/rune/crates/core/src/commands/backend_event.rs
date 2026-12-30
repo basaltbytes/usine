@@ -29,6 +29,15 @@ use super::{
     ThisComputer, TokenView,
 };
 
+/// Who asked for a merge check. A check that the operator asked for can join an automatic one that
+/// waits, and is then the operator's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MergeOrigin {
+    #[default]
+    Automatic,
+    Operator,
+}
+
 /// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
 #[derive(Clone, Debug)]
 #[allow(clippy::large_enum_variant)]
@@ -123,11 +132,13 @@ pub enum BackendEvent {
         task: TaskKey,
         pull_number: u64,
         merge: PullRequestMergeCheckView,
+        origin: MergeOrigin,
     },
     MergeCheckFailed {
         task: TaskKey,
         pull_number: u64,
         error: String,
+        origin: MergeOrigin,
     },
     MergePullFinished {
         task: TaskKey,

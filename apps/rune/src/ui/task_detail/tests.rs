@@ -18,7 +18,9 @@ use usine_rune_core::api::types::{
     Message, PullRequestMergeCheckView, TaskAttemptChangesView, TaskIssueLinkView, TaskMergeView,
     TaskOpenedByView, TaskOutputView, TaskRunLaneView, VerifiedIssueView,
 };
-use usine_rune_core::commands::{AppCommand, BackendEvent, FileComparison, ReadError, TaskKey};
+use usine_rune_core::commands::{
+    AppCommand, BackendEvent, FileComparison, MergeOrigin, ReadError, TaskKey,
+};
 
 use crate::state::{AppState, PrCompareChoice, TaskTab, scenes};
 use crate::ui::scenes::sample_run_summary;
@@ -331,6 +333,7 @@ fn auto_checked_merge_modal_and_refusal_state() {
                     }),
                 },
             },
+            origin: MergeOrigin::Automatic,
         },
     );
     let refusal = "A check on the head failed.";
@@ -368,6 +371,7 @@ fn merge_check_closes_confirmation_and_reports_a_changed_or_missing_head() {
                         merge: Can::allowed(),
                     },
                 },
+                origin: MergeOrigin::Automatic,
             },
         );
         assert!(rt.find("task-merge-confirm-body").is_none());
@@ -1354,6 +1358,7 @@ fn task_header_keeps_title_wide_and_aligns_mark_to_first_line() {
                     }),
                 },
             },
+            origin: MergeOrigin::Automatic,
         },
     );
 

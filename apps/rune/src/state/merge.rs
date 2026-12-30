@@ -2,7 +2,7 @@
 
 use usine_rune_core::api::types::{PullRequestMergeCheckView, TaskItemView};
 
-use super::{AppState, CardKind, Pending, TaskState};
+use super::{AppState, CardKind, TaskState};
 
 const NO_HEAD: &str = "Head not recorded yet";
 const NO_METHOD: &str = "No merge method allowed";
@@ -148,7 +148,6 @@ impl TaskState {
                 }
             }
         }
-        self.answered(&Pending::MergeCheck(pull_number));
         self.merge_checks.insert(pull_number, check);
     }
 

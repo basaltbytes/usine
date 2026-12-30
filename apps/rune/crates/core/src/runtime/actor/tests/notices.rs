@@ -1,7 +1,7 @@
 use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::api::types::ChangeTarget;
-use crate::commands::ReadError;
+use crate::commands::{MergeOrigin, ReadError};
 use serde_json::json;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -534,7 +534,8 @@ async fn successful_write_refreshes_the_task_inside_its_live_interval_and_consum
 }
 
 /// Catches an operator's check whose error only reaches the toast, so the page keeps the answer of
-/// the earlier check, and one that reports its error twice.
+/// the earlier check, one that reports its error twice, and an answer to an automatic check that
+/// passes for the operator's.
 #[tokio::test(start_paused = true)]
 async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once() {
     let sink = Arc::new(RecordingSink::new());
@@ -608,8 +609,8 @@ async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once(
         .collect();
     assert!(
         matches!(answers.as_slice(), [
-            BackendEvent::MergeCheckLoaded { pull_number: 188, .. },
-            BackendEvent::MergeCheckFailed { task, pull_number: 188, error },
+            BackendEvent::MergeCheckLoaded { pull_number: 188, origin: MergeOrigin::Automatic, .. },
+            BackendEvent::MergeCheckFailed { task, pull_number: 188, error, origin: MergeOrigin::Operator },
         ] if *task == key && error.contains("Merge check unavailable")),
         "{answers:?}"
     );
@@ -653,7 +654,7 @@ async fn a_failed_automatic_check_reaches_the_task_page() {
 
     let events = sink.snapshot();
     let failed = events.iter().filter(|event| {
-        matches!(event, BackendEvent::MergeCheckFailed { task, pull_number: 188, error }
+        matches!(event, BackendEvent::MergeCheckFailed { task, pull_number: 188, error, origin: MergeOrigin::Automatic }
             if task.number == 142 && error.contains("Merge check unavailable"))
     });
     assert_eq!(failed.count(), 1);

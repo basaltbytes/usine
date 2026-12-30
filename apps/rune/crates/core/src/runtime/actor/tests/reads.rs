@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
-use crate::commands::ReadError;
+use crate::commands::{MergeOrigin, ReadError};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
@@ -1064,11 +1064,17 @@ async fn a_merge_check_without_a_server_fails_for_its_pull_request() {
         repository: "acme/core".to_owned(),
         number: 142,
     };
-    actor.check_merge(page.clone(), 188, None);
+    let (_, mut commands) = mpsc::unbounded_channel();
+    let check = AppCommand::CheckMerge {
+        task: page.clone(),
+        pull_number: 188,
+        head: None,
+    };
+    actor.handle_command(check, &mut commands).await;
     let events = sink.snapshot();
     assert!(
         events.iter().any(|event| matches!(event,
-            BackendEvent::MergeCheckFailed { task, pull_number: 188, error }
+            BackendEvent::MergeCheckFailed { task, pull_number: 188, error, origin: MergeOrigin::Operator }
                 if *task == page && error.contains("server is not running")
         )),
         "{events:?}"

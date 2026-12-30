@@ -183,8 +183,10 @@ fn recheck_merge(pr: &TaskItemView) -> impl Fn(&mut AppState) + 'static {
         let Some(active) = s.active_task.as_mut() else {
             return;
         };
+        if !active.ask(Pending::MergeCheck(pr_num)) {
+            return;
+        }
         active.merge_error = None;
-        active.ask(Pending::MergeCheck(pr_num));
         let task = active.key.clone();
         s.send(AppCommand::CheckMerge {
             task,

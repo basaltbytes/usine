@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::types::ItemView;
-use crate::runtime::refresh::MergeOrigin;
+use crate::commands::MergeOrigin;
 
 /// Returns the highest sequence present in `detail.transcript` only.
 ///
@@ -240,6 +240,7 @@ impl FetchCtx {
                     task: task.clone(),
                     pull_number,
                     merge,
+                    origin,
                 });
                 Ok(())
             }
@@ -249,6 +250,7 @@ impl FetchCtx {
                     task: task.clone(),
                     pull_number,
                     error: err.to_string(),
+                    origin,
                 });
                 Err(err)
             }

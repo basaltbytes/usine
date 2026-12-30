@@ -3,13 +3,18 @@
 use usine_rune_core::api::types::TaskItemView;
 
 use super::*;
-use crate::state::MergeCheck;
 use crate::ui::tests_layout::accessibility_node;
 
-const HEAD: &str = "a91f4c82d1b20e31";
+pub(super) const HEAD: &str = "a91f4c82d1b20e31";
 const NOTE: &str = "Could not check the pull request";
 
-fn loaded(pull: u64, head: Option<&str>, method: Option<&str>, merge: Can) -> BackendEvent {
+/// The answer to a check that the operator didn't ask for.
+pub(super) fn loaded(
+    pull: u64,
+    head: Option<&str>,
+    method: Option<&str>,
+    merge: Can,
+) -> BackendEvent {
     BackendEvent::MergeCheckLoaded {
         task: page_key(142),
         pull_number: pull,
@@ -19,19 +24,31 @@ fn loaded(pull: u64, head: Option<&str>, method: Option<&str>, merge: Can) -> Ba
             method: method.map(str::to_owned),
             can: MergeCan { merge },
         },
+        origin: MergeOrigin::Automatic,
     }
 }
 
-/// The error of a check that the page under `page` asked for.
-fn failed(page: u64, pull: u64, error: &str) -> BackendEvent {
+/// The error of a check of the page under `page` that the operator didn't ask for.
+pub(super) fn failed(page: u64, pull: u64, error: &str) -> BackendEvent {
     BackendEvent::MergeCheckFailed {
         task: page_key(page),
         pull_number: pull,
         error: error.to_owned(),
+        origin: MergeOrigin::Automatic,
     }
 }
 
-fn refused(code: &str, message: &str) -> Can {
+/// `answer` to **Check again**.
+pub(super) fn to_operator(mut answer: BackendEvent) -> BackendEvent {
+    if let BackendEvent::MergeCheckLoaded { origin, .. }
+    | BackendEvent::MergeCheckFailed { origin, .. } = &mut answer
+    {
+        *origin = MergeOrigin::Operator;
+    }
+    answer
+}
+
+pub(super) fn refused(code: &str, message: &str) -> Can {
     Can::refused(Message {
         code: code.to_owned(),
         data: json!({}),
@@ -79,22 +96,15 @@ fn assert_checking(rt: &mut Runtime<AppState>, rx: &mut mpsc::UnboundedReceiver<
 }
 
 /// The words of the open card of #`pull`.
-fn card(rt: &Runtime<AppState>, pull: u64) -> Vec<String> {
+pub(super) fn card(rt: &Runtime<AppState>, pull: u64) -> Vec<String> {
     let card = format!("task-merge-{pull}-card-card");
     let shown = rt.elements().into_iter().filter(|el| !el.exiting);
     let inside = shown.filter(|el| el.path.split('/').any(|part| part == card));
     inside.filter_map(|el| el.text).collect()
 }
 
-/// Whether the check of #`pull` failed. Reads the state, because an open dialog covers the button.
-fn check_failed(rt: &Runtime<AppState>, pull: u64) -> bool {
-    let page = rt.state.active_task.as_ref().expect("page");
-    matches!(page.merge_checks.get(&pull), Some(MergeCheck::Failed(_)))
-}
-
 /// Asserts that the card of #`pull` says that its check failed with `error`.
 fn assert_failed(rt: &mut Runtime<AppState>, pull: u64, error: &str) {
-    assert!(check_failed(rt, pull));
     click_key(rt, &format!("task-merge-btn-{pull}"));
     assert_eq!(card(rt, pull), [NOTE, error, "Check again"]);
 }
@@ -125,7 +135,7 @@ fn refresh(rt: &mut Runtime<AppState>, head: &str) {
 }
 
 /// Adds #189 to the task page, with an allowed check at `head`.
-fn add_second_pull(rt: &mut Runtime<AppState>, head: &str) {
+pub(super) fn add_second_pull(rt: &mut Runtime<AppState>, head: &str) {
     let mut second = pull(rt).clone();
     second.number = 189;
     second.item_key = "acme/core#189".to_owned();
@@ -196,7 +206,8 @@ fn a_failed_merge_check_shows_the_error_and_a_retry() {
 
     let refusal = "A check on the head failed.";
     let can = refused("merge.checks_failed", refusal);
-    apply_event(&mut rt, loaded(188, Some(HEAD), Some("squash"), can));
+    let answer = loaded(188, Some(HEAD), Some("squash"), can);
+    apply_event(&mut rt, to_operator(answer));
     assert_eq!(card(&rt, 188), [refusal, "Check again"]);
 }
 
@@ -212,12 +223,12 @@ fn a_failed_merge_check_only_affects_its_own_pull_request() {
 
     apply_event(&mut rt, failed(188, 188, "Another page"));
     assert!(confirming(&rt));
-    assert!(!check_failed(&rt, 188));
-
     apply_event(&mut rt, failed(142, 189, "Second failed"));
     assert!(confirming(&rt));
-    assert!(!check_failed(&rt, 188));
-    assert!(check_failed(&rt, 189));
+    click_key(&mut rt, "task-merge-cancel-btn");
+    assert_failed(&mut rt, 189, "Second failed");
+    click_key(&mut rt, "task-merge-btn-188");
+    assert!(confirming(&rt));
 
     apply_event(&mut rt, failed(142, 188, "First failed"));
     assert!(!confirming(&rt));
@@ -226,8 +237,9 @@ fn a_failed_merge_check_only_affects_its_own_pull_request() {
 
     let allowed = loaded(189, Some(HEAD), Some("squash"), Can::allowed());
     apply_event(&mut rt, allowed);
-    assert!(!check_failed(&rt, 189));
     assert_failed(&mut rt, 188, "First failed");
+    click_key(&mut rt, "task-merge-btn-189");
+    assert!(confirming(&rt));
 }
 
 /// Catches a pull request without a recorded head that hides why the server refused the merge or
@@ -252,7 +264,7 @@ fn a_pull_request_without_a_recorded_head_shows_the_latest_answer_and_cannot_mer
     assert_eq!(recheck(&mut rt, &mut rx), None);
 
     let allowed = loaded(188, Some(HEAD), Some("squash"), Can::allowed());
-    apply_event(&mut rt, allowed);
+    apply_event(&mut rt, to_operator(allowed));
     assert_merge_off(&mut rt, &mut rx, "Head not recorded yet");
 }
 

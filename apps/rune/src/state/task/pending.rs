@@ -41,6 +41,13 @@ impl TaskState {
         self.run_texts.retain(|_, result| result.text.is_some());
     }
 
+    /// Ends the operator's merge checks. The actor drops one that is queued when its page closes, so
+    /// the answer may never come.
+    pub(in crate::state) fn forget_merge_checks(&mut self) {
+        self.pending
+            .retain(|asked| !matches!(asked, Pending::MergeCheck(_)));
+    }
+
     pub fn waits_for_runs(&self) -> bool {
         let mut pending = self.pending.iter();
         pending.any(|asked| matches!(asked, Pending::Runs(_)))

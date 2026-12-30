@@ -2,7 +2,10 @@
 
 use rune::{Key, KeyEvent};
 
+use super::history::reconnect;
+use super::merge::{HEAD, add_second_pull, card, failed, loaded, refused, to_operator};
 use super::*;
+use crate::state::Route;
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
 const SIZE: (f32, f32) = (1360.0, 860.0);
@@ -52,6 +55,34 @@ fn is_open(rt: &Runtime<AppState>) -> bool {
 fn focused(rt: &Runtime<AppState>) -> Option<String> {
     let mut elements = rt.elements().into_iter();
     elements.find(|el| el.focused).and_then(|el| el.key)
+}
+
+/// The answer to an automatic check of #`pull`.
+fn answer(pull: u64, merge: Can) -> BackendEvent {
+    loaded(pull, Some(HEAD), Some("squash"), merge)
+}
+
+fn pending_checks(reason: &str) -> Can {
+    refused("merge.checks_pending", reason)
+}
+
+/// Whether **Check again** is unavailable and has the running mark. Fails when it has only one.
+fn shows_progress(rt: &Runtime<AppState>) -> bool {
+    let shown = rt.elements().into_iter().filter(|el| !el.exiting);
+    let mut inside = shown.filter(|el| el.path.split('/').any(|part| part == RECHECK));
+    let marked = inside.any(|el| el.key.is_some_and(|key| key.starts_with("usine-tile-")));
+    assert_eq!(is_unavailable(&accessibility_node(rt, RECHECK)), marked);
+    marked
+}
+
+/// The pull requests that the page asked the server to check since the last call.
+fn checks(rx: &mut mpsc::UnboundedReceiver<AppCommand>) -> Vec<u64> {
+    let sent = drain_commands(rx).into_iter();
+    sent.filter_map(|command| match command {
+        AppCommand::CheckMerge { pull_number, .. } => Some(pull_number),
+        _ => None,
+    })
+    .collect()
 }
 
 /// Catches a reason in the header, where it was cut, and a second control there that checks again.
@@ -122,7 +153,8 @@ fn the_card_stays_while_the_pointer_is_over_it() {
 }
 
 /// Catches a card that offers a run that the reason doesn't name, and a link that opens another
-/// place than the page of the run.
+/// place than the page of the run, or that names the run by another label than its loop, or its short
+/// ID when the task page doesn't list it.
 #[test]
 fn the_card_links_to_the_run_only_when_the_reason_names_one() {
     let (mut rt, _rx) = mount("task-merge-refused");
@@ -133,6 +165,17 @@ fn the_card_links_to_the_run_only_when_the_reason_names_one() {
         keys.any(|key| key.starts_with("ref-run-task-merge-188-card"))
     };
     assert!(!run(&rt));
+
+    for (listed, label) in [(true, "core/implement"), (false, "5e0f71c2")] {
+        let (mut rt, _rx) = mount_scene("task-merge-refused-run", SIZE, |state| {
+            state.hover_cards.close();
+            let page = state.active_task.as_mut();
+            let task = page.and_then(|page| page.task.as_mut()).expect("task");
+            task.runs.retain(|run| listed || run.id != RUN);
+        });
+        click_key(&mut rt, BUTTON);
+        assert_eq!(card(&rt, 188), [BY_RUN, label, "Check again"]);
+    }
 
     type Follow = fn(&mut Runtime<AppState>);
     let ways: [Follow; 2] = [
@@ -158,57 +201,116 @@ fn the_card_links_to_the_run_only_when_the_reason_names_one() {
     }
 }
 
-/// Catches a check that shows no progress or starts twice, an answer that needs the card to open
-/// again, and a card that stays after the merge is available.
+/// Catches a check that shows no progress or starts twice, an automatic answer that ends the
+/// progress of the operator's check, an answer that needs the card to open again, and a card that
+/// stays after the merge is available.
 #[test]
 fn check_again_shows_its_progress_and_the_new_state_in_the_same_card() {
-    let (mut rt, mut rx) = mount("task-merge-refused");
-    click_key(&mut rt, BUTTON);
-    drain_commands(&mut rx);
-    for _ in 0..2 {
-        click_key(&mut rt, RECHECK);
-        assert!(is_unavailable(&accessibility_node(&rt, RECHECK)));
-    }
-    let sent = drain_commands(&mut rx);
-    assert!(
-        matches!(
-            sent.as_slice(),
-            [AppCommand::CheckMerge {
-                pull_number: 188,
-                ..
-            }]
-        ),
-        "{sent:?}"
-    );
-
-    let head = "a91f4c82d1b20e31";
-    let answer = |merge: Can| BackendEvent::MergeCheckLoaded {
-        task: page_key(142),
-        pull_number: 188,
-        merge: PullRequestMergeCheckView {
-            pull_request: 188,
-            head: Some(head.to_owned()),
-            method: Some("squash".to_owned()),
-            can: MergeCan { merge },
-        },
-    };
     let pending = "Checks on the head are still running.";
-    apply_event(
-        &mut rt,
-        answer(Can::refused(Message {
-            code: "merge.checks_pending".to_owned(),
-            data: json!({}),
-            message: pending.to_owned(),
-        })),
-    );
-    assert!(is_open(&rt));
-    assert!(collect_text(&rt).iter().any(|text| text == pending));
-    assert!(!is_unavailable(&accessibility_node(&rt, RECHECK)));
+    let error = "HTTP 503: GitHub is unavailable";
+    for (answer, words) in [
+        (answer(188, pending_checks(pending)), pending),
+        (failed(142, 188, error), error),
+    ] {
+        let (mut rt, mut rx) = mount("task-merge-refused");
+        click_key(&mut rt, BUTTON);
+        assert!(!shows_progress(&rt));
+        drain_commands(&mut rx);
+        click_key(&mut rt, RECHECK);
+        assert!(shows_progress(&rt));
+        assert_eq!(checks(&mut rx), [188]);
 
-    apply_event(&mut rt, answer(Can::allowed()));
-    assert!(!is_open(&rt));
-    click_key(&mut rt, BUTTON);
-    assert!(rt.find("task-merge-confirm-body").is_some());
+        apply_event(&mut rt, answer.clone());
+        assert!(card(&rt, 188).iter().any(|text| text == words));
+        assert!(shows_progress(&rt), "{words}");
+        click_key(&mut rt, RECHECK);
+        assert!(checks(&mut rx).is_empty(), "{words}");
+
+        apply_event(&mut rt, to_operator(answer));
+        assert!(card(&rt, 188).iter().any(|text| text == words));
+        assert!(!shows_progress(&rt), "{words}");
+        click_key(&mut rt, RECHECK);
+        assert_eq!(checks(&mut rx), [188]);
+
+        apply_event(&mut rt, to_operator(self::answer(188, Can::allowed())));
+        assert!(!is_open(&rt));
+        click_key(&mut rt, BUTTON);
+        assert!(rt.find("task-merge-confirm-body").is_some());
+    }
+}
+
+/// Catches progress that never ends, because the actor drops a check when its page closes or the
+/// connection ends.
+#[test]
+fn a_check_without_an_answer_can_start_again_after_the_page_or_the_server_returns() {
+    type Interrupt = fn(&mut Runtime<AppState>);
+    let interrupts: [(&str, Interrupt); 2] = [
+        ("page", |rt| {
+            let task = rt.state.route.clone();
+            for page in [Route::Overview, task] {
+                open_page(&mut rt.state, page);
+                rt.invalidate();
+                wait(rt, 0.5);
+            }
+        }),
+        ("server", reconnect),
+    ];
+    for (what, interrupt) in interrupts {
+        let (mut rt, mut rx) = mount("task-merge-refused");
+        click_key(&mut rt, BUTTON);
+        click_key(&mut rt, RECHECK);
+        assert!(shows_progress(&rt), "{what}");
+        interrupt(&mut rt);
+        if !is_open(&rt) {
+            click_key(&mut rt, BUTTON);
+        }
+        assert!(!shows_progress(&rt), "{what}");
+        checks(&mut rx);
+        click_key(&mut rt, RECHECK);
+        assert_eq!(checks(&mut rx), [188], "{what}");
+    }
+}
+
+/// Catches a card that opens by itself on a later refusal, also while another pull request stays
+/// refused, or after the pull request left the task and came back.
+#[test]
+fn a_later_refusal_does_not_open_the_card() {
+    type Settle = fn(&mut Runtime<AppState>);
+    let ways: [(&str, Settle); 2] = [
+        ("allowed", |rt| {
+            apply_event(rt, answer(188, Can::allowed()));
+            assert!(!is_open(rt));
+            apply_event(rt, answer(188, pending_checks("Refused again.")));
+        }),
+        ("removed", |rt| {
+            let page = rt.state.active_task.as_ref().expect("page");
+            let task = page.task.clone().expect("task");
+            let mut without = task.clone();
+            without.items.retain(|item| item.number != 188);
+            for task in [without, task] {
+                let event = BackendEvent::TaskLoaded {
+                    key: page_key(142),
+                    task,
+                    item: None,
+                    merge: None,
+                    etag: None,
+                };
+                apply_event(rt, event);
+                assert!(rt.find("task-merge-btn-189").is_some());
+            }
+        }),
+    ];
+    for (way, settle) in ways {
+        let (mut rt, _rx) = mount("task-merge-refused");
+        add_second_pull(&mut rt, HEAD);
+        apply_event(&mut rt, answer(189, pending_checks("Refused.")));
+        click_key(&mut rt, BUTTON);
+        assert!(is_open(&rt), "{way}");
+        // No time passes, because the pointer still rests on the button and opens the card again.
+        settle(&mut rt);
+        assert!(is_unavailable(&accessibility_node(&rt, BUTTON)), "{way}");
+        assert!(!is_open(&rt), "{way}");
+    }
 }
 
 /// Catches a card whose link and action the keyboard doesn't reach, one that Escape doesn't close or

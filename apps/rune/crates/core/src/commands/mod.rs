@@ -26,7 +26,7 @@ pub enum DetailKey {
     Task(TaskKey),
     Run(String),
 }
-pub use backend_event::{BackendEvent, EventSink};
+pub use backend_event::{BackendEvent, EventSink, MergeOrigin};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttentionTarget {

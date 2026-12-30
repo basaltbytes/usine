@@ -5,7 +5,7 @@ use usine_rune_core::api::types::{
     FileChangesView, ItemView, PullRequestMergeCheckView, RunSummaryView, TaskRunsPageView,
     TaskView,
 };
-use usine_rune_core::commands::{AppCommand, FileComparison, ReadError, TaskKey};
+use usine_rune_core::commands::{AppCommand, FileComparison, MergeOrigin, ReadError, TaskKey};
 use usine_rune_core::walkthrough::decode_walkthrough;
 
 use crate::state::task::files_key;
@@ -339,27 +339,20 @@ impl AppState {
         }
     }
 
-    pub(super) fn on_merge_check_loaded(
+    pub(super) fn on_merge_check(
         &mut self,
         page: &TaskKey,
         pull_number: u64,
-        merge: PullRequestMergeCheckView,
+        check: MergeCheck,
+        origin: MergeOrigin,
     ) {
         if let Some(active) = self.task_for_update(page) {
-            active.record_merge_check(pull_number, MergeCheck::Checked(merge));
+            if origin == MergeOrigin::Operator {
+                active.answered(&Pending::MergeCheck(pull_number));
+            }
+            active.record_merge_check(pull_number, check);
         }
         self.close_settled_refusal();
-    }
-
-    pub(super) fn on_merge_check_failed(
-        &mut self,
-        page: &TaskKey,
-        pull_number: u64,
-        error: String,
-    ) {
-        if let Some(active) = self.task_for_update(page) {
-            active.record_merge_check(pull_number, MergeCheck::Failed(error));
-        }
     }
 
     pub(super) fn on_merge_pull_finished(

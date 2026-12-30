@@ -1,7 +1,6 @@
 use super::*;
-use crate::commands::{FileComparison, ReadError, TaskLinks};
+use crate::commands::{FileComparison, MergeOrigin, ReadError, TaskLinks};
 use crate::runtime::fetch::TaskRead;
-use crate::runtime::refresh::MergeOrigin;
 
 impl RuntimeActor {
     pub(super) fn load_task_runs(&self, repository: String, number: u64, offset: u64) {
@@ -73,10 +72,17 @@ impl RuntimeActor {
     pub(super) fn check_merge(&mut self, task: TaskKey, pull: u64, head: Option<String>) {
         if self.client.is_none() {
             let error = "Local server is not running";
+            info!(
+                ?task,
+                pull_request = pull,
+                error,
+                "Could not check the pull request"
+            );
             self.sink.emit(BackendEvent::MergeCheckFailed {
                 task,
                 pull_number: pull,
                 error: error.into(),
+                origin: MergeOrigin::Operator,
             });
             self.sink.emit(BackendEvent::ActionFinished {
                 label: "Check merge".into(),

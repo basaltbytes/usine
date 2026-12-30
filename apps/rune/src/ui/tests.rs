@@ -26,7 +26,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, ConversationCreateOrigin,
-    PermissionAnswer, TaskKey,
+    MergeOrigin, PermissionAnswer, TaskKey,
 };
 use usine_rune_core::conversations::PendingMessage;
 use usine_rune_core::version_gate::VersionGateState;
@@ -576,6 +576,7 @@ fn deliver_merge_check_for_linked_pr(state: &mut AppState, _dt: f64, tx: &mut Tx
                     merge: Can::allowed(),
                 },
             },
+            origin: MergeOrigin::Automatic,
         },
         tx,
     );

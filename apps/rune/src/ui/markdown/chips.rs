@@ -8,6 +8,7 @@ use crate::ui::components::{
     PILL_GAP, Pill, PillSize, dot_mark, item_state_icon, label_pill, state_mark,
     usine_mark_running_el, with_shortcut_help,
 };
+use crate::ui::run::parts::short_prefix;
 use rune::{Cursor, El, TextStyle, Tx, icon, row, text};
 use usine_rune_core::api::types::is_pr_kind;
 use usine_rune_core::references::{
@@ -224,11 +225,7 @@ fn lit_chip(chip: El, lit: bool, theme: &UsineTheme) -> El {
 
 /// The key of [`run_chip`] under `prefix`.
 fn run_chip_key(run_id: &str, prefix: &str, idx: usize) -> String {
-    format!("ref-run-{prefix}-{}-{idx}", short_id(run_id))
-}
-
-fn short_id(run_id: &str) -> String {
-    run_id.chars().take(8).collect()
+    format!("ref-run-{prefix}-{}-{idx}", short_prefix(run_id, 8))
 }
 
 /// The chip of a run outside of prose, which Tab reaches, and its key: the mark of its state and its loop, or its short
@@ -251,7 +248,7 @@ pub(super) fn build_run_chip(
     state: &AppState,
     theme: &UsineTheme,
 ) -> (El, f32) {
-    let short_id = short_id(&run.run_id);
+    let short_id = short_prefix(&run.run_id, 8);
     let label = match run.loop_name.as_deref() {
         Some(lp) if !lp.is_empty() => lp.to_owned(),
         _ => short_id.clone(),

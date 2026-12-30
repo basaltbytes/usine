@@ -144,11 +144,12 @@ impl AppState {
         entries.find(|run| run.id == id)
     }
 
-    /// Forgets each result that a page waits for or couldn't read, so that the page asks again. The
-    /// actor drops the answers of the previous connection.
+    /// Forgets each result that a page waits for or couldn't read, so that the page asks again, and
+    /// the operator's merge checks. The actor drops the answers of the previous connection.
     pub(super) fn forget_unread_results(&mut self) {
         for task in self.all_tasks() {
             task.forget_unread_results();
+            task.forget_merge_checks();
         }
     }
 
@@ -187,6 +188,7 @@ impl AppState {
         if let Some(mut entry) = self.active_task.take() {
             entry.review.leave();
             entry.close_popovers();
+            entry.forget_merge_checks();
             self.recent.put_task(entry);
         }
     }
