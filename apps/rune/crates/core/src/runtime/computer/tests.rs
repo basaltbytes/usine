@@ -128,11 +128,12 @@ impl Default for Launch {
     }
 }
 
-/// A saved connection, whose switch is on when it is `enabled`.
+/// A saved connection, whose switch is on when it is `enabled`. Its computer has a name that no link
+/// reports, so that the app saves the reported one on every host, even on one called `Studio`.
 fn connection(id: &str, origin: &str, enabled: bool) -> Value {
     json!({
         "id": id, "name": id, "kind": "remote", "origin": origin,
-        "computer": { "enabled": enabled },
+        "computer": { "enabled": enabled, "name": "Before" },
     })
 }
 
