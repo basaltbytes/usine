@@ -89,6 +89,7 @@ export {
   RepositoryWithoutProject,
   RequestAnswered,
   RestartRequiredRefusal,
+  RunAgentWorkersDisjoint,
   RunInterventionRejected,
   RunNotFound,
   RunOperationRejected,

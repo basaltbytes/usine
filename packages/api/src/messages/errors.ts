@@ -75,6 +75,7 @@ import {
   RequestAnswered,
   RequestInvalid,
   RestartRequiredRefusal,
+  RunAgentWorkersDisjoint,
   RunInterventionRejected,
   RunNotFound,
   RunOperationRejected,
@@ -228,6 +229,10 @@ export const errorEntries = {
   "run.retry_agent_limited": error(
     RunRetryAgentLimited,
     "This run opened with agent {openedWith}, and its retry can't use agent {agent}, because one of them is limited to some workers. Retry with agent {openedWith}, or make {agent} the loop's agent for new runs.",
+  ),
+  "run.agent_workers_disjoint": error(
+    RunAgentWorkersDisjoint,
+    "Agent {agent} can't run loop {loop}, because they have no worker in common. The agent is limited to {agentWorkers}, and the loop to {loopWorkers}. Choose an agent that can use a worker of the loop, or change the workers of the agent or the loop.",
   ),
   "run.intervention_rejected": error(
     RunInterventionRejected,

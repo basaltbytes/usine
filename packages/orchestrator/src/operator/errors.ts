@@ -7,6 +7,7 @@ import {
   LaneNotFound,
   LaneReadOnly,
   RepositoryNotInProject,
+  RunAgentWorkersDisjoint,
   RunRetryAgentLimited,
 } from "@usine/api/errors";
 import { apiError, mergeRefusalError } from "@usine/api/messages";
@@ -18,6 +19,7 @@ import { AgentName } from "@usine/core/agent";
 import { LoopName } from "@usine/core/loop";
 import { PluginName } from "@usine/core/plugin";
 import { AttemptId } from "@usine/core/attempt";
+import { TargetWorkers } from "@usine/core/worker";
 import type { EnginePersistenceError, RunStoreError } from "@usine/engine/engine";
 
 /** The repository doesn't belong to the project named in the request. */
@@ -163,6 +165,39 @@ export class RetryAgentLimitedError extends Schema.TaggedError<
     return plainText(apiError(RunRetryAgentLimited, this.data).message);
   }
 }
+
+/**
+ * A run again names an Agent whose target Workers don't overlap those of the Run's Loop, so the new
+ * Run would never get a Worker.
+ */
+export class AgentWorkersDisjointError extends Schema.TaggedError<
+  AgentWorkersDisjointError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/AgentWorkersDisjointError">
+>("@usine/orchestrator/AgentWorkersDisjointError")("AgentWorkersDisjointError", {
+  /** The run that was asked to run again. */
+  runId: RunId,
+  loop: LoopName,
+  loopWorkers: TargetWorkers,
+  /** The agent that the request names. */
+  agent: AgentName,
+  agentWorkers: TargetWorkers,
+}) {
+  get data(): RunAgentWorkersDisjoint["data"] {
+    return {
+      runId: this.runId,
+      loop: this.loop,
+      loopWorkers: this.loopWorkers.join(", "),
+      agent: this.agent,
+      agentWorkers: this.agentWorkers.join(", "),
+    };
+  }
+  override get message() {
+    return plainText(apiError(RunAgentWorkersDisjoint, this.data).message);
+  }
+}
+
+/** A refusal of the Agent that a retry or a run again would use, because of its target Workers. */
+export type AgentWorkersError = RetryAgentLimitedError | AgentWorkersDisjointError;
 
 /** The Run's Loop isn't in the loaded instance, so a new Run of it can't be opened. */
 export class LoopNotFoundError extends Schema.TaggedError<

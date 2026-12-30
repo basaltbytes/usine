@@ -147,8 +147,8 @@ import { type FactoryOverview, NeedsSetupOverview, ReadyOverview } from "@usine/
 import { BackendUnavailableError } from "./setup.ts";
 import { RunDetailView, EditAndRetry, SessionIntervention } from "@usine/api/run";
 import { LoopNotFoundError, type PluginNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
-import type { RetryAgentLimitedError } from "./errors.ts";
-import { checkRetryAgent } from "./retry-agent.ts";
+import type { AgentWorkersError } from "./errors.ts";
+import { checkRetryAgent, checkRunAgainAgent } from "./retry-agent.ts";
 import { OperatorPlugins } from "./plugins/plugins.ts";
 export { OperatorPlugins } from "./plugins/plugins.ts";
 import { RunUsageReader } from "./usage/usage.ts";
@@ -196,7 +196,7 @@ export type OperatorError =
   | WorkerPreflightRejectedError
   | LoopNotFoundError
   | PluginNotFoundError
-  | RetryAgentLimitedError
+  | AgentWorkersError
   | RosterAgentNotFoundError
   | RunEngineError
   | LeftoversDiscardRejectedError
@@ -840,6 +840,7 @@ const makeOperator = Effect.gen(function* () {
         });
       }
       const agent = yield* rosterAgent(instance, "runAgain", runId, edit.agent);
+      yield* checkRunAgainAgent(runId, loop, agent);
       const descriptor = streams.get(loop.trigger.on);
       const stream = Option.getOrElse(descriptor, () => ({ subject: "item" as const }));
       const since = yield* subscriptions
@@ -1440,7 +1441,7 @@ export class Operator extends Context.Service<
     /**
      * Opens a new Run for the Item state of a succeeded or canceled Run, with the edited task and
      * Agent and the Loop file's current settings. Returns the new Run, or the cycle-budget Ask that
-     * the Item opened instead.
+     * the Item opened instead. Fails with `AgentWorkersDisjointError` if no Worker can take it.
      */
     readonly runAgain: (
       runId: RunId,
@@ -1581,9 +1582,8 @@ export class Operator extends Context.Service<
 }
 
 export { CiNotPassedError } from "../ci/ci.ts";
-export { MergeRefusedError } from "./errors.ts";
 export { LoopNotFoundError, PluginNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
-export { RetryAgentLimitedError } from "./errors.ts";
+export { AgentWorkersDisjointError, MergeRefusedError, RetryAgentLimitedError } from "./errors.ts";
 export { boardRunSummary } from "./board/projection.ts";
 export {
   accessDenied,

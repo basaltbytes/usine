@@ -282,6 +282,7 @@ A cancel stays in effect while the item is unchanged: the trigger's resubmission
 - It records no `usine_loop_items` sighting; `usine_run_again_events` records the run and the asking operator login.
 - The cycle budget admits it like a polled event: a used-up budget returns `CycleBlocked` and opens the item's ask. An opened run parks for approval if the loop requires it.
 - The engine refuses, before recording anything, a run in another state or one that conflicts with an open run on the item under the current loop’s access mode. A paused loop still runs again.
+- `Operator.runAgain` refuses, before it calls the engine, an agent whose `workers` don't overlap the loop's (`AgentWorkersDisjointError`), by the rule that configuration validation applies to a loop file (`disjointWorkers` in `@usine/config/instance`).
 
 The next poll that finds the item no longer matching revokes such a run while it's unstarted.
 

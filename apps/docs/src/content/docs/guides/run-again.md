@@ -14,7 +14,7 @@ Repeat a loop on the same saved item state without changing GitHub labels.
 ## Procedure
 
 1. Open the run drawer, the run page, or the run's action menu under **History** on the task page.
-2. Select **Run again** to reuse the prompt and agent, or select **Edit and run again** to change them before selecting **Save and run again**.
+2. Select **Run again** to reuse the prompt and agent, or select **Edit and run again** to change them before selecting **Save and run again**. If the agent and the loop are limited to different workers, no run opens and the message names both lists (see [Worker targeting](/reference/configuration/loops/#worker-targeting)).
 3. Inspect the new run and approve it if the loop currently requires approval.
 
 ## Check the result

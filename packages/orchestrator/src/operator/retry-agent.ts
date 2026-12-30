@@ -1,8 +1,9 @@
-import type { LoadedInstance } from "@usine/config/instance";
+import { disjointWorkers, type LoadedInstance, type LoopTargets } from "@usine/config/instance";
 import type { Agent } from "@usine/core/agent";
+import type { RunId } from "@usine/core/run";
 import type { RunSnapshot } from "@usine/engine/run-reader";
 import { Effect, Option } from "effect";
-import { RetryAgentLimitedError } from "./errors.ts";
+import { AgentWorkersDisjointError, RetryAgentLimitedError } from "./errors.ts";
 
 /**
  * Fails with `RetryAgentLimitedError` if a retry of `current` with `agent` could use Workers that
@@ -27,4 +28,32 @@ export const checkRetryAgent = Effect.fn("Operator.checkRetryAgent")(function* (
     { runId, openedWith, agent: agent.name },
   );
   return yield* RetryAgentLimitedError.make({ runId, openedWith, agent: agent.name });
+});
+
+/**
+ * Fails with `AgentWorkersDisjointError` if a new Run of `loop` with `agent` could use no Worker,
+ * because both target Workers and have none in common. Configuration validation refuses the same
+ * pair in a loop file.
+ */
+export const checkRunAgainAgent = Effect.fn("Operator.checkRunAgainAgent")(function* (
+  runId: RunId,
+  loop: Pick<LoopTargets, "name" | "workers">,
+  agent: Agent,
+) {
+  yield* Effect.annotateCurrentSpan({ runId, loop: loop.name, agent: agent.name });
+  const disjoint = disjointWorkers(loop.workers, agent.workers);
+  if (Option.isNone(disjoint)) return;
+  const targets = { loopWorkers: disjoint.value.loop, agentWorkers: disjoint.value.agent };
+  yield* Effect.logInfo("Run again rejected; the Loop and the Agent have no Worker in common", {
+    runId,
+    loop: loop.name,
+    agent: agent.name,
+    ...targets,
+  });
+  return yield* AgentWorkersDisjointError.make({
+    runId,
+    loop: loop.name,
+    agent: agent.name,
+    ...targets,
+  });
 });
