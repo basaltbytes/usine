@@ -15,6 +15,7 @@ use crate::state::{AppState, RowItem, RunList};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     HasRowMenu, item_mark_el, keep_scroll, lit_row, section_heading, standard_card, status_badge,
+    with_shortcut_help,
 };
 
 /// A run whose item has no card on the board.
@@ -47,7 +48,12 @@ pub fn runs_without_card(project: &ProjectView) -> Vec<UncardedRun<'_>> {
 }
 
 /// Renders the name of the run's item, and a link to the task of each issue that the run opened.
-fn item_cell(uncarded: &UncardedRun<'_>, project_id: &str, theme: &UsineTheme) -> El {
+fn item_cell(
+    uncarded: &UncardedRun<'_>,
+    project_id: &str,
+    state: &AppState,
+    theme: &UsineTheme,
+) -> El {
     let name = match uncarded.item {
         Some(item) => text(item.label.clone())
             .color(theme.colors.text_secondary)
@@ -64,7 +70,8 @@ fn item_cell(uncarded: &UncardedRun<'_>, project_id: &str, theme: &UsineTheme) -
         .child(name.font(theme.kit.ty.ui).shrink().min_w(0.0).truncate())
         .children(uncarded.issues.iter().map(|issue| {
             let command = task_target(project_id, &run.repository, issue.number);
-            item_mark_el(&issue.kind, &issue.state, issue.number, None, theme)
+            let chord = state.chord(command.clone());
+            let link = item_mark_el(&issue.kind, &issue.state, issue.number, None, theme)
                 .key(format!("uncarded-issue-{}-{}", run.id, issue.number))
                 .radius(theme.kit.radius.xs)
                 .hover(theme.colors.hover_subtle)
@@ -75,7 +82,8 @@ fn item_cell(uncarded: &UncardedRun<'_>, project_id: &str, theme: &UsineTheme) -
                 .opens_page(command.clone())
                 .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(command.clone(), tx);
-                })
+                });
+            with_shortcut_help(link, chord)
         }))
 }
 
@@ -168,7 +176,7 @@ pub fn view(
                     .shrink_by(0.0)
                     .truncate(),
             )
-            .child(item_cell(uncarded, project_id, theme))
+            .child(item_cell(uncarded, project_id, state, theme))
             .child(row().w(148.0).shrink_by(0.0).center_y().child(status_badge(
                 run.state.as_str(),
                 Some(&run.state.label_text()),

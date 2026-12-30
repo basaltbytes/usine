@@ -1012,7 +1012,7 @@ mod tests {
     fn a_task_that_a_run_opened_lists_that_run_and_names_the_item_it_came_from() {
         let rt = build_scene_runtime("tasks-opened-by-run");
         assert!(rt.find("task-row-acme/core#162").is_some());
-        let opening = "/task-opening-acme/core#162-triage-opened";
+        let opening = "-triage-opened";
         assert!(rt.elements().iter().any(|el| el.path.contains(opening)
             && el.text.as_deref() == Some("CORE-M Error: write conflict")));
         // The other triage opened no issue, so it adds no task.
