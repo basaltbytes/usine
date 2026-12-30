@@ -170,6 +170,16 @@ fn statuses(sink: &EventRecorder, from: usize) -> Vec<ServerPhase> {
         .collect()
 }
 
+/// Returns how many attempts to connect the instance received, by their request for its version.
+///
+/// An attempt sends its other requests at the same time and fails without waiting for them, so the
+/// instance can receive those after the app gave up.
+fn attempts_received(requests: &Mutex<Vec<RecordedReq>>) -> usize {
+    let requests = requests.lock().unwrap();
+    let versions = requests.iter().filter(|req| req.target == "/api/versions");
+    versions.count()
+}
+
 fn answer(status: u16) -> MockReply {
     MockReply::json(status, json!("No"))
 }
@@ -376,10 +386,10 @@ async fn sign_out_stops_the_attempts_to_connect_again() {
         })
         .await;
     let signed_out = app.sink.len();
-    let sent = requests.lock().unwrap().len();
+    let received = attempts_received(&requests);
     app.advance(10).await;
     assert_eq!(statuses(&app.sink, signed_out), []);
-    assert_eq!(requests.lock().unwrap().len(), sent);
+    assert_eq!(attempts_received(&requests), received);
 }
 
 /// Catches an attempt that starts after the user removed the last connection.
@@ -396,10 +406,10 @@ async fn removing_the_last_connection_stops_the_attempts() {
     app.wait_for_phase(scheduled, ServerPhase::Idle).await;
 
     let removed = app.sink.len();
-    let sent = requests.lock().unwrap().len();
+    let received = attempts_received(&requests);
     app.advance(10).await;
     assert_eq!(statuses(&app.sink, removed), []);
-    assert_eq!(requests.lock().unwrap().len(), sent);
+    assert_eq!(attempts_received(&requests), received);
 }
 
 /// Catches a switch between two attempts that sends the token of the first instance to the second,
@@ -418,10 +428,10 @@ async fn another_connection_gets_its_own_token_and_ends_the_attempts() {
     app.wait_for_phase(0, ServerPhase::Ready).await;
 
     let switched = app.sink.len();
-    let sent = first.lock().unwrap().len();
+    let received = attempts_received(&first);
     app.advance(10).await;
     assert_eq!(statuses(&app.sink, switched), []);
-    assert_eq!(first.lock().unwrap().len(), sent);
+    assert_eq!(attempts_received(&first), received);
     let tokens: std::collections::HashSet<_> = second
         .lock()
         .unwrap()
