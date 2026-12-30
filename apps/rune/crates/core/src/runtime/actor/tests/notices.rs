@@ -508,12 +508,10 @@ async fn successful_write_refreshes_the_task_inside_its_live_interval_and_consum
         revision: "v".into(),
     });
     let (_, mut cmd_rx) = mpsc::unbounded_channel();
-    let clock = crate::hold_clock();
-    let event = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+    let event = wait_with_held_clock(rx.recv())
         .await
         .expect("write completed")
         .expect("post-write refresh");
-    drop(clock);
     actor.handle_internal(event, &mut cmd_rx).await;
     finish_reads(&mut actor, &mut rx).await;
     assert!(started.elapsed() < Duration::from_secs(1));

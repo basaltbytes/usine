@@ -18,6 +18,7 @@ use crate::commands::{
 use crate::config::{DesktopPaths, LaunchOptions};
 use crate::keychain::{KeychainStatus, MemorySecretStore, SecretStore};
 use crate::runtime::{ActorStartConfig, start_runtime_with_config};
+use crate::test_clock::loopback_delay;
 use crate::version_gate::VersionGateState;
 
 // ---------------------------------------------------------------------------
@@ -139,6 +140,7 @@ where
             let recorded = Arc::clone(&recorded_clone);
             let handler = Arc::clone(&handler);
             tokio::spawn(async move {
+                loopback_delay().await;
                 let Some(req) = read_request(&mut socket).await else {
                     return;
                 };

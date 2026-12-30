@@ -7,6 +7,7 @@ use tokio::net::TcpListener;
 
 use super::*;
 use crate::commands::EssentialPermissionAnswer;
+use crate::test_clock::loopback_delay;
 
 #[derive(Clone, Debug)]
 pub(crate) struct RecordedRequest {
@@ -56,6 +57,7 @@ where
             let recorded = Arc::clone(&recorded_clone);
             let handler = Arc::clone(&handler);
             tokio::spawn(async move {
+                loopback_delay().await;
                 let Some(req) = read_http_request(&mut socket).await else {
                     return;
                 };

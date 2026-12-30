@@ -13,6 +13,7 @@ use crate::config::PersistedConfig;
 use crate::keychain::SecretStoreError;
 use crate::runtime::actor::run_actor;
 use crate::server::HandoverSkip;
+use crate::test_clock::hold_clock;
 
 /// Records the items that the app reads, each of which can ask the user on macOS.
 struct RecordingStore {
@@ -72,7 +73,7 @@ impl ClockedApp {
         cfg.secret_store = store.clone();
         cfg.headless = true;
 
-        let clock = crate::hold_clock();
+        let clock = hold_clock();
         let (commands, received) = mpsc::unbounded_channel();
         tokio::spawn(run_actor(
             cfg,
