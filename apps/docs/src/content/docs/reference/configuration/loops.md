@@ -117,6 +117,12 @@ workers: [worker-one]
 - Reattaching attempts still return to the worker where the attempt is already running.
 - In the web and desktop apps, only instance admins see workers in the lists and facts of loops and agents. A loop's editor and source show the loop's own `workers` to everyone who can open them.
 
+### Limits
+
+- A run limited to a worker that is paused or busy waits for that worker, and after a provider refusal it can keep other runs of the same provider waiting until that worker is free.
+- After a restart, a finished attempt of a run limited to a paused worker stays **Running** until you unpause the worker.
+- If you edit a run to use another agent and that agent gets `workers` afterward, later retries of the run still use the workers of the agent that the run opened with.
+
 ## Work repository
 
 By default, the run checks out the repository that supplied the event. Set `repository` in the loop's frontmatter to run in another repository in the same project. Both repositories must match the loop's selector.
