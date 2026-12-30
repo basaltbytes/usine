@@ -332,7 +332,8 @@ export class RunStore extends Context.Service<
     /**
      * Opens the queued Event's Run as `runId` if the item admits it, or returns `None`. The
      * Event keeps the Loop settings of `submission`, which a recheck may have refreshed. The Run
-     * records `size`, or without it the size in the Item's projection.
+     * records `size`, even if it's `None`, or without the argument the size in the Item's
+     * projection.
      */
     readonly claimQueued: (
       submission: Submission,

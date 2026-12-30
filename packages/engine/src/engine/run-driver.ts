@@ -336,11 +336,7 @@ export class RunDriver extends Context.Service<
             ...savedSettings(recheck.settings),
           });
           const claimed = yield* store
-            .claimQueued(
-              admitted,
-              runId,
-              recheck._tag === "Matches" ? (recheck.size ?? Option.none()) : Option.none(),
-            )
+            .claimQueued(admitted, runId, recheck._tag === "Matches" ? recheck.size : undefined)
             .pipe(retryingStore(runId, "claim the queued event"));
           if (Option.isNone(claimed)) {
             // During the check, the Event was ignored, another Run opened for the Item, or a cycle

@@ -78,19 +78,20 @@ export const claimOperations = Effect.gen(function* () {
 
   /**
    * Opens the Submission's Run as `runId` unless the Item's cycle budget is used up. The Run's
-   * reservation records `observed`, or without it the size in the Item's projection.
+   * reservation records `observed`, even if it's `None`, or without the argument the size in the
+   * Item's projection.
    */
   const admitRun = Effect.fn("RunStore.admitRun")(function* (
     tx: RunQueries,
     submission: Submission,
     runId: RunId,
-    observed: Option.Option<PullRequestSize> = Option.none(),
+    observed?: Option.Option<PullRequestSize>,
   ) {
     const blocked = yield* tx.cycles.admit(submission);
     if (Option.isSome(blocked))
       return CycleBlocked.make({ eventId: submission.event.id, ask: blocked.value });
     yield* tx.createRun(submission, submission.event.id, runId);
-    const size = Option.isSome(observed) ? observed : yield* projectedSize(tx, submission);
+    const size = observed ?? (yield* projectedSize(tx, submission));
     yield* tx.cycles.reserve(submission, runId, size);
     return Claimed.make({ eventId: submission.event.id, runId });
   });
@@ -100,7 +101,7 @@ export const claimOperations = Effect.gen(function* () {
     submission: Submission,
     runId: RunId,
     supersededRun: Option.Option<RunId> = Option.none(),
-    observed: Option.Option<PullRequestSize> = Option.none(),
+    observed?: Option.Option<PullRequestSize>,
   ) {
     const result = yield* admitRun(tx, submission, runId, observed);
     return Claim.make({
@@ -476,7 +477,7 @@ export const claimOperations = Effect.gen(function* () {
   const claimQueued = Effect.fn("RunStore.claimQueued")(function* (
     submission: Submission,
     runId: RunId,
-    size: Option.Option<PullRequestSize> = Option.none(),
+    size?: Option.Option<PullRequestSize>,
   ) {
     const fields = {
       loop: submission.loop,

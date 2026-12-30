@@ -231,7 +231,7 @@ import {
   type ReconnectingRun,
   WorkerStatus,
 } from "../src/worker-status.ts";
-import { noCycleBudgets } from "./support/polling.ts";
+import { emptyCycleBudgets, noCycleBudgets } from "./support/polling.ts";
 import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import type { SubscribedLoop } from "@usine/plugin/source";
 import { sizedPullRequest, sizeOf } from "./support/pull-request-size.ts";
@@ -2826,6 +2826,96 @@ describe("Operator", () => {
       );
     }),
   );
+
+  // Catches growth since a later run of a cycle whose first run has no size, a log line for every
+  // read of the overview, and a next cycle without a size that isn't logged.
+  it.effect("shows no growth when the first run has no size, and logs it once per cycle", () => {
+    const logs: Array<unknown> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      if (logLevel === "Info") logs.push(message);
+    });
+    return Effect.gen(function* () {
+      const pullRequest = yield* sizedPullRequest(sizeOf(1303, 116, "c"));
+      const firstRuns = [RunId.make("first"), RunId.make("first-after-reset")] as const;
+      const firstRun = yield* Ref.make<RunId>(firstRuns[0]);
+      const ask = CycleBudgetAsk.make({
+        id: CycleBudgetAskId.make("unmeasured"),
+        itemKey: pullRequest.itemKey,
+        repository,
+        loop: loopName,
+        limit: CycleLimit.make(2),
+        counts: [
+          LoopCycleCount.make({
+            loop: loopName,
+            admitted: CycleCount.make(2),
+            completed: CycleCount.make(2),
+          }),
+        ],
+      });
+      const budgets = Layer.succeed(CycleBudgets)({
+        ...emptyCycleBudgets,
+        asks: Effect.succeed([ask]),
+        runSizes: () =>
+          Effect.map(Ref.get(firstRun), (first) => [
+            { runId: first, size: Option.none() },
+            { runId: RunId.make("later"), size: Option.some(sizeOf(412, 30, "b")) },
+          ]),
+      });
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        for (const first of firstRuns) {
+          yield* Ref.set(firstRun, first);
+          for (let read = 0; read < 2; read++) {
+            yield* Ref.update(
+              revision,
+              Option.map((value) => ProjectionRevision.make(value + 1)),
+            );
+            const { needsYou } = yield* operator.overview;
+            const need = needsYou.find((entry) => entry._tag === "CycleBudgetNeed");
+            assert(need?._tag === "CycleBudgetNeed");
+            assert.isNull(need.growth);
+          }
+        }
+      }).pipe(
+        Effect.provide(
+          testLayer(
+            approved,
+            moved,
+            reads,
+            revision,
+            snapshot,
+            budgets,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            [pullRequest],
+          ).pipe(Layer.provide(fixtureCurrentInstance)),
+        ),
+        Effect.withLogger(logger),
+      );
+      const skipped = "The first run of the cycle recorded no size; growth isn't shown";
+      const { itemKey: skippedItem } = pullRequest;
+      assert.deepStrictEqual(
+        logs.filter((message) => Array.isArray(message) && message[0] === skipped),
+        firstRuns.map((first) => [skipped, { itemKey: skippedItem, runId: first }]),
+      );
+    });
+  });
 
   it.effect(
     "rejects approving a Run that already left its gate and keeps it out of needs-you",

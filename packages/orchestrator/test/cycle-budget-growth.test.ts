@@ -10,8 +10,6 @@ import { DedupKey, Event, EventId } from "@usine/core/event";
 import { Source } from "@usine/core/expression";
 import { InstanceDirectory } from "@usine/core/instance";
 import type { PullRequestSize } from "@usine/core/pull-request";
-import { CommitSha } from "@usine/core/repository";
-import { RunId } from "@usine/core/run";
 import { StepCompletion, StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
@@ -28,11 +26,16 @@ import {
   PullRequestSnapshot,
   RepositoryChanges,
 } from "@usine/github/polling";
+import { gitHubPullRequest } from "@usine/github/items";
+import { GitHubApiError } from "@usine/github/github-app";
+import type { PullRequestReading, TriggerSource } from "@usine/plugin/source";
 import { gitHubPlugin } from "@usine/plugin-github";
-import { DateTime, Deferred, Effect, FileSystem, Layer, Logger, Option, Struct } from "effect";
+import { schedulePlugin } from "@usine/plugin-schedule";
+import { DateTime, Deferred, Effect, FileSystem, identity, Layer, Option, Struct } from "effect";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { pullRequestProgressFor } from "../src/operator/needs/progress.ts";
 import { CiFixRecheck } from "../src/ci/fix-recheck.ts";
+import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { pullRequestSizesLayer } from "../src/pull-request-sizes.ts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
@@ -51,7 +54,7 @@ import {
   sizeOf as size,
 } from "./support/pull-request-size.ts";
 import { instance, loop, repository, waitForProgress } from "./support/reconcile.ts";
-import { attachedSourcesLayer, gitHubSourcesLayer, gitHubTestSource } from "./support/sources.ts";
+import { attachedSourcesLayer, gitHubTestSource } from "./support/sources.ts";
 import { celWithStreams, pullRequestStream } from "./support/streams.ts";
 import { submission } from "./local-worker/support.ts";
 import { claimedRun, emptyLabelCatalog, runtimeLayer, waitForState } from "./support/triggers.ts";
@@ -92,6 +95,36 @@ const sources = attachedSourcesLayer(
   ],
 );
 
+/** Provides sources whose GitHub source reads `github` and the sizes that `pullRequest` returns. */
+const sizingSources = (
+  github: GitHubPolling["Service"],
+  pullRequest: NonNullable<TriggerSource["pullRequest"]>,
+) => {
+  const { plugin, source } = gitHubTestSource(github);
+  return attachedSourcesLayer(
+    [gitHubPlugin, schedulePlugin],
+    [{ plugin, source: { ...source, pullRequest } }],
+  );
+};
+
+const stored = size(412, 30, "a");
+const pushed = size(900, 60, "b");
+
+interface QueuedCase {
+  readonly recheck: string;
+  readonly ciFailureHead?: Submission["ciFailureHead"];
+  /** What the plugin answers for the pushed pull request, from its valid reading. */
+  readonly answer?: (
+    reading: Option.Option<PullRequestReading>,
+  ) => Option.Option<PullRequestReading>;
+  /** Whether GitHub fails the recheck's read. */
+  readonly unreadable?: boolean;
+  /** The size that the queued run records. */
+  readonly recorded: Option.Option<PullRequestSize>;
+  /** The keys of the failures that the sources report afterwards. */
+  readonly failures?: ReadonlyArray<string>;
+}
+
 /** Stores the pull request as a poll does. */
 const observe = Effect.fn("observe")(function* (
   seen: PullRequestSize,
@@ -104,7 +137,7 @@ const observe = Effect.fn("observe")(function* (
 
 const review = Effect.fn("review")(function* (
   round: number,
-  overrides: Partial<Pick<Submission, "loop" | "ciFailureHead">> = {},
+  overrides: Partial<Pick<Submission, "loop" | "ciFailureHead" | "cycleLimit">> = {},
 ) {
   const engine = yield* RunEngine;
   const id = `review-${round}`;
@@ -197,27 +230,72 @@ describe("the growth of a pull request at its cycle budget", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  // Catches a queued run that records the size from before the run that it waited for.
-  it.live.each([
-    { kind: "trigger match", ciFailureHead: Option.none() },
-    { kind: "CI fix", ciFailureHead: Option.some(CommitSha.make("b".repeat(40))) },
-  ])("records the size that the recheck of a queued $kind read", ({ ciFailureHead }) =>
+  // Catches a queued run that records the size from before the run that it waited for, also when
+  // the plugin has no valid size for the pull request as it is now, and one that records no size
+  // when the recheck couldn't read the pull request.
+  it.live.each<QueuedCase>([
+    { recheck: "of a trigger match reads a size", recorded: Option.some(pushed) },
+    {
+      recheck: "of a CI fix reads a size",
+      ciFailureHead: Option.some(pushed.head),
+      recorded: Option.some(pushed),
+    },
+    {
+      recheck: "of a trigger match reads an invalid size",
+      answer: Option.map((reading) => ({
+        ...reading,
+        size: Object.assign({}, reading.size, { additions: -1 }),
+      })),
+      recorded: Option.none(),
+      failures: ["supervisor:handler:pullRequest"],
+    },
+    {
+      recheck: "of a trigger match reads no size",
+      answer: () => Option.none(),
+      recorded: Option.none(),
+    },
+    {
+      recheck: "of a trigger match can't read the pull request",
+      unreadable: true,
+      recorded: Option.some(stored),
+    },
+  ])("records the size of a queued run when the recheck $recheck", (queued) =>
     Effect.gen(function* () {
-      const stored = size(412, 30, "a");
-      const pushed = size(900, 60, "b");
+      const { answer = identity, ciFailureHead = Option.none(), failures = [] } = queued;
       const payload = yield* sizedPayload(pushed);
-      const github = Layer.succeed(GitHubPolling)({
+      const github: GitHubPolling["Service"] = {
         ...unusedGitHub,
         snapshot: () =>
-          Effect.succeed(
-            PullRequestSnapshot.make({ payload, contentHash: ContentHash.make("c".repeat(64)) }),
-          ),
+          queued.unreadable === true
+            ? Effect.fail(
+                GitHubApiError.make({
+                  operation: "fetch-pull-request-snapshot",
+                  status: Option.some(503),
+                  message: "GitHub is unavailable",
+                }),
+              )
+            : Effect.succeed(
+                PullRequestSnapshot.make({
+                  payload,
+                  contentHash: ContentHash.make("c".repeat(64)),
+                }),
+              ),
+      };
+      const attached = sizingSources(github, (stream, observed) => {
+        const reading = gitHubPullRequest(stream, observed);
+        return Option.exists(reading, (seen) => seen.size.head === pushed.head)
+          ? answer(reading)
+          : reading;
       });
       const loaded = LoadedInstance.make({ ...(yield* instance), loops: [pullRequestLoop] });
       const condition = triggerConditionLayer.pipe(
         Layer.provide([itemProjectionReaderLayer, CiFixRecheck.layer]),
-        Layer.provide(gitHubSourcesLayer),
-        Layer.provide([github, celWithStreams, appIdentityKind, fixedInstanceLayer(loaded)]),
+        Layer.provide([
+          Layer.succeed(GitHubPolling, github),
+          celWithStreams,
+          appIdentityKind,
+          fixedInstanceLayer(loaded),
+        ]),
       );
       const finishFirst = yield* Deferred.make<void>();
       const directory = yield* temporaryInstance;
@@ -229,7 +307,7 @@ describe("the growth of a pull request at its cycle budget", () => {
           LoopEffects.none,
         ]),
         Layer.provide(pullRequestSizesLayer),
-        Layer.provide(sources),
+        Layer.provideMerge(attached),
       );
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;
@@ -248,7 +326,54 @@ describe("the growth of a pull request at its cycle budget", () => {
         );
         assert.deepStrictEqual(
           recorded.map((run) => run.size),
-          [Option.some(stored), Option.some(pushed)],
+          [Option.some(stored), queued.recorded],
+        );
+        const [, opened] = recorded;
+        assert(opened !== undefined);
+        yield* waitForState(engine, opened.runId, "Succeeded");
+        const reported = yield* SourceFailures.use(({ current }) => current);
+        assert.deepStrictEqual(
+          reported.map(({ failure }) => failure.key),
+          failures,
+        );
+      }).pipe(Effect.provide(runtime));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // Catches a size read for a run that has no reservation to record it on, which reports the
+  // failure of a handler that nothing needed.
+  it.live("doesn't ask the source for the size of a run without a cycle limit", () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryInstance;
+      const broken = sizingSources(unusedGitHub, () => {
+        throw new Error("Unknown payload");
+      });
+      const runtime = engineLayer(directory).pipe(
+        Layer.provide([
+          catalogPools,
+          executorAfter(Effect.void),
+          alwaysHoldsLayer,
+          LoopEffects.none,
+        ]),
+        Layer.provide(pullRequestSizesLayer),
+        Layer.provideMerge(broken),
+      );
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const failures = SourceFailures.use(({ current }) => current);
+        yield* observe(stored);
+        const unlimited = yield* review(1, { cycleLimit: Option.none() });
+        assert(unlimited._tag === "Claimed");
+        yield* waitForState(engine, unlimited.runId, "Succeeded");
+        const healthy = yield* failures;
+        assert.deepStrictEqual(healthy, []);
+
+        const limited = yield* review(2);
+        assert(limited._tag === "Claimed");
+        const reported = yield* waitForProgress(failures, (current) => current.length > 0);
+        assert.deepStrictEqual(
+          reported.map(({ failure }) => failure.key),
+          ["supervisor:handler:pullRequest"],
         );
       }).pipe(Effect.provide(runtime));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -327,35 +452,6 @@ describe("the growth of a pull request at its cycle budget", () => {
       }).pipe(Effect.provide(runtime));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
-
-  // Catches growth since a later run, for a cycle that started before the upgrade, and a log line
-  // for every read of the overview.
-  it.effect("shows no growth when the first run has no size, and logs it once", () => {
-    const logs: Array<unknown> = [];
-    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-      if (logLevel === "Info") logs.push(message);
-    });
-    return Effect.gen(function* () {
-      const stored = yield* sizedPullRequest(size(1303, 116, "c"));
-      const items = { ...(yield* ItemProjectionReader), get: () => Effect.succeedSome(stored) };
-      const runId = RunId.make("first");
-      const budgets = {
-        runSizes: () =>
-          Effect.succeed([
-            { runId, size: Option.none() },
-            { runId: RunId.make("second"), size: Option.some(size(412, 30, "b")) },
-          ]),
-      };
-      const progress = yield* pullRequestProgressFor;
-      for (let read = 0; read < 2; read++) {
-        const { growth } = yield* progress(items, budgets, itemKey);
-        assert.isNull(growth);
-      }
-      assert.deepStrictEqual(logs, [
-        ["The first run of the cycle recorded no size; growth isn't shown", { itemKey, runId }],
-      ]);
-    }).pipe(Effect.provide([sources, itemProjectionReaderLayer, Logger.layer([logger])]));
-  });
 
   // Catches a factor for growth that the entry shouldn't call out, or one divided by zero.
   it.each([

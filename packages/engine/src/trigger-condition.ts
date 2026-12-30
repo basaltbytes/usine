@@ -49,8 +49,9 @@ export type TriggerRecheck = Data.TaggedEnum<{
   Matches: {
     readonly settings: AdmissionSettings;
     /**
-     * The pull request's size in the state that the recheck read. Without it, the Run records the
-     * size in the stored projection, which can be older.
+     * The pull request's size in the state that the recheck read, or `None` if that state has no
+     * usable size; the Run then records none. Absent if the recheck read no state, and the Run
+     * records the size in the stored projection.
      */
     readonly size?: Option.Option<PullRequestSize>;
   };
