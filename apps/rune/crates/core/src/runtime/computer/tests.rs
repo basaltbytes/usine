@@ -128,11 +128,12 @@ impl Default for Launch {
     }
 }
 
-/// A saved connection, whose switch is on when it is `enabled`.
+/// A saved connection, whose switch is on when it is `enabled`. Its computer has a name that no link
+/// reports, so that the app saves the reported one on every host, even on one called `Studio`.
 fn connection(id: &str, origin: &str, enabled: bool) -> Value {
     json!({
         "id": id, "name": id, "kind": "remote", "origin": origin,
-        "computer": { "enabled": enabled },
+        "computer": { "enabled": enabled, "name": "Before" },
     })
 }
 
@@ -702,6 +703,7 @@ fn a_token_goes_only_to_the_server_that_issued_it() {
 
     // The connection of the command line moves to a server that issued no token.
     let work = app.read("pid-9");
+    app.names_saved();
     app.edit(&json!([
         connection("work", "http://127.0.0.1:7", true),
         connection("home", OTHER_ORIGIN, true),
@@ -721,6 +723,7 @@ fn a_token_goes_only_to_the_server_that_issued_it() {
     let home = eventually("the next process", || {
         Some(app.read("pid-10")).filter(|pid| *pid != home)
     });
+    app.names_saved();
     app.store.delete("connection:home").expect("delete");
     app.edit(&json!([renamed(
         connection("home", OTHER_ORIGIN, true),
