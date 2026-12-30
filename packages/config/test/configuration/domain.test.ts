@@ -343,6 +343,20 @@ workers:
           'Agent "claude" on worker "cf-sandbox": claude cannot run as coding-agent at sandbox: lacks credential-route (Requires host-login in containers)',
         ]);
 
+        // Antigravity's descriptor allows the managed sign-in, so an agent without a key or a
+        // gateway slot is admitted even when its containers have no other credential route.
+        const loginOnlyAntigravity = HarnessCatalog.make({
+          descriptors: [
+            HarnessDescriptor.make({
+              ...Option.getOrThrow(catalog.get(Harness.make("antigravity"))),
+              capabilities: hostLoginOnly.capabilities,
+            }),
+          ],
+        });
+        expect(brainAdmissionProblems(boxdOnlyConfig, [antigravity], loginOnlyAntigravity)).toEqual(
+          [],
+        );
+
         // An API key for the model's provider comes before the managed sign-in, as in the executor,
         // so saving refuses the harness that can't use the key.
         const keyedConfig = yield* parser.parseUsineYaml(

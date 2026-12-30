@@ -8,6 +8,7 @@ import {
 } from "@usine/core/agent/provider";
 import { Agent } from "@usine/core/agent";
 import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { AttemptId } from "@usine/core/attempt";
 import { AnthropicSubscriptionToken, LlmProvider } from "@usine/gateway";
 import { Effect, type Layer, Option, Redacted } from "effect";
 import type { HttpClient } from "effect/http";
@@ -81,7 +82,11 @@ const boxdWorker = (
 const signedInMachine = () => {
   const machine = fakeMachine();
   machine.state.docker = "running";
-  machine.state.models = { claude: [claudeBrain.model], codex: [codexBrain.model] };
+  machine.state.models = {
+    claude: [claudeBrain.model],
+    codex: [codexBrain.model],
+    antigravity: [antigravityBrain.model],
+  };
   for (const file of LOGINS) machine.state.homeFiles.add(file);
   return machine;
 };
@@ -111,28 +116,41 @@ const tailnetRuntimeOf = (machine: ReturnType<typeof fakeMachine>) => {
   );
 };
 
+/** Returns the start of the container whose quoted name starts with `container`. */
+const startOf = (machine: ReturnType<typeof fakeMachine>, container: string) => {
+  const run = machine.state.calls.find(
+    ({ line }) => line.startsWith("exec 'docker' 'run' ") && line.includes(container),
+  );
+  assert(run !== undefined, `no container ${container} ran`);
+  return run;
+};
+
+/** Launches the Attempt `attemptId` of `brain` on a machine that the scope's end releases. */
+const launchAttempt = Effect.fnUntraced(function* (brain: BrainSpec, attemptId: AttemptId) {
+  const executor = yield* Executor;
+  const machines = yield* WorkerMachines;
+  yield* Effect.acquireRelease(
+    machines.create(WORKER, MACHINE_RUN, attemptId, [brain]),
+    ({ hold }) => machines.release(hold),
+  );
+  const prepared = yield* executor.prepare(
+    CheckoutRequest.make({ ...request, attemptId, agent: Agent.make({ ...TEST_AGENT, brain }) }),
+  );
+  yield* prepared.launch(sink);
+});
+
 /** Runs an attempt of `brain` on a new machine, and returns the start of each of its containers. */
 const launch = Effect.fnUntraced(function* (
   machine: ReturnType<typeof fakeMachine>,
   brain: BrainSpec,
 ) {
   const executor = yield* Executor;
-  const machines = yield* WorkerMachines;
   yield* executor.preflight(WORKER, [brain], 1);
-  const grant = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [brain]);
-  const prepared = yield* executor.prepare(
-    CheckoutRequest.make({ ...request, agent: Agent.make({ ...TEST_AGENT, brain }) }),
-  );
-  yield* prepared.launch(sink);
-  yield* machines.release(grant.hold);
-  const runOf = (container: string) => {
-    const run = machine.state.calls.find(
-      ({ line }) => line.startsWith("exec 'docker' 'run' ") && line.includes(container),
-    );
-    assert(run !== undefined, `no container ${container} ran`);
-    return run;
+  yield* Effect.scoped(launchAttempt(brain, request.attemptId));
+  return {
+    check: startOf(machine, "'usine-preflight-"),
+    attempt: startOf(machine, "'usine-remote-run_execute_1'"),
   };
-  return { check: runOf("'usine-preflight-"), attempt: runOf("'usine-remote-run_execute_1'") };
 });
 
 /** Asserts that `line` mounts the files of `mounted`, and no other login file. */
@@ -166,9 +184,7 @@ describe("boxd managed sign-ins", () => {
         yield* refusal(boxdWorker({ managedSignIns: false }), claudeBrain);
         const loginless = yield* refusal(boxdWorker({}), opencodeBrain);
         assert.include(loginless, "provisioner.api_keys.openai");
-        const refreshable = yield* refusal(boxdWorker({}), antigravityBrain);
-        assert.include(refreshable, "can't use a boxd-managed sign-in");
-        assert.include(refreshable, "provisioner.api_keys.google");
+        assert.include(loginless, "can't use a boxd-managed sign-in");
         yield* Effect.gen(function* () {
           const executor = yield* Executor;
           yield* executor.preflight(WORKER, [claudeBrain, opencodeBrain], 1);
@@ -189,6 +205,7 @@ describe("boxd managed sign-ins", () => {
   for (const [brain, login] of [
     [claudeBrain, CLAUDE_LOGIN],
     [codexBrain, CODEX_LOGIN],
+    [antigravityBrain, ANTIGRAVITY_LOGIN],
   ] as const)
     it.live(
       `restores a non-isolated machine and mounts only the login files of ${brain.harness}`,
@@ -207,18 +224,33 @@ describe("boxd managed sign-ins", () => {
       },
     );
 
-  it.live("refuses a new machine on which the harness isn't signed in", () => {
+  it.live("mounts each harness's own login files in concurrent attempts on one machine", () => {
     const machine = signedInMachine();
-    machine.state.claudeLoggedIn = false;
     return Effect.gen(function* () {
-      const machines = yield* WorkerMachines;
-      const refused = yield* machines
-        .create(WORKER, MACHINE_RUN, request.attemptId, [claudeBrain])
-        .pipe(Effect.flip);
-      assert(refused._tag === "WorkerCapabilityError");
-      assert.strictEqual(refused.capability, "harness-login");
+      yield* launchAttempt(antigravityBrain, AttemptId.make("remote-run/execute/1"));
+      yield* launchAttempt(claudeBrain, AttemptId.make("remote-run/execute/2"));
+      assertLogin(startOf(machine, "'usine-remote-run_execute_1'").line, ANTIGRAVITY_LOGIN);
+      assertLogin(startOf(machine, "'usine-remote-run_execute_2'").line, CLAUDE_LOGIN);
     }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), boxdWorker({}))));
   });
+
+  // The login files stay on the machine, so only the harness's own status command can tell.
+  for (const [brain, login] of [
+    [claudeBrain, "claudeLoggedIn"],
+    [antigravityBrain, "antigravityLoggedIn"],
+  ] as const)
+    it.live(`refuses a new machine on which ${brain.harness} isn't signed in`, () => {
+      const machine = signedInMachine();
+      machine.state[login] = false;
+      return Effect.gen(function* () {
+        const machines = yield* WorkerMachines;
+        const refused = yield* machines
+          .create(WORKER, MACHINE_RUN, request.attemptId, [brain])
+          .pipe(Effect.flip);
+        assert(refused._tag === "WorkerCapabilityError");
+        assert.strictEqual(refused.capability, "harness-login");
+      }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), boxdWorker({}))));
+    });
 
   // The machine's user can read every sign-in, including Antigravity's refresh token, whichever
   // credential the attempt itself uses.
