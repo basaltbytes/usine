@@ -217,7 +217,7 @@ To arrange, switch, and close tabs:
 - To close several tabs, right-click a tab and select **Close others** or **Close to the right**. Pinned tabs stay open.
 - To open the last closed tab again, press **Shift+Command+T** on macOS or **Ctrl+Shift+T** on Windows and Linux. The app remembers 10 closed tabs for each connection.
 
-To copy the address of a page in the web UI, right-click its tab and select **Copy link**. The menu leaves this entry out when the instance has no web UI.
+To copy the address of a page in the web UI, right-click its tab and select **Copy link**. The menu leaves this entry out when the instance has no web UI. The web UI doesn't have the page **App settings**: its link opens the page when you select it in the desktop app, such as in a conversation.
 
 Each tab keeps its scroll position, filters, folded files and lanes, and messages you haven't sent. An edit icon marks a tab with unsaved changes. The app asks before it discards the changes, for example when you close the tab, open another entity in it, or switch connections.
 
@@ -302,18 +302,20 @@ Without the icon, closing the window quits the app, and the app asks first only 
 
 The app has settings of its own. They apply only to the app on this computer, unlike the settings in **Instance > Settings**, which every member shares.
 
-To open them, select your account at the bottom of the sidebar and choose **Settings…**, or press **Command+,** on macOS or **Ctrl+,** on Windows and Linux. The shortcut also works before you sign in.
+To open them, select your account at the bottom of the sidebar and choose **Settings…**, or press **Command+,** on macOS or **Ctrl+,** on Windows and Linux. The page **App settings** opens. You can also search for `App settings` in the command palette.
 
-A change applies at once:
+The shortcut also works before you sign in and while you choose a connection. The page then fills the window. To return to the screen that you came from, select **Back** or press **Esc**.
+
+The page has the sections **General**, **Supervisor**, and **Experimental**. A change applies at once. **General** has these settings:
 
 - **Open at login** starts usine when you sign in to your computer. It is off by default. Your system keeps this setting, so you can also change it there. If you turned usine off in the settings of the system, a line under the switch says so. The switch doesn't show in a Flatpak sandbox, or on macOS when you run the app outside its app bundle.
 - **Show in menu bar** on macOS, or **Show in system tray** on Windows and Linux, shows the [icon with the menu](#use-usine-from-the-menu-bar-or-system-tray). It is on by default. While it is off, closing the window quits the app.
 - **Theme** sets the colors of the window. See [Themes](#themes).
 - **Show a badge on usine's icon** shows the number of entries that need you on the app's icon in the Dock or on the taskbar. It is on by default, on macOS and Windows only.
 
-The app saves the last three in `usine-rune/config.json`, as `menu_bar`, `theme`, and `app_badge`. `menu_bar` and `app_badge` are `true` or `false`.
+The app saves the last three settings of **General** in `usine-rune/config.json`, as `menu_bar`, `theme`, and `app_badge`. `menu_bar` and `app_badge` are `true` or `false`.
 
-**Supervisor**, below these settings, sets up this computer for your conversations. See [Run conversations on this computer](#run-conversations-on-this-computer).
+**Supervisor** sets up this computer for your conversations. It shows while you're signed in and conversations are available. See [Run conversations on this computer](#run-conversations-on-this-computer).
 
 **Experimental** turns on features that are still being tried out. **Tabs** keeps several pages open. See [Work in tabs](#work-in-tabs). The app saves these switches under `experimental` in the same file.
 
@@ -530,7 +532,7 @@ These commands work on any page where they apply:
 | `tray.toggle` | Show or hide the **Needs attention** list in the toolbar | None |
 | `browser.open` | Open the web interface in your browser | None |
 | `connections.open` | Open **Connections…** | None |
-| `settings.open` | Open the [settings of the app](#change-app-settings) | `mod+,` |
+| `settings.open` | Open the page [**App settings**](#change-app-settings) | `mod+,` |
 | `experimental.toggle:<feature>`, such as `experimental.toggle:tabs` | Turn an experimental feature on or off | None |
 | `login-item.toggle` | Turn opening usine at login on or off | None |
 | `menu-bar.toggle` | Show or hide the icon in the menu bar or system tray | None |
@@ -593,15 +595,16 @@ These commands work on any page where they apply:
 | `conversation.run-on:instance`, `conversation.run-on:computer:<computer ID>` | Choose [where the open conversation runs](#choose-where-a-conversation-runs) | None |
 | `conversation.set-agent:<agent>`, `conversation.set-model:<model>`, `conversation.set-effort:<effort>` | Choose the agent (`claude` or `codex`), model, or effort, such as `high`, of the open conversation on a computer | None |
 | `turn.run-on-instance[:<turn ID>]`, `turn.try-again[:<turn ID>]`, `turn.cancel[:<turn ID>]` | Run a message that waits or failed on the instance, send it again, or cancel one that waits. Without an ID, the command acts on the latest one. | None |
-| `computer.toggle` | Turn **Run my conversations on this computer** on or off | None |
+| `computer.toggle` | Turn **Run my conversations on this computer** on or off, and show **Supervisor** in **App settings**. If the page on screen has unsaved changes, the switch moves before the app asks about them. | None |
+| `computer.accept` | Answer **Use this computer** to the offer, which turns **Run my conversations on this computer** on | None |
 | `computer.decline` | Answer **Not now** to the offer to use this computer | None |
 | `computer.check` | Check the agents on this computer again | None |
 | `computer.set-agent:<agent>`, `computer.set-model:<model>`, `computer.set-effort:<effort>` | Choose the defaults for new conversations on this computer | None |
-| `computer.save-name`, `computer.save-path:<agent>` | Save the name of this computer, or the path of an agent, that you typed in **Settings…** | None |
-| `computer.sign-in:<agent>`, `computer.cancel-sign-in` | Sign in to an agent on this computer, or cancel the sign-in | None |
-| `computer.install:<agent>`, `computer.terminal-sign-in:<agent>` | Show or hide the command that installs an agent or signs in to it | None |
+| `computer.save-name`, `computer.save-path:<agent>` | Save the name of this computer, or the path of an agent, that you typed in **App settings** | None |
+| `computer.sign-in:<agent>`, `computer.cancel-sign-in` | Sign in to an agent on this computer and show **Supervisor** in **App settings**, or cancel the sign-in. If the page on screen has unsaved changes, the sign-in starts before the app asks about them. | None |
+| `computer.install:<agent>`, `computer.terminal-sign-in:<agent>` | In **App settings**, show or hide the command that installs an agent or signs in to it | None |
 | `computer.copy-command:<agent>`, `computer.open-install-page:<agent>` | Copy the command that installs, updates, or signs in to an agent, or open the page about its installation | None |
-| `computer.remove:<computer ID>` | Remove one of your computers from the instance, after a confirmation | None |
+| `computer.remove:<computer ID>` | Remove one of your computers from the instance, after a confirmation in **App settings** | None |
 | `computer.keep` | Keep the computer that the app asks about before it removes it | None |
 | `link.copy:<command>`, such as `link.copy:nav.board:core` | Copy the address of a page in the web UI. The command is one that opens a page. It does nothing when the instance has no web UI. | None |
 | `history.open:<kind>/<identifier>@<project>`, such as `history.open:loop/core/implement@core` | Open the history of a loop or of another entity in a project | None |
@@ -682,7 +685,7 @@ This table lists the entries in their default order:
 
 Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, `login-item` shows where the system can open the app at login, `supervisor` shows while you're signed in and conversations are available, and `instance` shows only the pages that you can open.
 
-The `app_settings` key arranges the rows of **Settings…** in the account menu. If the list leaves no row to show, the app doesn't offer **Settings…**.
+The `app_settings` key arranges the rows of [**App settings**](#change-app-settings). Each row stays in its section, and the first row of a section gives the section its place. If the list leaves no row to show, the app doesn't offer **Settings…**. If the list leaves out `supervisor`, `computer.toggle` and `computer.sign-in` still work but don't open the page, and `computer.install`, `computer.terminal-sign-in`, and `computer.remove` do nothing.
 
 The status bar also has the entries of your [scripts](/guides/customize-the-desktop-app/). An entry of `init.js` has the ID `user.<entry>`, and an entry of a plugin has the ID `<plugin>.<entry>`, as in `["connection", "builds.failed", "..."]`. `plugins` shows while a script has an error.
 

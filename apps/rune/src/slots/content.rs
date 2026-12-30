@@ -116,8 +116,37 @@ impl StatusItem {
     }
 }
 
-/// One row of the Settings dialog.
+/// The section of **App settings** that holds a row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingSection {
+    #[default]
+    General,
+    Supervisor,
+    Experimental,
+}
+
+impl SettingSection {
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Supervisor => "Supervisor",
+            Self::Experimental => "Experimental",
+        }
+    }
+
+    /// The key of the section on the page.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::General => "app-settings-section-general",
+            Self::Supervisor => "app-settings-section-supervisor",
+            Self::Experimental => "app-settings-section-experimental",
+        }
+    }
+}
+
+/// One row of **App settings**.
 pub struct SettingRow {
+    pub(crate) section: SettingSection,
     pub(crate) row: El,
     pub(crate) floating: Vec<El>,
 }
@@ -125,12 +154,19 @@ pub struct SettingRow {
 impl SettingRow {
     pub fn new(row: El) -> Self {
         Self {
+            section: SettingSection::default(),
             row,
             floating: Vec::new(),
         }
     }
 
-    /// What the row shows over the dialog, such as the open list of a select.
+    /// Puts the row in another section than **General**.
+    pub fn section(mut self, section: SettingSection) -> Self {
+        self.section = section;
+        self
+    }
+
+    /// What the row shows over the page, such as the open list of a select.
     pub fn floating(mut self, layers: Vec<El>) -> Self {
         self.floating = layers;
         self

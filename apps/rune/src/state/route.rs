@@ -87,6 +87,8 @@ pub enum Route {
     },
     InstanceHistory,
     Tokens,
+    /// The settings of the app on this computer.
+    AppSettings,
 }
 
 impl Route {
@@ -120,11 +122,13 @@ impl Route {
             | Self::InstanceAccess
             | Self::InstanceBinding { .. }
             | Self::InstanceHistory
-            | Self::Tokens => None,
+            | Self::Tokens
+            | Self::AppSettings => None,
         }
     }
 
-    /// Maps this route to its gated [`OperatorView`] (`None` for `Setup`, which is always reachable).
+    /// Maps this route to its gated [`OperatorView`] (`None` for `Setup` and
+    /// `AppSettings`, which are always reachable).
     pub fn operator_view(&self) -> Option<OperatorView> {
         match self {
             Self::Overview => Some(OperatorView::Desk),
@@ -133,7 +137,7 @@ impl Route {
             Self::RunDetail { .. } => Some(OperatorView::Project),
             Self::Loops { .. } => Some(OperatorView::Loops),
             Self::Conversations => Some(OperatorView::Conversations),
-            Self::Setup => None,
+            Self::Setup | Self::AppSettings => None,
             Self::NewProject
             | Self::ProjectSettings { .. }
             | Self::ProjectRepository { .. }
@@ -190,7 +194,8 @@ impl Route {
             | Self::NewInstanceRule
             | Self::InstanceRule { .. }
             | Self::InstanceRepository { .. }
-            | Self::InstanceBinding { .. } => false,
+            | Self::InstanceBinding { .. }
+            | Self::AppSettings => false,
         }
     }
 

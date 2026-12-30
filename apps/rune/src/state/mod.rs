@@ -1,6 +1,7 @@
 //! Application state, navigation routes, backend event reducer, and formatting helpers.
 
 mod app;
+mod app_settings;
 mod attachments;
 mod attention;
 mod board;
@@ -78,7 +79,9 @@ pub use board::{
     IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache, TrackedBoardMove,
 };
 pub(crate) use computers::AGENTS;
-pub use computers::{AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceId, PlaceOption};
+pub use computers::{
+    AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceId, PlaceOption, SupervisorPart,
+};
 pub use conversations::{
     ConversationFilter, ConversationList, ConversationPanelState, ConversationPanelView,
     ConversationUiState, ScopeFilter,
@@ -183,7 +186,8 @@ pub struct AppState {
     pub connections_modal_open: bool,
     pub updater: UpdaterSnapshot,
     pub updates_modal_open: bool,
-    pub app_settings_open: bool,
+    /// Whether **App settings** take the place of a screen without the shell.
+    pub(crate) app_settings_cover: bool,
     pub renaming_connection_id: Option<String>,
     pub rename_connection_input: TextEdit,
     pub add_remote_origin: TextEdit,

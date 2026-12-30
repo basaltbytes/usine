@@ -9,7 +9,6 @@ use usine_rune_core::config::OperatorConfig;
 use super::AppState;
 use crate::commands::{SkippedBinding, StoppedBindings};
 use crate::slots::SkippedEntry;
-use crate::ui::app_settings;
 
 impl AppState {
     /// Applies `config`, and names the entries that it left out in one toast. While the file can't
@@ -29,7 +28,6 @@ impl AppState {
         self.config_error = None;
         let keymap = self.commands.set_keymap(&config.keymap);
         let layout = self.slots.set_layout(&config.layout);
-        app_settings::close_without_rows(self);
         if !self.slots.overview.lists("needs-attention") {
             // Nobody can answer the question any more, and it holds back the approval of its run.
             self.overview_confirm_cancel = None;

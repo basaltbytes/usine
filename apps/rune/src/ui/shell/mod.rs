@@ -111,13 +111,12 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         return page(state);
     }
     let theme = &state.theme;
-    if state.version_gate.blocks_connection() {
-        mount_shell_dialogs(state, overlays);
-        return connections::version_gate_view(state, theme);
-    }
-
     if !shows_shell(state) {
-        let body = if state.signed_out {
+        let body = if app_settings::is_open(state) {
+            app_settings::cover_view(state, theme, overlays)
+        } else if state.version_gate.blocks_connection() {
+            connections::version_gate_view(state, theme)
+        } else if state.signed_out {
             boot::signed_out_view(state, theme)
         } else if first_launch::is_first_launch(state) {
             first_launch::view(state, theme)
@@ -129,10 +128,10 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     }
 
     if !state.can_read_overview() {
-        let page = if state.route == Route::Tokens {
-            settings::tokens::view(state, theme, overlays)
-        } else {
-            access::no_project_access(state, theme)
+        let page = match state.route {
+            Route::Tokens => settings::tokens::view(state, theme, overlays),
+            Route::AppSettings => app_settings::view(state, theme, overlays),
+            _ => access::no_project_access(state, theme),
         };
         mount_shell_dialogs(state, overlays);
         let split = split_view(
@@ -189,7 +188,6 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     let theme = &state.theme;
     connections::mount_connections_modal(state, theme, overlays);
     updates::mount_updates_modal(state, theme, overlays);
-    app_settings::mount(state, theme, overlays);
     desktop_plugins::mount(state, theme, overlays);
     conversations::runs_on::mount_menu(state, theme, overlays);
     sidebar::mount_account_menu(state, theme, overlays);
@@ -260,7 +258,6 @@ pub(crate) fn make_room_for_dialog(state: &mut AppState) {
     state.add_remote_error = None;
     state.renaming_connection_id = None;
     state.updates_modal_open = false;
-    state.app_settings_open = false;
     desktop_plugins::close(state);
     state.palette_open = false;
     state.notification_tray_open = false;
@@ -277,7 +274,6 @@ pub(crate) fn make_room_for_dialog(state: &mut AppState) {
 pub(crate) fn dialog_open(state: &AppState) -> bool {
     state.connections_modal_open
         || state.updates_modal_open
-        || app_settings::is_open(state)
         || state.desktop_plugins.dialog_open
         || state.sign_out_confirm_open
         || dialog_blocks_palette(state)
@@ -323,10 +319,6 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
         state.updates_modal_open = false;
         return true;
     }
-    if app_settings::is_open(state) {
-        state.app_settings_open = false;
-        return true;
-    }
     if state.desktop_plugins.dialog_open {
         desktop_plugins::close(state);
         return true;
@@ -337,7 +329,7 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
         }
         return true;
     }
-    false
+    std::mem::take(&mut state.app_settings_cover)
 }
 
 /// Window-wide key handler: shortcuts, then the keys of what is on screen, then plain keys, which
@@ -564,6 +556,7 @@ fn main_content(
                 settings::history::instance_history_view(state, theme, overlays)
             }
             Route::Tokens => settings::tokens::view(state, theme, overlays),
+            Route::AppSettings => app_settings::view(state, theme, overlays),
         }
     };
 

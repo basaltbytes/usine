@@ -78,6 +78,11 @@ fn every_click_on_a_page_replaces_the_one_on_screen() {
             "sidebar-account-menu-item-tokens",
             Route::Tokens,
         ),
+        (
+            "sidebar-account-menu",
+            "sidebar-account-menu-item-settings",
+            Route::AppSettings,
+        ),
     ];
     for (scene, key, page) in cases {
         for open_page in [click, primary_click, middle_click] {
@@ -431,13 +436,11 @@ fn the_switch_shows_and_removes_the_strip_at_once() {
     assert!(has_strip(&rt));
     assert_eq!(last(&rt), before, "the other controls stay where they are");
     assert_eq!(switched(&mut rx), [true]);
-    press(&mut rt, Key::Escape.into());
 
     primary_click(&mut rt, "nav-board-core");
     primary_click(&mut rt, "nav-tasks-core");
     press(&mut rt, shortcut('w'));
     press(&mut rt, shortcut('2'));
-    let kept = rt.state.route.clone();
     assert_eq!(rt.state.workspace.len(), 2);
     assert!(rt.state.workspace.has_closed());
 
@@ -445,9 +448,9 @@ fn the_switch_shows_and_removes_the_strip_at_once() {
     click(&mut rt, SWITCH);
     assert_eq!(switched(&mut rx), [false]);
     assert!(!has_strip(&rt));
-    assert_eq!(pages(&rt.state), std::slice::from_ref(&kept));
+    assert_eq!(pages(&rt.state), [Route::AppSettings]);
     click(&mut rt, SWITCH);
-    assert_eq!(pages(&rt.state), [kept]);
+    assert_eq!(pages(&rt.state), [Route::AppSettings]);
     assert!(!rt.state.workspace.has_closed());
 }
 
@@ -456,8 +459,8 @@ fn the_switch_shows_and_removes_the_strip_at_once() {
 #[test]
 fn turning_tabs_off_asks_about_the_edits_of_another_tab() {
     let (mut rt, mut rx) = open("tabs-unsaved", 860.0, |_| {});
-    let before = pages(&rt.state);
     press(&mut rt, shortcut(','));
+    let before = pages(&rt.state);
     click(&mut rt, SWITCH);
     assert!(on_screen(&rt, ASKS));
     click(&mut rt, "leave-guard-stay-btn");
@@ -467,19 +470,17 @@ fn turning_tabs_off_asks_about_the_edits_of_another_tab() {
     assert_eq!(rt.state.route, coding_agent());
     assert!(rt.state.entity_editor.dirty);
 
-    press(&mut rt, shortcut('2'));
     press(&mut rt, shortcut(','));
     click(&mut rt, SWITCH);
     click(&mut rt, "leave-guard-discard-btn");
     assert_eq!(switched(&mut rx), [false]);
     assert!(!has_strip(&rt));
-    assert_eq!(pages(&rt.state), [Route::Overview]);
+    assert_eq!(pages(&rt.state), [Route::AppSettings]);
     assert!(!rt.state.entity_editor.dirty);
 
     let (mut rt, mut rx) = open("tabs-unsaved", 860.0, |_| {});
     press(&mut rt, shortcut('1'));
-    press(&mut rt, shortcut(','));
-    click(&mut rt, SWITCH);
+    run(&mut rt, "experimental.toggle:tabs");
     assert_eq!(switched(&mut rx), [false]);
     assert_eq!(pages(&rt.state), [coding_agent()]);
     assert!(rt.state.entity_editor.dirty);

@@ -3,9 +3,12 @@
 use rune::Tx;
 
 use super::{
-    AppState, ConversationPanelView, OpenIn, PendingConnectionSwitch, Route, TabId, TabKey,
+    AppState, ConversationPanelView, OpenIn, PendingConnectionSwitch, Route, SupervisorPart, TabId,
+    TabKey,
 };
 use crate::commands::{CommandCall, CommandScope};
+use crate::slots::SettingSection;
+use crate::ui::app_settings::computer::is_shown;
 use crate::ui::loops::{self, LoopsViewMode};
 
 /// What the Conversations page opens on.
@@ -40,6 +43,8 @@ pub enum Destination {
         identifier: String,
     },
     Conversation(ConversationTarget),
+    /// **App settings** at **Supervisor**, for a command on this computer.
+    Supervisor(SupervisorPart),
     ConnectionSwitch(PendingConnectionSwitch),
     CloseTabs {
         tabs: Vec<TabId>,
@@ -80,6 +85,7 @@ impl Destination {
                 None => Route::InstanceHistory,
             },
             Self::Conversation(_) => Route::Conversations,
+            Self::Supervisor(_) => Route::AppSettings,
             Self::ConnectionSwitch(_) | Self::CloseTabs { .. } | Self::TabsOff(_) => {
                 return None;
             }
@@ -253,6 +259,16 @@ impl AppState {
                 self.show_page(Route::Conversations, open_in);
                 self.open_conversation(target);
             }
+            Destination::Supervisor(part) => {
+                self.show_page(Route::AppSettings, open_in);
+                // The section can have gone while the dialog about unsaved edits was open.
+                if is_shown(self) {
+                    self.workspace.open_at(SettingSection::Supervisor.key());
+                    self.show_supervisor_part(part);
+                } else {
+                    tracing::info!(?part, "App settings opened without Supervisor");
+                }
+            }
             Destination::ConnectionSwitch(switch) => self.execute_connection_switch(switch),
             Destination::CloseTabs { tabs, next } => self.close_tabs(&tabs, next),
             Destination::TabsOff(place) => self.turn_tabs_off(place),
@@ -345,8 +361,6 @@ impl AppState {
             return;
         };
         if let Destination::TabsOff(place) = destination {
-            // The switch covers the page.
-            self.app_settings_open = false;
             match place {
                 SwitchedIn::Settings => {}
                 SwitchedIn::ConfigFile => self.keep_tabs_on(),

@@ -136,6 +136,43 @@ fn a_page_opened_before_the_saved_tabs_stays_on_screen_once() {
     assert_eq!(rt.state.route, board());
 }
 
+/// Catches settings of the app that take the tab of an instance page or have a second tab, whose menu
+/// has no link, or whose tab is gone after a restart.
+#[test]
+fn the_app_settings_have_a_tab_of_their_own_that_comes_back() {
+    let (mut rt, mut rx) = open("instance-settings", 860.0, |_| {});
+    start(&mut rt, "one", WorkspaceMemory::default());
+    press(&mut rt, shortcut(','));
+    let opened = [Route::InstanceSettings, Route::AppSettings];
+    assert_eq!(pages(&rt.state), opened);
+    press(&mut rt, shortcut('1'));
+    press(&mut rt, shortcut(','));
+    assert_eq!(pages(&rt.state), opened);
+    assert_eq!(rt.state.route, Route::AppSettings);
+
+    let tab = rt.state.workspace.selected();
+    assert_eq!(rt.state.tab_title(tab), "App settings");
+    rt.state.server.url = Some("http://127.0.0.1:4400".to_owned());
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    secondary_click(&mut rt, &tab_key(tab));
+    press(&mut rt, Key::Text("c".to_owned()).into());
+    let link = clipboard.text().expect("a link");
+    assert_eq!(link.as_str(), "http://127.0.0.1:4400/app-settings");
+
+    let saved = saves(&mut rx).pop().expect("a save");
+    for tabs_on in [true, false] {
+        let (mut rt, _rx) = mount_scene("overview", (1360.0, 860.0), |state| {
+            if tabs_on {
+                state.show_tabs();
+            }
+        });
+        start(&mut rt, "one", saved.clone());
+        assert_eq!(rt.state.route, Route::AppSettings, "{tabs_on}");
+        assert!(rt.find("app-settings-theme").is_some(), "{tabs_on}");
+    }
+}
+
 /// Catches an Overview that the operator went back to while the app started, and that the saved
 /// selection replaces.
 #[test]

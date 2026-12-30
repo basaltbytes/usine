@@ -7,10 +7,10 @@ use usine_rune_core::api::types::OperatorView;
 
 use super::first_party::{no_surface_over_page, primary, starts_conversations};
 use super::{Command, CommandCall, CommandId, CommandScope, Outcome, Section, Target, ids};
-use crate::state::{AppState, Destination, Route};
+use crate::state::{AppState, Destination, Route, SupervisorPart};
 use crate::ui::components::{percent_encode, web_path};
 use crate::ui::settings::agents::loop_project_target;
-use crate::ui::shell;
+use crate::ui::{app_settings, shell};
 
 const SCOPE: CommandScope = CommandScope(());
 
@@ -22,6 +22,7 @@ pub(super) fn commands() -> Vec<Command> {
             _ => page,
         })
         .collect();
+    commands.push(app_settings_command());
     commands.extend(row_commands());
     commands.extend(settings_commands());
     commands.extend(surface_commands());
@@ -68,6 +69,7 @@ pub(crate) fn page_call(route: &Route) -> CommandCall {
         Route::InstanceBinding { binding } => binding_target(None, binding),
         Route::InstanceHistory => ids::NAV_HISTORY.into(),
         Route::Tokens => ids::NAV_TOKENS.into(),
+        Route::AppSettings => ids::SETTINGS_OPEN.into(),
     }
 }
 
@@ -307,6 +309,33 @@ fn destinations() -> Vec<Command> {
         // Without access to a project, a member still manages their own tokens.
         .available(|s| !s.can_read_overview() || shell::lists_tokens(s)),
     ]
+}
+
+/// The page also opens on a screen without the shell, in the whole window.
+fn app_settings_command() -> Command {
+    Command::new(ids::SETTINGS_OPEN, "App settings", open_app_settings)
+        .opens_page()
+        .address(|_, _| web_path(&Route::AppSettings))
+        .subtitle("Theme and other preferences of this app")
+        .section(Section::Destinations)
+        .chord(primary(','))
+        .available(app_settings::has_rows)
+        .when(no_surface_over_page)
+}
+
+fn open_app_settings(state: &mut AppState, tx: &mut Tx) {
+    shell::make_room_for_dialog(state);
+    if shell::shows_shell(state) {
+        state.open_page(SCOPE, Route::AppSettings, tx);
+    } else {
+        state.cover_with_app_settings();
+    }
+}
+
+/// Opens **App settings** at **Supervisor**, which only the shell shows.
+pub(super) fn open_supervisor_settings(state: &mut AppState, part: SupervisorPart, tx: &mut Tx) {
+    shell::make_room_for_dialog(state);
+    state.open_page(SCOPE, Destination::Supervisor(part), tx);
 }
 
 /// A command on the item that its target names. It names no targets of its own, so the palette

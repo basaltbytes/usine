@@ -51,6 +51,7 @@ ids! {
     TURN_TRY_AGAIN = "turn.try-again";
     TURN_CANCEL = "turn.cancel";
     COMPUTER_TOGGLE = "computer.toggle";
+    COMPUTER_ACCEPT = "computer.accept";
     COMPUTER_DECLINE = "computer.decline";
     COMPUTER_CHECK = "computer.check";
     COMPUTER_SAVE_NAME = "computer.save-name";

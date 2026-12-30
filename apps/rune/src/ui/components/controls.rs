@@ -67,7 +67,6 @@ pub(crate) struct SwitchRow<'a> {
     on: bool,
     command: CommandCall,
     disabled: bool,
-    autofocus: bool,
 }
 
 impl<'a> SwitchRow<'a> {
@@ -78,7 +77,6 @@ impl<'a> SwitchRow<'a> {
             on,
             command: command.into(),
             disabled: false,
-            autofocus: false,
         }
     }
 
@@ -93,24 +91,15 @@ impl<'a> SwitchRow<'a> {
         self
     }
 
-    /// Gives the switch the focus when its dialog opens.
-    pub(crate) fn autofocus(mut self) -> Self {
-        self.autofocus = true;
-        self
-    }
-
     pub(crate) fn build(self, theme: &UsineTheme) -> El {
         let command = self.command;
         let toggle = move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(command.clone(), tx);
         };
-        let mut switch = Switch::new(self.label, self.on)
+        let switch = Switch::new(self.label, self.on)
             .disabled(self.disabled)
             .on_toggle_tx(toggle.clone())
             .build(theme);
-        if self.autofocus {
-            switch = switch.autofocus();
-        }
         let row = field_row(self.label, self.hint, switch, theme);
         if self.disabled {
             return row;

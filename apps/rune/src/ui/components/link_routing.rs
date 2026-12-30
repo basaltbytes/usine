@@ -329,6 +329,7 @@ fn route_at(segments: &[&str], raw_query: Option<&str>, projects: &[ProjectView]
         ["conversations"] => Some(Route::Conversations),
         ["setup"] => Some(Route::Setup),
         ["tokens"] => Some(Route::Tokens),
+        ["app-settings"] => Some(Route::AppSettings),
         ["members"] | ["settings", "members"] => Some(Route::Members),
         ["settings"] | ["configuration", "settings"] => Some(Route::InstanceSettings),
         ["configuration", "settings", "repositories", owner, name] => {

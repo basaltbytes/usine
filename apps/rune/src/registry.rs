@@ -4,7 +4,6 @@
 //! earlier one with the same ID, which comes back when the owner leaves.
 
 use crate::state::AppState;
-use crate::ui::app_settings;
 
 /// Who registered a command, a key binding, a slot entry, or a theme.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,6 +120,5 @@ impl AppState {
         self.commands.remove_owner(owner);
         self.slots.remove_owner(owner);
         self.remove_themes(owner);
-        app_settings::close_without_rows(self);
     }
 }

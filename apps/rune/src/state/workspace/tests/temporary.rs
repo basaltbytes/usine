@@ -1,11 +1,15 @@
 //! The temporary tab: which clicks replace its page, and what makes it a normal tab.
 
 use rune::PhysicalKeyCode;
+use rune::login_item::LoginItemStatus;
+use rune_kit::headless::select_option_key;
 use usine_rune_core::api::types::{Can, ProjectCan};
+use usine_rune_core::commands::ReadError;
 
 use super::*;
-use crate::state::Tab;
 use crate::state::workspace::TabKind::{self, Normal, Pinned, Temporary};
+use crate::state::{OpenIn, Tab};
+use crate::ui::scenes::computers::{claude, codex, on_remote, signed_out};
 use crate::ui::shell::tab_switcher::{LIST, row_key};
 use crate::ui::shell::tabs::STRIP;
 
@@ -346,6 +350,157 @@ fn a_change_in_a_form_keeps_the_temporary_tab() {
     assert_eq!(kinds(&rt), [Normal, Normal]);
     click(&mut rt, "nav-board-core");
     assert_eq!(names(&rt), ["Overview", "AgentDetail", "Board"]);
+}
+
+/// Catches a name or a path that is lost with the page while the member still types it.
+#[test]
+fn typing_in_app_settings_keeps_the_temporary_tab() {
+    for field in ["computer-name-input", "computer-path-codex"] {
+        let (mut rt, _rx) = open("computer-signed-in", 1100.0, |state| {
+            state.workspace.tabs[0].kind = Temporary;
+        });
+        click(&mut rt, field);
+        assert_eq!(kinds(&rt), [Temporary], "{field}");
+        rt.paste("studio");
+        settle(&mut rt);
+        assert_eq!(kinds(&rt), [Normal], "{field}");
+        click(&mut rt, "nav-board-core");
+        assert_eq!(names(&rt), ["AppSettings", "Board"], "{field}");
+    }
+}
+
+/// Catches a setting that changes on a page which the next click then replaces, and a check of the
+/// agents that counts as one.
+#[test]
+fn a_change_of_an_app_setting_keeps_the_temporary_tab() {
+    let app_settings = || {
+        let (rt, _rx) = open("computer-signed-in", 1300.0, |state| {
+            state.assume_app_badge();
+            state.assume_login_item(LoginItemStatus::Disabled);
+            state.workspace.tabs[0].kind = Temporary;
+        });
+        rt
+    };
+    let theme = select_option_key("app-theme", "catppuccin-latte");
+    let changes: [&[&str]; 6] = [
+        &["app-settings-login-item"],
+        &["app-settings-menu-bar"],
+        &["app-settings-app-badge"],
+        &[&theme],
+        &["computer-switch"],
+        &["computer-default-agent", "codex"],
+    ];
+    for presses in changes {
+        let mut rt = app_settings();
+        if presses == [theme.as_str()] {
+            rt.state.theme_select.open();
+            settle(&mut rt);
+        }
+        for key in presses {
+            assert_eq!(kinds(&rt), [Temporary], "{key}");
+            click(&mut rt, key);
+        }
+        assert_eq!(kinds(&rt), [Normal], "{presses:?}");
+        click(&mut rt, "nav-board-core");
+        assert_eq!(names(&rt), ["AppSettings", "Board"], "{presses:?}");
+    }
+
+    let mut rt = app_settings();
+    click(&mut rt, "settings-computer.check");
+    assert_eq!(kinds(&rt), [Temporary]);
+}
+
+/// Catches a tab that stays because of a rename in another app or an edit of `config.json`, also
+/// while a field has the focus.
+#[test]
+fn a_change_from_elsewhere_leaves_app_settings_in_the_temporary_tab() {
+    for field in [
+        None,
+        Some("computer-name-input"),
+        Some("computer-path-codex"),
+    ] {
+        let (mut rt, _rx) = open("computer-signed-in", 1100.0, |state| {
+            state.workspace.tabs[0].kind = Temporary;
+        });
+        if let Some(field) = field {
+            click(&mut rt, field);
+        }
+        let mut listed = rt.state.computers.listed.clone();
+        let this = rt.state.computers.this.id.clone();
+        let own = listed.iter_mut().find(|computer| computer.id == this);
+        own.expect("this computer").name = "New Mac".to_owned();
+        let mut this = rt.state.computers.this.clone();
+        let codex = this.harnesses.entry("codex".to_owned()).or_default();
+        codex.path = Some("/opt/codex".into());
+        for event in [
+            BackendEvent::ComputersLoaded(Ok(listed.clone())),
+            BackendEvent::ThisComputerChanged(this),
+        ] {
+            rt.update(|state, tx| state.apply_backend_event(event, tx));
+            settle(&mut rt);
+        }
+        let computers = &rt.state.computers;
+        assert_eq!(computers.name_input.text, "New Mac", "{field:?}");
+        assert_eq!(computers.path_inputs["codex"].text, "/opt/codex");
+        assert_eq!(kinds(&rt), [Temporary], "{field:?}");
+
+        // The name in the list goes with the list: on another connection, and on an instance that
+        // no longer knows computers.
+        rt.state.leave_computers();
+        settle(&mut rt);
+        for list in [Ok(listed), Err(ReadError::NotFound)] {
+            let loaded = BackendEvent::ComputersLoaded(list);
+            rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+            settle(&mut rt);
+        }
+        assert_eq!(kinds(&rt), [Temporary], "{field:?}");
+    }
+}
+
+/// Catches a command from the palette whose page the next click replaces, and one from elsewhere
+/// that doesn't use the temporary tab.
+#[test]
+fn the_palette_shows_this_computer_in_a_normal_tab() {
+    let window = || {
+        let (rt, _rx) = open("computer-signed-in", 1100.0, |state| {
+            on_remote(state, true, vec![signed_out(claude()), codex()]);
+            state.open_destination(Route::Overview.into(), OpenIn::Normal);
+        });
+        rt
+    };
+    let commands = [
+        ("Stop running my conversations", "computer.toggle"),
+        (
+            "Sign in to Claude Code from",
+            "computer.terminal-sign-in:claude",
+        ),
+    ];
+    for (title, call) in commands {
+        for open in [false, true] {
+            let mut rt = window();
+            let closed = rt.state.workspace.tab_at(0).expect("App settings");
+            rt.state.request_close(vec![closed], None);
+            settle(&mut rt);
+            if open {
+                run(&mut rt, "settings.open");
+                assert_eq!(kinds(&rt), [Normal, Temporary]);
+            }
+            press(&mut rt, shortcut('k'));
+            rt.paste(title);
+            settle(&mut rt);
+            press(&mut rt, KeyEvent::from(Key::Enter));
+            assert_eq!(names(&rt), ["Overview", "AppSettings"], "{call}");
+            assert_eq!(kinds(&rt), [Normal, Normal], "{call}, open: {open}");
+
+            click(&mut rt, "nav-board-core");
+            assert_eq!(kinds(&rt), [Normal, Normal, Temporary], "{call}");
+        }
+        let mut rt = window();
+        let closed = rt.state.workspace.tab_at(0).expect("App settings");
+        rt.state.request_close(vec![closed], None);
+        run(&mut rt, call);
+        assert_eq!(kinds(&rt), [Normal, Temporary], "{call}");
+    }
 }
 
 /// Catches a choice of the computer for a conversation that is lost to the next click.

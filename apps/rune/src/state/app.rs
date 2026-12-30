@@ -74,7 +74,7 @@ impl AppState {
                 pending_channel_switch: None,
             },
             updates_modal_open: false,
-            app_settings_open: false,
+            app_settings_cover: false,
             renaming_connection_id: None,
             rename_connection_input: TextEdit::default(),
             add_remote_origin: TextEdit::default(),
@@ -557,7 +557,8 @@ impl AppState {
             | Route::InstanceAccess
             | Route::InstanceBinding { .. }
             | Route::InstanceHistory
-            | Route::Tokens => {}
+            | Route::Tokens
+            | Route::AppSettings => {}
         }
 
         tightest

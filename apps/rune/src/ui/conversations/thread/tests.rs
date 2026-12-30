@@ -933,7 +933,7 @@ fn the_context_ring_has_a_name_and_says_its_tokens_on_hover_and_keyboard_focus()
 
     // A click beside a dialog closes it and gives the focus back to the ring, without the tooltip.
     tab_to_ring(&mut rt);
-    rt.update(|s, _| s.app_settings_open = true);
+    rt.update(|s, _| s.updates_modal_open = true);
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     rt.pointer_move(5.0, 800.0);
@@ -942,7 +942,7 @@ fn the_context_ring_has_a_name_and_says_its_tokens_on_hover_and_keyboard_focus()
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     rt.frame(1.0);
-    assert!(!rt.state.app_settings_open);
+    assert!(!rt.state.updates_modal_open);
     assert_eq!(rt.presented_focus_key(), Some("conversation-context"));
     assert_eq!(tooltip(&rt), None);
 }
