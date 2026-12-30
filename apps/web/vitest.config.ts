@@ -446,7 +446,7 @@ export default mergeConfig(
                   });
                 },
                 // Replaces the run-again route that `interventionResponses` registers.
-                runAgainResponse: async ({ page }, body: string) => {
+                runAgainResponse: async ({ page }, body: string, status: 200 | 409 = 200) => {
                   await page.unroute("**/api/runs/intervention-test/run-again");
                   await page.route("**/api/runs/intervention-test/run-again", async (route) => {
                     interventionRequests.get(page)?.push({
@@ -454,7 +454,7 @@ export default mergeConfig(
                       body: route.request().postDataJSON(),
                       headers: Object.keys(await route.request().allHeaders()),
                     });
-                    await route.fulfill({ contentType: "application/json", body });
+                    await route.fulfill({ status, contentType: "application/json", body });
                   });
                 },
                 recordedInterventions: async ({ page }) => interventionRequests.get(page) ?? [],
