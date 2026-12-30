@@ -807,6 +807,7 @@ const makeOperator = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({ runId });
     const current = yield* runs.inspect(runId);
     const agent = yield* rosterAgent(instance, "retryWithCurrentAgent", runId, current.agent.name);
+    yield* checkRetryAgent(instance, current, agent);
     yield* runs.retry(
       runId,
       RetryRequest.make({
@@ -1432,8 +1433,8 @@ export class Operator extends Context.Service<
      */
     readonly editAndRetry: (runId: RunId, edit: EditAndRetry) => Effect.Effect<void, OperatorError>;
     /**
-     * Requests a new Attempt for a failed Run with its effective task and the loaded definition of
-     * its Agent. Fails with `RosterAgentNotFoundError` if the Agent is no longer loaded.
+     * Requests a new Attempt for a failed Run with its effective task and its Agent as loaded now.
+     * Fails with `RosterAgentNotFoundError` if that Agent isn't loaded, or as `editAndRetry` does.
      */
     readonly retryWithCurrentAgent: (runId: RunId) => Effect.Effect<void, OperatorError>;
     /**

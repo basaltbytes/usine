@@ -81,14 +81,27 @@ const instanceWith = (roster: ReadonlyArray<AgentFile>) =>
     }),
   );
 
+type RetryAction = (
+  operator: Operator["Service"],
+  run: RunSnapshot,
+) => ReturnType<Operator["Service"]["editAndRetry"]>;
+
+/** Edits and retries the Run with the Agent `name`, and keeps its task. */
+const editTo =
+  (name: string): RetryAction =>
+  (operator, { run, task }) =>
+    operator.editAndRetry(run.id, EditAndRetry.make({ task, agent: AgentName.make(name) }));
+
+const withCurrentAgent: RetryAction = (operator, { run }) => operator.retryWithCurrentAgent(run.id);
+
 /**
- * Edits and retries `run` with `agent` through the operator of the instance `loaded`, which passes
- * an accepted edit to `retry`. Returns the refusal, if any.
+ * Retries `run` with `action` through the operator of the instance `loaded`, which passes an
+ * accepted retry to `retry`. Returns the refusal, if any.
  */
-const editThrough = Effect.fn(function* (
+const retryThrough = Effect.fn(function* (
   run: RunSnapshot,
   loaded: LoadedInstance,
-  agent: string,
+  action: RetryAction,
   retry: RunEngine["Service"]["retry"],
 ) {
   const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
@@ -97,9 +110,7 @@ const editThrough = Effect.fn(function* (
   const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
   return yield* Effect.gen(function* () {
     const operator = yield* Operator;
-    return yield* operator
-      .editAndRetry(run.run.id, EditAndRetry.make({ task: run.task, agent: AgentName.make(agent) }))
-      .pipe(Effect.flip, Effect.option);
+    return yield* action(operator, run).pipe(Effect.flip, Effect.option);
   }).pipe(
     Effect.provide(
       testLayer(approved, moved, reads, revision, run, noCycleBudgets, {
@@ -111,15 +122,15 @@ const editThrough = Effect.fn(function* (
   );
 });
 
-/** Edits and retries `run` with `agent`, and returns the refusal and the Agents that the engine got. */
-const editRetry = Effect.fn(function* (
+/** Retries `run` with `action`, and returns the refusal and the Agents that the engine got. */
+const retryWith = Effect.fn(function* (
   run: RunSnapshot,
   roster: ReadonlyArray<AgentFile>,
-  agent: string,
+  action: RetryAction,
 ) {
   const retried: Array<string> = [];
   const loaded = yield* instanceWith(roster);
-  const refusal = yield* editThrough(run, loaded, agent, (_runId, request) =>
+  const refusal = yield* retryThrough(run, loaded, action, (_runId, request) =>
     Effect.sync(() => {
       const amendment = request?.amendment ?? Option.none();
       if (Option.isSome(amendment)) retried.push(amendment.value.agent.name);
@@ -180,7 +191,7 @@ const withRefusingProvider = <A, E, R>(
         const edit = Effect.fn(function* (runId: RunId, name: string) {
           const run = yield* Effect.orDie(engine.inspect(runId));
           const loaded = yield* instances.get;
-          return yield* editThrough(run, loaded, name, engine.retry);
+          return yield* retryThrough(run, loaded, editTo(name), engine.retry);
         });
         return yield* use({
           submit: (second) =>
@@ -260,7 +271,7 @@ describe("Edit and retry with target workers", () => {
     },
   ])("refuses an edit $edit, and leaves the run unchanged", ({ run, roster }) =>
     Effect.gen(function* () {
-      const { refusal, retried } = yield* editRetry(run, roster, "second");
+      const { refusal, retried } = yield* retryWith(run, roster, editTo("second"));
       assert(Option.isSome(refusal) && refusal.value._tag === "RetryAgentLimitedError");
       assert.deepStrictEqual(refusal.value.data, {
         runId,
@@ -293,7 +304,7 @@ describe("Edit and retry with target workers", () => {
     },
   ])("accepts an edit $edit", ({ run, roster, agent }) =>
     Effect.gen(function* () {
-      const { refusal, retried } = yield* editRetry(run, roster, agent);
+      const { refusal, retried } = yield* retryWith(run, roster, editTo(agent));
       assert.deepStrictEqual(refusal, Option.none());
       assert.deepStrictEqual(retried, [agent]);
     }),
@@ -347,5 +358,47 @@ describe("Edit and retry with target workers", () => {
           yield* waitsAfter(runId, ["dev on worker-b", "dev on worker-a"]);
         }),
     ),
+  );
+});
+
+describe("Retry with current agent with target workers", () => {
+  // Catches a retry that runs the agent of an earlier edit on a worker that the agent doesn't target.
+  it.effect("refuses the agent of an earlier edit, which has workers now", () =>
+    Effect.gen(function* () {
+      const { refusal, retried } = yield* retryWith(
+        runOf(agentWith("dev"), agentWith("second")),
+        [agentWith("dev"), agentWith("second", b)],
+        withCurrentAgent,
+      );
+      assert(Option.isSome(refusal) && refusal.value._tag === "RetryAgentLimitedError");
+      assert.deepStrictEqual(refusal.value.data, {
+        runId,
+        openedWith: AgentName.make("dev"),
+        agent: AgentName.make("second"),
+      });
+      assert.deepStrictEqual(retried, []);
+    }),
+  );
+
+  // Catches a refusal of a retry that can't change the workers that the run may use.
+  it.effect.each([
+    {
+      agent: "the agent that the run opened with, which has workers now",
+      run: runOf(agentWith("dev")),
+      roster: [agentWith("dev", a)],
+      retries: "dev",
+    },
+    {
+      agent: "the agent of an earlier edit between two agents without workers",
+      run: runOf(agentWith("dev"), agentWith("second")),
+      roster: [agentWith("dev"), agentWith("second")],
+      retries: "second",
+    },
+  ])("accepts $agent", ({ run, roster, retries }) =>
+    Effect.gen(function* () {
+      const { refusal, retried } = yield* retryWith(run, roster, withCurrentAgent);
+      assert.deepStrictEqual(refusal, Option.none());
+      assert.deepStrictEqual(retried, [retries]);
+    }),
   );
 });

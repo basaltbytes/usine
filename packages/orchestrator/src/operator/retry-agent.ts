@@ -5,9 +5,9 @@ import { Effect, Option } from "effect";
 import { RetryAgentLimitedError } from "./errors.ts";
 
 /**
- * Fails with `RetryAgentLimitedError` if an edited retry of `current` with `agent` could use Workers
- * that `agent` doesn't target, or lose those that the Run was limited to. The scheduler places every
- * Attempt by the targets of the Agent that the Run opened with, so the edit can name another Agent
+ * Fails with `RetryAgentLimitedError` if a retry of `current` with `agent` could use Workers that
+ * `agent` doesn't target, or lose those that the Run was limited to. The scheduler places every
+ * Attempt by the targets of the Agent that the Run opened with, so the retry can use another Agent
  * only if neither targets Workers.
  */
 export const checkRetryAgent = Effect.fn("Operator.checkRetryAgent")(function* (
@@ -23,7 +23,7 @@ export const checkRetryAgent = Effect.fn("Operator.checkRetryAgent")(function* (
   const opened = agents.find(({ name }) => name === openedWith) ?? current.openedWith;
   if (Option.isNone(agent.workers) && Option.isNone(opened.workers)) return;
   yield* Effect.logInfo(
-    "Operator edit rejected; it changes the Run's Agent, and one of the two targets Workers",
+    "Operator retry rejected; its Agent isn't the one that the Run opened with, and one of the two targets Workers",
     { runId, openedWith, agent: agent.name },
   );
   return yield* RetryAgentLimitedError.make({ runId, openedWith, agent: agent.name });
