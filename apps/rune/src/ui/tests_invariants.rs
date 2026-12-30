@@ -317,14 +317,14 @@ const MOTION_ALLOW: &[AllowRow] = &[
         "sidebar/toggle",
         "rune-kit SplitView mounts its invisible pointer-peek edge hit sensor with Transition::none() when collapsed",
     )
-    .max(1),
+    .max(2),
     AllowRow::new(
         "pop-out",
         "split/sidebar-peek-edge",
         "sidebar/toggle",
         "rune-kit SplitView unmounts its invisible pointer-peek edge hit sensor with Transition::none() when expanded",
     )
-    .max(1),
+    .max(2),
     AllowRow::new(
         "pop-in",
         "page-container/",
@@ -348,36 +348,29 @@ const MOTION_ALLOW: &[AllowRow] = &[
     .max(4),
 ];
 
+fn toggle_sidebar(rt: &mut Runtime<AppState>) {
+    rt.key(KeyEvent {
+        key: Key::Command('b'),
+        mods: Mods {
+            cmd: true,
+            shift: true,
+            ..Mods::default()
+        },
+    });
+}
+
 fn sidebar_toggle_recording() -> motion_gate::Recording {
     let (rt, _rx) = build_invariant_runtime("overview", false);
     let mut r = Run::new(rt, 120.0);
     r.idle(1.0);
     r.step();
-    r.act("collapse sidebar", |rt| {
-        rt.key(KeyEvent {
-            key: Key::Command('b'),
-            mods: Mods {
-                cmd: true,
-                shift: true,
-                ..Mods::default()
-            },
-        });
-    });
+    r.act("collapse sidebar", toggle_sidebar);
     r.play(0.8);
     assert!(
         !r.rt.state.sidebar.is_open(),
         "sidebar should collapse after Shift+Cmd+B"
     );
-    r.act("expand sidebar", |rt| {
-        rt.key(KeyEvent {
-            key: Key::Command('b'),
-            mods: Mods {
-                cmd: true,
-                shift: true,
-                ..Mods::default()
-            },
-        });
-    });
+    r.act("expand sidebar", toggle_sidebar);
     r.play(0.8);
     assert!(
         r.rt.state.sidebar.is_open(),
@@ -397,6 +390,35 @@ fn inspector_toggle_recording() -> motion_gate::Recording {
         r.act(label, |rt| Run::tap(rt, "inspector-toggle"));
         r.play(0.8);
         assert_eq!(r.rt.state.inspector.is_open(), open, "{label}");
+    }
+    r.quiet();
+    r.play(1.2);
+    r.rec
+}
+
+/// The engine keeps the card of a script between frames, so a reflow has to move it with the page.
+fn plugin_card_recording() -> motion_gate::Recording {
+    let (rt, _rx) = build_invariant_runtime("overview-plugin-card", true);
+    let mut r = Run::new(rt, 120.0);
+    r.idle(1.0);
+    r.step();
+    let inside = r.rt.elements().into_iter();
+    let targets: Vec<_> = inside
+        .filter(|e| e.path.contains("/plugin-card-releases.releases/"))
+        .filter(|e| matches!(e.text.as_deref(), Some("Show board" | "acme/core")))
+        .map(|e| e.rect)
+        .collect();
+    assert_eq!(targets.len(), 4, "a button and three rows to point at");
+    for [x, y, w, h] in targets {
+        r.act("point into the card", |rt| {
+            rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        });
+        r.play(0.4);
+    }
+    for open in [false, true] {
+        r.act("toggle sidebar beside the card", toggle_sidebar);
+        r.play(0.8);
+        assert_eq!(r.rt.state.sidebar.is_open(), open);
     }
     r.quiet();
     r.play(1.2);
@@ -596,6 +618,10 @@ fn motion_gate_critical_transitions() {
         (
             "inspector/toggle".to_owned(),
             Box::new(inspector_toggle_recording),
+        ),
+        (
+            "sidebar/toggle-beside-plugin-card".to_owned(),
+            Box::new(plugin_card_recording),
         ),
         (
             "run-drawer/open-close".to_owned(),
