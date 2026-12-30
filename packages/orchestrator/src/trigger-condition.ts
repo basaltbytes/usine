@@ -109,9 +109,8 @@ export const triggerConditionLayer: Layer.Layer<
       const stream = yield* descriptorOf(loop);
       const settings = { ...saved, itemMode: runSettings(loop, stream).itemMode };
       const fields = { ...logFields(submission), stream: loop.trigger.on };
-      const matches = TriggerRecheck.Matches({ settings });
       const undetermined = TriggerRecheck.Undetermined({ settings });
-      if (stream.subject === "none") return matches;
+      if (stream.subject === "none") return TriggerRecheck.Matches({ settings });
       const projection = yield* Effect.result(
         stream.projectsItem ? projections.get(submission.itemKey) : Effect.succeedNone,
       );
@@ -171,6 +170,13 @@ export const triggerConditionLayer: Layer.Layer<
         );
         return TriggerRecheck.ItemGone();
       }
+      const currentSize = () =>
+        Option.flatMap(sources.owner(loop.trigger.on), (owner) =>
+          Option.map(
+            sources.pullRequest(owner, loop.trigger.on, current.payload),
+            (reading) => reading.size,
+          ),
+        );
       const verdict = yield* evaluateTrigger(
         loop,
         stream.repository === "none" ? undefined : { name: source },
@@ -189,14 +195,15 @@ export const triggerConditionLayer: Layer.Layer<
           errorTag: error._tag,
           message: error.message,
         });
-        return undetermined;
+        return TriggerRecheck.Undetermined({ settings, size: currentSize() });
       }
       yield* Effect.logInfo("Queued Event re-evaluated against the Item's current state", {
         ...fields,
         holds: verdict.success === "matched",
         reason: verdict.success,
       });
-      return verdict.success === "matched" ? matches : TriggerRecheck.NoLongerMatches();
+      if (verdict.success !== "matched") return TriggerRecheck.NoLongerMatches();
+      return TriggerRecheck.Matches({ settings, size: currentSize() });
     });
 
     const recheck = Effect.fn("TriggerCondition.recheck")(function* (submission: Submission) {

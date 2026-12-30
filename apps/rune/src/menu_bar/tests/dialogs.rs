@@ -73,7 +73,7 @@ fn the_question_whether_to_quit_is_above_every_dialog() {
 fn a_pick_closes_the_details_and_the_question_about_an_operation() {
     type Opened = fn(&AppState) -> bool;
     let picks: [(&str, Opened); 2] = [
-        ("Settings…", |state| state.app_settings_open),
+        ("Settings…", |state| state.route == Route::AppSettings),
         ("#12 ", |state| state.route == run_page("run-12")),
     ];
     for (label, opened) in picks {

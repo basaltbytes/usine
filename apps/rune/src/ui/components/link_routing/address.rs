@@ -17,7 +17,8 @@ pub(crate) fn percent_encode(text: &str) -> String {
 }
 
 /// The address of `route` in the web UI, from the root of the instance. Returns `None` for a page
-/// that the web UI doesn't have, such as a run of no known project.
+/// that the web UI doesn't have, such as a run of no known project. The app's own settings have an
+/// address although only the app opens it, so that their link works in a conversation.
 pub(crate) fn web_path(route: &Route) -> Option<String> {
     let encode = percent_encode;
     let in_project =
@@ -34,6 +35,7 @@ pub(crate) fn web_path(route: &Route) -> Option<String> {
         Route::Setup => fixed("/setup"),
         Route::Members => fixed("/members"),
         Route::Tokens => fixed("/tokens"),
+        Route::AppSettings => fixed("/app-settings"),
         Route::NewProject => fixed("/projects/new"),
         Route::Board { project } => in_project(project, ""),
         Route::Tasks { project } => in_project(project, "/tasks"),
@@ -98,6 +100,7 @@ mod tests {
             (Route::Setup, "/setup"),
             (Route::Members, "/members"),
             (Route::Tokens, "/tokens"),
+            (Route::AppSettings, "/app-settings"),
             (Route::NewProject, "/projects/new"),
             (Route::Board { project: project() }, "/projects/core"),
             (Route::Tasks { project: project() }, "/projects/core/tasks"),

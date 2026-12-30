@@ -16,7 +16,7 @@ import {
 } from "effect";
 import { Base64 } from "effect/encoding";
 import { ChildProcessSpawner } from "effect/process";
-import { childPidFile, type ChildHost, SSH_FAILURE } from "./child-host.ts";
+import { childPidFile, type ChildHost, HostUnreachable, SSH_FAILURE } from "./child-host.ts";
 import { hostOutput, hostSpawn } from "./command.ts";
 import { unreachableCause } from "./exec.ts";
 import { PROCESS_OWNER } from "./supervisor.ts";
@@ -31,6 +31,23 @@ export class ChildProcessLost extends Schema.TaggedError<
   exitCode: Schema.Int,
   stderrTail: Schema.String,
 }) {}
+
+/** The worker didn't answer usine about a child's process owner within `timeout`. */
+export class OwnerTimedOut extends Schema.TaggedError<
+  OwnerTimedOut,
+  Brand.Brand<"@usine/agents/child-host/OwnerTimedOut">
+>("@usine/agents/OwnerTimedOut")("OwnerTimedOut", {
+  timeout: Schema.String,
+}) {}
+
+/**
+ * Whether the operation failed because usine couldn't reach a child's process owner, or got no
+ * answer in time. The same operation can succeed once the worker answers again.
+ */
+export const isOwnerUnreachable = ({ cause }: SessionOperationError): boolean =>
+  Schema.is(SessionOperationError)(cause)
+    ? isOwnerUnreachable(cause)
+    : Schema.is(HostUnreachable)(cause) || Schema.is(OwnerTimedOut)(cause);
 
 export interface ProcessTarget {
   readonly host: ChildHost;
@@ -78,13 +95,20 @@ const InputFrame = Schema.Union([
 const decodeFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(Frame));
 const encoder = new TextEncoder();
 const PROCESS_LEASE_MS = 120_000;
+// The owner's `stop` mode waits up to 24 seconds for its processes to end.
+export const STOP_TIMEOUT = Duration.seconds(30);
 const DETACH_CHECKPOINT_TIMEOUT = Duration.seconds(5);
 // Leaves one second of the detach budget for the checkpoint round trip.
 const INPUT_DRAIN_TIMEOUT = Duration.subtract(DETACH_CHECKPOINT_TIMEOUT, Duration.seconds(1));
 
-/** Stops a retained child and removes its journals after confirming termination. */
+/**
+ * Stops a retained child and removes its journals after confirming termination. Waits up to
+ * `replyTimeout` for the answer to the stop command, and again for the answer to the remove command.
+ * By default, it waits without a limit.
+ */
 export const stopChildProcess = Effect.fn("ChildHost.stopChildProcess")(function* (
   target: ProcessTarget,
+  replyTimeout: Duration.Duration = Duration.infinity,
 ) {
   if (Option.isNone(target.sessionId)) return;
   yield* Effect.annotateCurrentSpan({ sessionId: target.sessionId.value });
@@ -95,6 +119,10 @@ export const stopChildProcess = Effect.fn("ChildHost.stopChildProcess")(function
       args: ["-e", PROCESS_OWNER, mode, pidFile, "0", String(PROCESS_LEASE_MS)],
       environment: {},
     }).pipe(
+      Effect.timeoutOrElse({
+        duration: replyTimeout,
+        orElse: () => Effect.fail(OwnerTimedOut.make({ timeout: Duration.format(replyTimeout) })),
+      }),
       Effect.mapError((cause) => processError(target, "Could not stop the child process", cause)),
     );
     if (result.exitCode !== 0)
@@ -418,7 +446,7 @@ export const remoteProcess = Effect.fn("ChildHost.remoteProcess")(function* (
     Effect.forkScoped,
   );
   const kill = () =>
-    stopChildProcess(target).pipe(
+    stopChildProcess(target, STOP_TIMEOUT).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.andThen(Fiber.interrupt(monitor)),
     );

@@ -3,7 +3,7 @@ import { ChangeBus, type ChangeTarget, type ScopedChange } from "@usine/core/cha
 import type { PluginName, StreamName } from "@usine/core/plugin";
 import type { ItemKey } from "@usine/core/item";
 import type { RepositoryName } from "@usine/core/repository";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { distinctFrom } from "../database/dialect.ts";
 import { RunDatabase } from "../database/database.ts";
@@ -162,7 +162,9 @@ const makeWriter = Effect.gen(function* () {
             .onConflictDoUpdate({
               target: itemProjections.itemKey,
               set: values,
-              setWhere: sql`${itemProjections.contentHash} != ${item.contentHash} OR ${distinctFrom(itemProjections.goneAt, sql`${goneAt}`)}
+              // A source leaves values out of its hash that must not open Runs, such as review URLs.
+              setWhere: sql`${itemProjections.contentHash} != ${item.contentHash}
+            OR ${ne(itemProjections.payloadJson, payloadJson)} OR ${distinctFrom(itemProjections.goneAt, sql`${goneAt}`)}
             OR ${distinctFrom(itemProjections.settledAt, sql`${values.settledAt}`)}
             OR ${distinctFrom(itemProjections.repository, sql`${values.repository}`)}
             OR ${itemProjections.ordinal} != ${item.ordinal} OR ${itemProjections.stream} != ${item.stream} OR ${itemProjections.source} != ${item.source}`,

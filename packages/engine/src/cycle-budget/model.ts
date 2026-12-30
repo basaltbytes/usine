@@ -1,7 +1,10 @@
 import { CycleBudgetAsk, CycleBudgetAskId, CycleGeneration } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
 import { PluginName } from "@usine/core/plugin";
-import { type Brand, Schema } from "effect";
+import { PullRequestSize } from "@usine/core/pull-request";
+import { RunId } from "@usine/core/run";
+import { type Brand, Context, Option, Schema } from "effect";
+import { ItemProjection } from "../item-projection/model.ts";
 
 /** A reset whose Item still needs fresh trigger evaluation; acknowledgment is per generation. */
 export class CycleBudgetReset extends Schema.Class<
@@ -45,3 +48,33 @@ export const BudgetRow = Schema.Struct({
   resetPending: Schema.Boolean,
 });
 export type BudgetRow = typeof BudgetRow.Type;
+
+/** A started Run of an Item's current cycle, with the size that its pull request had. */
+export const CycleRunSize = Schema.Struct({
+  runId: RunId,
+  /**
+   * The size when the Run opened. `None` for an Item that isn't a pull request, a source that
+   * reports no size, and older Runs.
+   */
+  size: Schema.OptionFromNullOr(PullRequestSize),
+});
+export type CycleRunSize = typeof CycleRunSize.Type;
+
+/** The part of an Item's stored observation that tells the size of its pull request. */
+export const ObservedItem = Schema.Struct({
+  source: ItemProjection.fields.source,
+  stream: ItemProjection.fields.stream,
+  payload: ItemProjection.fields.payload,
+});
+export type ObservedItem = typeof ObservedItem.Type;
+
+/**
+ * Reads the size of a pull request from its stored observation. The source's plugin knows its
+ * payloads and the engine doesn't, so without an implementation no Run has a size. `read` runs in
+ * the transaction that opens a Run: it must not throw.
+ */
+export const PullRequestSizes = Context.Reference<{
+  readonly read: (item: ObservedItem) => Option.Option<PullRequestSize>;
+}>("@usine/engine/PullRequestSizes", {
+  defaultValue: () => ({ read: () => Option.none() }),
+});

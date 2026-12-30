@@ -13,7 +13,7 @@ use crate::menu_bar::PLACE;
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
 use crate::ui::components::open_external_url;
 use crate::ui::conversations::menu::{FILTER_LABEL, scope_filters};
-use crate::ui::{app_settings, connections, loops, notification_tray, palette, shell, updates};
+use crate::ui::{connections, loops, notification_tray, palette, shell, updates};
 
 const fn key(c: char) -> Chord {
     Chord::new(ChordKey::Char(c))
@@ -80,13 +80,6 @@ fn actions() -> Vec<Command> {
             connections::open_connections_modal(s);
         })
         .unlisted(),
-        Command::new(ids::SETTINGS_OPEN, "Settings…", |s, _| {
-            app_settings::open(s);
-        })
-        .subtitle("This app")
-        .chord(primary(','))
-        .available(app_settings::has_rows)
-        .when(no_surface_over_page),
         Command::new(ids::APP_BADGE_TOGGLE, "", |s, _| s.toggle_app_badge())
             .titled(|s| {
                 let title = if s.app_badge_on() {
@@ -161,7 +154,6 @@ fn actions() -> Vec<Command> {
         .available(|s| s.updater.supports_channel_switch()),
         Command::new(ids::ACCOUNT_SIGN_OUT, "Sign out", |s, _| {
             s.sidebar_ui.account_menu_open = false;
-            s.app_settings_open = false;
             s.sign_out_confirm_open = true;
         })
         .available(shell::can_sign_out)

@@ -347,6 +347,7 @@ impl RuntimeActor {
     }
 
     pub(super) fn prepare_for_connection_switch(&mut self) {
+        self.cancel_reconnect();
         self.cancel_pending_browser_auth_silent();
         self.cancel_pending_setup_manifest_silent();
         self.deferred_commands.clear();

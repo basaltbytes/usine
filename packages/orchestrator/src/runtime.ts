@@ -14,6 +14,7 @@ import { GitHubCheckWriter } from "@usine/github/check-writer";
 import { RunCheckRuns } from "@usine/engine/run-checks";
 import { RunChecks } from "./run-checks.ts";
 import { gitHubItemActivityLayer } from "./activity/item-activity.ts";
+import { pullRequestSizesLayer } from "./pull-request-sizes.ts";
 import { OutputRetention } from "./output-retention.ts";
 import { CiMonitor } from "./ci/ci.ts";
 import { CiFixRecheck } from "./ci/fix-recheck.ts";
@@ -342,6 +343,7 @@ export const runtimeLayer = (
   ).pipe(
     // The engine doesn't know GitHub's payloads, so the activity log reads them here.
     Layer.provide(gitHubItemActivityLayer.pipe(Layer.provide(github))),
+    Layer.provide(pullRequestSizesLayer.pipe(Layer.provide(sources))),
     Layer.provide(credentials),
     Layer.provide(github),
     Layer.provide(itemChecks),

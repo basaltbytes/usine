@@ -187,7 +187,11 @@ describe("Codex app-server transport", () => {
     }),
   );
 
-  it.effect("stops the retained process before replacing its transport", () =>
+  it.effect.each([
+    { name: "at once", slow: "none" },
+    { name: "after 35 seconds for the stop", slow: "stop" },
+    { name: "after 35 seconds for the journal removal", slow: "remove" },
+  ])("replaces the transport once the worker confirms the stop $name", ({ slow }) =>
     Effect.gen(function* () {
       const process = yield* fakeProcess;
       const attached = yield* Deferred.make<{
@@ -225,7 +229,10 @@ describe("Codex app-server transport", () => {
                     isRunning: Effect.succeed(false),
                     kill: () => Effect.void,
                     stdin: Sink.drain,
-                    stdout: Stream.empty,
+                    stdout:
+                      mode === slow
+                        ? Effect.sleep("35 seconds").pipe(Stream.fromEffect, Stream.drain)
+                        : Stream.empty,
                     stderr: Stream.empty,
                     all: Stream.empty,
                     getInputFd: () => Sink.drain,
@@ -242,17 +249,21 @@ describe("Codex app-server transport", () => {
       ).pipe(Layer.provide(spawnerFor(process, { exitOnEof: false })));
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* (yield* CodexAppServer).open({
-            cwd: request.cwd,
-            sessionId: Option.some(request.session.id),
-            environment: request.environment,
-            host: RemoteShell.make({
-              ssh: { command: "ssh", args: [] },
-              sshEnvironment: {},
-              destination: "worker",
-            }),
-            transport: "replace",
-          });
+          const opened = yield* (yield* CodexAppServer)
+            .open({
+              cwd: request.cwd,
+              sessionId: Option.some(request.session.id),
+              environment: request.environment,
+              host: RemoteShell.make({
+                ssh: { command: "ssh", args: [] },
+                sshEnvironment: {},
+                destination: "worker",
+              }),
+              transport: "replace",
+            })
+            .pipe(Effect.forkScoped);
+          yield* TestClock.adjust("40 seconds");
+          yield* Fiber.join(opened);
           const retained = yield* Deferred.await(attached);
           yield* Deferred.succeed(stopping, undefined);
           assert.deepStrictEqual(retained.live, [], "replacement must stop the old process");

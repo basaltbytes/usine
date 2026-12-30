@@ -118,3 +118,18 @@ async fn session_reuses_public_connection_without_sharing_credentials() {
         );
     }
 }
+
+/// Catches live updates that wait without end on a server that went away after it took the request.
+#[tokio::test]
+async fn opening_the_change_stream_ends_when_no_answer_comes() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let client = UsineClient::new(&origin, "token").unwrap();
+    let opening = tokio::spawn(async move { client.open_changes_stream(None).await });
+    let (mut socket, _) = listener.accept().await.unwrap();
+    read_http_request(&mut socket).await.unwrap();
+
+    tokio::time::pause();
+    let opened = tokio::time::timeout(Duration::from_secs(60), opening).await;
+    assert!(opened.expect("no answer in a minute").unwrap().is_err());
+}

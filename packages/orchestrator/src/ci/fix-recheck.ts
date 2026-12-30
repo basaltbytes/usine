@@ -12,7 +12,7 @@ import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { GitHubIdentity } from "@usine/github/identity";
 import { ChangedPullRequest, GitHubPolling, PullRequestSnapshot } from "@usine/github/polling";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
-import { needsCiFix } from "@usine/github/items";
+import { gitHubPullRequest, needsCiFix, pullRequestStreamName } from "@usine/github/items";
 import { itemApprovalNotes } from "../item-labels.ts";
 import { repositoryFailureLogFields } from "../repository-failure.ts";
 import {
@@ -143,14 +143,13 @@ export class CiFixRecheck extends Context.Service<
         settings: AdmissionSettings,
       ) {
         const fields = ciFixLogFields(submission);
-        const matches = TriggerRecheck.Matches({ settings });
         const item = decodeGitHubItemKey(submission.itemKey);
         if (Option.isNone(item)) {
           yield* Effect.logWarning(
             "Queued Event's Item key is not a GitHub Item; opening as before",
             fields,
           );
-          return matches;
+          return TriggerRecheck.Matches({ settings });
         }
         const [, , number] = item.value;
         const snapshot = yield* github.snapshot(
@@ -172,7 +171,12 @@ export class CiFixRecheck extends Context.Service<
           mergeable: snapshot.payload.mergeable,
           checkState: snapshot.payload.statusCheckRollup?.state ?? "absent",
         });
-        return stillFailing ? matches : TriggerRecheck.NoLongerMatches();
+        if (!stillFailing) return TriggerRecheck.NoLongerMatches();
+        const size = Option.map(
+          gitHubPullRequest(pullRequestStreamName, snapshot.payload),
+          (reading) => reading.size,
+        );
+        return TriggerRecheck.Matches({ settings, size });
       });
 
       const recheck = Effect.fn("CiFixRecheck.recheck")(

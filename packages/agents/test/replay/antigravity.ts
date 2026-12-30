@@ -25,6 +25,7 @@ import { RolePlacements, RoleSpec } from "../../src/harness/role.ts";
 import {
   ChildRequest,
   ChildSessionJournal,
+  HostLoginLock,
   RestartState,
   WorkingDirectory,
 } from "../../src/runtime.ts";
@@ -97,8 +98,10 @@ export const openAntigravityFixture = (
     tape.bind(home, "$AGY_HOME");
     const transport = processTransport(tape, live, normalizeBridgeCommand);
     const acpLayer = antigravityAcpServerLive.pipe(Layer.provide(transport));
+    const loginLock = Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect });
     const backend = antigravityChildLayer.pipe(
       Layer.provide(acpLayer),
+      Layer.provide(loginLock),
       Layer.provide(transport),
       Layer.provide(NodeServices.layer),
       Layer.provideMerge(Layer.succeed(ChildSessionJournal, ChildSessionJournal.noop)),
@@ -123,7 +126,7 @@ export const openAntigravityFixture = (
       machine: Option.none(),
       environment,
     });
-    const runtimeLayer = Layer.mergeAll(acpLayer, transport, NodeServices.layer);
+    const runtimeLayer = Layer.mergeAll(acpLayer, loginLock, transport, NodeServices.layer);
 
     const openRole = (role: RoleSpec, text: string) =>
       Effect.gen(function* () {

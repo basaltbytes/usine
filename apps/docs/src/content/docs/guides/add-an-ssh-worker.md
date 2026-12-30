@@ -30,14 +30,16 @@ Pi child sessions require a local worker.
    ssh -i ~/.ssh/usine_worker usine@203.0.113.20 cloud-init status --wait
    ```
 
-3. Sign in as the worker user for each rostered harness using host logins (skip this step if a gateway or provisioner API key supplies those credentials; containerized SSH attempts for Antigravity use a gateway `google` slot or provisioner `GEMINI_API_KEY`):
+3. Sign in as the worker user for each rostered harness using host logins (skip this step if a gateway or provisioner API key supplies those credentials):
 
    ```sh
    ssh -t -i ~/.ssh/usine_worker usine@203.0.113.20
-   agy login --no-browser
+   AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser
    claude auth login
    codex login --device-auth
    ```
+
+   Setting `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` stores the Antigravity OAuth token in `~/.gemini/antigravity-cli/antigravity-oauth-token` instead of an OS keyring. usine mounts that file read-write into the containers of Antigravity attempts; see [What attempts can read](#what-attempts-can-read) before you sign in. When running Antigravity host logins behind a gateway without a `google` slot, add `daily-cloudcode-pa.googleapis.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, and `accounts.google.com` to the gateway's `egress-allowlist`.
 
 4. Open **Instance > Workers** and select **New worker**. Enter a name, select kind `ssh`, and set **SSH destination** (`usine@203.0.113.20`), **SSH identity file** (`~/.ssh/usine_worker`), **Working directory** (`/home/usine/.usine`), and **Concurrent attempts** (`1`). Save.
 5. Check the worker's preflight status. Saving checks whether the attempt image exists without blocking to pull it; if the machine does not have the image yet, preflight pulls it after saving and verifies UIDs, container limits, tools, and logins before admitting work.
@@ -49,6 +51,26 @@ Confirm that the worker reports passing preflight along with its container runti
 After pulling a new attempt image, usine prunes older images from that repository while keeping the active image, the most recently built previous image, and any image in use. Preflight and each attempt also require at least 10 GiB free on the worker root and image storage (`min_free_disk_gib` changes this threshold; see [Free disk space and older images](/reference/configuration/workers/#free-disk-space-and-older-images)).
 
 For later edits, use the web UI or `EDITOR=vi usine config edit worker worker-one`. See [Attempt containers](/reference/configuration/workers/#attempt-container) for image and cache details, or [Configure a gateway](/guides/configure-a-gateway/) to keep credentials off the worker.
+
+## What attempts can read
+
+With a host login, an attempt's container mounts the sign-in file of the harness that the attempt runs, and no other harness's file. The code that the agent runs can read that file:
+
+| Harness | File |
+| --- | --- |
+| Antigravity | `~/.gemini/antigravity-cli/antigravity-oauth-token` |
+| Claude Code | `~/.claude/.credentials.json` |
+| Codex | `~/.codex/auth.json` |
+
+After you sign in on the worker, treat each file as a long-lived credential. The Antigravity file holds a Google refresh token, which stays valid after the attempt ends.
+
+A private boxd machine with boxd-managed sign-ins (`boxd manage integrations connect`) has files at the same paths, with these contents:
+
+- **Claude Code**: an access token only.
+- **Codex**: an access token valid for 10 days, and a placeholder instead of a refresh token.
+- **Antigravity**: an access token valid for one hour **and a real Google refresh token**. An Antigravity attempt that gets this file has the same credential exposure as one on a fixed SSH worker with a host login.
+
+Use host logins only for repositories and loops that you trust, and keep untrusted work off the worker. To keep credentials off the worker, [configure a gateway](/guides/configure-a-gateway/).
 
 ## Use the desktop image
 

@@ -24,6 +24,7 @@ fn a_key_copies_the_address_of_the_page_that_its_command_opens() {
         ("nav.overview", "/"),
         ("nav.agents", "/configuration/agents"),
         ("nav.members", "/members"),
+        ("settings.open", "/app-settings"),
         ("nav.board:core", "/projects/core"),
         ("nav.tasks:billing", "/projects/billing/tasks"),
         (

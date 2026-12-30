@@ -205,8 +205,9 @@ export class WorkerRequirements extends Schema.Class<
     /** Paths under the worker home copied when the container starts. */
     seeded: Schema.Array(Schema.NonEmptyString),
     /**
-     * Whether containers can mount the login files that a machine provider's managed sign-in
-     * places. False if those files hold a refresh token, which the agent's code could read.
+     * Whether a session in a container can use the login that a machine provider's managed sign-in
+     * places on the machine. The container then mounts the harness's login files, and the agent's
+     * code can read every token in them.
      */
     managed: Schema.Boolean.pipe(
       Schema.withConstructorDefault(Effect.succeed(false)),

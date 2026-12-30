@@ -33,6 +33,7 @@ use usine_rune_core::version_gate::VersionGateState;
 
 use crate::commands::{CommandCall, ids, page_call};
 use crate::state::{AppState, ConversationPanelView, OwnerAvatarEntry, Route, scenes};
+use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view};
 
 fn collect_visible_text(rt: &Runtime<AppState>) -> Vec<String> {
@@ -1492,8 +1493,6 @@ fn set_web_pages(state: &mut AppState, mode: &str) {
 #[test]
 fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     let (mut rt, mut rx) = build_scene_runtime("overview");
-    // A page without a path has its name only on its tab.
-    rt.state.show_tabs();
 
     // Essential mode: full-mode nav rows hidden and navigating to hidden routes shows PageNotShown.
     assert!(rt.find("nav-new-project").is_none());
@@ -1688,6 +1687,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
         ),
         (Route::InstanceHistory, &["Instance", "History"]),
         (Route::Tokens, &["Tokens"]),
+        (Route::AppSettings, &["App settings"]),
     ];
 
     for (route, expected_crumbs) in full_routes {
@@ -1699,10 +1699,13 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
             rt.find("page-not-shown").is_none(),
             "full mode must render route {route:?} without PageNotShown"
         );
-        let texts = collect_visible_text(&rt);
+        let elements = rt.elements();
+        let path = &keyed(&elements, &format!("breadcrumbs-{route:?}")).path;
+        let texts = elements.iter().filter(|e| e.path.starts_with(path));
+        let texts: Vec<&str> = texts.filter_map(|e| e.text.as_deref()).collect();
         for crumb in expected_crumbs {
             assert!(
-                texts.iter().any(|t| t == crumb),
+                texts.contains(crumb),
                 "route {route:?} must display breadcrumb `{crumb}`; got: {texts:?}"
             );
         }

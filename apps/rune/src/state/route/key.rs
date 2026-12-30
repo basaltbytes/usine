@@ -14,6 +14,7 @@ pub enum TabKey {
     Loops,
     Conversations,
     Settings,
+    AppSettings,
 }
 
 impl TabKey {
@@ -46,6 +47,7 @@ impl Route {
             Self::RunDetail { run_id, .. } => TabKey::Run(run_id.clone()),
             Self::Loops { .. } => TabKey::Loops,
             Self::Conversations => TabKey::Conversations,
+            Self::AppSettings => TabKey::AppSettings,
             Self::Setup
             | Self::NewProject
             | Self::ProjectSettings { .. }

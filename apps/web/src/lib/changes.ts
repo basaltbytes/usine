@@ -7,6 +7,7 @@ import {
 import { UsineApi } from "@usine/api";
 import { ChangeNotice, isStaleAfter, type ReadKey, staleness } from "@usine/api/changes";
 import type { ProjectId } from "@usine/core/project";
+import { allowPageRecovery } from "./page-recovery";
 import { changeStream, type ChangeStream } from "./stream";
 
 /**
@@ -109,7 +110,10 @@ export const connectChanges = (client: QueryClient, stream: ChangeStream = chang
     if (value === "connected") {
       if (fallback !== undefined) clearInterval(fallback);
       fallback = undefined;
-    } else if (fallback === undefined) {
+      return;
+    }
+    allowPageRecovery(client);
+    if (fallback === undefined) {
       fallback = setInterval(() => {
         void client.invalidateQueries({
           predicate: (query) => query.isActive() && query.meta?.refreshLabel !== undefined,

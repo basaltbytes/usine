@@ -391,7 +391,8 @@ pub(super) fn shows_path(state: &AppState) -> bool {
         | Route::Members
         | Route::InstanceSettings
         | Route::InstanceAccess
-        | Route::Tokens => false,
+        | Route::Tokens
+        | Route::AppSettings => false,
     }
 }
 
@@ -584,6 +585,7 @@ fn trail(state: &AppState, theme: &UsineTheme) -> Trail {
         }
         Route::InstanceHistory => of_instance(history::subject(state, None), named("History")),
         Route::Tokens => top(named("Tokens")),
+        Route::AppSettings => top(named("App settings")),
     }
 }
 

@@ -69,6 +69,7 @@ export type PersistencePorts =
   | RunStore
   | WriteFailures;
 
+/** A source reports the size of a pull request in the `size` of its item's payload. */
 export interface PersistenceFixture {
   /** Opens the same store in a fresh scope, preserving committed records, with no pool declared. */
   readonly open: Layer.Layer<PersistencePorts, EnginePersistenceError>;

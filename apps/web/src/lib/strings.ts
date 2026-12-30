@@ -127,6 +127,8 @@ export const windowLabel = (minutes: number): string =>
 export const loadingPage = "Loading…";
 export const pageUnavailable = "Could not load the page";
 export const tryAgain = "Try again";
+export const serverUnreachable = "Server unreachable";
+export const retryLabel = "Retry";
 
 export const membersLabel = "Members";
 export const tokensPageLabel = "Tokens";

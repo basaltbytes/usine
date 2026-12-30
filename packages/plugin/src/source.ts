@@ -10,6 +10,7 @@ import type {
 import { LoopName } from "@usine/core/loop";
 import { type StreamName, LoopEvaluationStage } from "@usine/core/plugin";
 import type { RepositoryName, RepositoryRevision } from "@usine/core/repository";
+import type { PullRequestSize } from "@usine/core/pull-request";
 import type { ApprovalLabel } from "@usine/core/run/approval";
 import type { RevokeScope, SubmissionResult } from "@usine/core/run/submission";
 import {
@@ -81,6 +82,13 @@ export interface ApprovalNotes {
   readonly labels: ReadonlyArray<ApprovalLabel>;
   /** The label of `labels` whose history the policy reads. */
   readonly askLabel: Option.Option<string>;
+}
+
+/** What a source tells about a pull request from its payload. */
+export interface PullRequestReading {
+  readonly size: PullRequestSize;
+  /** The page of the newest submitted review, or `None` without one. */
+  readonly latestReview: Option.Option<URL>;
 }
 
 /** An unpaused loop on one of the source's streams, as the core reads it each cycle. */
@@ -252,6 +260,14 @@ export interface TriggerSource {
   readonly approval: Option.Option<
     (loop: SubscribedLoop, policy: Source, payload: Schema.Json) => ApprovalNotes
   >;
+  /**
+   * Reads a pull request's size and newest review from its payload, or `None` for an item that
+   * isn't a pull request; a pure function. Omitted by a source that reports no size.
+   */
+  readonly pullRequest?: (
+    stream: StreamName,
+    payload: Schema.Json,
+  ) => Option.Option<PullRequestReading>;
   /** Re-reads the hinted repository or item now. */
   readonly refresh: (hint: RefreshHint) => Effect.Effect<void>;
   /**

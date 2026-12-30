@@ -51,6 +51,30 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
           assert.strictEqual(nextChanged, false);
           const currentRevision = yield* runs.revision;
           assert.deepStrictEqual(currentRevision, changed);
+
+          // A source can learn a value that it leaves out of the hash, such as a review's URL.
+          const refreshed = ItemProjection.make({
+            ...item,
+            payload: { ...item.payload, reviewUrl: "https://github.com/basaltbytes/usine/pull/33" },
+          });
+          const refreshedChanged = yield* writer.upsert(refreshed);
+          assert.strictEqual(refreshedChanged, true);
+          const refreshedSnapshot = yield* reader.get(item.itemKey);
+          assert.deepStrictEqual(refreshedSnapshot, Option.some(refreshed));
+
+          // A source can change how it hashes the same payload.
+          const rehashed = ItemProjection.make({
+            ...refreshed,
+            contentHash: ItemContentHash.make("content-2"),
+          });
+          const beforeRehash = yield* runs.revision;
+          assert(Option.isSome(beforeRehash));
+          const rehashedChanged = yield* writer.upsert(rehashed);
+          assert.strictEqual(rehashedChanged, true);
+          const rehashedSnapshot = yield* reader.get(item.itemKey);
+          assert.deepStrictEqual(rehashedSnapshot, Option.some(rehashed));
+          const afterRehash = yield* runs.revision;
+          assert.deepStrictEqual(afterRehash, Option.some(beforeRehash.value + 1));
         }).pipe(Effect.provide(fixture.open));
       }).pipe(Effect.scoped),
     );

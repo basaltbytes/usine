@@ -1,4 +1,4 @@
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{
     Action, ApprovalBasis, ApprovalDecision, ApprovalLabel, Can, NeedView,
 };
@@ -242,6 +242,74 @@ pub(super) fn needs_attention(state: &mut AppState) {
     }
     state.sync_attention();
     let _request = state.begin_operation(send);
+}
+
+/// The used-up cycle budgets of a pull request whose added lines more than tripled, of one that grew
+/// by half, of one that grew by less, of one whose first run recorded no size, and of an issue.
+pub(super) fn cycle_budgets(state: &mut AppState) {
+    overview(state);
+    state.deterministic_now_ms = Some(1_796_766_360_000);
+    let budget = |number: u64, kind: &str, facts: Value| {
+        let mut need = json!({
+            "_tag":"CycleBudgetNeed", "id":format!("budget-{number}"),
+            "itemLabel":format!("acme/core#{number}"),
+            "itemUrl":format!("https://github.com/acme/core/{kind}/{number}"),
+            "repository":"acme/core", "growth":null, "latestReviewUrl":null,
+            "ask":{"id":format!("ask-{number}"), "repository":"acme/core", "loop":"core/review",
+                "limit":3},
+            "notice":{
+                "title":format!("Cycle budget exhausted on acme/core\\#{number}"),
+                "severity":"warning",
+                "message":"3 completed rounds. core/review: 3 runs, core/fix: 3 runs",
+                "actions":[reset_budget()]
+            }
+        });
+        for (key, value) in facts.as_object().into_iter().flatten() {
+            need[key] = value.clone();
+        }
+        NeedView::from_raw(need)
+    };
+    let size = |additions: u64, deletions: u64, head: &str| {
+        json!({
+            "additions":additions, "deletions":deletions, "changedFiles":9, "head":head.repeat(40)
+        })
+    };
+    let review =
+        |number: u64| format!("https://github.com/acme/core/pull/{number}#pullrequestreview-2");
+    let needs = vec![
+        budget(
+            139,
+            "pull",
+            json!({
+                "growth":{"first":size(412, 30, "a"), "current":size(1303, 116, "b"), "factor":3.2},
+                "latestReviewUrl":review(139),
+            }),
+        ),
+        budget(
+            141,
+            "pull",
+            json!({
+                "growth":{"first":size(400, 12, "a"), "current":size(600, 20, "b"), "factor":null},
+                "latestReviewUrl":review(141),
+            }),
+        ),
+        budget(
+            143,
+            "pull",
+            json!({
+                "growth":{
+                    "first":size(400, 12, "a"), "current":size(599, 20, "b"), "factor":null
+                },
+                "latestReviewUrl":review(143),
+            }),
+        ),
+        budget(145, "pull", json!({"latestReviewUrl":review(145)})),
+        budget(135, "issues", json!({})),
+    ];
+    if let Some(overview) = &mut state.overview {
+        overview.set_attention(needs, vec![]);
+    }
+    state.sync_attention();
 }
 
 /// The whole notice of a failed run, whose message has paragraphs, a list, a link, and code.

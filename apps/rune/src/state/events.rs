@@ -721,6 +721,7 @@ impl AppState {
             BackendEvent::ErrorBanner(banner) => self.error_banner = banner,
         }
         crate::ui::loops::follow_access(self);
+        self.drop_hidden_removal();
         if self.toast_wake_dirty {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);

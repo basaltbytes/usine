@@ -1,43 +1,53 @@
-//! Scenes of the dialog with the preferences of the app, and of the question before it quits.
+//! Scenes of the page with the preferences of the app, and of the question before it quits.
 
 use rune::login_item::LoginItemStatus;
 use usine_rune_core::commands::ServerPhase;
 
-use super::desktop::SCENE_NOW_MS;
+use super::desktop::{SCENE_NOW_MS, scene_browser_sign_in};
 use super::seed_ready_base;
 use crate::menu_bar::QuitTo;
-use crate::state::{AppState, Route};
-use crate::ui::app_settings;
+use crate::state::{AppState, OpenIn, Route};
 
-pub(super) fn dialog(state: &mut AppState) {
+pub(super) fn open(state: &mut AppState) {
+    state.open_destination(Route::AppSettings.into(), OpenIn::Temporary);
+}
+
+pub(super) fn page(state: &mut AppState) {
     seed_ready_base(state);
     state.deterministic_now_ms = Some(SCENE_NOW_MS);
     state.route = Route::Overview;
     state.assume_app_badge();
-    app_settings::open(state);
+    open(state);
+}
+
+/// The page in place of the sign-in screen.
+pub(super) fn before_sign_in(state: &mut AppState) {
+    scene_browser_sign_in(state);
+    state.assume_app_badge();
+    state.cover_with_app_settings();
 }
 
 /// The list of themes is open.
 pub(super) fn themes(state: &mut AppState) {
-    dialog(state);
+    page(state);
     state.theme_select.open();
 }
 
-/// The switch of an experimental feature is on, and the window behind the dialog shows its tabs.
+/// The switch of an experimental feature is on, and the page has a tab.
 pub(super) fn experimental(state: &mut AppState) {
     state.show_tabs();
-    dialog(state);
+    page(state);
 }
 
 /// The badge is off, and its switch has the focus.
 pub(super) fn focused(state: &mut AppState) {
-    dialog(state);
+    page(state);
     state.toggle_app_badge();
     rune::scene_focus("app-settings-app-badge", true);
 }
 
 pub(super) fn all(state: &mut AppState) {
-    dialog(state);
+    page(state);
     state.assume_login_item(LoginItemStatus::Disabled);
 }
 

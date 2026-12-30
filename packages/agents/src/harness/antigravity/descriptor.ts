@@ -39,6 +39,17 @@ export const LONG_CONTEXT_INPUT_TOKENS = 200_000;
 /** The `settings.json` content that switches `agy` to direct Gemini Developer API key mode. */
 export const GEMINI_API_SETTINGS = '{"modelProvider":"gemini"}\n';
 
+/**
+ * Default environment variables injected on `host-login` launches so `agy` reads and refreshes
+ * `~/.gemini/antigravity-cli/antigravity-oauth-token` instead of requiring a desktop keyring
+ * (D-Bus Secret Service / `libsecret`) and skips background self-updates.
+ */
+export const ANTIGRAVITY_HOST_LOGIN_ENV = {
+  AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+  AGY_ACP_FORCE_FILE_STORAGE: "1",
+  AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+} as const;
+
 // Standard Gemini Developer API USD per million tokens.
 const prices = {
   "gemini-4-neon": { input: 3, cachedInput: 0.15, output: 15 },
@@ -122,9 +133,15 @@ export const antigravity = HarnessDescriptor.make({
     versions: [ANTIGRAVITY_CLI_VERSION],
     minimumVersion: Option.some(ANTIGRAVITY_CLI_VERSION),
     login: {
-      environment: ["GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", ANTIGRAVITY_HOME],
-      mounted: [],
+      environment: [
+        "GEMINI_API_KEY",
+        "GOOGLE_GEMINI_BASE_URL",
+        ANTIGRAVITY_HOME,
+        ...Object.keys(ANTIGRAVITY_HOST_LOGIN_ENV),
+      ],
+      mounted: [".gemini/antigravity-cli/antigravity-oauth-token"],
       seeded: [".gemini/antigravity-cli/settings.json"],
+      managed: true,
     },
     credential: Option.some(
       HarnessCredential.make({

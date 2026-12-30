@@ -32,14 +32,12 @@ import {
 } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
-  type ErrorComponentProps,
   Link,
   Outlet,
   useNavigate,
   useMatchRoute,
   useParams,
   useSearch,
-  useRouter,
 } from "@tanstack/react-router";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -54,6 +52,7 @@ import { BootScreen } from "~/components/boot-screen";
 import { cardIdentity } from "~/components/item/identity";
 import { itemLabel } from "~/components/item/mark";
 import { RepositoryMark } from "~/components/repository-mark";
+import { Unreachable } from "~/components/route-status";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { Toaster } from "~/components/ui/toast";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -77,7 +76,6 @@ import { navigationCopy } from "~/lib/configuration/strings";
 import { NotificationTray } from "~/components/needs-you/notification-tray";
 import { PageNotShown } from "~/components/page-not-shown";
 import { loadShowsConversations, showsView, useSupervisorReady } from "~/hooks/use-web-pages";
-import { rejectionMessage } from "~/lib/api";
 import {
   attentionQuery,
   projectNeedCounts,
@@ -171,19 +169,6 @@ const loadConversations = (
 interface RouterContext {
   readonly queryClient: QueryClient;
 }
-
-type UnreachableProps = Readonly<ErrorComponentProps>;
-
-const Unreachable = ({ error }: UnreachableProps) => {
-  const router = useRouter();
-  return (
-    <BootScreen title="Server unreachable" description={rejectionMessage(error)} tone="error">
-      <Button variant="outline" onClick={() => void router.invalidate()}>
-        Retry
-      </Button>
-    </BootScreen>
-  );
-};
 
 /** Returns the name of the Task with the item `number`: its originating item, else the item. */
 const taskCrumb = (overview: NavigationView, repository: RepositoryName, number: string) => {

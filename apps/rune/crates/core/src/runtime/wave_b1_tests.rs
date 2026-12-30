@@ -118,7 +118,17 @@ where
     F: Fn(RecordedReq) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = MockReply> + Send,
 {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    serve_mock(
+        TcpListener::bind("127.0.0.1:0").await.expect("bind"),
+        handler,
+    )
+}
+
+fn serve_mock<F, Fut>(listener: TcpListener, handler: F) -> (String, Arc<Mutex<Vec<RecordedReq>>>)
+where
+    F: Fn(RecordedReq) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = MockReply> + Send,
+{
     let port = listener.local_addr().expect("addr").port();
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let recorded_clone = Arc::clone(&recorded);
@@ -1715,6 +1725,7 @@ mod hand_edits;
 mod plugins;
 mod preferences;
 mod reconnect;
+mod restart;
 mod server_stop;
 mod tokens;
 

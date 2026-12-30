@@ -166,6 +166,9 @@ pub struct Workspace {
     drawn: RefCell<Option<scroll::DrawnPage>>,
     /// Whether this handler selected a tab whose page goes back to its positions.
     restore_positions: bool,
+    /// The element that the page which this handler opened shows near its top, in place of the
+    /// position that the page had.
+    open_at: Option<&'static str>,
     /// What was saved last, with every scroll position left out.
     saved_pages: SavedWorkspace,
     /// When to save the positions that changed.
@@ -222,6 +225,7 @@ impl Workspace {
             lists: HashMap::new(),
             drawn: RefCell::new(None),
             restore_positions: false,
+            open_at: None,
             saved_pages: SavedWorkspace::default(),
             save_at: None,
         }
@@ -230,6 +234,11 @@ impl Workspace {
     /// Forgets the tabs of the instance. The saved tabs of every connection stay.
     pub(super) fn reset(&mut self) {
         *self = Self::after(self.last_id, self.memory.take());
+    }
+
+    /// Shows the element `key` near the top of the page that this handler opened.
+    pub(super) fn open_at(&mut self, key: &'static str) {
+        self.open_at = Some(key);
     }
 
     pub(crate) fn set_strip_width(&self, width: f32) {

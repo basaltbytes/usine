@@ -365,10 +365,9 @@ fn browser_auth_cancel_button(theme: &UsineTheme) -> El {
         .key("browser-auth-cancel-btn")
 }
 
-/// Opens the Connections dialog and closes the Updates and Settings dialogs.
+/// Opens the Connections dialog and closes the Updates dialog.
 pub(crate) fn open_connections_modal(state: &mut AppState) {
     state.updates_modal_open = false;
-    state.app_settings_open = false;
     crate::ui::desktop_plugins::close(state);
     state.add_remote_error = None;
     state.renaming_connection_id = None;

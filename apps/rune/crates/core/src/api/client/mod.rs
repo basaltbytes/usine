@@ -380,7 +380,10 @@ impl UsineClient {
             })?;
             req = req.header("Last-Event-ID", value);
         }
-        let resp = req.send().await?;
+        // The request has no timeout of its own, because it would also end the open stream.
+        let resp = tokio::time::timeout(REQUEST_TIMEOUT, req.send())
+            .await
+            .map_err(|_| ApiError::Protocol("timed out opening /api/changes".to_owned()))??;
         let status = resp.status();
         if !status.is_success() {
             return Err(decode_http_error(status, resp).await);

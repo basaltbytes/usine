@@ -112,6 +112,7 @@ impl AppState {
             Route::Plugins => own("Plugins"),
             Route::Members => own("Members"),
             Route::Tokens => own("Tokens"),
+            Route::AppSettings => own("App settings"),
             Route::NewInstanceRule => own("New supervisor rule"),
             Route::ProjectRepository { repository, .. }
             | Route::InstanceRepository { repository } => own(repository),

@@ -7,10 +7,11 @@ import { Array as EffectArray, DateTime, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 /**
- * A canceled run to write as a copy of `template`, which the engine wrote. Its event has the
- * `eventPayload` of its `ItemCopy`, or the template's payload when its item isn't a copy.
+ * A closed run to write as a copy of `template`, which the engine wrote, with its attempts. Its
+ * event has the `eventPayload` of its `ItemCopy`, or the template's payload when its item isn't a
+ * copy.
  */
-export interface CanceledRunCopy {
+export interface ClosedRunCopy {
   readonly template: RunId;
   readonly itemKey: ItemKey;
   readonly eventId: EventId;
@@ -31,12 +32,13 @@ export interface ItemCopy {
 
 /**
  * Writes `items` and `runs` as copies of rows that the engine wrote, in one transaction. The engine
- * runs dozens of statements to submit and cancel one run, so a history of hundreds of runs takes
+ * runs dozens of statements to submit and close one run, so a history of hundreds of runs takes
  * most of a test's time. A copy keeps every column that isn't named here, so it follows the schema.
+ * The activity entries and effect moments of a template aren't copied.
  */
 export const copyHistory = Effect.fn("test.copyHistory")(function* (
   items: ReadonlyArray<ItemCopy>,
-  runs: EffectArray.NonEmptyReadonlyArray<CanceledRunCopy>,
+  runs: EffectArray.NonEmptyReadonlyArray<ClosedRunCopy>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* DateTime.now;
@@ -81,6 +83,11 @@ export const copyHistory = Effect.fn("test.copyHistory")(function* (
       "template.event_id = (SELECT event_id FROM usine_runs WHERE run_id = copy.template)";
     const run = "template.run_id = copy.template";
     const item = "template.item_key = copy.template";
+    // An attempt ID starts with the ID of its run.
+    const attemptId = (template: string) =>
+      `copy.run_id || substr(${template}, length(copy.template) + 1)`;
+    const result = (column: string) =>
+      `json_replace(${column}, '$.attemptId', ${attemptId(`json_extract(${column}, '$.attemptId')`)})`;
     yield* copyRows("item_copies", "usine_item_projections", item, {
       item_key: "copy.item_key",
       ordinal: "copy.ordinal",
@@ -103,7 +110,15 @@ export const copyHistory = Effect.fn("test.copyHistory")(function* (
       event_id: "copy.event_id",
       closed_at: "copy.closed_at",
     });
-    yield* copyRows("run_copies", "usine_steps", run, { run_id: "copy.run_id" });
+    yield* copyRows("run_copies", "usine_steps", run, {
+      run_id: "copy.run_id",
+      result: result("template.result"),
+    });
+    yield* copyRows("run_copies", "usine_attempts", run, {
+      attempt_id: attemptId("template.attempt_id"),
+      run_id: "copy.run_id",
+      result_json: result("template.result_json"),
+    });
     yield* copyRows("run_copies", "usine_cycle_reservations", run, {
       run_id: "copy.run_id",
       item_key: "copy.item_key",
@@ -127,7 +142,7 @@ export const copyHistory = Effect.fn("test.copyHistory")(function* (
     yield* sql`DROP TABLE item_copies`;
     yield* sql`DROP TABLE run_copies`;
   }).pipe(sql.withTransaction);
-  yield* Effect.logInfo("Copied the canceled run history", {
+  yield* Effect.logInfo("Copied the closed run history", {
     items: items.length,
     runs: runs.length,
     templates: jsonKey(templates),

@@ -24,7 +24,7 @@ import {
 } from "../../child-host/child-host.ts";
 import { boundedLines, previewLine } from "../../child-host/lines.ts";
 import { startChildProcess } from "../../child-host/node.ts";
-import { ChildProcessLost, stopChildProcess } from "../../child-host/process.ts";
+import { ChildProcessLost, OwnerTimedOut, stopChildProcess } from "../../child-host/process.ts";
 import { pendingRequests } from "../../child-host/requests.ts";
 import { ChildSessionLifecycle, SessionOperationError } from "../../runtime.ts";
 import { ANTIGRAVITY_BRIDGE } from "./bridge/bundle.ts";
@@ -36,8 +36,9 @@ import {
   type AntigravityNotification,
   type AntigravityPrintRequest,
   operationError,
+  OWNER_READY_TIMEOUT,
 } from "./connection.ts";
-import { ANTIGRAVITY_HOME, GEMINI_API_SETTINGS } from "./descriptor.ts";
+import { ANTIGRAVITY_HOME, ANTIGRAVITY_HOST_LOGIN_ENV, GEMINI_API_SETTINGS } from "./descriptor.ts";
 import { antigravityEffort } from "./model.ts";
 
 export {
@@ -146,6 +147,45 @@ const withStdinEnvironment = (
 };
 
 /**
+ * Adds file-backed token storage and auto-update opt-out defaults for `host-login` launches
+ * without overriding values already present in `environment`.
+ */
+const antigravityHostLoginEnvironment = (environment: Readonly<Record<string, string>>) => ({
+  ...ANTIGRAVITY_HOST_LOGIN_ENV,
+  ...environment,
+});
+
+/** Resolved host and environment with Antigravity's `host-login` defaults applied. */
+export interface AntigravityHostLoginTarget {
+  readonly host: ChildHost;
+  readonly environment: Readonly<Record<string, string>>;
+}
+
+/**
+ * Applies {@link ANTIGRAVITY_HOST_LOGIN_ENV} without clobbering caller-provided values.
+ * On remote hosts, the defaults travel through `stdinEnvironment`, because the command lines of
+ * preflight probes reject `environment` entries. A launch applies `environment` after it.
+ */
+export const withAntigravityHostLogin = (
+  host: ChildHost,
+  environment: Readonly<Record<string, string>>,
+): AntigravityHostLoginTarget => {
+  if (isRemoteHost(host)) {
+    const defaults = Object.fromEntries(
+      Object.entries(ANTIGRAVITY_HOST_LOGIN_ENV).map(([key, value]) => [key, Redacted.make(value)]),
+    );
+    return {
+      host: withStdinEnvironment(host, { ...defaults, ...host.stdinEnvironment }),
+      environment,
+    };
+  }
+  return {
+    host,
+    environment: antigravityHostLoginEnvironment(environment),
+  };
+};
+
+/**
  * Resolves `USINE_ANTIGRAVITY_HOME` from either `environment` (local or attempt sessions) or a
  * remote host's `stdinEnvironment` (remote preflight model listing).
  */
@@ -227,7 +267,7 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const open: AntigravityAcpServer["Service"]["open"] = Effect.fn("AntigravityAcpServer.open")(
-    function* (request) {
+    function* (request, readyTimeout = OWNER_READY_TIMEOUT) {
       const sessionId = Option.getOrUndefined(request.sessionId);
       yield* Effect.annotateCurrentSpan({
         harness: Harness.make("antigravity"),
@@ -285,7 +325,6 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
         { ...request, host: target.host, environment: launchEnv },
         command,
         Stream.fromQueue(input),
-        { transport: request.transport },
       ).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.mapError((cause) =>
@@ -680,6 +719,23 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
         }),
       );
 
+      // Known from the first connection to the remote process owner on, so later reconnections have
+      // no time limit.
+      const generation = yield* handle.generation.pipe(
+        Effect.timeoutOrElse({
+          duration: readyTimeout,
+          orElse: () =>
+            Effect.fail(
+              operationError(
+                "launch",
+                request,
+                `usine could not start the Antigravity ACP server on the worker within ${Duration.toSeconds(readyTimeout)} seconds`,
+                OwnerTimedOut.make({ timeout: Duration.format(readyTimeout) }),
+              ),
+            ),
+        }),
+      );
+
       const emptyServers: ReadonlyArray<AcpMcpServer> = [];
       const mcpServers = useBridge
         ? yield* Deferred.await(bridgeReady).pipe(
@@ -710,7 +766,6 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
               new Error("connection closing"),
             );
           }
-          const generation = yield* handle.generation;
           if (options?.timeout === "none") {
             const seq = yield* Ref.getAndUpdate(nextLongId, (n) => n + 1);
             const id: number | string = Option.match(generation, {
@@ -786,12 +841,12 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
   );
 
   const stop: AntigravityAcpServer["Service"]["stop"] = Effect.fn("AntigravityAcpServer.stop")(
-    function* (request) {
+    function* (request, replyTimeout) {
       yield* Effect.annotateCurrentSpan({
         harness: Harness.make("antigravity"),
         sessionId: Option.getOrUndefined(request.sessionId),
       });
-      yield* stopChildProcess(request).pipe(
+      yield* stopChildProcess(request, replyTimeout).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );
     },

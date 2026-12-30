@@ -101,6 +101,8 @@ const Review = Schema.Struct({
   state: Schema.String,
   body: Schema.String,
   submittedAt: Schema.NullOr(Timestamp),
+  /** Absent from payloads stored before usine read it, and left out of the content hash. */
+  url: Schema.optionalKey(Schema.NonEmptyString),
   commit: Schema.NullOr(Schema.Struct({ oid: Schema.NonEmptyString })),
 });
 

@@ -1,12 +1,16 @@
 use rune::{Key, KeyEvent, Runtime, TextEdit};
-use usine_rune_core::api::types::HarnessReport;
+use usine_rune_core::api::types::{ComputerView, HarnessReport};
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, SignInError, ThisComputer,
 };
+use usine_rune_core::config::OperatorConfig;
 use usine_rune_core::server::LinkEndReason;
 
-use crate::state::{AppState, Composer, PlaceId};
-use crate::ui::scenes::computers::{claude, codex, on_remote, signed_out};
+use crate::commands::CommandCall;
+use crate::slots::SettingSection;
+use crate::state::{AGENTS, AppState, Composer, OpenIn, PlaceId, Route};
+use crate::ui::app_settings::SCROLL;
+use crate::ui::scenes::computers::{claude, codex, not_installed, on_remote, signed_out};
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
 type Sent = tokio::sync::mpsc::UnboundedReceiver<AppCommand>;
@@ -53,22 +57,22 @@ fn shows(rt: &Runtime<AppState>, words: &str) -> bool {
     rt.accessibility_json().to_string().contains(words)
 }
 
-/// Catches a dialog that shows the agents of the last visit, and a switch that does nothing or
+/// Catches a page that shows the agents of the last visit, and a switch that does nothing or
 /// that a press moves twice.
 #[test]
 fn the_switch_turns_this_computer_on_and_off() {
-    // Where the system shows a badge, its switch comes first and has the focus.
-    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, AppState::assume_app_badge);
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |_| {});
     assert_eq!(asked(&mut rx), [ComputerCommand::Check { again: false }]);
     let focused = |rt: &Runtime<AppState>| {
         let mut elements = rt.elements().into_iter();
         elements.find(|element| element.focused)?.label
     };
     let switch = "Run my conversations on this computer";
-    for _ in 0..3 {
-        if focused(&rt).as_deref() != Some(switch) {
-            press(&mut rt, Key::Tab);
+    for _ in 0..200 {
+        if focused(&rt).as_deref() == Some(switch) {
+            break;
         }
+        press(&mut rt, Key::Tab);
     }
     assert_eq!(focused(&rt).as_deref(), Some(switch));
     press(&mut rt, Key::Text(" ".to_owned()));
@@ -76,6 +80,360 @@ fn the_switch_turns_this_computer_on_and_off() {
     change(&mut rt, |this| this.settings.enabled = false);
     press(&mut rt, Key::Text(" ".to_owned()));
     assert_eq!(asked(&mut rx), [ComputerCommand::SetEnabled(true)]);
+}
+
+const SMALL: (f32, f32) = (960.0, 620.0);
+
+fn run(rt: &mut Runtime<AppState>, call: &str) {
+    rt.update(|state, tx| {
+        state.run_command(call, tx);
+    });
+    frame(rt);
+}
+
+/// How far below the top of the page's area **Supervisor** starts.
+fn section_top(rt: &Runtime<AppState>) -> f32 {
+    let top = |key: &str| {
+        let shown = rt.presented(key);
+        shown.unwrap_or_else(|| panic!("missing {key}")).0[1]
+    };
+    top(SettingSection::Supervisor.key()) - top(SCROLL)
+}
+
+/// Whether the whole element is in sight.
+fn in_sight(rt: &Runtime<AppState>, key: &str) -> bool {
+    let mut elements = rt.elements().into_iter();
+    elements.any(|e| !e.exiting && e.key.as_deref() == Some(key) && e.visible == e.rect)
+}
+
+fn agent_page() -> Route {
+    Route::AgentDetail {
+        agent: "coding-agent".to_owned(),
+    }
+}
+
+/// Opens the page of an agent, with an edit that isn't saved.
+fn edit_agent(state: &mut AppState) {
+    state.open_destination(agent_page().into(), OpenIn::Temporary);
+    state.entity_editor.dirty = true;
+}
+
+/// Catches a command whose effect the member can't see: one that leaves another page on screen, one
+/// that opens the page at its top or where it was left, and one that doesn't scroll an open page.
+/// Catches a press on the switch that scrolls the page too.
+#[test]
+fn a_command_on_this_computer_shows_the_section() {
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SMALL, |state| {
+        on_remote(state, true, vec![signed_out(claude()), codex()]);
+        state.show_tabs();
+        state.open_destination(Route::Overview.into(), OpenIn::Normal);
+    });
+    asked(&mut rx);
+    for call in [
+        "computer.toggle",
+        "computer.sign-in:claude",
+        "computer.terminal-sign-in:claude",
+    ] {
+        assert_eq!(rt.state.route, Route::Overview);
+        run(&mut rt, call);
+        assert_eq!(rt.state.route, Route::AppSettings, "{call}");
+        assert_eq!(section_top(&rt), 16.0, "{call}");
+        // The tab goes back to this place, unless a command opens it.
+        rt.update(|_, tx| tx.scroll_to_instant(SCROLL, 0.0, 600.0));
+        frame(&mut rt);
+        let left_at = section_top(&rt);
+        assert!(left_at < 0.0, "{call}");
+        run(&mut rt, "nav.overview");
+        run(&mut rt, "settings.open");
+        assert_eq!(section_top(&rt), left_at, "{call}");
+        run(&mut rt, "nav.overview");
+    }
+    assert_eq!(asked(&mut rx)[0], ComputerCommand::SetEnabled(false));
+
+    run(&mut rt, "settings.open");
+    assert!(!in_sight(&rt, super::SWITCH));
+    run(&mut rt, "computer.toggle");
+    assert!(in_sight(&rt, super::SWITCH));
+    let shown = section_top(&rt);
+    click(&mut rt, super::SWITCH);
+    assert_eq!(section_top(&rt), shown);
+}
+
+/// Catches a command that shows another agent than the one that it names, or leaves it out of sight,
+/// one that can't hide its instructions, and instructions that still show when the member comes back.
+#[test]
+fn the_instructions_for_an_agent_show_until_the_member_leaves() {
+    type Change = fn(HarnessReport) -> HarnessReport;
+    let cases: [(&str, Change, bool); 3] = [
+        ("computer.sign-in", signed_out, false),
+        ("computer.terminal-sign-in", signed_out, true),
+        ("computer.install", not_installed, true),
+    ];
+    for (command, change, instructs) in cases {
+        let (mut rt, _rx) = mount_scene("computer-signed-in", SMALL, |state| {
+            on_remote(state, true, vec![change(claude()), change(codex())]);
+            state.open_destination(Route::Overview.into(), OpenIn::Temporary);
+        });
+        let shown = |rt: &Runtime<AppState>| {
+            let shows = |agent: &&str| rt.find(&format!("computer-command-{agent}")).is_some();
+            AGENTS.into_iter().filter(shows).collect::<Vec<_>>()
+        };
+        for agent in AGENTS {
+            let call = format!("{command}:{agent}");
+            let instructions: &[&str] = if instructs { &[agent] } else { &[] };
+            run(&mut rt, &call);
+            assert_eq!(rt.state.route, Route::AppSettings, "{call}");
+            assert_eq!(shown(&rt), instructions, "{call}");
+            run(&mut rt, &call);
+            assert_eq!(shown(&rt), [""; 0], "{call} hides them again");
+
+            // From the top the page scrolls down to the card, and from the end it scrolls up.
+            for from in [0.0, 9999.0] {
+                run(&mut rt, "nav.overview");
+                run(&mut rt, "settings.open");
+                assert_eq!(shown(&rt), [""; 0], "{call}");
+                rt.update(|_, tx| tx.scroll_to_instant(SCROLL, 0.0, from));
+                frame(&mut rt);
+                run(&mut rt, &call);
+                assert_eq!(shown(&rt), instructions, "{call}");
+                let card = super::agent_key(agent);
+                assert!(in_sight(&rt, &card), "{call} from {from}");
+            }
+            run(&mut rt, "nav.overview");
+        }
+    }
+}
+
+/// Catches instructions that come back by themselves after the agent didn't need them for a while.
+#[test]
+fn the_instructions_for_an_agent_go_once_it_is_ready() {
+    type Change = fn(HarnessReport) -> HarnessReport;
+    let cases: [(&str, Change); 2] = [
+        ("computer.terminal-sign-in:codex", signed_out),
+        ("computer.install:codex", not_installed),
+    ];
+    for (call, broken) in cases {
+        let (mut rt, _rx) = mount_scene("computer-signed-in", SIZE, |state| {
+            on_remote(state, true, vec![claude(), broken(codex())]);
+        });
+        let shown = |rt: &Runtime<AppState>| rt.find("computer-command-codex").is_some();
+        run(&mut rt, call);
+        assert!(shown(&rt), "{call}");
+        for report in [codex(), broken(codex())] {
+            change(&mut rt, |this| {
+                this.check.reports = Some(vec![claude(), report]);
+            });
+            assert!(!shown(&rt), "{call}");
+        }
+        run(&mut rt, call);
+        assert!(shown(&rt), "{call}");
+    }
+}
+
+/// Catches a member who discards their edits for a command and then doesn't get what it shows, a
+/// page that still opens after the member kept the edits, and a switch or a sign-in that waits for
+/// the answer or that the answer repeats.
+#[test]
+fn a_command_goes_on_once_the_member_discards_their_edits() {
+    let sign_in = ComputerCommand::SignIn {
+        harness: "claude".to_owned(),
+    };
+    let cases = [
+        (
+            "computer.toggle",
+            None,
+            Some(ComputerCommand::SetEnabled(false)),
+        ),
+        ("computer.sign-in:claude", None, Some(sign_in)),
+        (
+            "computer.terminal-sign-in:claude",
+            Some("computer-command-claude"),
+            None,
+        ),
+        ("computer.remove:studio", Some("computer-keep-studio"), None),
+    ];
+    for (call, part, at_once) in cases {
+        let (mut rt, mut rx) = mount_scene("computer-signed-in", SMALL, |state| {
+            on_remote(state, true, vec![signed_out(claude()), codex()]);
+            edit_agent(state);
+        });
+        let shows_part = |rt: &Runtime<AppState>| part.is_some_and(|key| rt.find(key).is_some());
+        let at_once = Vec::from_iter(at_once);
+        effects(&mut rx);
+        run(&mut rt, call);
+        assert_eq!(effects(&mut rx), at_once, "{call}");
+        click(&mut rt, "leave-guard-stay-btn");
+        assert_eq!(rt.state.route, agent_page(), "{call}");
+        rt.state.entity_editor.dirty = false;
+        run(&mut rt, "settings.open");
+        assert!(!shows_part(&rt), "{call}");
+        assert!(section_top(&rt) > 16.0, "{call}");
+
+        edit_agent(&mut rt.state);
+        frame(&mut rt);
+        assert_eq!(effects(&mut rx), [], "{call}");
+        run(&mut rt, call);
+        assert_eq!(rt.state.route, agent_page(), "{call}");
+        assert_eq!(effects(&mut rx), at_once, "{call}");
+        click(&mut rt, "leave-guard-discard-btn");
+        assert_eq!(rt.state.route, Route::AppSettings, "{call}");
+        assert_eq!(section_top(&rt), 16.0, "{call}");
+        assert_eq!(shows_part(&rt), part.is_some(), "{call}");
+        assert_eq!(effects(&mut rx), [], "{call}");
+    }
+}
+
+/// Catches a command that does nothing, or that opens a page without its effect, when the layout
+/// leaves the section out, and an offer to remove a computer where no question can show.
+#[test]
+fn a_command_acts_in_place_when_the_layout_has_no_section() {
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |state| {
+        on_remote(state, true, vec![signed_out(claude()), codex()]);
+        state.open_destination(Route::Overview.into(), OpenIn::Temporary);
+    });
+    arrange(&mut rt, serde_json::json!({ "app_settings": ["theme"] }));
+    effects(&mut rx);
+    run(&mut rt, "computer.toggle");
+    run(&mut rt, "computer.sign-in:claude");
+    let sign_in = ComputerCommand::SignIn {
+        harness: "claude".to_owned(),
+    };
+    assert_eq!(
+        effects(&mut rx),
+        [ComputerCommand::SetEnabled(false), sign_in]
+    );
+    assert_eq!(rt.state.route, Route::Overview);
+    let remove = CommandCall::from("computer.remove:studio");
+    assert!(!rt.state.commands.can_run(&remove, &rt.state));
+}
+
+/// What the app asked of this computer, other than to check its agents.
+fn effects(rx: &mut Sent) -> Vec<ComputerCommand> {
+    let mut asked = asked(rx);
+    asked.retain(|command| !matches!(command, ComputerCommand::Check { .. }));
+    asked
+}
+
+/// Reads `layout` from `config.json` again.
+fn arrange(rt: &mut Runtime<AppState>, layout: serde_json::Value) {
+    let config = OperatorConfig {
+        layout,
+        ..OperatorConfig::default()
+    };
+    rt.update(|state, tx| {
+        state.apply_backend_event(BackendEvent::OperatorConfigLoaded(Ok(config)), tx);
+    });
+    frame(rt);
+}
+
+/// Whether the app asked to remove the computer `id` since the last call.
+fn removes(rx: &mut Sent, id: &str) -> bool {
+    asked(rx).contains(&ComputerCommand::Remove { id: id.to_owned() })
+}
+
+/// Catches a removal that a second command confirms though no one saw the question, because unsaved
+/// edits or the layout kept the section away, or the member left it. The layout can also change
+/// while the member decides about their edits, or while the question shows.
+#[test]
+fn a_removal_asks_again_when_the_question_was_not_on_screen() {
+    let remove = |rt: &mut Runtime<AppState>, rx: &mut Sent| {
+        run(rt, "computer.remove:studio");
+        removes(rx, "studio")
+    };
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, edit_agent);
+    for _ in 0..2 {
+        assert!(!remove(&mut rt, &mut rx));
+        assert!(rt.state.leave_guard.is_some());
+        rt.state.keep_editing();
+    }
+    rt.state.entity_editor.dirty = false;
+    assert!(!remove(&mut rt, &mut rx));
+    assert_eq!(rt.state.route, Route::AppSettings);
+    rt.state
+        .open_destination(Route::Overview.into(), OpenIn::Temporary);
+    assert!(!remove(&mut rt, &mut rx));
+    assert!(remove(&mut rt, &mut rx));
+
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |state| {
+        let layout = serde_json::json!({ "app_settings": ["theme"] });
+        assert!(state.slots.set_layout(&layout).is_empty());
+    });
+    for _ in 0..2 {
+        assert!(!remove(&mut rt, &mut rx));
+        assert!(rt.find("computer-keep-studio").is_none());
+    }
+
+    let asks = |rt: &Runtime<AppState>| rt.find("computer-keep-studio").is_some();
+    let without = || serde_json::json!({ "app_settings": ["theme"] });
+    let tall = (SIZE.0, 1300.0);
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", tall, edit_agent);
+    assert!(!remove(&mut rt, &mut rx));
+    arrange(&mut rt, without());
+    click(&mut rt, "leave-guard-discard-btn");
+    assert_eq!(rt.state.route, Route::AppSettings);
+    assert!(!remove(&mut rt, &mut rx));
+    arrange(&mut rt, serde_json::json!({}));
+    assert!(!asks(&rt));
+
+    assert!(!remove(&mut rt, &mut rx));
+    assert!(asks(&rt));
+    arrange(&mut rt, without());
+    assert!(!remove(&mut rt, &mut rx));
+    arrange(&mut rt, serde_json::json!({}));
+    assert!(!asks(&rt));
+    assert!(!remove(&mut rt, &mut rx));
+    assert!(remove(&mut rt, &mut rx));
+}
+
+/// Catches a question about one computer that a command on another one confirms, one out of sight,
+/// one that outlives its computer, and an answer that counts for the next removal too.
+#[test]
+fn a_removal_is_confirmed_only_for_the_computer_in_the_question() {
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SMALL, |_| {});
+    let asks = |rt: &Runtime<AppState>| {
+        let shows = |id: &&str| rt.find(&format!("computer-keep-{id}")).is_some();
+        ["laptop", "studio"]
+            .into_iter()
+            .filter(shows)
+            .collect::<Vec<_>>()
+    };
+    let list = |rt: &mut Runtime<AppState>, listed: &[ComputerView]| {
+        let loaded = BackendEvent::ComputersLoaded(Ok(listed.to_vec()));
+        rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+        frame(rt);
+    };
+    assert!(!in_sight(&rt, &super::row_key("studio")));
+    for id in ["studio", "laptop"] {
+        run(&mut rt, &format!("computer.remove:{id}"));
+        assert_eq!(asks(&rt), [id]);
+        assert!(in_sight(&rt, &super::row_key(id)), "{id}");
+        assert!(!removes(&mut rx, id));
+    }
+
+    let both = rt.state.computers.listed.clone();
+    let studio: Vec<_> = both.iter().filter(|c| c.id == "studio").cloned().collect();
+    assert_eq!([both.len(), studio.len()], [2, 1]);
+    list(&mut rt, &studio);
+    list(&mut rt, &both);
+    assert_eq!(asks(&rt), [""; 0]);
+
+    // The computer goes and comes back while the member decides about their edits.
+    edit_agent(&mut rt.state);
+    frame(&mut rt);
+    run(&mut rt, "computer.remove:laptop");
+    list(&mut rt, &studio);
+    click(&mut rt, "leave-guard-discard-btn");
+    assert_eq!(rt.state.route, Route::AppSettings);
+    list(&mut rt, &both);
+    assert_eq!(asks(&rt), [""; 0]);
+    run(&mut rt, "computer.remove:laptop");
+    assert!(!removes(&mut rx, "laptop"));
+    run(&mut rt, "computer.remove:laptop");
+    assert!(removes(&mut rx, "laptop"));
+    // The list still has the computer until the next read.
+    run(&mut rt, "computer.remove:laptop");
+    assert!(!removes(&mut rx, "laptop"));
+    assert_eq!(asks(&rt), ["laptop"]);
 }
 
 /// Catches a row that keeps an old state of the sign-in, and one that hides why it failed.
@@ -221,7 +579,9 @@ fn the_name_follows_a_rename_in_another_app() {
 /// Catches a default that names a model of another agent.
 #[test]
 fn a_new_default_agent_brings_its_own_model() {
-    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |_| {});
+    // The defaults are below the agents.
+    let tall = (SIZE.0, 1100.0);
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", tall, |_| {});
     asked(&mut rx);
     click(&mut rt, "computer-default-agent");
     click(&mut rt, "codex");

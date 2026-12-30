@@ -9,7 +9,9 @@ use usine_rune_core::conversations::computers::TurnAction;
 use usine_rune_core::server::LinkEndReason;
 
 use crate::commands::ids;
-use crate::state::{AppState, Composer, ConversationPanelView, Destination, PlaceId, Route};
+use crate::state::{
+    AppState, Composer, ConversationPanelView, Destination, OpenIn, PlaceId, Route,
+};
 use crate::ui::conversations::inbox::inbox_row_key;
 use crate::ui::scenes::computers::{
     claude, codex, computer, on_remote, signed_out, without_supervisor,
@@ -209,8 +211,8 @@ fn a_conversation_keeps_its_place_until_the_member_changes_it() {
     assert_eq!(rt.state.place_to_reply(&id), None);
 }
 
-/// Catches an app that asks again after an answer, or that asks a member whose agents are signed
-/// out.
+/// Catches an app that asks again after an answer, that asks a member whose agents are signed out,
+/// or that takes the member away from the message that they write.
 #[test]
 fn the_offer_shows_until_the_member_answers() {
     let (mut rt, mut rx) = mounted("conversations-computer-offer");
@@ -231,6 +233,18 @@ fn the_offer_shows_until_the_member_answers() {
         )
     };
     assert!(sent(&mut rx).iter().any(used));
+    assert_eq!(rt.state.route, Route::Conversations);
+
+    // The command shows its effect, also while the offer is there.
+    rt.key(shortcut('k'));
+    frame(&mut rt);
+    rt.paste("Run my conversations on this computer");
+    frame(&mut rt);
+    click(&mut rt, "palette-item-computer.toggle");
+    assert!(sent(&mut rx).iter().any(used));
+    assert_eq!(rt.state.route, Route::AppSettings);
+    rt.state
+        .open_destination(Route::Conversations.into(), OpenIn::Temporary);
 
     let mut answered = rt.state.computers.this.clone();
     answered.settings.answered = true;
@@ -352,7 +366,6 @@ fn a_member_with_only_the_instance_sees_no_control() {
 #[test]
 fn escape_closes_the_menu_of_the_panel_and_leaves_the_panel() {
     let (mut rt, _rx) = mount_scene("computer-signed-in", SIZE, |state| {
-        state.app_settings_open = false;
         state.toggle_conversation_panel();
         state.start_new_conversation_view(true);
     });
@@ -662,14 +675,43 @@ fn a_running_conversation_counts_once_and_shows_in_the_sidebar_and_the_inbox() {
     assert_eq!(running(json!({ "_tag": "Queued" }), false), (0, false));
 }
 
-/// Catches an app that offers this computer to a member whose agents are signed out.
+/// Catches an app that offers this computer to a member whose agents are signed out, or who has
+/// nothing to answer, and a key or a script that accepts an offer that isn't there.
 #[test]
-fn the_offer_needs_an_agent_that_is_signed_in() {
-    for (report, offers) in [(claude(), true), (signed_out(claude()), false)] {
-        let (rt, _rx) = mount_scene("conversations-new", SIZE, |state| {
-            on_remote(state, false, vec![report]);
+fn only_an_offer_that_shows_can_be_accepted() {
+    type Change = fn(&mut AppState);
+    let cases: [(&str, bool, Change); 5] = [
+        ("an offer", true, |state| {
+            on_remote(state, false, vec![claude()]);
+        }),
+        ("no agent signed in", false, |state| {
+            on_remote(state, false, vec![signed_out(claude())]);
+        }),
+        ("answered", false, |state| {
+            on_remote(state, false, vec![claude()]);
+            state.computers.this.settings.answered = true;
+        }),
+        ("an old instance", false, |state| {
+            on_remote(state, false, vec![claude()]);
+            state.computers.unsupported = true;
+        }),
+        ("on already", false, |state| {
+            on_remote(state, true, vec![claude()]);
+        }),
+    ];
+    for (case, offers, change) in cases {
+        let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, change);
+        assert_eq!(rt.find("computer-offer").is_some(), offers, "{case}");
+        sent(&mut rx);
+        rt.update(|state, tx| {
+            state.run_command("computer.accept", tx);
         });
-        assert_eq!(rt.find("computer-offer").is_some(), offers);
-        assert_eq!(rt.state.offers_this_computer(), offers);
+        let accepted = sent(&mut rx).into_iter().filter(|command| {
+            matches!(
+                command,
+                AppCommand::Computer(ComputerCommand::SetEnabled(true))
+            )
+        });
+        assert_eq!(accepted.count(), usize::from(offers), "{case}");
     }
 }

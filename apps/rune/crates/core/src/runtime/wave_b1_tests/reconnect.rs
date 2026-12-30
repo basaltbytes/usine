@@ -6,20 +6,40 @@ use crate::api::client::tests::transport::serve;
 use crate::config::PersistedConfig;
 use crate::runtime::RuntimeHandle;
 
-struct Reconnect {
-    handle: RuntimeHandle,
-    sink: Arc<EventRecorder>,
+pub(super) struct Reconnect {
+    pub(super) handle: RuntimeHandle,
+    pub(super) sink: Arc<EventRecorder>,
     store: Arc<MemorySecretStore>,
     _tmp: TempDir,
 }
 
-fn reconnect(origin: String) -> Reconnect {
+pub(super) fn reconnect(origin: String) -> Reconnect {
     let mut config = PersistedConfig::default();
     config.upsert_remote_connection(origin, None);
     launch(config, LaunchOptions::default(), Some("saved"))
 }
 
 fn launch(config: PersistedConfig, options: LaunchOptions, token: Option<&str>) -> Reconnect {
+    let (cfg, sink, store, tmp) = configure(&config, options, token);
+    Reconnect {
+        handle: start_runtime_with_config(cfg),
+        sink,
+        store,
+        _tmp: tmp,
+    }
+}
+
+/// Saves `config`, with `token` as the sign-in of each connection, for an app that hasn't started.
+pub(super) fn configure(
+    config: &PersistedConfig,
+    options: LaunchOptions,
+    token: Option<&str>,
+) -> (
+    ActorStartConfig,
+    Arc<EventRecorder>,
+    Arc<MemorySecretStore>,
+    TempDir,
+) {
     let tmp = TempDir::new().unwrap();
     let paths = temp_paths(&tmp);
     config.save(&paths.config_file).unwrap();
@@ -37,13 +57,7 @@ fn launch(config: PersistedConfig, options: LaunchOptions, token: Option<&str>) 
     cfg.paths_override = Some(paths);
     cfg.client_version = "0.14.0".to_owned();
     cfg.client_contract = Some("0123456789abcdef");
-    let handle = start_runtime_with_config(cfg);
-    Reconnect {
-        handle,
-        sink,
-        store,
-        _tmp: tmp,
-    }
+    (cfg, sink, store, tmp)
 }
 
 async fn expect_reads(requests: &mut mpsc::UnboundedReceiver<String>, paths: &[&str]) {
@@ -189,7 +203,7 @@ async fn connected_operations_return_their_request_ids_on_success_and_refusal() 
     app.handle.shutdown_and_wait();
 }
 
-async fn loopback() -> (String, TcpListener) {
+pub(super) async fn loopback() -> (String, TcpListener) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     (
         format!("http://{}", listener.local_addr().unwrap()),

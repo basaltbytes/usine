@@ -2,7 +2,7 @@ import type { PluginName } from "@usine/core/plugin";
 import { Cause, Queue, Result } from "effect";
 import { reasonOf } from "../bound.ts";
 
-type Handler = "approval" | "describe";
+type Handler = "approval" | "describe" | "pullRequest";
 
 export type HandlerOutcome =
   | {

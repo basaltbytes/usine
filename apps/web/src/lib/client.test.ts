@@ -3,6 +3,7 @@ import { loadClient, clientConfig } from "./client";
 import { readSession, authApi, apiUrls } from "./api";
 import { adminSessionJson } from "~/lib/testing/access";
 import { changeStream } from "./stream";
+import { versionHandshake, webRelease } from "./version";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -125,6 +126,44 @@ it("resumes a silent connection from its last complete notice and stops after a 
       headers: { "Last-Event-ID": "42" },
     });
     expect(replace).toHaveBeenCalledExactlyOnceWith("/sign-in");
+  } finally {
+    stop();
+  }
+});
+
+// Catches a stream that takes any 426 for another release, and one that keeps asking an instance of
+// another release. It is the last test, because a mismatch is final for the page.
+it("asks again after an unrelated 426, and stops at a version mismatch", async () => {
+  vi.stubGlobal("document", {});
+  vi.useFakeTimers();
+  vi.stubGlobal("location", { origin: "https://ui.example" });
+  const refusals = [
+    { code: "other", data: {}, message: "Upgrade required" },
+    {
+      code: "api.version_mismatch",
+      data: { server: "99.0.0", client: webRelease },
+      message: "This page and this instance must have the same version.",
+    },
+  ];
+  let requests = 0;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    if (input === "/usine-client.json") return Response.json({ api: "https://api.example" });
+    requests += 1;
+    return Response.json(refusals[Math.min(requests, refusals.length) - 1], { status: 426 });
+  });
+  await loadClient();
+  const stop = changeStream.connect({ notice: () => {}, state: () => {} });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests).toBe(1);
+    expect(versionHandshake.current()._tag).not.toBe("Mismatched");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(requests).toBe(2);
+    expect(versionHandshake.current()).toEqual({
+      _tag: "Mismatched",
+      server: "99.0.0",
+      client: webRelease,
+    });
   } finally {
     stop();
   }

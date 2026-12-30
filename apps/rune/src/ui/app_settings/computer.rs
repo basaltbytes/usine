@@ -1,4 +1,4 @@
-//! The section of Settings that sets up this computer for the member's conversations, and lists
+//! The section of **App settings** that sets up this computer for the member's conversations, and lists
 //! their other computers.
 
 use rune::{El, Tx, col, row, text};
@@ -9,16 +9,36 @@ use usine_rune_core::conversations::computers::{Sentence, agent_label, connectio
 use usine_rune_core::server::LinkEndReason;
 
 use crate::commands::{CommandCall, ids};
-use crate::state::{AGENTS, AgentHelp, AppState};
+use crate::state::{AGENTS, AgentHelp, AppState, SupervisorPart};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    Callout, SwitchRow, field_row, nested_standard_card, section_heading, surface_card,
-};
+use crate::ui::components::{Callout, SwitchRow, field_row, nested_standard_card, surface_card};
 use crate::ui::conversations::runs_on;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::shell;
 
 const FIELD_W: f32 = 240.0;
+
+/// The key of the row that turns this computer on and off.
+const SWITCH: &str = "computer-switch";
+
+/// The key of what a command on this computer shows.
+pub(crate) fn part_key(part: &SupervisorPart) -> String {
+    match part {
+        SupervisorPart::Switch => SWITCH.to_owned(),
+        SupervisorPart::Agent(harness) | SupervisorPart::Help(harness, _) => agent_key(harness),
+        SupervisorPart::Removal(id) => row_key(id),
+    }
+}
+
+/// The key of the card about the agent `harness`.
+fn agent_key(harness: &str) -> String {
+    format!("computer-agent-{harness}")
+}
+
+/// The key of the row of the computer `id`.
+fn row_key(id: &str) -> String {
+    format!("computer-row-{}", sanitize_key_segment(id))
+}
 
 /// Whether the window can show the section: the member is signed in, and conversations show.
 pub(crate) fn is_available(state: &AppState) -> bool {
@@ -26,6 +46,12 @@ pub(crate) fn is_available(state: &AppState) -> bool {
         && state.can_read_overview()
         && state.server.member_login.is_some()
         && state.shows_conversations()
+}
+
+/// Whether **App settings** has the section with this computer in it. The operator's layout can
+/// leave the section out.
+pub(crate) fn is_shown(state: &AppState) -> bool {
+    state.can_use_this_computer() && state.slots.app_settings.shows("supervisor", state)
 }
 
 /// Returns the vendor's page about installing `harness`.
@@ -69,10 +95,7 @@ pub(crate) fn agent_command(report: &HarnessReport) -> Option<&'static str> {
 
 pub(super) fn section(state: &AppState) -> El {
     let theme = &state.theme;
-    let section = col()
-        .w_full()
-        .gap(8.0)
-        .child(section_heading("Supervisor", None, None, theme));
+    let section = col().w_full().gap(8.0);
     if state.server.remote_origin.is_none() {
         return section.child(note("Conversations already run on this computer.", theme));
     }
@@ -95,8 +118,8 @@ pub(super) fn section(state: &AppState) -> El {
                 ids::COMPUTER_TOGGLE,
             )
             .hint("Uses your Claude Code or Codex sign-in, which stays on this computer.")
-            .autofocus()
-            .build(theme),
+            .build(theme)
+            .key(SWITCH),
         )
         .children(link_state(state, theme))
         .child(name_row(state, theme))
@@ -371,7 +394,7 @@ fn agent_card(state: &AppState, harness: &str, theme: &UsineTheme) -> El {
         .child(words)
         .children(agent_action(state, report, harness, theme));
     nested_standard_card(theme)
-        .key(format!("computer-agent-{harness}"))
+        .key(agent_key(harness))
         .role("group")
         .label(name)
         .child(head)
@@ -611,7 +634,7 @@ fn computer_row(state: &AppState, computer: &ComputerView, theme: &UsineTheme) -
                 .color(theme.colors.text_muted),
         );
     row()
-        .key(format!("computer-row-{safe_id}"))
+        .key(row_key(&computer.id))
         .w_full()
         .py(6.0)
         .gap(12.0)

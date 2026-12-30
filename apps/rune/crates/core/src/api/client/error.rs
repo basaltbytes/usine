@@ -1,5 +1,8 @@
 //! Why a request to the server failed.
 
+use std::error::Error as _;
+use std::io;
+
 use thiserror::Error;
 
 use crate::api::types::{ConfigurationEntityKey, EntityConfigProblem, ReloadPreflightCause};
@@ -79,6 +82,39 @@ impl ApiError {
             _ => false,
         }
     }
+
+    /// Whether a restart of the instance can explain the failure: a proxy answered for a server
+    /// that isn't up, the address refused or dropped the connection, or no answer came in time.
+    pub(crate) fn restart_explains(&self) -> bool {
+        match self {
+            Self::Http { status, .. } => matches!(status, 502..=504),
+            Self::Transport(error) if error.is_timeout() => true,
+            // A connection also fails for a name that doesn't resolve or a bad certificate.
+            Self::Transport(error) if error.is_connect() => io_kind(error).is_some_and(|kind| {
+                matches!(
+                    kind,
+                    io::ErrorKind::ConnectionRefused
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::ConnectionAborted
+                        | io::ErrorKind::UnexpectedEof
+                )
+            }),
+            Self::Transport(error) => error.is_request() || error.is_body(),
+            _ => false,
+        }
+    }
+}
+
+/// The kind of the I/O error that caused `error`.
+fn io_kind(error: &reqwest::Error) -> Option<io::ErrorKind> {
+    let mut source = error.source();
+    while let Some(cause) = source {
+        if let Some(io) = cause.downcast_ref::<io::Error>() {
+            return Some(io.kind());
+        }
+        source = cause.source();
+    }
+    None
 }
 
 /// Whether the usine server refused a request before it did anything: while it starts, or because
