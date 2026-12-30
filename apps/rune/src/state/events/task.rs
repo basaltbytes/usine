@@ -370,6 +370,7 @@ impl AppState {
         if let Some(active) = self.task_for_update(page) {
             active.answered(&Pending::MergeCheck { pull, request });
         }
+        self.close_settled_refusal();
     }
 
     pub(super) fn on_merge_pull_finished(

@@ -94,7 +94,19 @@ pub(super) fn merge_head_moved(head: &str) -> String {
 }
 
 impl TaskState {
+    /// What **Merge** of `pull` does now. While the operator's check of a refused pull request runs,
+    /// the refusal stays, so that its card shows the progress and then the answer.
     pub fn merge_offer(&self, pull: &TaskItemView) -> MergeOffer {
+        let offer = self.checked_offer(pull);
+        if matches!(offer, MergeOffer::Refused(_)) || !self.checks_merge_of(pull.number) {
+            return offer;
+        }
+        let kept = self.rechecked_refusals.get(&pull.number);
+        kept.map_or(offer, |refusal| MergeOffer::Refused(refusal.clone()))
+    }
+
+    /// What the latest check of `pull` allows.
+    fn checked_offer(&self, pull: &TaskItemView) -> MergeOffer {
         let check = match self.merge_checks.get(&pull.number) {
             Some(MergeCheck::Failed(error)) => {
                 return MergeOffer::Refused(MergeRefusal {
@@ -150,6 +162,31 @@ impl TaskState {
             }
         }
         self.merge_checks.insert(pull_number, check);
+        if self.checks_merge_of(pull_number) {
+            self.keep_refusal(pull_number);
+        }
+    }
+
+    /// Keeps the refusal that the page shows for a pull request until the operator's check of it
+    /// ends, or forgets the kept one when the page shows none.
+    fn keep_refusal(&mut self, pull_number: u64) {
+        let mut items = self.task.iter().flat_map(|task| &task.items);
+        let pull = items.find(|item| item.is_pull_request() && item.number == pull_number);
+        let Some((pull, MergeOffer::Refused(refusal))) =
+            pull.map(|pull| (pull, self.merge_offer(pull)))
+        else {
+            self.rechecked_refusals.remove(&pull_number);
+            return;
+        };
+        if !matches!(self.checked_offer(pull), MergeOffer::Refused(_)) {
+            tracing::info!(
+                task = ?self.key,
+                pull_request = pull_number,
+                reason = "The page waits for the operator's check",
+                "Kept the refusal of a merge that another check no longer refuses"
+            );
+        }
+        self.rechecked_refusals.insert(pull_number, refusal);
     }
 
     /// Whether the open pull request whose **Merge** button is `button` can't merge now.
@@ -181,6 +218,7 @@ impl AppState {
             return;
         }
         let request = u64::from(self.merge_requests.next().0);
+        page.keep_refusal(pull);
         page.ask(Pending::MergeCheck { pull, request });
         page.merge_error = None;
         self.send(AppCommand::CheckMerge {

@@ -151,6 +151,7 @@ impl AppState {
             task.forget_unread_results();
             task.forget_merge_checks("The connection was lost");
         }
+        self.close_settled_refusal();
     }
 
     pub(super) fn interrupt_reviews(&mut self) {

@@ -3,7 +3,7 @@
 use rune::{Key, KeyEvent};
 
 use super::history::reconnect;
-use super::merge::{HEAD, add_second_pull, card, failed, loaded, refused, to_operator};
+use super::merge::{HEAD, add_second_pull, card, failed, loaded, refresh, refused, to_operator};
 use super::*;
 use crate::state::Route;
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
@@ -256,6 +256,8 @@ fn check_again_shows_its_progress_and_the_new_state_in_the_same_card() {
         apply_event(&mut rt, answer.clone());
         assert!(card(&rt, 188).iter().any(|text| text == words));
         assert!(shows_progress(&rt), "{words}");
+        apply_event(&mut rt, self::answer(188, Can::allowed()));
+        assert!(card(&rt, 188).iter().any(|text| text == words));
         click_key(&mut rt, RECHECK);
         assert!(checks(&mut rx).is_empty(), "{words}");
 
@@ -270,6 +272,115 @@ fn check_again_shows_its_progress_and_the_new_state_in_the_same_card() {
         assert!(!is_open(&rt));
         click_key(&mut rt, BUTTON);
         assert!(rt.find("task-merge-confirm-body").is_some());
+    }
+}
+
+/// Catches an automatic approval, or a head that the task records, that closes the card and moves the
+/// focus while the operator's check runs, so that nobody sees its progress and its refusal.
+#[test]
+fn the_card_waits_for_the_operators_check_when_the_refusal_ends_before() {
+    const NEW_HEAD: &str = "c0ffee1234567890";
+    type Step = fn(&mut Runtime<AppState>);
+    let approve: Step = |rt| {
+        let approval = loaded(188, Some(NEW_HEAD), Some("squash"), Can::allowed());
+        apply_event(rt, approval);
+    };
+    let moves: [(&str, Step, Step); 2] = [
+        ("approval", |rt| refresh(rt, NEW_HEAD), approve),
+        (
+            "recorded head",
+            |rt| {
+                let page = rt.state.active_task.as_mut().expect("page");
+                page.merge_checks.clear();
+                let items = &mut page.task.as_mut().expect("task").items;
+                let pull = items.iter_mut().find(|item| item.number == 188);
+                pull.expect("pull request").pull_request = None;
+                rt.invalidate();
+                rt.frame(1.0 / 60.0);
+            },
+            |rt| {
+                let page = rt.state.active_task.as_ref().expect("page");
+                let mut task = page.task.clone().expect("task");
+                let recorded = task.items.iter().find_map(|item| item.pull_request.clone());
+                let pull = task.items.iter_mut().find(|item| item.number == 188);
+                pull.expect("pull request").pull_request = recorded;
+                let read = BackendEvent::TaskLoaded {
+                    key: page_key(142),
+                    task,
+                    item: None,
+                    merge: None,
+                    etag: None,
+                };
+                apply_event(rt, read);
+            },
+        ),
+    ];
+    let ways: [(&str, Step); 2] = [
+        ("press", |rt| {
+            click_key(rt, BUTTON);
+            click_key(rt, RECHECK);
+        }),
+        ("keyboard", |rt| {
+            focus(rt, BUTTON);
+            press(rt, Key::Tab);
+            press(rt, Key::Text(" ".to_owned()));
+        }),
+    ];
+    for (what, start, end_refusal) in moves {
+        for (way, check_again) in ways {
+            let (mut rt, mut rx) = mount("task-merge-refused");
+            start(&mut rt);
+            drain_commands(&mut rx);
+            check_again(&mut rt);
+            let request = asked(&mut rx);
+            let before = (card(&rt, 188), focused(&rt));
+
+            end_refusal(&mut rt);
+            wait(&mut rt, 0.5);
+            assert!(is_open(&rt), "{what}, {way}");
+            assert!(shows_progress(&rt), "{what}, {way}");
+            assert_eq!((card(&rt, 188), focused(&rt)), before, "{what}, {way}");
+
+            let pending = "Checks on the head are still running.";
+            let refusal = loaded(188, Some(NEW_HEAD), Some("squash"), pending_checks(pending));
+            apply_event(&mut rt, to_operator(request, refusal));
+            assert_eq!(card(&rt, 188), [pending, "Check again"], "{what}, {way}");
+            assert!(!shows_progress(&rt), "{what}, {way}");
+            assert_eq!(focused(&rt), before.1, "{what}, {way}");
+        }
+    }
+}
+
+/// Catches a **Merge** that stays greyed after an automatic approval when the operator's check ends
+/// without an answer, and a card that opens by itself on a later refusal.
+#[test]
+fn an_approval_counts_once_the_operators_check_ends_without_an_answer() {
+    type End = fn(&mut Runtime<AppState>, u64);
+    let ends: [(&str, End); 2] = [
+        ("dropped", |rt, request| {
+            let dropped = BackendEvent::MergeCheckDropped {
+                task: page_key(142),
+                pull_number: 188,
+                request,
+            };
+            apply_event(rt, dropped);
+        }),
+        ("reconnected", |rt, _| reconnect(rt)),
+    ];
+    for (what, end) in ends {
+        let (mut rt, mut rx) = mount("task-merge-refused");
+        click_key(&mut rt, BUTTON);
+        click_key(&mut rt, RECHECK);
+        let request = asked(&mut rx);
+        apply_event(&mut rt, answer(188, Can::allowed()));
+        assert!(is_open(&rt), "{what}");
+
+        end(&mut rt, request);
+        assert!(!is_open(&rt), "{what}");
+        assert!(!is_unavailable(&accessibility_node(&rt, BUTTON)), "{what}");
+        apply_event(&mut rt, answer(188, pending_checks("Refused again.")));
+        assert!(is_unavailable(&accessibility_node(&rt, BUTTON)), "{what}");
+        assert!(!is_open(&rt), "{what}");
     }
 }
 

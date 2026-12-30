@@ -20,7 +20,7 @@ use usine_rune_core::walkthrough::{
 };
 
 use super::merge::merge_head_moved;
-use super::{AppState, MergeCheck, MergeConfirmation, Route, RunEditFormState};
+use super::{AppState, MergeCheck, MergeConfirmation, MergeRefusal, Route, RunEditFormState};
 pub use pending::Pending;
 
 /// Active tab on the `TaskDetail` screen (matching `apps/web`).
@@ -223,6 +223,9 @@ pub struct TaskState {
     pub pr_item: Option<ItemView>,
     /// The latest merge check of each pull request, by its number.
     pub merge_checks: HashMap<u64, MergeCheck>,
+    /// The refusal that each pull request shows while the operator's check of it runs, by its number.
+    /// An entry has no meaning after that check ended.
+    pub(super) rechecked_refusals: HashMap<u64, MergeRefusal>,
     pub loading: bool,
     pub load_error: Option<ReadError>,
     pub description_errors: HashMap<u64, String>,
@@ -263,6 +266,7 @@ impl TaskState {
             item: None,
             pr_item: None,
             merge_checks: HashMap::new(),
+            rechecked_refusals: HashMap::new(),
             loading: true,
             load_error: None,
             description_errors: HashMap::new(),

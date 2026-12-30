@@ -117,7 +117,7 @@ fn pull(rt: &mut Runtime<AppState>) -> &mut TaskItemView {
 }
 
 /// Refreshes the open task page, which records `head` for #188. The refresh carries no merge check.
-fn refresh(rt: &mut Runtime<AppState>, head: &str) {
+pub(super) fn refresh(rt: &mut Runtime<AppState>, head: &str) {
     let page = rt.state.active_task.as_ref().expect("page");
     let key = page.key.clone();
     let mut task = page.task.clone().expect("task");
