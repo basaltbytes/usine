@@ -215,6 +215,7 @@ it.live.each([
           attempt: AttemptId.make("probe"),
           pullRequest: Option.none(),
           handoff: Option.none(),
+          openedIssues: [],
         };
         const context = yield* effects.context(run, moment, Option.none());
         const prepared = yield* effects.declared(run, context, name === post);

@@ -13,9 +13,10 @@ import {
   type EffectOrigin,
   EffectRefusedError,
 } from "@usine/core/effect";
-import { type ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
+import { IssueNumber, type ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { RunId } from "@usine/core/run";
+import { openedIssues } from "@usine/core/step/result";
 import { and, asc, desc, eq, ne, getColumns, inArray, isNull } from "drizzle-orm";
 import {
   Array as Arr,
@@ -83,6 +84,7 @@ export const templateRun = (snapshot: RunSnapshot, attempt: AttemptId): Template
             reason: state.reason,
           })
         : Option.none(),
+    openedIssues: Option.match(result, { onNone: () => [], onSome: openedIssues }),
   };
 };
 
@@ -99,6 +101,8 @@ const RecordedContext = Schema.Struct({
       reason: Schema.String,
     }),
   ),
+  // Contexts recorded before `openedIssues` existed lack the key.
+  openedIssues: Schema.Array(IssueNumber).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
 const interrupted = "Delivery was interrupted and may have applied";
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));

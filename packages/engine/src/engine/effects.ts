@@ -2,7 +2,7 @@ import { EffectMoment } from "@usine/core/effect";
 import type { Attempt, AttemptId } from "@usine/core/attempt";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
 import type { OutcomeName } from "@usine/core/loop";
-import { StepResult } from "@usine/core/step/result";
+import { openedIssues, StepResult } from "@usine/core/step/result";
 import { Effect, Exit, Option, Result } from "effect";
 import type { EffectRunner, LoopEffects, TemplateRun } from "../effects/effects.ts";
 import type { AppliedEffects } from "../effects/runner.ts";
@@ -46,14 +46,23 @@ export const effectsFor = (
   runner: EffectRunner["Service"],
   store: RunStore["Service"],
 ) => {
-  /** `owner` is the Attempt that keys the effects and that their templates read. */
+  /**
+   * `owner` is the Attempt that keys the effects and that their templates read. `openedIssues` are
+   * the issues that the Attempt's result records.
+   */
   const prepare = Effect.fn("RunDriver.prepareEffects")(function* (
     moment: EffectMoment,
     attempt: Attempt,
     submission: Submission,
-    outcome: Option.Option<OutcomeName> = Option.none(),
-    pullRequest: TemplateRun["pullRequest"] = Option.none(),
-    owner: AttemptId = attempt.id,
+    {
+      outcome = Option.none(),
+      pullRequest = Option.none(),
+      openedIssues = [],
+      owner = attempt.id,
+    }: Partial<Pick<TemplateRun, "openedIssues" | "pullRequest">> & {
+      readonly outcome?: Option.Option<OutcomeName>;
+      readonly owner?: AttemptId;
+    } = {},
   ) {
     const run: TemplateRun = {
       ...submission,
@@ -61,6 +70,7 @@ export const effectsFor = (
       attempt: attempt.id,
       pullRequest,
       handoff: Option.none(),
+      openedIssues,
     };
     const context = yield* writer.context({ ...run, attempt: owner }, moment, outcome);
     const declared = yield* writer.declared(run, context, false);
@@ -81,14 +91,7 @@ export const effectsFor = (
     owner: AttemptId,
   ) {
     yield* Effect.annotateCurrentSpan({ runId: attempt.runId, attemptId: attempt.id, owner });
-    const prepared = yield* prepare(
-      "start",
-      attempt,
-      submission,
-      Option.none(),
-      Option.none(),
-      owner,
-    );
+    const prepared = yield* prepare("start", attempt, submission, { owner });
     yield* prepared.apply.pipe(
       Effect.mapError((error) =>
         InfraFailure.make({
@@ -201,7 +204,10 @@ export const effectsFor = (
       return yield* commit(succeeded, "UnlessUnmatched");
     }
     // The write and the commit share one guard, so a cancel during the write also reverts it.
-    const prepared = yield* prepare("outcome", attempt, submission, Option.some(picked.name));
+    const prepared = yield* prepare("outcome", attempt, submission, {
+      outcome: Option.some(picked.name),
+      openedIssues: openedIssues(result),
+    });
     const written = yield* commitAfter(
       prepared,
       attempt,

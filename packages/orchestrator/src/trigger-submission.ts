@@ -1,7 +1,12 @@
 import type { EffectSpec } from "@usine/plugin/effect";
 import { EffectRegistry } from "@usine/config/effect";
 import { loopOutcomes } from "@usine/config/loop";
-import { LABEL_INSTRUCTIONS, GITHUB_LABELS } from "@usine/core/effect";
+import {
+  GITHUB_LABELS,
+  LABEL_INSTRUCTIONS,
+  labelsOpenedIssue,
+  OPENED_ISSUE_INSTRUCTIONS,
+} from "@usine/core/effect";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import { type ApprovalNotesFor, approvalFor } from "./approval.ts";
 import { labelsLane } from "./board/projection.ts";
@@ -308,7 +313,8 @@ export const ISSUE_INSTRUCTIONS =
   "\n\nIf you open a GitHub issue during this run, add a line [usine:issue <number>] to your final report for each issue you opened.";
 
 /**
- * Appends each effect's instructions once, followed by outcome, CI and issue instructions.
+ * Appends each effect's instructions once, followed by outcome, CI and issue instructions. The
+ * instruction about the item's labels needs a `stream` whose items have labels.
  * Records the generated text so a CI recheck can replace it after the loop or plugin changes.
  */
 export const withGeneratedInstructions = (
@@ -317,6 +323,7 @@ export const withGeneratedInstructions = (
   registry: { readonly specs: ReadonlyArray<Pick<EffectSpec, "name" | "instructions">> } = {
     specs: [],
   },
+  stream: Pick<StreamDescriptor, "labels"> = { labels: true },
 ) => {
   const names = new Set([
     ...(Option.isSome(loop.labels) ? [GITHUB_LABELS] : []),
@@ -331,7 +338,8 @@ export const withGeneratedInstructions = (
     [...names]
       .map((name) =>
         name === GITHUB_LABELS
-          ? LABEL_INSTRUCTIONS
+          ? (stream.labels ? LABEL_INSTRUCTIONS : "") +
+            ((loop.effects ?? []).some(labelsOpenedIssue) ? OPENED_ISSUE_INSTRUCTIONS : "")
           : Option.getOrElse(
               registry.specs.find((spec) => spec.name === name)?.instructions ?? Option.none(),
               () => "",
@@ -496,7 +504,7 @@ export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function
     lane: yield* eventLane(options),
     repository: options.repository.name,
     revision: options.revision,
-    ...withGeneratedInstructions(options.task, options.loop, registry),
+    ...withGeneratedInstructions(options.task, options.loop, registry, options.stream),
   });
 });
 

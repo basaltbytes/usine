@@ -161,6 +161,7 @@ const run = {
   }),
   pullRequest: Option.none(),
   handoff: Option.none(),
+  openedIssues: [],
 };
 const applyStart = Effect.gen(function* () {
   const effects = yield* LoopEffects;

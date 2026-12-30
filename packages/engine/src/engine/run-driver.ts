@@ -490,13 +490,9 @@ export class RunDriver extends Context.Service<
           : undefined;
         const prepared =
           Option.isSome(submission.ciPolicy) && pushed?._tag === "PullRequest"
-            ? yield* loopEffects.prepare(
-                "ci_green",
-                attempt,
-                submission,
-                Option.none(),
-                Option.some(PullRequestNumber.make(pushed.number)),
-              )
+            ? yield* loopEffects.prepare("ci_green", attempt, submission, {
+                pullRequest: Option.some(PullRequestNumber.make(pushed.number)),
+              })
             : undefined;
         const refusals = prepared?.entries.filter((entry) => Option.isSome(entry.refusal)) ?? [];
         if (prepared !== undefined) {

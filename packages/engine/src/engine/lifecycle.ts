@@ -46,7 +46,7 @@ import {
 import { EventId } from "@usine/core/event";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
-import { StepResult } from "@usine/core/step/result";
+import { openedIssues, StepResult } from "@usine/core/step/result";
 import { Array as EffectArray, Data, DateTime, Effect, Match, Option, Result } from "effect";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import type { CapacityWait } from "./capacity/state.ts";
@@ -331,10 +331,7 @@ export const finishAttempt = Effect.fn("Run.finishAttempt")(function* (
             "This loop requires CI, but the successful report has no pushed pull request head",
         }),
     });
-    const issues = completed.success.facts.flatMap((fact) =>
-      fact._tag === "Issue" ? [fact.number] : [],
-    );
-    const failure = yield* failureAfterIssues(attemptId, reason, issues);
+    const failure = yield* failureAfterIssues(attemptId, reason, openedIssues(completed.success));
     if (failure._tag === "InfraFailure" && failure.agentFinished === true) {
       yield* Effect.logInfo(
         "Skipping automatic retry because the agent finished and only the verification of its pull request failed",

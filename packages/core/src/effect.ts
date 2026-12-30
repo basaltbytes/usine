@@ -1,6 +1,7 @@
 import { type Brand, type Effect, type Option, Schema } from "effect";
 import type { AttemptId } from "./attempt/attempt.ts";
 import type { InstanceId } from "./instance.ts";
+import type { IssueNumber } from "./issue.ts";
 import { ItemRef, type PullRequestNumber } from "./item.ts";
 import type { LoopName, OutcomeName } from "./loop.ts";
 import type { RepositoryName, CommitSha } from "./repository.ts";
@@ -14,6 +15,10 @@ export type EffectName = typeof EffectName.Type;
 export const GITHUB_LABELS = EffectName.make("github.labels");
 export const LABEL_INSTRUCTIONS =
   "\n\nusine moves the labels of this issue or pull request. Do not add or remove labels.";
+/** The `github.labels` target that selects the issues that the run opened. */
+export const OPENED_ISSUE_TARGET = "opened_issue";
+export const OPENED_ISSUE_INSTRUCTIONS =
+  "\n\nDon't add a label to an issue that you open: usine adds them.";
 export const CLOSING_MOMENTS = ["succeeded", "failed", "canceled", "handed_off"] as const;
 export const LOOP_MOMENTS = [
   "start",
@@ -39,6 +44,10 @@ export class DeclaredEffect extends Schema.Class<DeclaredEffect, Brand.Brand<"De
   on: Schema.NonEmptyArray(MomentSelector),
   with: Schema.Json,
 }) {}
+const OpenedIssueArguments = Schema.Struct({ target: Schema.Literal(OPENED_ISSUE_TARGET) });
+/** Whether `entry` changes the labels of the issues that the run opened. */
+export const labelsOpenedIssue = (entry: DeclaredEffect): boolean =>
+  entry.use === GITHUB_LABELS && Schema.is(OpenedIssueArguments)(entry.with);
 export class BoundEffect extends Schema.Class<BoundEffect, Brand.Brand<"BoundEffect">>(
   "BoundEffect",
 )({
@@ -70,6 +79,8 @@ export interface EffectContext {
   readonly item: Option.Option<ItemRef>;
   readonly workRepository: RepositoryName;
   readonly pullRequest: Option.Option<PullRequestNumber>;
+  /** The issues in `workRepository` that the attempt reported opening and usine verified. */
+  readonly openedIssues: ReadonlyArray<IssueNumber>;
   readonly handoff: Option.Option<EffectHandoff>;
   readonly outputs: Effect.Effect<ReadonlyArray<StepOutput>, EffectRefusedError>;
 }

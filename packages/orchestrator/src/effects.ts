@@ -108,6 +108,11 @@ export const loopEffectsLayer = (instance: InstanceId) =>
               continue;
             const spec = registry.specs.find((value) => value.name === entry.use);
             if (afterCommit(moment, spec?.revertible ?? true) !== deferred) continue;
+            const plan = <A>(call: () => A) =>
+              Effect.try({
+                try: call,
+                catch: () => EffectRefusedError.make({ message: `Could not bind ${entry.use}` }),
+              });
             const binding = yield* Effect.gen(function* () {
               if (spec === undefined)
                 return yield* EffectRefusedError.make({
@@ -119,10 +124,23 @@ export const loopEffectsLayer = (instance: InstanceId) =>
               }).pipe(
                 Effect.mapError((error) => EffectRefusedError.make({ message: error.message })),
               );
-              return yield* Effect.try({
-                try: () => spec.plan.bind(decoded, context),
-                catch: () => EffectRefusedError.make({ message: `Could not bind ${entry.use}` }),
+              const noIssue = yield* plan(
+                () => spec.plan.openedIssueRefusal?.(decoded, context) ?? Option.none(),
+              );
+              if (Option.isNone(noIssue))
+                return [yield* plan(() => spec.plan.bind(decoded, context))];
+              const { openedIssues } = context;
+              yield* Effect.logInfo("Binding an effect to the issues that the run opened", {
+                runId: run.id,
+                moment,
+                effect: entry.use,
+                openedIssues,
               });
+              if (openedIssues.length === 0)
+                return yield* EffectRefusedError.make({ message: noIssue.value });
+              return yield* Effect.forEach(openedIssues, (issue) =>
+                plan(() => spec.plan.bind(decoded, context, issue)),
+              );
             }).pipe(Effect.result);
             if (Result.isFailure(binding)) {
               prepared.push({
@@ -136,22 +154,22 @@ export const loopEffectsLayer = (instance: InstanceId) =>
               });
               continue;
             }
-            const bound = binding.success;
-            if (Result.isSuccess(bound))
-              prepared.push({
-                bound: bound.success,
-                idempotent: spec?.idempotent ?? false,
-                refusal: Option.none(),
-              });
-            else
-              yield* Effect.logInfo("Skipped effect", {
-                reason: bound.failure.reason,
-                runId: run.id,
-                moment,
-                effect: entry.use,
-                item: Option.map(context.item, ({ key }) => key),
-                workRepository: context.workRepository,
-              });
+            for (const bound of binding.success)
+              if (Result.isSuccess(bound))
+                prepared.push({
+                  bound: bound.success,
+                  idempotent: spec?.idempotent ?? false,
+                  refusal: Option.none(),
+                });
+              else
+                yield* Effect.logInfo("Skipped effect", {
+                  reason: bound.failure.reason,
+                  runId: run.id,
+                  moment,
+                  effect: entry.use,
+                  item: Option.map(context.item, ({ key }) => key),
+                  workRepository: context.workRepository,
+                });
           }
           return Option.some(prepared);
         }),

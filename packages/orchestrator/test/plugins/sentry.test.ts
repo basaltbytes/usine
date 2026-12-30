@@ -7,6 +7,7 @@ import {
   PermissionGrant,
   RequestPermissions,
 } from "@usine/core/access";
+import { DeclaredEffect, GITHUB_LABELS } from "@usine/core/effect";
 import { Source } from "@usine/core/expression";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
@@ -209,4 +210,36 @@ it.effect(
         );
       }).pipe(Effect.provide(services));
     }).pipe(Effect.scoped, Effect.provide(credentials)),
+);
+
+it.effect("tells the agent that usine labels the issues it opens, and nothing about the item", () =>
+  Effect.gen(function* () {
+    const opened = LoopFile.make({
+      ...loop("opened", "true"),
+      effects: [
+        DeclaredEffect.make({
+          use: GITHUB_LABELS,
+          on: ["outcome.real"],
+          with: { target: "opened_issue", add: ["ready-for-agent"] },
+        }),
+      ],
+    });
+    let listed = false;
+    const { services, recorded } = yield* runtime(
+      [opened],
+      HttpClient.make((request) =>
+        Effect.sync(() =>
+          HttpClientResponse.fromWeb(request, Response.json(listed ? [sentryIssue()] : [])),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      yield* start;
+      listed = true;
+      yield* TestClock.adjust("1 minute");
+      const task = recorded.submitted[0]?.task ?? "";
+      assert.include(task, "Don't add a label to an issue that you open: usine adds them.");
+      assert.notInclude(task, "this issue or pull request");
+    }).pipe(Effect.provide(services));
+  }).pipe(Effect.scoped, Effect.provide(credentials)),
 );

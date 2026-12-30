@@ -66,6 +66,7 @@ it.effect(
           workRepository: repository,
           pullRequest: Option.none(),
           handoff: Option.none(),
+          openedIssues: [],
           outputs: Effect.succeed([]),
         };
         const plan = webhookPlugin.effects?.[0]?.plan;
