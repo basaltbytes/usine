@@ -135,7 +135,7 @@ fn mount_refusal_card(
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Small)
         .on_press(recheck_merge(pr));
-    if task_state.waits_for(&Pending::MergeCheck(pr_num)) {
+    if task_state.checks_merge_of(pr_num) {
         // Still focusable, so that the focus stays in the card.
         recheck = recheck
             .aria_disabled(true)
@@ -179,21 +179,7 @@ fn mount_refusal_card(
 fn recheck_merge(pr: &TaskItemView) -> impl Fn(&mut AppState) + 'static {
     let pr_num = pr.number;
     let head = pr.pull_request.as_ref().map(|pull| pull.head.clone());
-    move |s: &mut AppState| {
-        let Some(active) = s.active_task.as_mut() else {
-            return;
-        };
-        if !active.ask(Pending::MergeCheck(pr_num)) {
-            return;
-        }
-        active.merge_error = None;
-        let task = active.key.clone();
-        s.send(AppCommand::CheckMerge {
-            task,
-            pull_number: pr_num,
-            head: head.clone(),
-        });
-    }
+    move |s: &mut AppState| s.check_merge_again(pr_num, head.clone())
 }
 
 fn pr_merge_control(

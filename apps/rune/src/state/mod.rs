@@ -265,6 +265,7 @@ pub struct AppState {
     confirms_need: bool,
     pub(crate) operations: operations::Operations,
     review_requests: rune::machine::Seq,
+    merge_requests: rune::machine::Seq,
     pub diff_comments: review::comments::DiffComments,
     pub agents: Vec<String>,
     pub refresh: refresh::RefreshStatus,

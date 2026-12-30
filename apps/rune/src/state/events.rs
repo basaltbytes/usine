@@ -244,6 +244,11 @@ impl AppState {
                 error,
                 origin,
             } => self.on_merge_check(&task, pull_number, MergeCheck::Failed(error), origin),
+            BackendEvent::MergeCheckDropped {
+                task,
+                pull_number,
+                request,
+            } => self.on_merge_check_dropped(&task, pull_number, request),
             BackendEvent::MergePullFinished {
                 task,
                 pull_number,

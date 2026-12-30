@@ -255,10 +255,10 @@ impl FetchCtx {
                 Err(err)
             }
         };
-        if origin == MergeOrigin::Operator {
-            self.finish_action("Check merge", result);
-        } else if let Err(err) = result {
-            self.observe_api_error(&err);
+        match (origin, result) {
+            (MergeOrigin::Operator(_), result) => self.finish_action("Check merge", result),
+            (MergeOrigin::Automatic, Err(err)) => self.observe_api_error(&err),
+            (MergeOrigin::Automatic, Ok(())) => {}
         }
     }
 }

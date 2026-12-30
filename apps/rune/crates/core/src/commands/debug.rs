@@ -288,11 +288,13 @@ impl std::fmt::Debug for AppCommand {
                 task,
                 pull_number,
                 head,
+                request,
             } => f
                 .debug_struct("CheckMerge")
                 .field("task", task)
                 .field("pull_number", pull_number)
                 .field("head", head)
+                .field("request", request)
                 .finish(),
             Self::MergePull {
                 task,

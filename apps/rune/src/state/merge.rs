@@ -1,8 +1,9 @@
 //! The merge check of each pull request on a Task page, and the confirmation that depends on it.
 
 use usine_rune_core::api::types::{PullRequestMergeCheckView, TaskItemView};
+use usine_rune_core::commands::AppCommand;
 
-use super::{AppState, CardKind, TaskState};
+use super::{AppState, CardKind, Pending, TaskState};
 
 const NO_HEAD: &str = "Head not recorded yet";
 const NO_METHOD: &str = "No merge method allowed";
@@ -163,6 +164,33 @@ impl TaskState {
 }
 
 impl AppState {
+    /// Asks the server again whether the pull request `pull` of the task on screen can merge at
+    /// `head`, unless the page waits for that already.
+    pub fn check_merge_again(&mut self, pull: u64, head: Option<String>) {
+        let Some(page) = self.active_task.as_mut() else {
+            return;
+        };
+        let task = page.key.clone();
+        if page.checks_merge_of(pull) {
+            tracing::info!(
+                ?task,
+                pull_request = pull,
+                reason = "The page waits for the operator's earlier check",
+                "Skipped a merge check"
+            );
+            return;
+        }
+        let request = u64::from(self.merge_requests.next().0);
+        page.ask(Pending::MergeCheck { pull, request });
+        page.merge_error = None;
+        self.send(AppCommand::CheckMerge {
+            task,
+            pull_number: pull,
+            head,
+            request,
+        });
+    }
+
     /// Closes the card of a refusal that no longer holds, so that a later one doesn't open it.
     pub(super) fn close_settled_refusal(&mut self) {
         let Some(button) = self.hover_cards.open(CardKind::MergeRefusal) else {

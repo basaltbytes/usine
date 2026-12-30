@@ -38,12 +38,12 @@ pub(super) fn failed(page: u64, pull: u64, error: &str) -> BackendEvent {
     }
 }
 
-/// `answer` to **Check again**.
-pub(super) fn to_operator(mut answer: BackendEvent) -> BackendEvent {
+/// `answer` to the operator's check `request`.
+pub(super) fn to_operator(request: u64, mut answer: BackendEvent) -> BackendEvent {
     if let BackendEvent::MergeCheckLoaded { origin, .. }
     | BackendEvent::MergeCheckFailed { origin, .. } = &mut answer
     {
-        *origin = MergeOrigin::Operator;
+        *origin = MergeOrigin::Operator(request);
     }
     answer
 }
@@ -150,11 +150,11 @@ fn confirming(rt: &Runtime<AppState>) -> bool {
     rt.find("task-merge-confirm-body").is_some()
 }
 
-/// The head that **Check again** in the open card sends for #188.
+/// The head that **Check again** in the open card sends for #188, and the request.
 fn recheck(
     rt: &mut Runtime<AppState>,
     rx: &mut mpsc::UnboundedReceiver<AppCommand>,
-) -> Option<String> {
+) -> (Option<String>, u64) {
     drain_commands(rx);
     click_key(rt, "task-recheck-merge-188");
     match drain_commands(rx).as_slice() {
@@ -163,8 +163,9 @@ fn recheck(
                 task,
                 pull_number: 188,
                 head,
+                request,
             },
-        ] if *task == page_key(142) => head.clone(),
+        ] if *task == page_key(142) => (head.clone(), *request),
         sent => panic!("expected one check of #188, got: {sent:?}"),
     }
 }
@@ -201,13 +202,14 @@ fn a_failed_merge_check_shows_the_error_and_a_retry() {
     apply_event(&mut rt, failed(142, 188, error));
     assert_failed(&mut rt, 188, error);
     assert_merge_off(&mut rt, &mut rx, NOTE);
-    assert_eq!(recheck(&mut rt, &mut rx).as_deref(), Some(recorded));
+    let (head, request) = recheck(&mut rt, &mut rx);
+    assert_eq!(head.as_deref(), Some(recorded));
     assert_failed(&mut rt, 188, error);
 
     let refusal = "A check on the head failed.";
     let can = refused("merge.checks_failed", refusal);
     let answer = loaded(188, Some(HEAD), Some("squash"), can);
-    apply_event(&mut rt, to_operator(answer));
+    apply_event(&mut rt, to_operator(request, answer));
     assert_eq!(card(&rt, 188), [refusal, "Check again"]);
 }
 
@@ -261,10 +263,11 @@ fn a_pull_request_without_a_recorded_head_shows_the_latest_answer_and_cannot_mer
     apply_event(&mut rt, failed(142, 188, error));
     assert_failed(&mut rt, 188, error);
     assert_merge_off(&mut rt, &mut rx, NOTE);
-    assert_eq!(recheck(&mut rt, &mut rx), None);
+    let (head, request) = recheck(&mut rt, &mut rx);
+    assert_eq!(head, None);
 
     let allowed = loaded(188, Some(HEAD), Some("squash"), Can::allowed());
-    apply_event(&mut rt, to_operator(allowed));
+    apply_event(&mut rt, to_operator(request, allowed));
     assert_merge_off(&mut rt, &mut rx, "Head not recorded yet");
 }
 

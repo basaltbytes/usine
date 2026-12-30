@@ -166,8 +166,8 @@ impl SlotOptions {
             self.source = RefreshSource::Direct;
         }
         self.merge_head = other.merge_head;
-        if other.merge_origin == MergeOrigin::Operator {
-            self.merge_origin = MergeOrigin::Operator;
+        if other.merge_origin != MergeOrigin::Automatic {
+            self.merge_origin = other.merge_origin;
         }
         self.overview_full |= other.overview_full;
         self.project_full |= other.project_full;

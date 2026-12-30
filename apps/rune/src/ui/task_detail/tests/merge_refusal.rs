@@ -85,6 +85,39 @@ fn checks(rx: &mut mpsc::UnboundedReceiver<AppCommand>) -> Vec<u64> {
     .collect()
 }
 
+/// The request of the one check that the page asked for since the last call, which is of #188.
+fn asked(rx: &mut mpsc::UnboundedReceiver<AppCommand>) -> u64 {
+    match drain_commands(rx).as_slice() {
+        [
+            AppCommand::CheckMerge {
+                pull_number: 188,
+                request,
+                ..
+            },
+        ] => *request,
+        sent => panic!("expected one check of #188, got: {sent:?}"),
+    }
+}
+
+/// Reads the task page again, once without #188 and once with it.
+fn close_and_reopen_the_pull(rt: &mut Runtime<AppState>, between: impl Fn(&mut Runtime<AppState>)) {
+    let page = rt.state.active_task.as_ref().expect("page");
+    let task = page.task.clone().expect("task");
+    let mut without = task.clone();
+    without.items.retain(|item| item.number != 188);
+    for task in [without, task] {
+        let event = BackendEvent::TaskLoaded {
+            key: page_key(142),
+            task,
+            item: None,
+            merge: None,
+            etag: None,
+        };
+        apply_event(rt, event);
+        between(rt);
+    }
+}
+
 /// Catches a reason in the header, where it was cut, and a second control there that checks again.
 #[test]
 fn the_header_has_only_the_greyed_button() {
@@ -218,7 +251,7 @@ fn check_again_shows_its_progress_and_the_new_state_in_the_same_card() {
         drain_commands(&mut rx);
         click_key(&mut rt, RECHECK);
         assert!(shows_progress(&rt));
-        assert_eq!(checks(&mut rx), [188]);
+        let request = asked(&mut rx);
 
         apply_event(&mut rt, answer.clone());
         assert!(card(&rt, 188).iter().any(|text| text == words));
@@ -226,13 +259,14 @@ fn check_again_shows_its_progress_and_the_new_state_in_the_same_card() {
         click_key(&mut rt, RECHECK);
         assert!(checks(&mut rx).is_empty(), "{words}");
 
-        apply_event(&mut rt, to_operator(answer));
+        apply_event(&mut rt, to_operator(request, answer));
         assert!(card(&rt, 188).iter().any(|text| text == words));
         assert!(!shows_progress(&rt), "{words}");
         click_key(&mut rt, RECHECK);
-        assert_eq!(checks(&mut rx), [188]);
+        let request = asked(&mut rx);
 
-        apply_event(&mut rt, to_operator(self::answer(188, Can::allowed())));
+        let allowed = self::answer(188, Can::allowed());
+        apply_event(&mut rt, to_operator(request, allowed));
         assert!(!is_open(&rt));
         click_key(&mut rt, BUTTON);
         assert!(rt.find("task-merge-confirm-body").is_some());
@@ -240,9 +274,9 @@ fn check_again_shows_its_progress_and_the_new_state_in_the_same_card() {
 }
 
 /// Catches progress that never ends, because the actor drops a check when its page closes or the
-/// connection ends.
+/// connection ends, and a late answer to the first check that ends the progress of the second one.
 #[test]
-fn a_check_without_an_answer_can_start_again_after_the_page_or_the_server_returns() {
+fn a_check_can_start_again_after_the_page_or_the_server_returns() {
     type Interrupt = fn(&mut Runtime<AppState>);
     let interrupts: [(&str, Interrupt); 2] = [
         ("page", |rt| {
@@ -260,6 +294,7 @@ fn a_check_without_an_answer_can_start_again_after_the_page_or_the_server_return
         click_key(&mut rt, BUTTON);
         click_key(&mut rt, RECHECK);
         assert!(shows_progress(&rt), "{what}");
+        let first = asked(&mut rx);
         interrupt(&mut rt);
         if !is_open(&rt) {
             click_key(&mut rt, BUTTON);
@@ -267,8 +302,55 @@ fn a_check_without_an_answer_can_start_again_after_the_page_or_the_server_return
         assert!(!shows_progress(&rt), "{what}");
         checks(&mut rx);
         click_key(&mut rt, RECHECK);
-        assert_eq!(checks(&mut rx), [188], "{what}");
+        let second = asked(&mut rx);
+
+        let late = failed(142, 188, "HTTP 503: GitHub is unavailable");
+        apply_event(&mut rt, to_operator(first, late.clone()));
+        assert!(shows_progress(&rt), "{what}");
+        click_key(&mut rt, RECHECK);
+        assert!(checks(&mut rx).is_empty(), "{what}");
+        apply_event(&mut rt, to_operator(second, late));
+        assert!(!shows_progress(&rt), "{what}");
     }
+}
+
+/// Catches **Check again** that stays busy after its pull request closed while the check waited, and
+/// opened again.
+#[test]
+fn a_dropped_check_can_start_again_once_the_pull_request_reopens() {
+    let (mut rt, mut rx) = mount("task-merge-refused");
+    click_key(&mut rt, BUTTON);
+    click_key(&mut rt, RECHECK);
+    let request = asked(&mut rx);
+    close_and_reopen_the_pull(&mut rt, |rt| {
+        let dropped = BackendEvent::MergeCheckDropped {
+            task: page_key(142),
+            pull_number: 188,
+            request,
+        };
+        apply_event(rt, dropped);
+    });
+    click_key(&mut rt, BUTTON);
+    assert!(!shows_progress(&rt));
+    checks(&mut rx);
+    click_key(&mut rt, RECHECK);
+    asked(&mut rx);
+}
+
+/// Catches the round button beside an available **Merge** that starts a second check while the first
+/// one runs, or that stays off after the answer.
+#[test]
+fn the_round_button_asks_once_until_its_check_answers() {
+    let (mut rt, mut rx) = mount("task-merge-refused");
+    apply_event(&mut rt, answer(188, Can::allowed()));
+    drain_commands(&mut rx);
+    click_key(&mut rt, RECHECK);
+    click_key(&mut rt, RECHECK);
+    let request = asked(&mut rx);
+    let allowed = answer(188, Can::allowed());
+    apply_event(&mut rt, to_operator(request, allowed));
+    click_key(&mut rt, RECHECK);
+    asked(&mut rx);
 }
 
 /// Catches a card that opens by itself on a later refusal, also while another pull request stays
@@ -283,21 +365,9 @@ fn a_later_refusal_does_not_open_the_card() {
             apply_event(rt, answer(188, pending_checks("Refused again.")));
         }),
         ("removed", |rt| {
-            let page = rt.state.active_task.as_ref().expect("page");
-            let task = page.task.clone().expect("task");
-            let mut without = task.clone();
-            without.items.retain(|item| item.number != 188);
-            for task in [without, task] {
-                let event = BackendEvent::TaskLoaded {
-                    key: page_key(142),
-                    task,
-                    item: None,
-                    merge: None,
-                    etag: None,
-                };
-                apply_event(rt, event);
+            close_and_reopen_the_pull(rt, |rt| {
                 assert!(rt.find("task-merge-btn-189").is_some());
-            }
+            });
         }),
     ];
     for (way, settle) in ways {

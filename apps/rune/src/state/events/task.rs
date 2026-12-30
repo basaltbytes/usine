@@ -347,12 +347,21 @@ impl AppState {
         origin: MergeOrigin,
     ) {
         if let Some(active) = self.task_for_update(page) {
-            if origin == MergeOrigin::Operator {
-                active.answered(&Pending::MergeCheck(pull_number));
+            if let MergeOrigin::Operator(request) = origin {
+                active.answered(&Pending::MergeCheck {
+                    pull: pull_number,
+                    request,
+                });
             }
             active.record_merge_check(pull_number, check);
         }
         self.close_settled_refusal();
+    }
+
+    pub(super) fn on_merge_check_dropped(&mut self, page: &TaskKey, pull: u64, request: u64) {
+        if let Some(active) = self.task_for_update(page) {
+            active.answered(&Pending::MergeCheck { pull, request });
+        }
     }
 
     pub(super) fn on_merge_pull_finished(

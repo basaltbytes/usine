@@ -139,6 +139,7 @@ impl AppState {
             confirms_need: false,
             operations: Default::default(),
             review_requests: Default::default(),
+            merge_requests: Default::default(),
             diff_comments: Default::default(),
             agents: Vec::new(),
             refresh: Default::default(),

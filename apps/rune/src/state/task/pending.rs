@@ -16,8 +16,11 @@ pub enum Pending {
     Blob(String),
     /// The merge of a pull request.
     Merge(u64),
-    /// The check that the operator asked for, whether a pull request can merge.
-    MergeCheck(u64),
+    /// The operator's check of whether the pull request can merge, by the number of the request.
+    MergeCheck {
+        pull: u64,
+        request: u64,
+    },
 }
 
 impl TaskState {
@@ -41,11 +44,30 @@ impl TaskState {
         self.run_texts.retain(|_, result| result.text.is_some());
     }
 
-    /// Ends the operator's merge checks. The actor drops one that is queued when its page closes, so
-    /// the answer may never come.
-    pub(in crate::state) fn forget_merge_checks(&mut self) {
-        self.pending
-            .retain(|asked| !matches!(asked, Pending::MergeCheck(_)));
+    /// Ends the operator's merge checks, for `reason`. A later answer to one of them doesn't end the
+    /// progress of a new one.
+    pub(in crate::state) fn forget_merge_checks(&mut self, reason: &str) {
+        let task = &self.key;
+        self.pending.retain(|asked| {
+            let Pending::MergeCheck { pull, request } = asked else {
+                return true;
+            };
+            tracing::info!(
+                ?task,
+                pull_request = pull,
+                request,
+                reason,
+                "Stopped waiting for the operator's merge check"
+            );
+            false
+        });
+    }
+
+    /// Whether the page waits for the operator's check of `pull`.
+    pub fn checks_merge_of(&self, pull: u64) -> bool {
+        let mut pending = self.pending.iter();
+        pending
+            .any(|asked| matches!(asked, Pending::MergeCheck { pull: asked, .. } if *asked == pull))
     }
 
     pub fn waits_for_runs(&self) -> bool {

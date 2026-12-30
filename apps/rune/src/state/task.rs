@@ -300,6 +300,7 @@ impl TaskState {
 
     /// Goes back to the time before the first read, with the text and the choices of the operator.
     pub(super) fn forget_read(&mut self) {
+        self.forget_merge_checks("The server's changes since the last read are unknown");
         let old = std::mem::replace(self, Self::loading(self.key.clone()));
         *self = Self {
             active_tab: old.active_tab,

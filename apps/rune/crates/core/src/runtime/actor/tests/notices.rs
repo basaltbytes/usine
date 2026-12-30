@@ -578,6 +578,7 @@ async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once(
                 task: key.clone(),
                 pull_number: 188,
                 head: Some("second".into()),
+                request: 7,
             },
             &mut cmd_rx,
         )
@@ -610,7 +611,7 @@ async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once(
     assert!(
         matches!(answers.as_slice(), [
             BackendEvent::MergeCheckLoaded { pull_number: 188, origin: MergeOrigin::Automatic, .. },
-            BackendEvent::MergeCheckFailed { task, pull_number: 188, error, origin: MergeOrigin::Operator },
+            BackendEvent::MergeCheckFailed { task, pull_number: 188, error, origin: MergeOrigin::Operator(7) },
         ] if *task == key && error.contains("Merge check unavailable")),
         "{answers:?}"
     );
@@ -743,7 +744,7 @@ async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the
             .iter()
             .any(|event| matches!(event, BackendEvent::ActionFinished { .. }))
     );
-    for head in ["second", "third", "latest"] {
+    for (request, head) in [(1, "second"), (2, "third"), (3, "latest")] {
         actor
             .handle_command(
                 AppCommand::CheckMerge {
@@ -753,6 +754,7 @@ async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the
                     },
                     pull_number: 188,
                     head: Some(head.into()),
+                    request,
                 },
                 &mut cmd_rx,
             )
@@ -767,7 +769,81 @@ async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the
             .all(|target| target.ends_with("?head=second"))
     );
     assert!(checks[4].ends_with("?head=latest"));
-    assert!(sink.snapshot().iter().any(|event| matches!(event, BackendEvent::ActionFinished { label, error: None } if label == "Check merge")));
+    let events = sink.snapshot();
+    assert!(events.iter().any(|event| matches!(event, BackendEvent::ActionFinished { label, error: None } if label == "Check merge")));
+    // The last check answers the latest request of those that waited.
+    let answered: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            BackendEvent::MergeCheckLoaded {
+                task,
+                pull_number: 188,
+                origin: MergeOrigin::Operator(request),
+                ..
+            } if task.number == 188 => Some(*request),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answered, [1, 3]);
+}
+
+/// Catches an operator's check that waits behind an automatic one and never ends for the page, after
+/// its pull request closed.
+#[tokio::test(start_paused = true)]
+async fn an_operator_check_that_waits_while_its_pull_closes_ends_without_an_answer() {
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut rx) = test_actor(sink.clone());
+    let (url, _) = spawn_mock_http(|_| {
+        MockResponse::json(500, &json!({"message": "Merge check unavailable"}))
+    })
+    .await;
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
+    let key = TaskKey {
+        repository: "acme/core".into(),
+        number: 142,
+    };
+    actor.active_view.enter_task(key.clone());
+    let show = |actor: &mut RuntimeActor, state: &str| {
+        let value = serde_json::from_value(task_with_pull("first", state)).expect("task");
+        let read = actor.refreshes.task_order.start();
+        let body = crate::api::client::Tagged { value, etag: None };
+        let task = crate::runtime::fetch::TaskRead::Modified(Box::new(body));
+        actor.on_task_fetched(key.clone(), read, Ok(task), RefreshSource::Live);
+    };
+    let (_, mut cmd_rx) = mpsc::unbounded_channel();
+    let check = |request| AppCommand::CheckMerge {
+        task: key.clone(),
+        pull_number: 188,
+        head: Some("first".into()),
+        request,
+    };
+    let ended = || -> Vec<_> {
+        let events = sink.snapshot().into_iter();
+        let ended = events.filter_map(|event| match event {
+            BackendEvent::MergeCheckDropped {
+                task,
+                pull_number: 188,
+                request,
+            } if task == key => Some(("dropped", request)),
+            BackendEvent::MergeCheckFailed {
+                origin: MergeOrigin::Operator(request),
+                ..
+            } => Some(("failed", request)),
+            _ => None,
+        });
+        ended.collect()
+    };
+
+    show(&mut actor, "pr-open");
+    actor.handle_command(check(1), &mut cmd_rx).await;
+    show(&mut actor, "pr-closed");
+    finish_reads(&mut actor, &mut rx).await;
+    assert_eq!(ended(), [("dropped", 1)]);
+
+    show(&mut actor, "pr-open");
+    actor.handle_command(check(2), &mut cmd_rx).await;
+    finish_reads(&mut actor, &mut rx).await;
+    assert_eq!(ended(), [("dropped", 1), ("failed", 2)]);
 }
 
 #[tokio::test(start_paused = true)]

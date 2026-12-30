@@ -69,7 +69,13 @@ impl RuntimeActor {
         }
     }
 
-    pub(super) fn check_merge(&mut self, task: TaskKey, pull: u64, head: Option<String>) {
+    pub(super) fn check_merge(
+        &mut self,
+        task: TaskKey,
+        pull: u64,
+        head: Option<String>,
+        request: u64,
+    ) {
         if self.client.is_none() {
             let error = "Local server is not running";
             info!(
@@ -82,7 +88,7 @@ impl RuntimeActor {
                 task,
                 pull_number: pull,
                 error: error.into(),
-                origin: MergeOrigin::Operator,
+                origin: MergeOrigin::Operator(request),
             });
             self.sink.emit(BackendEvent::ActionFinished {
                 label: "Check merge".into(),
@@ -94,7 +100,7 @@ impl RuntimeActor {
             RefreshSlot::MergeCheck { task, pull },
             SlotOptions {
                 merge_head: head,
-                merge_origin: MergeOrigin::Operator,
+                merge_origin: MergeOrigin::Operator(request),
                 ..SlotOptions::default()
             },
         );

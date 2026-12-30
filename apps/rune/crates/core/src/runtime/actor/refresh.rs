@@ -1,4 +1,5 @@
 use super::*;
+use crate::commands::MergeOrigin;
 use crate::runtime::refresh::Audience;
 use tokio::time::Instant;
 
@@ -339,8 +340,30 @@ impl RuntimeActor {
                 self.spawn_refresh_slot(ctx, slot, options);
             } else {
                 self.refreshes.complete(&slot);
+                self.report_dropped_merge_check(slot, options.merge_origin);
             }
         }
+    }
+
+    /// Tells the page that the operator's merge check in `slot` won't have an answer.
+    fn report_dropped_merge_check(&self, slot: RefreshSlot, origin: MergeOrigin) {
+        let (RefreshSlot::MergeCheck { task, pull }, MergeOrigin::Operator(request)) =
+            (slot, origin)
+        else {
+            return;
+        };
+        info!(
+            ?task,
+            pull_request = pull,
+            request,
+            reason = "The page or its pull request closed while the check waited",
+            "Dropped the operator's merge check"
+        );
+        self.sink.emit(BackendEvent::MergeCheckDropped {
+            task,
+            pull_number: pull,
+            request,
+        });
     }
 
     pub(super) fn spawn_refresh_slot(

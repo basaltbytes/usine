@@ -1069,12 +1069,13 @@ async fn a_merge_check_without_a_server_fails_for_its_pull_request() {
         task: page.clone(),
         pull_number: 188,
         head: None,
+        request: 7,
     };
     actor.handle_command(check, &mut commands).await;
     let events = sink.snapshot();
     assert!(
         events.iter().any(|event| matches!(event,
-            BackendEvent::MergeCheckFailed { task, pull_number: 188, error, origin: MergeOrigin::Operator }
+            BackendEvent::MergeCheckFailed { task, pull_number: 188, error, origin: MergeOrigin::Operator(7) }
                 if *task == page && error.contains("server is not running")
         )),
         "{events:?}"

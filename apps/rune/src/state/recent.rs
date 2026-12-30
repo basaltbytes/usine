@@ -149,7 +149,7 @@ impl AppState {
     pub(super) fn forget_unread_results(&mut self) {
         for task in self.all_tasks() {
             task.forget_unread_results();
-            task.forget_merge_checks();
+            task.forget_merge_checks("The connection was lost");
         }
     }
 
@@ -188,7 +188,7 @@ impl AppState {
         if let Some(mut entry) = self.active_task.take() {
             entry.review.leave();
             entry.close_popovers();
-            entry.forget_merge_checks();
+            entry.forget_merge_checks("The page closed");
             self.recent.put_task(entry);
         }
     }
