@@ -7,6 +7,11 @@ import {
   temporaryDirectoryState,
 } from "./fake-containers.ts";
 import {
+  type FakeHarnessState,
+  fakeHarnessState,
+  respondToHarnessCheck,
+} from "./fake-harnesses.ts";
+import {
   type FakeImageState,
   fakeImageState,
   inspectImage,
@@ -24,7 +29,6 @@ import {
   RemoteShell,
   STDIN_ENVIRONMENT_PREFIX,
 } from "@usine/agents/child-host";
-import { CODEX_CLI_VERSION } from "@usine/agents/preflight";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
@@ -129,10 +133,6 @@ export const TEST_AGENT = Agent.make({
   persona: AgentPersona.make("Implement the task."),
 });
 
-/** Returns the release of `harness` that the harness catalog installs on Workers. */
-const releaseOf = (harness: string) =>
-  catalog.descriptors.find(({ id }) => id === harness)?.worker.versions[0];
-
 const NUL = String.fromCharCode(0);
 
 /** Matches an Attempt's harness home in a Worker directory, `<workers>/<worker>/<harness>/<attempt>`. */
@@ -171,7 +171,7 @@ interface FakeForward {
   readonly drop: Effect.Effect<void>;
 }
 
-interface FakeMachineState extends TemporaryDirectoryState, FakeImageState {
+interface FakeMachineState extends TemporaryDirectoryState, FakeImageState, FakeHarnessState {
   outputCollection: string;
   readonly calls: Array<RemoteCall>;
   /** The token in each credential directory on the machine, by path. */
@@ -204,15 +204,12 @@ interface FakeMachineState extends TemporaryDirectoryState, FakeImageState {
   /** The checkout the salvage finds: clean, dirty, or one whose `git status` never answers. */
   salvage: "clean" | "dirty" | "stalls";
   salvageCommitted: boolean;
-  claudeLoggedIn: boolean;
   /** The models that each harness lists on the machine; a harness without them lists none. */
   models: ListedModels;
   /** Runs while a harness has started and hasn't listed its models yet. */
   whileListing: Effect.Effect<void>;
   /** Runs before the machine answers the connection check of a preflight. */
   beforeConnect: Effect.Effect<void>;
-  /** What `codex --version` prints on the machine; without it, the SSH connection drops. */
-  codexVersion: string | undefined;
   /**
    * How a command that starts with the stdin environment block runs: `received` decodes the block,
    * as POSIX `sh` with `base64` does; `dropped` runs the command without the variables; `no-base64`
@@ -390,11 +387,9 @@ export const fakeMachine = () => {
     cloneError: undefined,
     salvage: "clean",
     salvageCommitted: false,
-    claudeLoggedIn: true,
     models: {},
     whileListing: Effect.void,
     beforeConnect: Effect.void,
-    codexVersion: `codex-cli ${CODEX_CLI_VERSION}`,
     stdinVariables: "received",
     gatewayReachable: true,
     gatewayTimeouts: 0,
@@ -419,6 +414,7 @@ export const fakeMachine = () => {
     imageInRegistry: true,
     resourcesDisconnect: false,
     ...fakeImageState(),
+    ...fakeHarnessState(),
     beforePull: Effect.void,
     beforeUserCheck: Effect.void,
     imageUserId: "1000",
@@ -906,28 +902,10 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     }
     if (line.includes("const collect = () =>")) return oneShotHandle(state.outputCollection, 0);
     if (line === "exec 'git' '--version'") return oneShotHandle("git version 2.47.3\n", 0);
-    if (line === "exec 'claude' '--version'")
-      return oneShotHandle(state.claudeVersion ?? "", state.claudeVersion === undefined ? 127 : 0);
+    const harnessCheck = respondToHarnessCheck(state, line, stdinEnvironment);
+    if (harnessCheck !== undefined) return harnessCheck;
     if (line === "exec 'mktemp' '-d'") return oneShotHandle(`${TEMPORARY_HOME}\n`, 0);
     if (line === "exec 'node' '--version'") return oneShotHandle("v24.11.0\n", 0);
-    if (line === "exec 'agy' '--version'")
-      return oneShotHandle(`agy ${releaseOf("antigravity")}\n`, 0);
-    if (line.includes('opencode "$@"') && line.endsWith("'--version'"))
-      return oneShotHandle(`opencode v${releaseOf("opencode")}\n`, 0);
-    if (
-      line ===
-      "exec 'codex' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.apps=false' '-c' 'check_for_update_on_startup=false' '-c' 'analytics.enabled=false' '--version'"
-    )
-      return oneShotHandle(state.codexVersion ?? "", state.codexVersion === undefined ? 255 : 0);
-    if (line === "exec 'claude' 'auth' 'status' '--json'")
-      return oneShotHandle(
-        jsonKey({
-          loggedIn: state.claudeLoggedIn,
-          authMethod: "claude.ai",
-          apiProvider: "firstParty",
-        }),
-        0,
-      );
     if (line.startsWith("exec 'mv' ")) {
       state.cacheExists = true;
       return oneShotHandle("", 0);
@@ -1028,14 +1006,15 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
   const service = ChildProcessSpawner.make(
     Effect.fn("FakeMachine.spawn")(function* (command) {
       if (command._tag !== "StandardCommand") return yield* Effect.die("unexpected pipeline");
-      let line = remoteLine(command);
-      const contained = /^exec '(?:docker|podman)' 'exec' '-i' /u.test(line);
-      const [, , , container = "", , , inner = ""] = contained ? remoteWords(line) : [];
-      const harnessLine = contained ? inner : line;
-      if (startsModelList(harnessLine))
-        return yield* modelListHandle(command, harnessLine, state.models, (environment) =>
+      const remote = remoteLine(command);
+      const contained = /^exec '(?:docker|podman)' 'exec' '-i' /u.test(remote);
+      const [, , , container = "", , , inner = ""] = contained ? remoteWords(remote) : [];
+      let line = contained ? inner : remote;
+      const started = line;
+      if (startsModelList(started))
+        return yield* modelListHandle(command, started, state.models, (environment) =>
           Effect.suspend(() => {
-            const call = { command, line: harnessLine, input: "", ...(contained && { container }) };
+            const call = { command, line: started, input: "", ...(contained && { container }) };
             state.calls.push({ ...call, stdinEnvironment: stdinExports(environment) });
             return state.whileListing;
           }),
@@ -1064,7 +1043,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       }
       // Runs a `docker exec` line's command as if inside the container.
       if (contained) {
-        state.calls.push({ command, line: inner, input, stdinEnvironment, container });
+        state.calls.push({ command, line, input, stdinEnvironment, container });
         const running = state.containers.get(container)?.running;
         if (running === undefined)
           return oneShotHandle(
@@ -1073,7 +1052,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
             `Error response from daemon: No such container: ${container}`,
           );
         return running
-          ? respond(command, inner, input, stdinEnvironment)
+          ? respond(command, line, input, stdinEnvironment)
           : oneShotHandle("", 1, "Error response from daemon: container 4f0c2d is not running");
       }
       // Records `docker run` behind the pipe that gives it standard input as the docker command.
