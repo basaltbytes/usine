@@ -1,7 +1,6 @@
 // @module-tag timing
 import { testEffectsLayer } from "./label-writer.ts";
 import { labelApply } from "./label-writer.ts";
-import { LoopEffects } from "../src/effects/effects.ts";
 import { StepCompletion } from "@usine/core/step/result";
 import {
   StepOutput,
@@ -11,9 +10,7 @@ import {
 } from "@usine/core/step/output";
 import { jsonKey } from "@usine/core/json-key";
 import { GitHubLabelName } from "@usine/core/label";
-import { EnginePersistenceError } from "../src/engine/error.ts";
 import { Intervention, OperatorMessage, ParentTarget } from "@usine/core/attempt/channel";
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -28,7 +25,6 @@ import {
 import { SalvagePushed, SalvageRef } from "@usine/core/attempt/salvage";
 import { CommitSha } from "@usine/core/repository";
 import { Event, EventId } from "@usine/core/event";
-import type { InstanceDirectory } from "@usine/core/instance";
 import { ItemKey } from "@usine/core/item";
 import { LoopName, LoopOutcome } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
@@ -48,11 +44,7 @@ import {
   Tracer,
   TxRef,
 } from "effect";
-import type { SqlError } from "effect/sql";
-import { RunDatabase, type RunDatabaseClient } from "../src/database/database.ts";
-import { localSqliteLayer } from "../src/database/local-sqlite.ts";
 import {
-  layerWithDatabase,
   LeftoversDiscardRejectedError,
   ReconcileInterval,
   RetryRequest,
@@ -65,6 +57,7 @@ import { StepExecutor } from "../src/step-executor.ts";
 import { StepOutputStore } from "../src/step-outputs/store.ts";
 import { TriggerRecheck } from "../src/trigger-condition.ts";
 import { runIdFor, Submission } from "../src/engine/submission.ts";
+import { type Failures, flakyEngineLayer } from "./flaky-database.ts";
 import {
   approvalEvent,
   uiApproval,
@@ -81,7 +74,6 @@ import {
   progressTimeout,
   waitFor,
   withInstance,
-  undeclaredPools,
 } from "./support.ts";
 
 describe("durable run engine", () => {
@@ -1033,76 +1025,6 @@ describe("durable run engine", () => {
     ),
   );
 });
-
-/** The number of upcoming transactions that fail before they start. */
-interface Failures {
-  left: number;
-}
-
-/** Returns `effect`, or a lock failure of `operation` while `failures.left` is positive. */
-const failingWhile = <A, E, R>(
-  failures: Failures,
-  operation: string,
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | EnginePersistenceError, R> =>
-  Effect.suspend((): Effect.Effect<A, E | EnginePersistenceError, R> => {
-    if (failures.left <= 0) return effect;
-    failures.left -= 1;
-    return Effect.fail(
-      EnginePersistenceError.make({ operation, cause: new Error("database is locked") }),
-    );
-  });
-
-/**
- * Returns the instance's database, with transactions and step output writes that fail while
- * `failures.left` is positive.
- */
-const flakyDatabase = (directory: InstanceDirectory, failures: Failures) =>
-  Layer.mergeAll(
-    Layer.effect(
-      RunDatabase,
-      Effect.gen(function* () {
-        const database = yield* RunDatabase;
-        const transaction = <A, E, R>(
-          work: (tx: RunDatabaseClient) => Effect.Effect<A, E, R>,
-        ): Effect.Effect<A, E | SqlError.SqlError | EnginePersistenceError, R> =>
-          failingWhile(failures, "transaction", database.transaction(work));
-        return new Proxy(database, {
-          get: (target, property) => {
-            if (property === "transaction") return transaction;
-            // SAFETY: the proxy only forwards members of the database client.
-            const member = target[property as keyof RunDatabaseClient];
-            return member instanceof Function ? member.bind(target) : member;
-          },
-        });
-      }),
-    ),
-    Layer.effect(
-      StepOutputStore,
-      Effect.map(StepOutputStore, (outputs) =>
-        StepOutputStore.of({
-          ...outputs,
-          write: (context, written) =>
-            failingWhile(failures, "write step outputs", outputs.write(context, written)),
-        }),
-      ),
-    ),
-  ).pipe(Layer.provideMerge(localSqliteLayer(directory)));
-
-/** Returns the engine on `flakyDatabase` with `executor`; every queued Event's trigger still matches. */
-const flakyEngineLayer = (
-  directory: InstanceDirectory,
-  failures: Failures,
-  executor: Layer.Layer<StepExecutor>,
-  labels: Layer.Layer<LoopEffects> = LoopEffects.none,
-) =>
-  layerWithDatabase(flakyDatabase(directory, failures)).pipe(
-    Layer.provide(executor),
-    Layer.provide(conditionLayer(stillMatches)),
-    Layer.provide(labels),
-    Layer.provide(undeclaredPools),
-    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
-  );
 
 /** Returns a writer whose Loops declare the outcomes `passed` and `findings`; `apply` runs `onApply`. */
 const outcomeWriter = (onApply: () => Effect.Effect<void>) =>
