@@ -6,13 +6,14 @@ type CommandButtonProps = ComponentProps<typeof Button> & { readonly command: st
 
 /**
  * Invokes the existing button so form validation and confirmation controls also apply in the
- * palette. It finds the button by ID, so the button's ref stays free for a tooltip around it.
+ * palette. It finds the button by ID, so the button's ref stays free for a tooltip around it. The
+ * palette leaves out a disabled button, also one that `aria-disabled` keeps focusable.
  */
 export const CommandButton = ({ command, disabled, id, ...props }: CommandButtonProps) => {
   const generated = useId();
   const buttonId = id ?? generated;
   usePageCommands(
-    disabled === true
+    disabled === true || props["aria-disabled"] === true
       ? []
       : [
           {
