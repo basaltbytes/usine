@@ -4,11 +4,13 @@ import {
   anthropic,
   CredentialUpstream,
   type GatewaySlot,
+  google,
   openai,
 } from "@usine/core/agent/provider";
 import { Agent } from "@usine/core/agent";
 import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptId } from "@usine/core/attempt";
+import { jsonKey } from "@usine/core/json-key";
 import { AnthropicSubscriptionToken, LlmProvider } from "@usine/gateway";
 import { Effect, type Layer, Option, Redacted } from "effect";
 import type { HttpClient } from "effect/http";
@@ -21,7 +23,9 @@ import {
   WorkerMachines,
 } from "../../../../src/executor.ts";
 import type { BoxdProvisioner, SshWorkerAddress } from "../../../../src/ssh/model.ts";
+import { attemptTag } from "../../../../src/ssh/provisioner/model.ts";
 import { failureAtLimit, reattaching } from "../../../checkout/support.ts";
+import { podmanInfo } from "../../fake-containers.ts";
 import { fakeGateway, gatewayAddress } from "../../gateway/support.ts";
 import { fakeMachine, request, TEST_AGENT, WORKER } from "../../support.ts";
 import { fakeProviders } from "../fake-providers.ts";
@@ -30,6 +34,7 @@ import { boxdAddress, gatewayRuntimeOf, MACHINE_RUN, runtimeOf, sink } from "../
 import { boxdSettings } from "../support.ts";
 
 const ANTHROPIC_KEY = "sk-ant-api-for-boxd-managed-tests";
+const GOOGLE_KEY = "google-key-for-boxd-managed-tests";
 const OPENAI_KEY = "sk-proj-openai-for-boxd-managed-tests";
 
 const claudeBrain = TEST_AGENT.brain;
@@ -78,10 +83,14 @@ const boxdWorker = (
   },
 });
 
-/** Returns a machine that has the login files of every connected integration, and Docker. */
-const signedInMachine = () => {
+const CONTAINER_RUNTIMES = ["docker", "podman"] as const;
+type ContainerRuntime = (typeof CONTAINER_RUNTIMES)[number];
+
+/** Returns a machine that has the login files of every connected integration, and `runtime`. */
+const signedInMachine = (runtime: ContainerRuntime = "docker") => {
   const machine = fakeMachine();
-  machine.state.docker = "running";
+  if (runtime === "docker") machine.state.docker = "running";
+  else machine.state.podmanInfo = jsonKey(podmanInfo());
   machine.state.models = {
     claude: [claudeBrain.model],
     codex: [codexBrain.model],
@@ -119,20 +128,15 @@ const tailnetRuntimeOf = (machine: ReturnType<typeof fakeMachine>) => {
 /** Returns the start of the container whose quoted name starts with `container`. */
 const startOf = (machine: ReturnType<typeof fakeMachine>, container: string) => {
   const run = machine.state.calls.find(
-    ({ line }) => line.startsWith("exec 'docker' 'run' ") && line.includes(container),
+    ({ line }) => /^exec '(?:docker|podman)' 'run' /u.test(line) && line.includes(container),
   );
   assert(run !== undefined, `no container ${container} ran`);
   return run;
 };
 
-/** Launches the Attempt `attemptId` of `brain` on a machine that the scope's end releases. */
+/** Prepares and launches the Attempt `attemptId` of `brain` on the machine that it has. */
 const launchAttempt = Effect.fnUntraced(function* (brain: BrainSpec, attemptId: AttemptId) {
   const executor = yield* Executor;
-  const machines = yield* WorkerMachines;
-  yield* Effect.acquireRelease(
-    machines.create(WORKER, MACHINE_RUN, attemptId, [brain]),
-    ({ hold }) => machines.release(hold),
-  );
   const prepared = yield* executor.prepare(
     CheckoutRequest.make({ ...request, attemptId, agent: Agent.make({ ...TEST_AGENT, brain }) }),
   );
@@ -145,8 +149,11 @@ const launch = Effect.fnUntraced(function* (
   brain: BrainSpec,
 ) {
   const executor = yield* Executor;
+  const machines = yield* WorkerMachines;
   yield* executor.preflight(WORKER, [brain], 1);
+  const { hold } = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [brain]);
   yield* Effect.scoped(launchAttempt(brain, request.attemptId));
+  yield* machines.release(hold);
   return {
     check: startOf(machine, "'usine-preflight-"),
     attempt: startOf(machine, "'usine-remote-run_execute_1'"),
@@ -202,36 +209,59 @@ describe("boxd managed sign-ins", () => {
     },
   );
 
-  for (const [brain, login] of [
-    [claudeBrain, CLAUDE_LOGIN],
-    [codexBrain, CODEX_LOGIN],
-    [antigravityBrain, ANTIGRAVITY_LOGIN],
-  ] as const)
-    it.live(
-      `restores a non-isolated machine and mounts only the login files of ${brain.harness}`,
-      () => {
-        const machine = signedInMachine();
-        const providers = fakeProviders();
-        return Effect.gen(function* () {
-          const { check, attempt } = yield* launch(machine, brain);
-          assertLogin(check.line, login);
-          assertLogin(attempt.line, login);
-          assert.deepStrictEqual(
-            providers.boxd.creates.map(({ isolated }) => isolated),
-            [false],
-          );
-        }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, boxdWorker({}))));
-      },
-    );
+  for (const runtime of CONTAINER_RUNTIMES)
+    for (const [brain, login] of [
+      [claudeBrain, CLAUDE_LOGIN],
+      [codexBrain, CODEX_LOGIN],
+      [antigravityBrain, ANTIGRAVITY_LOGIN],
+    ] as const)
+      it.live(
+        `restores a non-isolated ${runtime} machine and mounts only the login files of ${brain.harness}`,
+        () => {
+          const machine = signedInMachine(runtime);
+          const providers = fakeProviders();
+          return Effect.gen(function* () {
+            const { check, attempt } = yield* launch(machine, brain);
+            assertLogin(check.line, login);
+            assertLogin(attempt.line, login);
+            assert.deepStrictEqual(
+              providers.boxd.creates.map(({ isolated }) => isolated),
+              [false],
+            );
+          }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, boxdWorker({}))));
+        },
+      );
 
-  it.live("mounts each harness's own login files in concurrent attempts on one machine", () => {
+  it.live("mounts only each attempt's own login files when two attempts run on one machine", () => {
     const machine = signedInMachine();
+    const providers = fakeProviders();
+    const second = AttemptId.make("remote-run/execute/2");
     return Effect.gen(function* () {
-      yield* launchAttempt(antigravityBrain, AttemptId.make("remote-run/execute/1"));
-      yield* launchAttempt(claudeBrain, AttemptId.make("remote-run/execute/2"));
-      assertLogin(startOf(machine, "'usine-remote-run_execute_1'").line, ANTIGRAVITY_LOGIN);
-      assertLogin(startOf(machine, "'usine-remote-run_execute_2'").line, CLAUDE_LOGIN);
-    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), boxdWorker({}))));
+      const machines = yield* WorkerMachines;
+      const { id } = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
+        antigravityBrain,
+        claudeBrain,
+      ]);
+      yield* Effect.scoped(launchAttempt(antigravityBrain, request.attemptId));
+      // usine restores a machine for each attempt, so only a changed label gives the second
+      // attempt the machine of the first.
+      const restored = providers.boxd.machines.get(id);
+      assert(restored !== undefined);
+      providers.boxd.machines.set(restored.id, {
+        ...restored,
+        labels: { ...restored.labels, "usine.attempt": attemptTag(second) },
+      });
+      yield* Effect.scoped(launchAttempt(claudeBrain, second));
+
+      const antigravity = startOf(machine, "'usine-remote-run_execute_1'");
+      const claude = startOf(machine, "'usine-remote-run_execute_2'");
+      assert.deepStrictEqual(
+        [antigravity, claude].map(({ command }) => command.args[0]),
+        [id, id],
+      );
+      assertLogin(antigravity.line, ANTIGRAVITY_LOGIN);
+      assertLogin(claude.line, CLAUDE_LOGIN);
+    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, boxdWorker({}))));
   });
 
   // The login files stay on the machine, so only the harness's own status command can tell.
@@ -306,24 +336,40 @@ describe("boxd managed sign-ins", () => {
     });
   });
 
-  it.live("gives a harness its API key instead of the login on the machine", () => {
-    const machine = signedInMachine();
-    return Effect.gen(function* () {
-      const { check, attempt } = yield* launch(machine, claudeBrain);
-      assertLogin(check.line, []);
-      assertLogin(attempt.line, []);
-      assert.include(attempt.input, ANTHROPIC_KEY);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        runtimeOf(
-          machine,
-          fakeProviders(),
-          boxdWorker({ apiKeys: { [anthropic.id]: Redacted.make(ANTHROPIC_KEY) } }),
-        ),
-      ),
-    );
-  });
+  for (const runtime of CONTAINER_RUNTIMES)
+    for (const { brain, apiKeys, used, unused } of [
+      {
+        brain: claudeBrain,
+        apiKeys: { [anthropic.id]: Redacted.make(ANTHROPIC_KEY) },
+        used: ANTHROPIC_KEY,
+        unused: [],
+      },
+      {
+        brain: antigravityBrain,
+        apiKeys: {
+          [anthropic.id]: Redacted.make(ANTHROPIC_KEY),
+          [google.id]: Redacted.make(GOOGLE_KEY),
+        },
+        used: GOOGLE_KEY,
+        unused: [ANTHROPIC_KEY],
+      },
+    ])
+      it.live(
+        `gives ${brain.harness} only its provider's API key instead of the login on a ${runtime} machine`,
+        () => {
+          const machine = signedInMachine(runtime);
+          return Effect.gen(function* () {
+            const { check, attempt } = yield* launch(machine, brain);
+            assertLogin(check.line, []);
+            assertLogin(attempt.line, []);
+            assert.include(attempt.input, used);
+            for (const key of unused) assert.notInclude(attempt.input, key);
+          }).pipe(
+            Effect.scoped,
+            Effect.provide(runtimeOf(machine, fakeProviders(), boxdWorker({ apiKeys }))),
+          );
+        },
+      );
 
   it.live(
     "behind a tailnet gateway, mounts the login files of only the harness whose slot it doesn't hold",

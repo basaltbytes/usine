@@ -8,6 +8,7 @@ import {
   HarnessCatalog,
   HarnessDescriptor,
   Lacking,
+  WorkerRequirements,
 } from "@usine/agents/harness";
 import {
   brainAdmissionProblems,
@@ -345,17 +346,38 @@ workers:
 
         // Antigravity's descriptor allows the managed sign-in, so an agent without a key or a
         // gateway slot is admitted even when its containers have no other credential route.
-        const loginOnlyAntigravity = HarnessCatalog.make({
-          descriptors: [
-            HarnessDescriptor.make({
-              ...Option.getOrThrow(catalog.get(Harness.make("antigravity"))),
-              capabilities: hostLoginOnly.capabilities,
-            }),
-          ],
+        const builtInAntigravity = catalog.get(Harness.make("antigravity"));
+        assert(Option.isSome(builtInAntigravity), "the catalog has no antigravity harness");
+        const managedLogin = HarnessDescriptor.make({
+          ...builtInAntigravity.value,
+          capabilities: hostLoginOnly.capabilities,
         });
-        expect(brainAdmissionProblems(boxdOnlyConfig, [antigravity], loginOnlyAntigravity)).toEqual(
-          [],
-        );
+        expect(
+          brainAdmissionProblems(
+            boxdOnlyConfig,
+            [antigravity],
+            HarnessCatalog.make({ descriptors: [managedLogin] }),
+          ),
+        ).toEqual([]);
+
+        // A harness whose containers can use a host login still needs its own opt-in, even beside a
+        // harness that has one.
+        const unmanagedLogin = HarnessDescriptor.make({
+          ...managedLogin,
+          worker: WorkerRequirements.make({
+            ...managedLogin.worker,
+            login: { ...managedLogin.worker.login, managed: false },
+          }),
+        });
+        expect(
+          brainAdmissionProblems(
+            boxdOnlyConfig,
+            [claude, antigravity],
+            HarnessCatalog.make({ descriptors: [hostLoginOnly, unmanagedLogin] }),
+          ).map(({ message }) => message),
+        ).toEqual([
+          'Agent "antigravity" on worker "boxd-private": antigravity cannot run as coding-agent at container: lacks credential-route (Antigravity uses its own Google login or a Gemini API key from the attempt or the gateway)',
+        ]);
 
         // An API key for the model's provider comes before the managed sign-in, as in the executor,
         // so saving refuses the harness that can't use the key.
