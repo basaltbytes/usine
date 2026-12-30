@@ -24,17 +24,22 @@ export const meetsMinimum = (output: string, minimum: string): boolean => {
 };
 
 /**
- * Refuses a CLI whose `--version` printed an older release than the harness's minimum. Call it where
- * the user installs and updates the CLI, so that usine requires no exact version there.
+ * Refuses a CLI whose `installed` release is older than the harness's minimum, or unknown. Call it
+ * where the user installs and updates the CLI, so that usine requires no exact version there.
  */
 export const requireMinimumVersion = Effect.fn("HarnessPreflight.minimumVersion")(function* (
   { id, label, worker }: HarnessDescriptor,
   target: ProbeTarget,
-  output: string,
+  installed: Option.Option<string>,
 ) {
+  yield* Effect.annotateCurrentSpan({
+    harness: id,
+    worker: target.worker,
+    placement: target.placement,
+  });
   const minimum = worker.minimumVersion;
-  if (Option.isNone(minimum) || meetsMinimum(output, minimum.value)) return;
-  const installed = releaseOf(output);
+  if (Option.isNone(minimum)) return;
+  if (Option.exists(installed, (release) => meetsMinimum(release, minimum.value))) return;
   yield* Effect.logWarning("The installed harness is older than usine needs", {
     harness: id,
     worker: target.worker,

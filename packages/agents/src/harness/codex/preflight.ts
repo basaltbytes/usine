@@ -13,7 +13,7 @@ import { CodexAppServer, codexConfigArgs } from "./app-server.ts";
 import { type CodexClient, CodexRequestRefused } from "./connection.ts";
 import { initializeCodex, verifyCodexAccount } from "./account.ts";
 import type { Placement } from "../capability.ts";
-import { meetsMinimum, releaseOf, requireMinimumVersion } from "../version.ts";
+import { meetsMinimum, requireMinimumVersion } from "../version.ts";
 import { CODEX_PROTOCOL } from "../../protocol/codex/version.ts";
 import { codex } from "./descriptor.ts";
 import { keychainSignIn } from "./home.ts";
@@ -47,6 +47,22 @@ export const unsupportedCodexVersion = (version: string): Option.Option<HarnessU
 const runsInImage = (placement: Placement): boolean =>
   placement === "container" || placement === "sandbox";
 
+const CODEX_RELEASE = /^codex-cli (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/u;
+
+/**
+ * Returns the release on the `codex-cli` line of `codex --version` output, or `None` unless exactly
+ * one such line names a release. A wrapper around the CLI can print other versions on other lines.
+ */
+const codexRelease = (output: string): Option.Option<string> => {
+  const lines = output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("codex-cli"));
+  return lines.length === 1
+    ? Option.fromNullishOr(CODEX_RELEASE.exec(lines[0] ?? "")?.[1])
+    : Option.none();
+};
+
 /** Checks the `codex --version` output `version` against the releases that `target` can run. */
 const checkVersion = Effect.fn("CodexRuntime.checkVersion")(function* (
   target: ProbeTarget,
@@ -58,14 +74,19 @@ const checkVersion = Effect.fn("CodexRuntime.checkVersion")(function* (
     if (Option.isSome(unsupported)) return yield* unsupported.value;
     return;
   }
-  yield* requireMinimumVersion(codex, target, version);
-  const release = Option.getOrElse(releaseOf(version), () => "unknown");
-  if (release !== CODEX_PROTOCOL.version && meetsMinimum(version, CODEX_PROTOCOL.version))
+  const installed = codexRelease(version);
+  yield* requireMinimumVersion(codex, target, installed);
+  const newer = Option.filter(
+    installed,
+    (release) =>
+      release !== CODEX_PROTOCOL.version && meetsMinimum(release, CODEX_PROTOCOL.version),
+  );
+  if (Option.isSome(newer))
     yield* Effect.logInfo("The installed Codex CLI is newer than the release of usine's decoders", {
       harness: codex.id,
       worker: target.worker,
       placement: target.placement,
-      version: release,
+      version: newer.value,
       decoders: CODEX_PROTOCOL.version,
     });
 });

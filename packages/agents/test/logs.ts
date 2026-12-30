@@ -23,6 +23,18 @@ export const collectLogs = (levels: ReadonlyArray<LogLevel.LogLevel>) => {
   return { records, logger, layer: Logger.layer([logger]) };
 };
 
+/** Returns the fields of each record whose message is `event`, in logging order. */
+export const fieldsOf = (
+  records: ReadonlyArray<LogRecord>,
+  event: string,
+): ReadonlyArray<unknown> =>
+  records.flatMap(({ message }) =>
+    Array.isArray(message) && message[0] === event ? [message[1]] : [],
+  );
+
+/** The event of a preflight that accepts a Codex CLI newer than the decoders. */
+export const NEWER_CODEX = "The installed Codex CLI is newer than the release of usine's decoders";
+
 /** Collects the warnings of an effect that `record` runs, and the span events that they become. */
 export const observeWarnings = () => {
   const { records, logger } = collectLogs(["Warn"]);

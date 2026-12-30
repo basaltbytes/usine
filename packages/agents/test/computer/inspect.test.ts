@@ -23,6 +23,8 @@ import { CODEX_MEMBER_HOME } from "../../src/harness/codex/home.ts";
 import { type HarnessRuntime, ProbeTarget } from "../../src/harness/runtime.ts";
 import { meetsMinimum } from "../../src/harness/version.ts";
 import { HostLoginLock } from "../../src/runtime.ts";
+import { CODEX_CLI_VERSION } from "../../src/preflight/preflight.ts";
+import { collectLogs, fieldsOf, NEWER_CODEX } from "../logs.ts";
 
 const EMAIL = "ada@example.com";
 const chatgptPlus = { type: "chatgpt", email: EMAIL, planType: "plus" };
@@ -242,26 +244,39 @@ describe("the report of a member's computer", () => {
     }).pipe(run, Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
   );
 
-  it.effect("refuses a turn on a harness older than the minimum, and takes a newer one", () =>
-    Effect.gen(function* () {
-      const brain = BrainSpec.make({
-        harness: Harness.make("codex"),
-        model: ModelId.make("gpt-6-astra"),
-        effort: Effort.make("low"),
-      });
-      const runtime = yield* codex;
-      const newer = yield* installed("codex", "codex-cli 9.0.0");
-      const ready = yield* runtime.preflight(brain, newer);
-      assert.strictEqual(ready._tag, "HarnessReady");
-      const older = yield* installed("codex", "codex-cli 0.100.0");
-      const refused = yield* runtime.preflight(brain, older);
-      assert(refused._tag === "HarnessUnavailableError");
-      assert.include(refused.message, "Codex 0.100.0. Update it to 0.164.0 or later.");
-    }).pipe(
-      Effect.provide(appServer(Effect.succeed(chatgptPlus))),
-      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
-      Effect.scoped,
-    ),
+  it.effect(
+    "refuses a turn on a harness older than the minimum, and takes and logs a newer one",
+    () => {
+      const logs = collectLogs(["Info"]);
+      return Effect.gen(function* () {
+        const brain = BrainSpec.make({
+          harness: Harness.make("codex"),
+          model: ModelId.make("gpt-6-astra"),
+          effort: Effort.make("low"),
+        });
+        const runtime = yield* codex;
+        const newer = yield* installed("codex", "codex-cli 9.0.0");
+        const ready = yield* runtime.preflight(brain, newer);
+        assert.strictEqual(ready._tag, "HarnessReady");
+        assert.deepStrictEqual(fieldsOf(logs.records, NEWER_CODEX), [
+          {
+            harness: "codex",
+            worker: "computer",
+            placement: "computer",
+            version: "9.0.0",
+            decoders: CODEX_CLI_VERSION,
+          },
+        ]);
+        const older = yield* installed("codex", "codex-cli 0.100.0");
+        const refused = yield* runtime.preflight(brain, older);
+        assert(refused._tag === "HarnessUnavailableError");
+        assert.include(refused.message, "Codex 0.100.0. Update it to 0.164.0 or later.");
+      }).pipe(
+        Effect.provide(appServer(Effect.succeed(chatgptPlus))),
+        Effect.provide([NodeServices.layer, NodeCrypto.layer, logs.layer]),
+        Effect.scoped,
+      );
+    },
   );
 
   it("accepts the minimum version and later ones", () => {
