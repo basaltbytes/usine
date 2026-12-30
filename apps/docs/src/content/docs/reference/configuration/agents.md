@@ -61,7 +61,7 @@ If an active child cannot resume after an orchestrator restart (or loses its wor
 | --- | --- | --- | --- |
 | `antigravity` | Antigravity CLI `1.6.5` or later (`agy`), Node.js on remote hosts | Antigravity Google login (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser`) or `GEMINI_API_KEY` (attempt or gateway) | Local, SSH, Cloudflare |
 | `claude` | Claude Code with `auth status --json` | Claude subscription login, setup token, or API key | Local, SSH, Cloudflare |
-| `codex` | Codex CLI `0.177.1` (`0.164.0` also accepted) | ChatGPT login or API key | Local, SSH, Cloudflare |
+| `codex` | Codex CLI `0.164.0` or later where you install it; `0.177.1` in the attempt image and the Cloudflare sandbox image (`0.164.0` also accepted) | ChatGPT login or API key | Local, SSH, Cloudflare |
 | `opencode` | OpenCode `2.3.2` (`@opencode/cli`), Node.js | OpenAI API key (attempt or gateway), or OpenCode Go or Google key (gateway) | SSH |
 | `pi` | Bundled Pi runtime | Provider API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY`) or `openai-codex` ChatGPT login | Local |
 

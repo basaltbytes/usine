@@ -37,7 +37,7 @@ Preflight also reads the models that Antigravity, Claude Code, Codex, and OpenCo
 Version-checked harnesses must meet their accepted releases before attempts can launch:
 
 - **Antigravity**: `1.6.5` or later (`agy`).
-- **Codex**: `0.177.1` (installed by worker images; `0.164.0` is also accepted). If a configured model is unavailable on the worker's Codex CLI, the launch error lists the offered model IDs and CLI version.
+- **Codex**: `0.164.0` or later on a local worker, or on an SSH worker without a container runtime, where you install the CLI. The attempt image and the Cloudflare sandbox image must have `0.177.1`, the release that usine installs there (`0.164.0` is also accepted). If a configured model is unavailable on the worker's Codex CLI, the launch error lists the offered model IDs and CLI version.
 - **OpenCode**: `2.3.2`.
 
 Rebuild worker snapshots or redeploy the Cloudflare Worker when upgrading to a release with updated harness pins.

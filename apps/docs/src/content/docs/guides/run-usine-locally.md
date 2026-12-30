@@ -10,6 +10,7 @@ Run an instance on your Mac or Linux machine. On Windows, [run usine in WSL2](/g
 - macOS, Linux, or [Windows with WSL2](/guides/run-usine-on-windows/)
 - Node.js 22.22 or later, npm, and Git
 - [GitHub CLI](https://cli.github.com/) signed in to your GitHub account as the Unix user who runs the instance (`gh auth status` shows the account), with push access to your repositories; or a GitHub account that can create and install a GitHub App
+- A coding agent installed and signed in as the same Unix user, if attempts run on this machine: Claude Code, Codex 0.164.0 or later, or Pi
 - A folder on persistent storage for the instance
 
 ## Quick local setup with essential mode
