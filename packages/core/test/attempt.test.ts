@@ -32,6 +32,7 @@ import {
   ProviderCapacityFailure,
   failureAfterIssues,
   isAutoRetryableFailure,
+  messageAfterIssues,
   RunawayFailure,
 } from "../src/attempt/failure.ts";
 import { AttemptAwaitingCi, AttemptFailed } from "../src/attempt/outcome.ts";
@@ -178,14 +179,16 @@ describe("auto-retry law", () => {
         const reported = yield* failureAfterIssues(id, agent, issues);
         expect(reported._tag).toBe("AgentFailure");
         expect(reported.message).toContain("#7, #9");
-        // GitHub's refusals have no final period, which ran the two sentences together. A period
-        // inside the message, as in a host name, doesn't end it.
+        // A message such as an HTTP status has no final period, which ran the two sentences
+        // together. A period inside the message, as in a host name, doesn't end it.
         const unpunctuated = AgentFailure.make({
           message: "api.github.com returned HTTP status 422",
         });
         expect((yield* failureAfterIssues(id, unpunctuated, issues)).message).toContain(
           "status 422. The attempt reported",
         );
+        // An outcome's refusal goes through the same sentence when the run opened no issue.
+        expect(messageAfterIssues("Label refused", [])).toBe("Label refused");
         const unreachable = yield* failureAfterIssues(id, infra, issues);
         expect(isAutoRetryableFailure(unreachable)).toBe(false);
         expect(unreachable).not.toHaveProperty("agentFinished");
@@ -218,7 +221,8 @@ describe("auto-retry law", () => {
         reportedIssues: Option.some(issues),
         agentFinished: true,
       });
-      expect(reported.message).toContain("#7");
+      // The message already ends in a period, so it doesn't get a second one.
+      expect(reported.message).toContain("GitHub couldn't be read. The attempt reported #7.");
       // A second pass, as after an executor's own check, doesn't repeat the issues in the message.
       const again = yield* failureAfterIssues(id, reported, issues);
       expect(again).toBe(reported);

@@ -236,6 +236,13 @@ export const isBranchUnpushed = (
 export const isCutBeforeAgentStarted = (failure: AttemptFailure): boolean =>
   "cutBeforeAgentStarted" in failure;
 
+/** Adds the reported `issues` to a failure message, or returns it unchanged if there are none. */
+export const messageAfterIssues = (message: string, issues: ReadonlyArray<IssueNumber>): string => {
+  if (issues.length === 0) return message;
+  const reason = /[.?!]$/u.test(message) ? message : `${message}.`;
+  return `${reason} The attempt reported ${issues.map((number) => `#${number}`).join(", ")}. Check those issues on GitHub before retrying to avoid duplicates.`;
+};
+
 /** A new attempt could open the reported issues a second time. */
 export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(function* (
   attemptId: AttemptId,
@@ -255,8 +262,7 @@ export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(functi
       failure._tag === "InfraFailure" ? { ...fields, cause: failure.cause } : fields,
     );
   }
-  const reason = /[.?!]$/u.test(failure.message) ? failure.message : `${failure.message}.`;
-  const message = `${reason} The attempt reported ${issues.map((number) => `#${number}`).join(", ")}. Check those issues on GitHub before retrying to avoid duplicates.`;
+  const message = messageAfterIssues(failure.message, issues);
   return failure._tag === "InfraFailure"
     ? InfraFailure.make({
         message,

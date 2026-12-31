@@ -3,8 +3,8 @@ import type { Attempt, AttemptId } from "@usine/core/attempt";
 import {
   AgentFailure,
   type AttemptFailure,
-  failureAfterIssues,
   InfraFailure,
+  messageAfterIssues,
 } from "@usine/core/attempt/failure";
 import { CiMissingLoopLabels } from "@usine/core/ci";
 import { PullRequestNumber } from "@usine/core/item";
@@ -296,17 +296,15 @@ export const effectsFor = (
           "An outcome effect failed and the operator can pick the outcome again",
           { ...fields, message: applied.failure.message },
         );
-        const failure = yield* failureAfterIssues(
-          attempt.id,
-          AgentFailure.make({
-            message: `usine couldn't apply the labels of outcome ${picked.name}: ${applied.failure.message}`,
-          }),
-          issues,
-        );
         const decision = yield* commit(
           Result.fail(
             new RejectedCompletion({
-              failure,
+              failure: AgentFailure.make({
+                message: messageAfterIssues(
+                  `usine couldn't apply the labels of outcome ${picked.name}: ${applied.failure.message}`,
+                  issues,
+                ),
+              }),
               result: StepResult.make({ ...result, outcome: Option.some(picked.name) }),
               outcomes: picked.outcomes,
             }),

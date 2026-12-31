@@ -3,7 +3,9 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { LoadedInstance } from "@usine/config/instance";
+import { LoopFile } from "@usine/config/loop";
 import type { Attempt } from "@usine/core/attempt";
+import { DeclaredEffect, EffectName } from "@usine/core/effect";
 import { Event } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
@@ -94,6 +96,8 @@ interface Scenario {
   /** The report of each attempt in order. The last one repeats. */
   readonly reports: readonly [string, ...Array<string>];
   readonly github?: ReturnType<typeof fakeGitHub>;
+  /** Effects declared after those of `loop`, which can name a plugin that isn't loaded. */
+  readonly laterEffects?: ReadonlyArray<DeclaredEffect>;
 }
 
 /**
@@ -111,7 +115,11 @@ const withClosedRun = <A, E, R>(
 ) =>
   Effect.gen(function* () {
     const { writer, writes } = scenario.github ?? fakeGitHub("issues", ["ready-for-agent", "done"]);
-    const loop = yield* parsedLoop(scenario.submission.loop, scenario.loop);
+    const parsed = yield* parsedLoop(scenario.submission.loop, scenario.loop);
+    const loop = LoopFile.make({
+      ...parsed,
+      effects: [...parsed.effects, ...(scenario.laterEffects ?? [])],
+    });
     const instance = LoadedInstance.make({
       ...(yield* instanceWith([loop])),
       config: yield* config,
@@ -432,5 +440,35 @@ it.live(
         }),
     );
   },
+  LIVE_TEST_TIMEOUT,
+);
+
+it.live(
+  "warns about the issue already opened when a later effect of the outcome has no plugin",
+  () =>
+    withClosedRun(
+      {
+        ...gitHubRun,
+        reports: ["[usine:outcome real]\n[usine:issue 7]"],
+        laterEffects: [
+          DeclaredEffect.make({
+            use: EffectName.make("missing.post"),
+            on: ["outcome.real"],
+            with: {},
+          }),
+        ],
+      },
+      "Failed",
+      ({ snapshot, writes }) =>
+        Effect.sync(() => {
+          assert.deepStrictEqual(writes, []);
+          const [attempt] = snapshot.attempts;
+          assert(attempt !== undefined);
+          assert.strictEqual(
+            failureMessage(attempt),
+            "usine couldn't apply the labels of outcome real: No plugin provides missing.post. The attempt reported #7. Check those issues on GitHub before retrying to avoid duplicates.",
+          );
+        }),
+    ),
   LIVE_TEST_TIMEOUT,
 );
