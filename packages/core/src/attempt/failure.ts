@@ -255,7 +255,8 @@ export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(functi
       failure._tag === "InfraFailure" ? { ...fields, cause: failure.cause } : fields,
     );
   }
-  const message = `${failure.message} The attempt reported ${issues.map((number) => `#${number}`).join(", ")}. Check those issues on GitHub before retrying to avoid duplicates.`;
+  const reason = /[.?!]$/u.test(failure.message) ? failure.message : `${failure.message}.`;
+  const message = `${reason} The attempt reported ${issues.map((number) => `#${number}`).join(", ")}. Check those issues on GitHub before retrying to avoid duplicates.`;
   return failure._tag === "InfraFailure"
     ? InfraFailure.make({
         message,

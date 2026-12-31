@@ -178,6 +178,11 @@ describe("auto-retry law", () => {
         const reported = yield* failureAfterIssues(id, agent, issues);
         expect(reported._tag).toBe("AgentFailure");
         expect(reported.message).toContain("#7, #9");
+        // GitHub's refusals have no final period, which ran the two sentences together.
+        const unpunctuated = AgentFailure.make({ message: "GitHub returned HTTP status 422" });
+        expect((yield* failureAfterIssues(id, unpunctuated, issues)).message).toContain(
+          "status 422. The attempt reported",
+        );
         const unreachable = yield* failureAfterIssues(id, infra, issues);
         expect(isAutoRetryableFailure(unreachable)).toBe(false);
         expect(unreachable).not.toHaveProperty("agentFinished");
