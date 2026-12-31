@@ -105,7 +105,6 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
 
     let name_for_flow = lp.name.clone();
     let name_for_edit = lp.name.clone();
-    let is_item_stream = stream.is_item_stream();
 
     let mut triggers = row().w_full().gap(6.0).center_y().flex_wrap();
     for label in &lp.label {
@@ -145,7 +144,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
             .key(format!("list-loop-toggle-{}", lp.name)),
     );
 
-    if is_item_stream {
+    if state.loops_ui.canvas_shows(lp) {
         actions = actions.child(
             Button::new("Open in Flow")
                 .icon(&icons::LOOPS)

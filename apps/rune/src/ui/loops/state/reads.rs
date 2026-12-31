@@ -5,7 +5,9 @@ use std::collections::HashSet;
 
 use tracing::{info, warn};
 use usine_rune_core::api::types::{ConfigurationEntityView, ConfigurationView, LoopFileView};
-use usine_rune_core::flow::{FlowLoop, FlowStream, LoopText, StoredEntity, read_flow_loop};
+use usine_rune_core::flow::{
+    FlowLoop, FlowStream, LoopText, StoredEntity, is_on_canvas, read_flow_loop,
+};
 
 use super::LoopsUiState;
 use super::yaml::YamlRevision;
@@ -217,6 +219,23 @@ impl LoopsUiState {
                 Some(flow.stream.clone())
             }
             None => FlowStream::from_wire(&view.stream),
+        }
+    }
+
+    /// Returns whether the canvas has a node for `flow`. A loop stays on it while the editor of one of
+    /// its rows is open there, even if its last label is removed.
+    pub(in crate::ui::loops) fn canvas_has(&self, flow: &FlowLoop) -> bool {
+        let edited = self.open_moment.as_ref();
+        is_on_canvas(flow)
+            || !self.open_moment_from_drawer && edited.is_some_and(|(id, _)| *id == flow.id)
+    }
+
+    /// Like [`Self::canvas_has`], for a loop of the configuration. One that no read has is expected on
+    /// the canvas if it runs on issues or pull requests.
+    pub(in crate::ui::loops) fn canvas_shows(&self, view: &LoopFileView) -> bool {
+        match self.current_loop(&view.name) {
+            Some((_, stored)) => self.canvas_has(self.drafts.effective_loop(&view.name, stored)),
+            None => FlowStream::from_wire(&view.stream).is_some_and(|on| on.is_item_stream()),
         }
     }
 

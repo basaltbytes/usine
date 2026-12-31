@@ -1,4 +1,5 @@
 mod drafts_save;
+mod effects;
 mod fields;
 mod layout;
 
@@ -433,13 +434,13 @@ fn computes_moments_rows_lines_and_problem_places() {
 
     let rebase_rows: Vec<String> = rows(&dogfood_flow_loop("usine/rebase-pr"), None)
         .into_iter()
-        .map(|m| m.id)
+        .map(|row| row.moment.id)
         .collect();
     assert_eq!(rebase_rows, vec!["blocked"]);
 
     let start_dev_rows: Vec<String> = rows(&dogfood_flow_loop("usine/start-dev"), None)
         .into_iter()
-        .map(|m| m.id)
+        .map(|row| row.moment.id)
         .collect();
     assert_eq!(start_dev_rows, vec!["start", "green", "green-pr"]);
 

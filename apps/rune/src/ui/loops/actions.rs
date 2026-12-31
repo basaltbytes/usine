@@ -270,12 +270,12 @@ pub fn open_loop_drawer(state: &mut AppState, loop_id: &str) {
         state.hold(PendingLeave::LoopDrawer(Some(loop_id.to_owned())));
         return;
     }
+    state.loops_ui.open_moment = None;
+    state.loops_ui.open_moment_anchor = None;
     let outside_canvas = state
         .loops_ui
         .effective_loop_pair(loop_id)
-        .is_some_and(|(lp, _, _)| !lp.stream.is_item_stream());
-    state.loops_ui.open_moment = None;
-    state.loops_ui.open_moment_anchor = None;
+        .is_some_and(|(lp, _, _)| !state.loops_ui.canvas_has(&lp));
     state.loops_ui.open_label = None;
     state.loops_ui.selected = (!outside_canvas).then(|| Focus::Loop(loop_id.to_owned()));
     state.loops_ui.drawer_loop = Some(loop_id.to_owned());

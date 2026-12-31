@@ -500,11 +500,11 @@ fn flow_workspace(
     let loops = config
         .map(|cfg| project_loops(cfg, project_id))
         .unwrap_or_default();
-    // The canvas has the loops of issues and pull requests, and the strips every other loop.
-    let (schedule_loops, plugin_loops): (Vec<_>, Vec<_>) = loops
+    // The canvas has the loops that start on a label or change one, and the strips every other loop.
+    let (schedule_loops, other_loops): (Vec<_>, Vec<_>) = loops
         .iter()
+        .filter(|lp| !state.loops_ui.canvas_shows(lp))
         .filter_map(|&lp| Some((lp, state.loops_ui.effective_stream(lp)?)))
-        .filter(|(_, stream)| !stream.is_item_stream())
         .partition(|(_, stream)| *stream == FlowStream::Schedule);
     let quarantined: Vec<&QuarantinedLoopView> = config
         .map(|cfg| project_quarantined(cfg, project_id))
@@ -577,7 +577,7 @@ fn flow_workspace(
         .min_h(0.0)
         .child(stage);
 
-    if !schedule_loops.is_empty() || !plugin_loops.is_empty() || !quarantined.is_empty() {
+    if !schedule_loops.is_empty() || !other_loops.is_empty() || !quarantined.is_empty() {
         let mut strips = col()
             .key("flow-bottom-strips")
             .w_full()
@@ -592,8 +592,8 @@ fn flow_workspace(
                 loop_strip(Some(heading), &schedule_loops, theme).key("flow-schedule-strip"),
             );
         }
-        if !plugin_loops.is_empty() {
-            strips = strips.child(loop_strip(None, &plugin_loops, theme).key("flow-plugin-strip"));
+        if !other_loops.is_empty() {
+            strips = strips.child(loop_strip(None, &other_loops, theme).key("flow-loop-strip"));
         }
         if !quarantined.is_empty() {
             strips = strips.child(quarantined_strip(&quarantined, theme));
@@ -613,8 +613,8 @@ fn loop_strip(
     let mut chips = row().gap(12.0).center_y().flex_wrap();
     for (lp, stream) in loops {
         let starts_on = match stream {
-            FlowStream::Schedule => lp.effective_cron().unwrap_or("schedule"),
-            other => other.as_wire(),
+            FlowStream::Schedule => lp.effective_cron().unwrap_or("schedule").to_owned(),
+            other => nodes::stream_short_label(other),
         };
         let name_click = lp.name.clone();
         chips = chips.child(
@@ -637,7 +637,7 @@ fn loop_strip(
                         .color(theme.ink(theme.colors.accent)),
                 )
                 .child(
-                    text(starts_on.to_owned())
+                    text(starts_on)
                         .font(theme.mono_sm())
                         .color(theme.detail_ink),
                 )

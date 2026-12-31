@@ -20,9 +20,9 @@ pub(crate) use conversations::{
     scene_conversation_turn_failed, scene_conversation_waiting_computer, scene_conversations,
 };
 pub(crate) use loops::{
-    scene_loops, scene_loops_drawer, scene_loops_drawer_read_only, scene_loops_label_edit,
-    scene_loops_list, scene_loops_menu, scene_loops_plugin, scene_loops_plugin_only,
-    scene_loops_read_only, scene_loops_source,
+    scene_loops, scene_loops_drawer, scene_loops_drawer_opened_issue, scene_loops_drawer_read_only,
+    scene_loops_flow_opened_issue, scene_loops_label_edit, scene_loops_list, scene_loops_menu,
+    scene_loops_plugin, scene_loops_plugin_only, scene_loops_read_only, scene_loops_source,
 };
 pub(crate) use task::{
     scene_task, scene_task_files, scene_task_palette, scene_task_results_loading,

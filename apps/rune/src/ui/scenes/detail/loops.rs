@@ -4,7 +4,7 @@ use crate::ui::loops::{
 };
 use crate::ui::scenes::full::demo_color_mark;
 use crate::ui::scenes::seed_ready_base;
-use serde_json::json;
+use serde_json::{Value, json};
 use usine_rune_core::api::types::{
     AgentConfigSummary, Can, ConfigLaneSourceView, ConfigLaneView, ConfigProjectView,
     ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView,
@@ -547,13 +547,50 @@ pub(crate) fn scene_loops_list(state: &mut AppState) {
 /// An issue loop, pull request loops, a schedule loop, and an active loop on a plugin's stream.
 pub(crate) fn scene_loops_plugin(state: &mut AppState) {
     scene_loops(state);
-    add_sentry_loop(state, false);
+    add_sentry_loop(state, false, None);
+}
+
+/// A loop on a plugin's stream that labels the issue that its run opened, and the issue loop that
+/// starts on this label.
+pub(crate) fn scene_loops_flow_opened_issue(state: &mut AppState) {
+    const ISSUE_LOOP: &str = "core/implement";
+    const LABEL: &str = "ready";
+    scene_loops(state);
+    add_sentry_loop(
+        state,
+        false,
+        Some(json!([{
+            "use": "github.labels",
+            "on": ["outcome.real"],
+            "with": { "target": "opened_issue", "add": [LABEL] }
+        }])),
+    );
+    let shown = |id: &str| [SENTRY_LOOP, ISSUE_LOOP].contains(&id);
+    if let Some(configuration) = state.configuration.as_mut() {
+        configuration.loops.retain(|entry| shown(&entry.name));
+    }
+    let ui = &mut state.loops_ui;
+    ui.stored_loops.retain(|id, _| shown(id));
+    ui.stored_labels.retain(|label| label.name == LABEL);
+    // Without its other labels, the whole hand-off fits in a small window.
+    if let Some((stored, flow)) = ui.stored_loops.get_mut(ISSUE_LOOP) {
+        stored.value["trigger"]["without"] = json!([]);
+        stored.value["labels"]["value"] = json!({ "onStart": { "add": [], "remove": [LABEL] } });
+        if let Ok(read) = read_flow_loop(ISSUE_LOOP, &stored.value) {
+            *flow = read;
+        }
+    }
+}
+
+pub(crate) fn scene_loops_drawer_opened_issue(state: &mut AppState) {
+    scene_loops_flow_opened_issue(state);
+    open_loop_drawer(state, SENTRY_LOOP);
 }
 
 /// A project without labels whose only loop is paused and on a plugin's stream.
 pub(crate) fn scene_loops_plugin_only(state: &mut AppState) {
     scene_loops(state);
-    add_sentry_loop(state, true);
+    add_sentry_loop(state, true, None);
     if let Some(configuration) = state.configuration.as_mut() {
         configuration
             .loops
@@ -571,9 +608,9 @@ pub(crate) fn scene_loops_plugin_only(state: &mut AppState) {
 
 const SENTRY_LOOP: &str = "core/triage-errors";
 
-fn add_sentry_loop(state: &mut AppState, paused: bool) {
+fn add_sentry_loop(state: &mut AppState, paused: bool, effects: Option<Value>) {
     let condition = "item.level == \"error\"";
-    let prompt = "Find the cause of {{ item.title }} and open a pull request with a fix.";
+    let prompt = "Find the cause of {{ item.title }}. If it's a defect in this repository, open an issue for it.";
     if let Some(configuration) = state.configuration.as_mut() {
         configuration.loops.push(LoopFileView {
             name: SENTRY_LOOP.to_owned(),
@@ -591,7 +628,7 @@ fn add_sentry_loop(state: &mut AppState, paused: bool) {
             ..LoopFileView::default()
         });
     }
-    let value = json!({
+    let mut value = json!({
         "name": SENTRY_LOOP,
         "trigger": { "on": "sentry.issue", "if": condition },
         "selector": { "_tag": "None" },
@@ -606,6 +643,13 @@ fn add_sentry_loop(state: &mut AppState, paused: bool) {
         "agent": "coding-agent",
         "body": prompt
     });
+    if let Some(effects) = effects {
+        value["outcomes"] = json!({
+            "real": { "when": "The error comes from a defect in this repository, and you opened an issue for it." },
+            "noise": { "when": "Nothing in this repository needs to change." }
+        });
+        value["effects"] = effects;
+    }
     if let Ok(flow) = read_flow_loop(SENTRY_LOOP, &value) {
         let stored = StoredEntity {
             can: Some(ConfigurationEntityCan {

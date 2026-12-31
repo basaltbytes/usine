@@ -15,8 +15,8 @@ use usine_rune_core::api::types::{
 use usine_rune_core::flow::{
     EntitySaveFailure, EntitySaveResult, EntitySaveStatus, FlowDrafts, FlowLabel, FlowLane,
     FlowLayout, FlowLoop, Focus, LabelFields, LayoutEdge, LinkedSet, MomentRef, StoredEntity,
-    TriggerLabelKey, canonical_label_name, label_row, label_slot, lanes_json, layout_flow, linked,
-    read_lanes, same_label,
+    TriggerLabelKey, canonical_label_name, is_on_canvas, label_row, label_slot, lanes_json,
+    layout_flow, linked, read_lanes, same_label,
 };
 
 use crate::state::EntityEditorState;
@@ -116,7 +116,10 @@ pub struct FlowSceneData {
     pub effective_lanes: Vec<FlowLane>,
     pub effective_declared: Vec<LabelFields>,
     pub effective_declared_names: Vec<String>,
+    /// Every loop that a read has, with its unsaved changes.
     pub effective_loops: Vec<FlowLoop>,
+    /// The loops that the canvas has a node for.
+    pub canvas_loops: Vec<FlowLoop>,
     pub labels: Vec<FlowLabel>,
     pub layout: FlowLayout,
     pub slot: [f32; 4],
@@ -185,7 +188,7 @@ pub struct LoopsUiState {
     pub drawer_loop: Option<String>,
     pub drawer_mode: DrawerEditorMode,
     pub writing_sheet_open: bool,
-    pub drawer_sections_open: [bool; 4],
+    pub drawer_sections_open: [bool; 5],
     pub approval_mode: ApprovalMode,
     pub labels_section_expanded: HashSet<String>,
     pub trigger_inputs: BTreeMap<String, TextEdit>,
@@ -264,7 +267,7 @@ impl Default for LoopsUiState {
             drawer_loop: None,
             drawer_mode: DrawerEditorMode::Form,
             writing_sheet_open: false,
-            drawer_sections_open: [true, true, true, true],
+            drawer_sections_open: [true; 5],
             approval_mode: ApprovalMode::None,
             labels_section_expanded: HashSet::new(),
             trigger_inputs: BTreeMap::new(),
@@ -662,7 +665,7 @@ impl LoopsUiState {
         if !self.is_yaml_dirty()
             && let Some((_, created)) = self.stored_loops.get(name)
         {
-            if created.stream.is_item_stream() {
+            if is_on_canvas(created) {
                 self.selected = Some(Focus::Loop(name.to_owned()));
             }
             self.drawer_loop = Some(name.to_owned());
@@ -740,20 +743,20 @@ impl LoopsUiState {
         let effective_declared = self.drafts.declared_labels_after(&fallback_labels);
         let effective_declared_names: Vec<String> =
             effective_declared.iter().map(|l| l.name.clone()).collect();
-        // Flow canvas only places issue/PR loops; every other loop stays in `stored_loops` for
-        // preview, resume, and YAML editing, and shows in a strip below the canvas.
         let effective_loops: Vec<FlowLoop> = self
             .current_loops()
             .map(|(_, stored_lp)| self.drafts.effective_loop(&stored_lp.id, stored_lp).clone())
-            .filter(|lp| lp.stream.is_item_stream())
             .collect();
+        // Every other loop shows in a strip below the canvas.
+        let mut canvas_loops = effective_loops.clone();
+        canvas_loops.retain(|flow| self.canvas_has(flow));
 
-        let labels = label_row(&effective_lanes, &effective_declared, &effective_loops);
+        let labels = label_row(&effective_lanes, &effective_declared, &canvas_loops);
         let open_row = self
             .open_moment
             .as_ref()
             .map(|(lp, moment)| (lp.as_str(), moment));
-        let layout = layout_flow(&labels, &effective_loops, open_row);
+        let layout = layout_flow(&labels, &canvas_loops, open_row);
         let slot = label_slot(&layout);
 
         FlowSceneData {
@@ -761,6 +764,7 @@ impl LoopsUiState {
             effective_declared,
             effective_declared_names,
             effective_loops,
+            canvas_loops,
             labels,
             layout,
             slot,

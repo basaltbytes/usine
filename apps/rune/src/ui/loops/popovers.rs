@@ -74,7 +74,7 @@ fn mount_change_editor(
         Placement::RightStart
     };
 
-    let (_title, phrase) = moment_title_and_phrase(&moment);
+    let (_title, phrase) = moment_title_and_phrase(&moment.kind);
     let problems: Vec<String> = state
         .loops_ui
         .problems_for_loop(loop_id)
