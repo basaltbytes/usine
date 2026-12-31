@@ -389,7 +389,7 @@ fn an_item_is_highlighted_from_its_press_until_another_page_opens() {
         &["conversation.open:conv-2"],
         &["binding.new:grace", "binding.new:Grace"],
         &["binding.new:ada"],
-        &["binding.new"],
+        &["binding.new", "binding.new:"],
     ];
     let id = "user.queue";
     let (mut rt, _sent) = mount(vec![runs(groups.concat())], &[]);

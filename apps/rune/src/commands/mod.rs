@@ -10,6 +10,7 @@ mod destination;
 pub(crate) mod diff;
 mod dispatch;
 mod first_party;
+mod handler;
 mod hints;
 mod id;
 pub mod ids;
@@ -46,8 +47,8 @@ use usine_rune_core::config::{Experimental, Flag};
 use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
 use keymap::{DefaultChord, Keymap};
-use keys::{PageFocus, Surface};
-use page::{PageCommand, Supplied};
+use keys::PageFocus;
+use page::PageCommand;
 
 /// Returns whether it did something. When it didn't, its key goes on to what has focus.
 pub type Handler = Rc<dyn Fn(&mut AppState, &mut Tx) -> bool>;
@@ -513,81 +514,6 @@ impl Commands {
     pub(crate) fn cover_of_page(&self, id: &CommandId) -> Option<&Command> {
         let command = self.get(id)?;
         (!matches!(command.run, Run::Page(_))).then_some(command)
-    }
-
-    /// Whether `call` can run now.
-    pub(crate) fn can_run(&self, call: &CommandCall, state: &AppState) -> bool {
-        self.handler(call, state).is_some()
-    }
-
-    /// The handler of `call`, or `None` when it can't run now.
-    fn handler(&self, call: &CommandCall, state: &AppState) -> Option<Handler> {
-        self.handler_on(Surface::Front, call, state)
-    }
-
-    /// The handler of `call` for a press on `surface`. A dialog in front holds back the page.
-    fn handler_on(
-        &self,
-        surface: Surface,
-        call: &CommandCall,
-        state: &AppState,
-    ) -> Option<Handler> {
-        let dialog = surface == Surface::Front && crate::ui::shell::dialog_open(state);
-        let command = self.get(&call.id)?;
-        if command.refusal(&self.experimental).is_some() {
-            return None;
-        }
-        let page = self.page.borrow();
-        let call = &self.with_target(call, state, |id| page::first(&page, id, dialog).cloned())?;
-        let accepts = command.accepts(names_page_item(&self.registered, call), state);
-        if !accepts(call.target.as_deref()) {
-            return None;
-        }
-        match &command.run {
-            Run::App(run) => Some(run.clone()),
-            Run::On { run, .. } => {
-                let (run, target) = (run.clone(), call.target.clone()?);
-                Some(Rc::new(move |s, tx| run(s, &target, tx)))
-            }
-            Run::Page(_) => match page::supplied(&page, call, dialog) {
-                Supplied::Ready(run) => Some(run),
-                Supplied::Blocked if state.draws_window() => None,
-                Supplied::Blocked | Supplied::Missing => {
-                    let (run, target) = (command.fallback.clone()?, call.target.clone()?);
-                    Some(Rc::new(move |s, tx| run(s, &target, tx)))
-                }
-            },
-        }
-    }
-
-    /// Adds the target that a press on the key of `call` acts on now to a call that leaves it out.
-    /// Returns `None` when there is no such item. `first` finds the first item of the page that
-    /// allows a command.
-    fn with_target(
-        &self,
-        call: &CommandCall,
-        state: &AppState,
-        first: impl FnOnce(&CommandId) -> Option<CommandCall>,
-    ) -> Option<CommandCall> {
-        let command = self.get(&call.id)?;
-        if call.target.is_some() || matches!(command.run, Run::App(_)) {
-            return Some(call.clone());
-        }
-        if let Run::On {
-            default: Some(find),
-            ..
-        } = &command.run
-        {
-            return Some(call.id.clone().on(find(state)?));
-        }
-        if page_target(&self.registered, &call.id) != Some(PageTarget::Optional) {
-            return Some(call.clone());
-        }
-        let on_need = call.id.area() == ids::NEED_APPROVE.area();
-        if on_need && crate::ui::overview_needs::asks_to_confirm(state) {
-            return None;
-        }
-        first(&call.id)
     }
 
     /// The commands that cover one of a page, and what each accepts now.

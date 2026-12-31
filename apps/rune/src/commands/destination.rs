@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use super::keys::Surface;
 use super::{Command, CommandCall, Commands};
 use crate::state::{AppState, Destination};
 
@@ -20,16 +21,12 @@ impl Command {
 }
 
 impl Commands {
-    /// The page that `call` opens. Returns `None` for a call that the app refuses: its command can't
-    /// read the target, or belongs to a feature that is off.
+    /// The page that `call` opens. Returns `None` for a call that the app refuses now, as a press on
+    /// it does nothing.
     pub(super) fn destination(&self, call: &CommandCall, state: &AppState) -> Option<Destination> {
-        let command = self.get(&call.id)?;
-        let target = call.target.as_deref();
-        if command.refusal(&self.experimental).is_some() || command.check_target(target).is_err() {
-            return None;
-        }
-        let find = command.destination.as_ref()?;
-        find(state, target.unwrap_or_default())
+        let find = self.get(&call.id)?.destination.as_ref()?;
+        let (_, call) = self.accepted(Surface::Front, call, state)?;
+        find(state, call.target.as_deref().unwrap_or_default())
     }
 }
 
