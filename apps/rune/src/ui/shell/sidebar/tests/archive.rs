@@ -2,7 +2,7 @@ use rune::TextEdit;
 use serde_json::json;
 
 use super::*;
-use crate::state::ScopeFilter;
+use crate::state::{ConversationList, ScopeFilter};
 use crate::ui::tests::{run, sample_conversation_view};
 
 /// Presses the secondary button on the element keyed `key`.
@@ -254,6 +254,30 @@ fn the_inbox_shares_the_filter_and_its_keys_follow_the_listed_rows() {
         keyboard::press(&mut rt, key);
     }
     assert_eq!(rt.state.shown_conversation(), Some("conv-4"));
+}
+
+/// Catches a row of the inbox that marks an instance conversation with another icon than the filter
+/// of the same list.
+#[test]
+fn an_instance_conversation_has_the_icon_of_its_filter_in_the_inbox() {
+    let (mut rt, _rx) = mount("sidebar");
+    rt.state.toggle_conversation_panel();
+    rt.state.conversation_ui.filter_menu = Some(ConversationList::Inbox);
+    refresh(&mut rt);
+    // The colors differ, so only the shapes are compared.
+    let mut shape = |around: &str| {
+        let icon = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "icon" && e.path.contains(around) && e.rect[2] == 14.0)
+            .unwrap_or_else(|| panic!("no icon in {around}"));
+        let pixels = rt.capture_subtree_pixels(&icon.path).expect("an icon");
+        let alpha: Vec<u8> = pixels.rgba().iter().skip(3).step_by(4).copied().collect();
+        (pixels.size(), alpha)
+    };
+    let row = shape(&format!("{INBOX}conv-2/"));
+    assert!(row.1.iter().any(|alpha| *alpha > 0));
+    assert!(row == shape("/scope-instance/content/"));
 }
 
 /// Catches two requests for one conversation that are out together, which the server may apply
