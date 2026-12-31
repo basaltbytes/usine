@@ -1520,7 +1520,6 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
             name: "source-sync".to_owned(),
         },
         Route::Members,
-        Route::InstanceSettings,
         Route::Tokens,
         Route::NewProject,
         Route::ProjectSettings {

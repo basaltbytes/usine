@@ -7,7 +7,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::{debug, info, warn};
 
-use crate::commands::{AppCommand, BackendEvent, EventSink};
+use crate::commands::{AppCommand, BackendEvent, EventSink, ServerPhase};
 use crate::config::DesktopPaths;
 use crate::runtime::actor::RuntimeActor;
 use crate::updater::platform::{PlatformTarget, detect_install_source, finish_on_launch};
@@ -20,14 +20,14 @@ use crate::updater::service::{
     DEFAULT_NEXT_CHECK_INTERVAL, DEFAULT_STABLE_CHECK_INTERVAL, PlatformStageBackend,
     UpdaterConfig, UpdaterService, UpdaterStageBackend,
 };
-use crate::updater::{UpdaterSnapshot, UpdaterStatus};
+use crate::updater::{ConnectedInstance, UpdaterSnapshot, UpdaterStatus};
 use crate::version_gate::{BUILD_CHANNEL, UpdateChannel};
 
 /// Delay before the initial background update check runs after startup so launch stays instant.
 const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(5);
 
 /// Commands routed from [`RuntimeActor`] to the dedicated background updater task.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum UpdaterCmd {
     CheckNow,
     Download,
@@ -36,6 +36,7 @@ pub(super) enum UpdaterCmd {
     ConfirmChannelSwitch,
     SwitchChannel(UpdateChannel),
     RestartToUpdate,
+    InstanceChanged(Option<ConnectedInstance>),
 }
 
 /// Test-only override injecting a deterministic [`UpdaterConfig`] and stage backend into
@@ -45,6 +46,33 @@ pub(crate) struct UpdaterTestOverride {
     pub config: UpdaterConfig,
     pub backend: Arc<dyn UpdaterStageBackend>,
     pub startup_delay: Option<Duration>,
+}
+
+/// The app, version 0.10.0, on Stable, where each check fails at once.
+#[cfg(test)]
+pub(super) fn updater_config(paths: &DesktopPaths) -> UpdaterConfig {
+    UpdaterConfig {
+        manifest_base_url: "http://127.0.0.1:1".to_owned(),
+        initial_channel: UpdateChannel::Stable,
+        updates_dir: paths.updates_dir.clone(),
+        build_channel: "stable".to_owned(),
+        client_version: "0.10.0".to_owned(),
+        installed_sha256: None,
+        install_source: InstallSource::DirectAutoUpdate,
+        policy: crate::updater::PolicyDecision::Allowed,
+        update_target: Some("macos-arm64".to_owned()),
+        download_target: Some("macos-arm64-dmg".to_owned()),
+        signature_target: None,
+        rollout_bucket: 0,
+        allow_http_loopback: true,
+        auto_download: true,
+        check_interval_stable: Duration::from_secs(3600),
+        check_interval_next: Duration::from_secs(900),
+        signing_team_id: None,
+        linux_signing_key_hex: None,
+        windows_publisher: None,
+        check_notarized: false,
+    }
 }
 
 /// Background updater task handle owned by [`RuntimeActor`].
@@ -61,7 +89,7 @@ pub(super) struct UpdaterHandle {
 
 impl UpdaterHandle {
     pub(super) fn send(&self, cmd: UpdaterCmd) {
-        if self.cmd_tx.send(cmd).is_err() {
+        if let Err(mpsc::error::SendError(cmd)) = self.cmd_tx.send(cmd) {
             debug!(?cmd, "Updater background task channel closed");
         }
     }
@@ -112,6 +140,26 @@ impl RuntimeActor {
             channel,
             requested_channel: None,
         });
+        self.tell_updater_instance();
+    }
+
+    /// Tells the updater which instance the app is connected to. While the app starts or reconnects,
+    /// the updater keeps the last answer, so a restart of the instance doesn't release an update.
+    pub(super) fn tell_updater_instance(&self) {
+        let Some(updater) = &self.updater else {
+            return;
+        };
+        let instance = match self.snapshot.phase {
+            ServerPhase::Ready => Some(self.connected_instance()),
+            ServerPhase::Idle | ServerPhase::Error => None,
+            ServerPhase::Bootstrapping
+            | ServerPhase::Starting
+            | ServerPhase::CheckingSavedSignIn
+            | ServerPhase::Restarting
+            | ServerPhase::Reconnecting
+            | ServerPhase::Stopping => return,
+        };
+        updater.send(UpdaterCmd::InstanceChanged(instance));
     }
 
     /// Stops the background updater task cleanly during actor shutdown.
@@ -251,6 +299,7 @@ async fn run_updater_loop(
                 },
                 last_checked_at: None,
                 pending_channel_switch: None,
+                held: false,
             }));
             return;
         }
@@ -324,6 +373,12 @@ async fn run_updater_loop(
                             let _ = check.await;
                         });
                         next_poll_at = poll_after_switch(&service, previous, next_poll_at, polling_enabled);
+                    }
+                    UpdaterCmd::InstanceChanged(instance) => {
+                        let download = Arc::clone(&service).follow_instance(instance);
+                        in_flight.spawn(async move {
+                            let _ = download.await;
+                        });
                     }
                     UpdaterCmd::RestartToUpdate => {
                         let svc = Arc::clone(&service);
@@ -500,7 +555,6 @@ mod tests {
     use crate::updater::platform::{
         PlatformError, StageRequest, StagedUpdate, save_staged_receipt,
     };
-    use crate::updater::policy::PolicyDecision;
 
     use super::*;
 
@@ -606,32 +660,6 @@ mod tests {
         )
     }
 
-    /// The app, version 0.10.0, on Stable, where each check fails at once.
-    fn updater_config(paths: &DesktopPaths) -> UpdaterConfig {
-        UpdaterConfig {
-            manifest_base_url: "http://127.0.0.1:1".to_owned(),
-            initial_channel: UpdateChannel::Stable,
-            updates_dir: paths.updates_dir.clone(),
-            build_channel: "stable".to_owned(),
-            client_version: "0.10.0".to_owned(),
-            installed_sha256: None,
-            install_source: InstallSource::DirectAutoUpdate,
-            policy: PolicyDecision::Allowed,
-            update_target: Some("macos-arm64".to_owned()),
-            download_target: Some("macos-arm64-dmg".to_owned()),
-            signature_target: None,
-            rollout_bucket: 0,
-            allow_http_loopback: true,
-            auto_download: true,
-            check_interval_stable: Duration::from_secs(3600),
-            check_interval_next: Duration::from_secs(900),
-            signing_team_id: None,
-            linux_signing_key_hex: None,
-            windows_publisher: None,
-            check_notarized: false,
-        }
-    }
-
     #[tokio::test]
     async fn runtime_actor_handles_channel_switch_and_restart_handoff() {
         let tmp = TempDir::new().expect("tempdir");
@@ -661,6 +689,7 @@ mod tests {
             installed_path: PathBuf::from("/Applications/Usine.app"),
             staged_at: "2026-12-13T12:00:00Z".to_owned(),
             notes_url: Some("https://github.com/basaltbytes/usine/releases/tag/v0.11.0".to_owned()),
+            needed_contract: None,
         };
         save_staged_receipt(&paths.updates_dir, &receipt).expect("save receipt");
 

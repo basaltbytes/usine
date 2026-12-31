@@ -10,7 +10,7 @@ use super::{Command, CommandCall, CommandId, CommandScope, Outcome, Section, Tar
 use crate::state::{AppState, Destination, Route, SupervisorPart};
 use crate::ui::components::{percent_encode, web_path};
 use crate::ui::settings::agents::loop_project_target;
-use crate::ui::{app_settings, shell};
+use crate::ui::{app_settings, shell, updates};
 
 const SCOPE: CommandScope = CommandScope(());
 
@@ -23,6 +23,7 @@ pub(super) fn commands() -> Vec<Command> {
         })
         .collect();
     commands.push(app_settings_command());
+    commands.push(instance_upgrade_command());
     commands.extend(row_commands());
     commands.extend(settings_commands());
     commands.extend(surface_commands());
@@ -309,6 +310,20 @@ fn destinations() -> Vec<Command> {
         // Without access to a project, a member still manages their own tokens.
         .available(|s| !s.can_read_overview() || shell::lists_tokens(s)),
     ]
+}
+
+/// Opens the page that upgrades the instance, for every member: unlike a link to the settings, it
+/// follows from a notice, and the page says when a member can't open it.
+fn instance_upgrade_command() -> Command {
+    Command::new(
+        ids::UPDATES_OPEN_INSTANCE_UPGRADE,
+        updates::HELD_LABEL,
+        |s, tx| s.open_page(SCOPE, Route::InstanceSettings, tx),
+    )
+    .opens_page()
+    .address(|_, _| web_path(&Route::InstanceSettings))
+    .available(|s| s.updater.held)
+    .when(no_surface_over_page)
 }
 
 /// The page also opens on a screen without the shell, in the whole window.

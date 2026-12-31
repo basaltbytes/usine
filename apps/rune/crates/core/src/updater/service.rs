@@ -19,7 +19,7 @@ use crate::updater::http::{
     stream_and_verify_to_file,
 };
 use crate::updater::machine::{
-    Attempt, DownloadStagePlan, MachineState, UpdaterEffect, UpdaterEvent, step,
+    Attempt, ConnectedInstance, DownloadStagePlan, MachineState, UpdaterEffect, UpdaterEvent, step,
 };
 use crate::updater::platform::{
     PlatformError, PlatformTarget, StageRequest, StagedUpdate, clear_staged_receipt, handoff_apply,
@@ -30,7 +30,7 @@ use crate::updater::protocol::{
     InstallContext, MAX_MANIFEST_BYTES, allow_http_loopback_default, channel_manifest_url, decide,
     parse_manifest, resolve_manifest_base_url, rollout_bucket,
 };
-use crate::updater::snapshot::{UpdaterSnapshot, UpdaterStatus};
+use crate::updater::snapshot::UpdaterSnapshot;
 use crate::version_gate::{
     BUILD_CHANNEL, CLIENT_VERSION, LINUX_SIGNING_KEY_HEX, SIGNING_TEAM_ID, UpdateChannel,
     WINDOWS_PUBLISHER, default_update_channel,
@@ -217,6 +217,7 @@ impl UpdaterService {
             });
         if let Some(receipt) = restored_staged {
             let is_switch = receipt.channel != config.build_channel;
+            machine.needed_contract = receipt.needed_contract;
             machine =
                 machine.with_preexisting_staged(receipt.version, receipt.notes_url, is_switch);
         }
@@ -314,6 +315,20 @@ impl UpdaterService {
         target: UpdateChannel,
     ) -> impl Future<Output = UpdaterSnapshot> + Send + 'static {
         self.commit_switch(UpdaterEvent::SwitchChannel { target })
+    }
+
+    /// Takes into account which instance the app is connected to. As with
+    /// [`Self::switch_channel`], calls take effect in their order. The returned future downloads an
+    /// update that no longer waits for the instance.
+    pub fn follow_instance(
+        self: Arc<Self>,
+        instance: Option<ConnectedInstance>,
+    ) -> impl Future<Output = UpdaterSnapshot> + Send + 'static {
+        let effects = self.apply_event(UpdaterEvent::InstanceChanged(instance));
+        async move {
+            self.drive_effects(effects).await;
+            self.snapshot()
+        }
     }
 
     fn commit_switch(
@@ -439,10 +454,7 @@ impl UpdaterService {
         ) {
             Ok(url) => url,
             Err(err) => {
-                return self.apply_event(UpdaterEvent::CheckFailed {
-                    attempt,
-                    message: err.to_string(),
-                });
+                return self.fail_check(attempt, channel, "manifest address", err.to_string());
             }
         };
 
@@ -460,34 +472,28 @@ impl UpdaterService {
                     error = %err,
                     "Failed to fetch desktop update manifest"
                 );
-                return self.apply_event(UpdaterEvent::CheckFailed {
-                    attempt,
-                    message: format!("Failed to reach update server: {err}"),
-                });
+                let message = format!("Failed to reach update server: {err}");
+                return self.fail_check(attempt, channel, "network", message);
             }
         };
 
         if !response.status().is_success() {
-            return self.apply_event(UpdaterEvent::CheckFailed {
-                attempt,
-                message: format!("Update server returned HTTP {}", response.status()),
-            });
+            let message = format!("Update server returned HTTP {}", response.status());
+            return self.fail_check(attempt, channel, "HTTP status", message);
         }
 
         let raw_bytes = match read_bounded_bytes(response, MAX_MANIFEST_BYTES as u64).await {
             Ok(bytes) => bytes,
             Err(message) => {
-                return self.apply_event(UpdaterEvent::CheckFailed { attempt, message });
+                return self.fail_check(attempt, channel, "response body", message);
             }
         };
 
         let raw_text = match String::from_utf8(raw_bytes) {
             Ok(text) => text,
             Err(_) => {
-                return self.apply_event(UpdaterEvent::CheckFailed {
-                    attempt,
-                    message: "Update manifest is not valid UTF-8".to_owned(),
-                });
+                let message = "Update manifest is not valid UTF-8".to_owned();
+                return self.fail_check(attempt, channel, "manifest", message);
             }
         };
 
@@ -500,10 +506,7 @@ impl UpdaterService {
                         error = %err,
                         "Rejected invalid desktop update manifest"
                     );
-                    return self.apply_event(UpdaterEvent::CheckFailed {
-                        attempt,
-                        message: err.to_string(),
-                    });
+                    return self.fail_check(attempt, channel, "manifest", err.to_string());
                 }
             };
 
@@ -529,7 +532,29 @@ impl UpdaterService {
             checked_at: Utc::now().to_rfc3339(),
             decision,
             signature_target,
+            needed_contract: manifest.release.needed_contract().cloned(),
         })
+    }
+
+    /// Ends a check. An update that is on offer stays, so only the log says that the check failed.
+    fn fail_check(
+        &self,
+        attempt: Attempt,
+        channel: UpdateChannel,
+        failure: &'static str,
+        message: String,
+    ) -> Vec<UpdaterEffect> {
+        let mut state = self.lock_state();
+        if state.attempt == attempt && state.keeps_offer() {
+            info!(
+                channel = channel.as_str(),
+                failure,
+                error = %message,
+                held = state.is_held(),
+                "Kept the update on offer after a failed check"
+            );
+        }
+        advance(&mut state, UpdaterEvent::CheckFailed { attempt, message })
     }
 
     async fn execute_download_and_stage(&self, plan: DownloadStagePlan) -> Vec<UpdaterEffect> {
@@ -541,6 +566,7 @@ impl UpdaterService {
             signature_target,
             notes_url,
             is_channel_switch,
+            needed_contract,
         } = plan;
 
         let downloads_dir = self.config.updates_dir.join("downloads");
@@ -609,6 +635,7 @@ impl UpdaterService {
             channel: channel.as_str().to_owned(),
             sha256: target.sha256.clone(),
             notes_url: notes_url.clone(),
+            needed_contract,
             signing_team_id: self.config.signing_team_id.clone(),
             linux_signing_key_hex: self.config.linux_signing_key_hex.clone(),
             windows_publisher: self.config.windows_publisher.clone(),
@@ -685,6 +712,15 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 fn advance(state: &mut MachineState, event: UpdaterEvent) -> Vec<UpdaterEffect> {
     let (next, effects) = step(state.clone(), event);
+    if next.is_held() != state.is_held() {
+        info!(
+            held = next.is_held(),
+            status = ?next.status,
+            instance = ?next.instance,
+            needed_contract = ?next.needed_contract,
+            "Checked whether the update waits for an upgrade of the instance"
+        );
+    }
     *state = next;
     effects
 }
@@ -737,20 +773,6 @@ fn remove_file_best_effort(path: &Path) {
     }
 }
 
-/// Checks if a [`UpdaterStatus`] represents a user-actionable update prompt.
-pub fn is_actionable_status(status: &UpdaterStatus) -> bool {
-    matches!(
-        status,
-        UpdaterStatus::UpdateAvailable { .. }
-            | UpdaterStatus::ReadyToRestart { .. }
-            | UpdaterStatus::DownloadRequired { .. }
-            | UpdaterStatus::PackageManaged {
-                available_version: Some(_),
-                ..
-            }
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -762,9 +784,12 @@ mod tests {
 
     use crate::EVENT_WAIT;
     use crate::updater::platform::save_staged_receipt;
+    use crate::updater::snapshot::UpdaterStatus;
     use crate::updater::verify::sha256_hex;
 
     use super::*;
+
+    mod held;
 
     struct RecordingStageBackend {
         staged_calls: AtomicUsize,
@@ -803,6 +828,7 @@ mod tests {
                 installed_path: req.archive_path.with_file_name("installed.bin"),
                 staged_at: "2026-12-13T12:00:00Z".to_owned(),
                 notes_url: req.notes_url.clone(),
+                needed_contract: req.needed_contract.clone(),
             })
         }
 

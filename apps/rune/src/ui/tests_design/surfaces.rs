@@ -12,13 +12,14 @@ pub(super) fn check_surfaces(
     rt: &Runtime<AppState>,
     elements: &[ElementInfo],
     scene: &str,
-    size: (f32, f32),
+    context: &str,
     theme: &UsineTheme,
 ) {
-    let context = format!("{scene} {size:?}");
     let overlay = match scene {
         "connections" => Some("connections-modal-dialog"),
-        "desktop-updates" | "desktop-updates-pre-release" => Some("updates-modal-dialog"),
+        "desktop-updates" | "desktop-updates-pre-release" | "settings-updates-held" => {
+            Some("updates-modal-dialog")
+        }
         "need-details" => Some("need-details-dialog-dialog"),
         "notification-tray" => Some("notification-tray-content"),
         "loops-label-edit" => Some("flow-label-editor-content"),
@@ -252,8 +253,8 @@ fn conversation_panel_uses_the_floating_surface() {
         check_surfaces(
             &rt,
             &elements,
-            "conversation panel",
-            size,
+            "conversations",
+            &format!("conversation panel {size:?}"),
             &UsineTheme::mocha(),
         );
     }
@@ -284,7 +285,7 @@ fn all_scenes_take_every_theme() {
             // keeps the colors of the former theme.
             elements.retain(|el| !el.exiting);
             assert!(!elements.is_empty(), "{context}");
-            check_surfaces(&rt, &elements, &context, SIZES[0], &rt.state.theme);
+            check_surfaces(&rt, &elements, scene, &context, &rt.state.theme);
             switches::check_knobs(&rt, &elements, &context);
             if scene == "controls" {
                 controls::check_disabled_checkbox(&rt, &elements, &context);

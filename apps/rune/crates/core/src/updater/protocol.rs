@@ -10,7 +10,7 @@ use url::{Host, ParseError as UrlParseError, Url};
 
 pub use crate::env::UPDATE_BASE_URL_ENV;
 use crate::updater::policy::InstallSource;
-use crate::version_gate::UpdateChannel;
+use crate::version_gate::{ApiContract, UpdateChannel};
 
 /// Default release manifest base URL on GitHub Releases.
 pub const DEFAULT_MANIFEST_BASE_URL: &str =
@@ -79,6 +79,8 @@ pub enum ProtocolError {
     },
     #[error("invalid release version `{0}`")]
     InvalidVersion(String),
+    #[error("invalid api_contract `{0}` (expected 16 lowercase hex digits)")]
+    InvalidApiContract(String),
     #[error("invalid rollout_percent `{0}` (expected 0..=100)")]
     InvalidRolloutPercent(u16),
     #[error("invalid release notes URL `{url}`: {reason}")]
@@ -239,12 +241,22 @@ pub struct Distribution {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {
     pub version: String,
+    /// Fingerprint of the API that the build speaks. Earlier manifests don't have it.
+    pub api_contract: Option<ApiContract>,
     pub published_at: String,
     pub notes_url: Option<String>,
     pub rollout_percent: u8,
     pub required: bool,
     pub targets: BTreeMap<String, Target>,
     pub distributions: Vec<Distribution>,
+}
+
+impl Release {
+    /// Returns the API fingerprint that a connected instance needs before the app installs this
+    /// release by itself. Returns `None` for a required release, which waits for no instance.
+    pub fn needed_contract(&self) -> Option<&ApiContract> {
+        self.api_contract.as_ref().filter(|_| !self.required)
+    }
 }
 
 /// Validated schema-1 desktop release manifest.
@@ -317,6 +329,8 @@ struct RawManifest {
 #[derive(Deserialize)]
 struct RawRelease {
     version: String,
+    #[serde(default)]
+    api_contract: Option<String>,
     #[serde(default)]
     published_at: String,
     #[serde(default)]
@@ -391,6 +405,10 @@ pub fn parse_manifest(
     if !is_version_name(&raw_manifest.release.version) {
         return Err(ProtocolError::InvalidVersion(raw_manifest.release.version));
     }
+    let api_contract = match raw_manifest.release.api_contract {
+        Some(raw) => Some(ApiContract::parse(&raw).ok_or(ProtocolError::InvalidApiContract(raw))?),
+        None => None,
+    };
     if raw_manifest.release.rollout_percent > 100 {
         return Err(ProtocolError::InvalidRolloutPercent(
             raw_manifest.release.rollout_percent,
@@ -453,6 +471,7 @@ pub fn parse_manifest(
         channel,
         release: Release {
             version: raw_manifest.release.version,
+            api_contract,
             published_at: raw_manifest.release.published_at,
             notes_url,
             rollout_percent: raw_manifest.release.rollout_percent as u8,
@@ -927,6 +946,36 @@ mod tests {
             parsed.release.targets["macos-arm64"].url,
             "https://releases.usine.dev/files/Usine-0.10.1-next.1.zip"
         );
+    }
+
+    /// Catches a manifest from before the field that no longer parses, a required release that
+    /// waits for an instance, and a value that no instance can have, which would hold each update.
+    #[test]
+    fn only_a_release_that_can_wait_needs_a_contract() {
+        let raw = sample_github_manifest_json("stable", "0.10.0");
+        let url =
+            "https://github.com/basaltbytes/usine/releases/download/desktop-stable/stable.json";
+        let needed = |raw: &str| {
+            let manifest = parse_manifest(raw, url, false).expect("manifest");
+            manifest.release.needed_contract().cloned()
+        };
+        assert_eq!(needed(&raw), None);
+
+        let contract = r#""version": "0.10.0", "api_contract": "455bdcdcb7df3ca8","#;
+        let raw = raw.replacen(r#""version": "0.10.0","#, contract, 1);
+        assert_eq!(needed(&raw), ApiContract::parse("455bdcdcb7df3ca8"));
+        assert!(needed(&raw).is_some());
+
+        for invalid in ["", "XYZ", "aaaaaaaaaaaaaaa", "455BDCDCB7DF3CA8"] {
+            let raw = raw.replace("455bdcdcb7df3ca8", invalid);
+            assert_eq!(
+                parse_manifest(&raw, url, false),
+                Err(ProtocolError::InvalidApiContract(invalid.to_owned()))
+            );
+        }
+
+        let raw = raw.replace(r#""required": false"#, r#""required": true"#);
+        assert_eq!(needed(&raw), None);
     }
 
     #[test]

@@ -24,6 +24,7 @@ use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, settings_page,
+    settings_page_header,
 };
 use crate::ui::settings::tabs::instance_settings_tabs;
 
@@ -38,6 +39,22 @@ pub(crate) use self::upgrades::{
     UPGRADE_NOW, release_ref, running_upgrade_pill, upgrade_available_copy, upgrade_compare_url,
     upgrade_effect_el,
 };
+
+/// Renders `Route::InstanceSettings` in essential mode, which hides everything on the page except
+/// what an update of the app can wait for.
+pub fn upgrade_view(state: &AppState, theme: &UsineTheme) -> El {
+    let content = col()
+        .key("instance-upgrade-page")
+        .child(settings_page_header(
+            state,
+            "Instance settings",
+            None,
+            None,
+            theme,
+        ))
+        .child(server_upgrades_card(state, theme));
+    settings_page(state, "instance-upgrade-scroll", content, theme)
+}
 
 /// Renders `Route::InstanceSettings`.
 pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {

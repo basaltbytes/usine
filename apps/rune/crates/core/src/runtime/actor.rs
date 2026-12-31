@@ -573,6 +573,7 @@ impl RuntimeActor {
     }
 
     pub(super) fn emit_snapshot(&self) {
+        self.tell_updater_instance();
         self.sink
             .emit(BackendEvent::ServerStatusChanged(self.snapshot.clone()));
     }
