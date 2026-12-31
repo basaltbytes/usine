@@ -424,7 +424,7 @@ Comments that you haven't sent and the text of the open box stay on this compute
 
 ## Check when a page last updated
 
-Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup**, **Conversations**, and the pages of runs omit this line. On every page, hover over the refresh button in the toolbar to see when the app last updated it. Select the button to read the page again. On **Members**, also select **Refresh** in the page header to read the role bindings again.
+Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup**, **Conversations**, and the pages of runs omit this line. On every page, hover over the refresh button in the toolbar to see when the app last updated it. Select the button to read the page again.
 
 While the app loads a task or run, placeholder lines show where the details will appear. An empty board, task list, or conversation list explains how to get started. If the app can't load a task, a red alert shows the error. Select **Retry** to request the task again.
 

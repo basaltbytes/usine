@@ -354,6 +354,7 @@ impl ActiveView {
                     | ConfigSection::InstanceSettings
                     | ConfigSection::ProjectConfiguration { .. }
                     | ConfigSection::Workers
+                    | ConfigSection::Members
                     | ConfigSection::SupervisorPermissions
                     | ConfigSection::History { .. }
             )

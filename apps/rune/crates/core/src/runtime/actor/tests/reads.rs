@@ -1110,6 +1110,11 @@ async fn refresh_all_reads_the_open_settings_page_again() {
             &["/api/tokens", "/api/operations"],
         ),
         (
+            ConfigSection::Members,
+            None,
+            &["/api/members", "/api/github", "/api/views/configuration"],
+        ),
+        (
             history,
             Some(apply_filter),
             &["/api/configuration/revisions?project=core&kind=loop&identifier=review"],

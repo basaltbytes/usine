@@ -406,6 +406,7 @@ impl RuntimeActor {
                             RefreshSlot::GitHubIdentity,
                             SlotOptions::default(),
                         );
+                        self.navigate_slot(RefreshSlot::Configuration, SlotOptions::default());
                     }
                     ConfigSection::Tokens => {
                         self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
