@@ -16,19 +16,23 @@ import { currentReport } from "../../github-access/github-access.ts";
 import { accessCheckNeeds, accessNeeds } from "../github-access/projection.ts";
 import { explainedFailures, sourceFailureNeeds } from "../source-failures.ts";
 import { groupProjectViews } from "../projects.ts";
-import { isWaitingRun, readApprovalItems, readApprovalSources } from "../approval.ts";
+import { isWaitingRun, readApprovalItems } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
 import { partitionNeeds, projectAttention, poolAttentionFor } from "../attention.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { BillingPools, type PoolDescriptor } from "@usine/core/agent/pool";
 import type { LoadedInstance } from "@usine/config/instance";
-import { StreamCatalog } from "@usine/config/stream";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { type ItemKey, type ItemRef } from "@usine/core/item";
-import { itemReferenceFor, loopStream, namedItem } from "../item/reference.ts";
+import {
+  itemReferenceFor,
+  namedItem,
+  runItemNamesFor,
+  runItemReferenceFor,
+} from "../item/reference.ts";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import {
   RunEngine,
@@ -74,6 +78,7 @@ import { GitHubTokenRecord, type TokenUnavailability } from "../../github-client
 import type { PluginName } from "@usine/core/plugin";
 import { CORE_SOURCE, CiReconciler } from "../../ci/reconciler.ts";
 import { PluginRegistry } from "../../plugins/registry.ts";
+import { TriggerSources } from "../../plugins/supervisor.ts";
 import { OutcomePickView } from "@usine/api/needs";
 import {
   ApprovalFact,
@@ -199,7 +204,8 @@ const withRunUsage = (
 
 /**
  * Returns `project` with the Runs whose Item has no card on its Board, each with the Item that
- * `describe` names and the carded issues that it opened, from `openings`.
+ * `describe` names and the carded issues that it opened, from `openings`. Also returns what
+ * `describe` returned for each of these Runs, including the Items that it can't name.
  */
 const withUncardedRuns = Effect.fn("Operator.uncardedRuns")(function* (
   project: ProjectView,
@@ -217,17 +223,17 @@ const withUncardedRuns = Effect.fn("Operator.uncardedRuns")(function* (
     const link = carded.get(issue);
     if (link !== undefined) opened.set(run.id, [...(opened.get(run.id) ?? []), link]);
   }
-  const uncardedRuns = yield* Effect.forEach(
+  const described = yield* Effect.forEach(
     project.runs.filter(({ itemKey }) => !carded.has(itemKey)),
-    (run) =>
-      Effect.map(describe(run), (item) =>
-        UncardedRunView.make({
-          runId: run.id,
-          item: namedItem(item),
-          issues: (opened.get(run.id) ?? []).sort((a, b) => a.number - b.number),
-        }),
-      ),
+    (run) => Effect.map(describe(run), (item) => [run.id, item] as const),
     { concurrency: 4 },
+  );
+  const uncardedRuns = described.map(([runId, item]) =>
+    UncardedRunView.make({
+      runId,
+      item: namedItem(item),
+      issues: (opened.get(runId) ?? []).sort((a, b) => a.number - b.number),
+    }),
   );
   yield* Effect.logDebug("Listed the Project's Runs without a card", {
     project: project.id ?? project.repository,
@@ -235,7 +241,7 @@ const withUncardedRuns = Effect.fn("Operator.uncardedRuns")(function* (
     unnamed: uncardedRuns.filter(({ item }) => item === null).length,
     openedIssues: uncardedRuns.filter(({ issues }) => issues.length > 0).length,
   });
-  return ProjectView.make({ ...project, uncardedRuns });
+  return { project: ProjectView.make({ ...project, uncardedRuns }), described };
 });
 
 const makeOverviewReader = Effect.gen(function* () {
@@ -245,7 +251,9 @@ const makeOverviewReader = Effect.gen(function* () {
   const applications = yield* EffectApplications;
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
+  const sources = yield* TriggerSources;
   const describeItem = yield* itemReferenceFor;
+  const describeItemOfRun = yield* runItemReferenceFor;
   const pullRequestProgress = yield* pullRequestProgressFor;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const tokens = yield* GitHubTokenRecord;
@@ -276,7 +284,7 @@ const makeOverviewReader = Effect.gen(function* () {
       ),
   });
   const loopMatches = yield* LoopMatches;
-  const streams = yield* StreamCatalog;
+  const runItemNames = yield* runItemNamesFor;
   // Without plugins' operations, as in setup mode, a repair that names one gets no button.
   const plugins = yield* Effect.serviceOption(PluginOperations);
   const pluginOperations = loadedOperations(plugins);
@@ -339,8 +347,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const runWorkers = declaredWorkers(instance.config.workers);
     const viewOf = (summary: RunSummary) =>
       runSummaryView(summary, paused, runWorkers, waits, engineWaits);
-    const describeRunItem = ({ itemKey, loop }: RunSummaryView) =>
-      describeItem(itemReader, itemKey, loopStream(instance, loop));
+    const describeRunItem = describeItemOfRun(itemReader, instance);
     const views = snapshots.map(viewOf);
     const runsByRepository = new Map<string, Array<(typeof views)[number]>>();
     for (const view of views) {
@@ -504,9 +511,10 @@ const makeOverviewReader = Effect.gen(function* () {
         }),
       ),
     );
-    const projects = yield* Effect.forEach(grouped, (project) =>
+    const uncarded = yield* Effect.forEach(grouped, (project) =>
       withUncardedRuns(project, openings, describeRunItem),
     );
+    const projects = uncarded.map(({ project }) => project);
     const usage: BoardUsage = {
       runs: new Map(projected.flatMap(({ runUsage }) => [...runUsage])),
       working: projected.flatMap(({ working }) => working),
@@ -558,11 +566,13 @@ const makeOverviewReader = Effect.gen(function* () {
     const approvalItems = yield* readApprovalItems(waitingRuns, cardedItems).pipe(
       Effect.provideService(ItemProjectionReader, itemReader),
     );
-    const approvalSources = yield* readApprovalSources(
-      waitingRuns,
-      approvalItems,
-      describeRunItem,
-    ).pipe(Effect.provideService(StreamCatalog, streams));
+    yield* runItemNames.retain([
+      ...waitingRuns,
+      ...managedRuns.filter(({ failureUnresolved }) => failureUnresolved),
+    ]);
+    const approvalSources = yield* runItemNames.read(waitingRuns, approvalItems, describeRunItem);
+    // The items that the boards already read for their runs without a card.
+    const uncardedItems = new Map(uncarded.flatMap(({ described }) => described));
     const fixRuns = yield* reader.ciFixRuns(
       managedRuns.filter(({ failureUnresolved }) => failureUnresolved).map(({ id }) => id),
     );
@@ -614,11 +624,13 @@ const makeOverviewReader = Effect.gen(function* () {
           );
           continue;
         }
+        const item = uncardedItems.get(run.id);
         const failed = {
           id: `run-failure:${run.id}:${attempt.id}`,
           repository: run.repository,
           runId: run.id,
           loop: run.loop,
+          source: item === undefined ? null : yield* runItemNames.name(run.id, item),
           failure: attempt.outcome.failure,
           outOfMemory: attempt.outOfMemory,
           ...attemptAtWork(attempt),
@@ -794,6 +806,7 @@ const makeOverviewReader = Effect.gen(function* () {
           reconnecting,
           access,
           tokenUnavailable,
+          attachRevision,
         ] = yield* Effect.all(
           [
             reader.revision,
@@ -804,6 +817,7 @@ const makeOverviewReader = Effect.gen(function* () {
             workerStatus.reconnecting,
             readAccess,
             tokens.current,
+            sources.attachRevision,
           ] as const,
           { concurrency: "unbounded" },
         );
@@ -819,6 +833,8 @@ const makeOverviewReader = Effect.gen(function* () {
         const token = Option.map(revision, (value) =>
           jsonKey([
             value,
+            // A plugin names its Runs' Items only while it runs.
+            attachRevision,
             instance.config.repos,
             instance.config.projects,
             instance.config.settings.webPages,

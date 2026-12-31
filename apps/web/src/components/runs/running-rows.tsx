@@ -4,6 +4,7 @@ import { createLink } from "@tanstack/react-router";
 import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { HarnessMark } from "~/components/harness-mark";
 import { ItemMark } from "~/components/item/mark";
+import { SourceItem } from "~/components/item/source";
 import { RepositoryMark } from "~/components/repository-mark";
 import { Elapsed } from "~/components/runs/header/state";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "~/components/ui/hover-card";
@@ -14,7 +15,7 @@ import type { RunningGroup, RunningRow } from "~/lib/runs/running";
 import { hourMinuteLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 
-const titleOf = ({ item, loop }: RunningRow) => item?.title ?? loop;
+const titleOf = ({ item, source, loop }: RunningRow) => item?.title ?? source?.label ?? loop;
 
 type StateGlyphProps = Pick<RunningRow, "status">;
 
@@ -64,7 +65,9 @@ const Card = ({ row }: CardProps) => (
         )}
       </div>
     )}
-    {row.item !== null && <Fact icon={ArrowsClockwiseIcon}>{row.loop}</Fact>}
+    {(row.item !== null || row.source !== null) && (
+      <Fact icon={ArrowsClockwiseIcon}>{row.loop}</Fact>
+    )}
     {row.brain !== null && (
       <div className="flex min-w-0 items-center gap-2">
         <HarnessMark harness={row.brain.harness} />
@@ -128,7 +131,7 @@ type RowProps = {
 
 const Row = ({ row, card, selected }: RowProps) => {
   const links = useProjectLinks();
-  const { item, startedAt, status, target } = row;
+  const { item, source, startedAt, status, target } = row;
   const link =
     target._tag === "Run"
       ? links.run(row.repository, target.runId)
@@ -149,7 +152,7 @@ const Row = ({ row, card, selected }: RowProps) => {
         {item !== null && (
           <span className="text-muted-foreground tabular-nums">#{item.number} </span>
         )}
-        {titleOf(row)}
+        {source === null ? titleOf(row) : <SourceItem item={source} linked={false} />}
       </span>
       <span className="-mr-0.5 flex shrink-0 items-center gap-1">
         <span

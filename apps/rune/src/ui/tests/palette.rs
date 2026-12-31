@@ -439,7 +439,8 @@ fn an_approval_locks_the_commands_of_its_entry_while_pending() {
     assert!(commands(&mut rt, "Review").is_empty());
 }
 
-/// Catches approvals of one loop whose commands read the same.
+/// Catches approvals of one loop whose commands read the same, and a failure whose commands name an
+/// item that its entry doesn't show.
 #[test]
 fn the_commands_of_an_approval_name_its_item() {
     let (mut rt, mut rx) = build_scene_runtime("need-approvals");
@@ -473,6 +474,10 @@ fn the_commands_of_an_approval_name_its_item() {
         let command = format!("{label} · {sentry}");
         assert_eq!(commands(&mut rt, &command), [command]);
     }
+
+    let (mut rt, _rx) = build_scene_runtime("overview-running-plugin-item");
+    let dismiss = "Dismiss · core/triage: failed";
+    assert_eq!(commands(&mut rt, "Dismiss ·"), [dismiss]);
 }
 
 #[test]

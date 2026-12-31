@@ -180,7 +180,7 @@ fn render_running_row(
 
     let subject = match state.running_subject(entry) {
         Subject::Item(origin) => task_cell(lookup, &run.repository, &origin, Some(run), theme),
-        subject @ Subject::Loop { .. } => row().h(20.0).center_y().child(
+        subject @ (Subject::Source(_) | Subject::Loop { .. }) => row().h(20.0).center_y().child(
             text(subject.to_string())
                 .font(theme.body_sm())
                 .color(theme.colors.text)

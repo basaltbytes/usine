@@ -50,6 +50,7 @@ fn running(work: Work) -> RunningAttemptView {
         item: work
             .issue
             .and_then(|(number, title)| link(issue(work.repository, number, title))),
+        source: None,
         last_activity_at: None,
         current_call: work.call.map(|(tool, input)| CurrentCallView {
             tool: tool.to_owned(),

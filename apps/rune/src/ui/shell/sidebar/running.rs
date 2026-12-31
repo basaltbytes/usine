@@ -362,7 +362,7 @@ fn lead_mark(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
         Subject::Loop {
             number: Some(_), ..
         } => &icons::ISSUE,
-        Subject::Loop { number: None, .. } => &icons::LOOPS,
+        Subject::Source(_) | Subject::Loop { number: None, .. } => &icons::LOOPS,
     };
     row()
         .size(16.0, 16.0)

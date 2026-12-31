@@ -361,8 +361,8 @@ impl NeedView {
         serde_json::from_value::<BoardItemLink>(item.clone()).ok()
     }
 
-    /// Returns the item of an `ApprovalNeed` as its stream names it (`source`), which an entry
-    /// without a GitHub item has.
+    /// Returns the item of an `ApprovalNeed` or a `RunFailureNeed` as its stream names it
+    /// (`source`), which an entry without a GitHub item has.
     pub fn item_source(&self) -> Option<ItemRef> {
         self.typed("source")
     }

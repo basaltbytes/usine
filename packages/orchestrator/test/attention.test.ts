@@ -16,6 +16,7 @@ import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { ApprovalDecision } from "@usine/core/run/approval";
+import { AgentFailureView } from "@usine/api/run";
 import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
 import { CapacityGroup } from "@usine/core/attempt";
 import { CapacityWait } from "@usine/engine/engine";
@@ -35,6 +36,7 @@ import {
   type GitHubAccessFact,
   NeedFact,
   PoolLimitFact,
+  RunFailureFact,
   SourceFailureFact,
 } from "../src/operator/needs/fact.ts";
 import { AttentionKey, AttentionRevision } from "@usine/core/attention";
@@ -433,4 +435,33 @@ it("keeps an approval dismissed when its item gets a name and its agent changes,
     needsYou: [asksForIdentity],
     dismissedNeeds: [],
   });
+});
+
+// Catches a dismissed failure that comes back after an upgrade, or when its item gets a name.
+it("keeps a failed run dismissed when its item gets a name", () => {
+  const failure = RunFailureFact.make({
+    id: "run-failure:run:run/1",
+    repository: RepositoryName.make("test/project"),
+    runId: RunId.make("run"),
+    loop: LoopName.make("triage"),
+    failure: AgentFailureView.make({ message: "The agent stopped." }),
+  });
+  // The revision that usine saved before failures had `source`.
+  const saved = AttentionKey.make({
+    id: failure.id,
+    revision: AttentionRevision.make(
+      '{"_tag":"RunFailureNeed","id":"run-failure:run:run/1","repository":"test/project","runId":"run","loop":"triage","failure":{"_tag":"AgentFailure","message":"The agent stopped."}}',
+    ),
+  });
+  const named = RunFailureFact.make({
+    ...failure,
+    source: ItemRef.make({
+      key: sourceItemKey(PluginName.make("sentry"), ["acme", "79"]),
+      source: PluginName.make("sentry"),
+      stream: StreamName.make("sentry.issue"),
+      label: "CONVEX-79 Error: write conflict",
+      url: Option.none(),
+    }),
+  });
+  assert.deepStrictEqual(partition([named], [saved]), { needsYou: [], dismissedNeeds: [named] });
 });

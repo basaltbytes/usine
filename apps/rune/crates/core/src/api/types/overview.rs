@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Action, ApprovalDecision, AttemptOutcomeView, AttemptSummaryView, AttentionRef, BoardItemLink,
-    Can, FailureView, LoopCan, Notice, ProjectView, RunSummaryView, UnconfirmedStopView,
+    Can, FailureView, ItemRef, LoopCan, Notice, ProjectView, RunSummaryView, UnconfirmedStopView,
     UsageSummaryView, plain_text,
 };
 
@@ -309,6 +309,9 @@ pub struct RunningAttemptView {
     pub run: RunSummaryView,
     pub attempt: AttemptSummaryView,
     pub item: Option<BoardItemLink>,
+    /// The item as its stream names it, for an item that isn't on GitHub.
+    #[serde(default)]
+    pub source: Option<ItemRef>,
     pub last_activity_at: Option<String>,
     /// The newest tool call without a result of the session that worked last.
     #[serde(default)]

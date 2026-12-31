@@ -354,6 +354,70 @@ describe("Operator desk", () => {
     }),
   );
 
+  // Catches a desk that reads the item of a Run that the caller can't see, or reads one twice.
+  it.effect("reads the item of each running Run once, and only if the caller can see the Run", () =>
+    Effect.gen(function* () {
+      const hidden = RepositoryName.make("acme/hidden");
+      const loaded = LoadedInstance.make({
+        ...(yield* instance),
+        loops: [],
+        config: yield* Schema.decodeEffect(UsineConfig)({
+          version: 2,
+          repos: [{ name: repository }, { name: hidden }],
+          projects: [
+            { id: "visible", name: "Visible", repositories: [repository] },
+            { id: "hidden", name: "Hidden", repositories: [hidden] },
+          ],
+        }),
+      });
+      // The desk's Items have neither of these numbers, so only a read of one Item can name them.
+      const running = (id: string, repo: RepositoryName, number: number) =>
+        RunSummary.make({
+          ...summary(id, number, RunState.Running.make(), "11:00:00", [
+            attempt(id, "11:01:00", Option.none()),
+          ]),
+          repository: repo,
+          itemKey: gitHubItemKey(repo, number),
+        });
+      const seen = running("running-seen", repository, 182);
+      const unseen = running("running-unseen", hidden, 183);
+      const reads: Array<string> = [];
+      const layer = deskLayer(
+        {
+          runs: [seen, unseen],
+          unconfirmed: [],
+          item: (key) =>
+            key !== seen.itemKey || reads.includes(key)
+              ? Effect.die(`the desk reads ${key}, which is hidden or already read`)
+              : Effect.sync(() => {
+                  reads.push(key);
+                  return Option.none();
+                }),
+        },
+        fixedInstanceLayer(loaded),
+      );
+      yield* Effect.gen(function* () {
+        const { desk } = yield* OperatorObservation;
+        const nothing = yield* desk.pipe(Effect.provideService(RequestPermissions, []));
+        assert.deepStrictEqual(nothing.running, []);
+        assert.deepStrictEqual(reads, []);
+
+        const viewer = RoleBinding.make({
+          name: "viewer",
+          member: GitHubUserId.make(1),
+          role: "viewer",
+          scope: ProjectScope.make({ project: ProjectId.make("visible") }),
+        }).permissions;
+        const visible = yield* desk.pipe(Effect.provideService(RequestPermissions, viewer));
+        assert.sameMembers(
+          visible.running.map(({ run }) => run.id),
+          ["running-8", "running-20", "running-seen"].map((id) => RunId.make(id)),
+        );
+        assert.deepStrictEqual(reads, [seen.itemKey]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("shows when the GitHub plugin last finished reading each repository", () =>
     Effect.gen(function* () {
       const observation = yield* OperatorObservation;
@@ -419,6 +483,7 @@ describe("Operator desk", () => {
               {
                 runs: [hiddenRun],
                 unconfirmed: [],
+                item: () => Effect.succeedNone,
                 reports: (attemptId) =>
                   attemptId === AttemptId.make("running-hidden-attempt")
                     ? tokenReports(attemptId, 1_000_000, 40)

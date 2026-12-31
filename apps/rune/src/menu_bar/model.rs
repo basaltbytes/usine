@@ -163,12 +163,11 @@ fn group<T>(
 
 fn need_line(state: &AppState, need: &NeedView, subject: &Subject) -> MenuLine {
     let label = match subject {
-        Subject::Item(_) => subject_label(state, need.repository().as_deref(), subject),
-        // The item of a plugin's stream, or else the title of the entry, says more than the name of
-        // its loop.
-        Subject::Loop { .. } => need
-            .item_source()
-            .map_or_else(|| need.title(), |item| item.label),
+        Subject::Item(_) | Subject::Source(_) => {
+            subject_label(state, need.repository().as_deref(), subject)
+        }
+        // The title of the entry says more than the name of its loop.
+        Subject::Loop { .. } => need.title(),
     };
     MenuLine::item(label, ids::NEED_OPEN.on(need_key(need)))
 }
@@ -177,7 +176,7 @@ fn approve_line(state: &AppState, need: &NeedView, subject: &Subject) -> MenuLin
     // The number on the line above it.
     let number = match subject {
         Subject::Item(item) => Some(item.number),
-        Subject::Loop { .. } => need_number(need),
+        Subject::Source(_) | Subject::Loop { .. } => need_number(need),
     };
     let label = match number {
         _ if need.run_id().is_some_and(|run| state.approving(run)) => "Approving…".to_owned(),
@@ -211,7 +210,7 @@ fn running_line(state: &AppState, entry: &RunningAttemptView) -> MenuLine {
 /// A subject, as in `#142 Fix the login redirect`. The repository of an issue or pull request comes
 /// first when the instance has several.
 fn subject_label(state: &AppState, repository: Option<&str>, subject: &Subject) -> String {
-    if matches!(subject, Subject::Loop { number: None, .. }) {
+    if subject.number().is_none() {
         return subject.to_string();
     }
     let mut repositories = HashSet::new();

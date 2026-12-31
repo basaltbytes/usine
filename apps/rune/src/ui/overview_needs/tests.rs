@@ -831,3 +831,18 @@ fn a_failed_effect_can_be_sent_again_after_an_error() {
             .any(|text| text == "Delivery refused")
     );
 }
+
+/// Catches the entry of a failed run that shows the item of a plugin's stream, which only the lists
+/// of running work name.
+#[test]
+fn a_failure_shows_its_notice_without_the_item_of_a_plugins_stream() {
+    for compact in [false, true] {
+        let (rt, _rx) = scene_rows("overview-running-plugin-item", compact);
+        let shown = collect_text(&rt);
+        assert!(shown.iter().any(|text| text == "core/triage: failed"));
+        assert!(
+            !shown.iter().any(|text| text.contains("CORE-P")),
+            "{shown:?}"
+        );
+    }
+}
