@@ -140,6 +140,7 @@ const sourcesWith = (
   takesDeliveries: () => Effect.succeedNone,
   attached: Effect.succeed(new Set()),
   attachedChanges: Stream.make(new Set<PluginName>()),
+  attachRevision: Effect.succeed(0),
 });
 
 /**

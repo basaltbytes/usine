@@ -634,6 +634,7 @@ const makeDesk = Effect.gen(function* () {
         ? [{ run, attempt }]
         : [];
     });
+    yield* runItemNames.retain(inProgress.map(({ run }) => run));
     const sources = yield* runItemNames.read(
       inProgress.flatMap(({ run }) => (visible(run.repository) ? [run] : [])),
       links,

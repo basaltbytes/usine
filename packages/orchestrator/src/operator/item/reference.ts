@@ -73,6 +73,16 @@ export const runItemNamesFor = Effect.gen(function* () {
   });
 
   /**
+   * Forgets the logged reasons of all runs except `runs`. Pass every run that the list can name, also
+   * those that the caller can't see, or the reasons of the others are logged again.
+   */
+  const retain = (runs: ReadonlyArray<Pick<RunSummaryView, "id">>) =>
+    Effect.sync(() => {
+      const retained = new Set(runs.map(({ id }) => id));
+      for (const runId of logged.keys()) if (!retained.has(runId)) logged.delete(runId);
+    });
+
+  /**
    * Returns `described`, the item of run `runId`, or null if its stream has no items, such as a
    * schedule's, or can't name it.
    */
@@ -110,5 +120,5 @@ export const runItemNamesFor = Effect.gen(function* () {
     return new Map(named.flatMap(([id, item]) => (item === null ? [] : [[id, item] as const])));
   });
 
-  return { name, read };
+  return { name, read, retain };
 });

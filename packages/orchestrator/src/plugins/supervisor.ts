@@ -470,13 +470,23 @@ const makeSources = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
+  const attachRevision = yield* Ref.make(0);
+  // The revision goes up after the change, so a caller that reads it before it calls a handler never
+  // has the new revision with an answer of the old handlers.
+  const changeRunning = (
+    change: (
+      current: ReadonlyMap<PluginName, RunningPlugin>,
+    ) => ReadonlyMap<PluginName, RunningPlugin>,
+  ) =>
+    Effect.andThen(
+      SubscriptionRef.update(running, change),
+      Ref.update(attachRevision, (revision) => revision + 1),
+    );
   const attach = (handlers: RunningPlugin) =>
     Effect.acquireRelease(
-      SubscriptionRef.update(running, (current) =>
-        new Map(current).set(handlers.plugin.name, handlers),
-      ),
+      changeRunning((current) => new Map(current).set(handlers.plugin.name, handlers)),
       () =>
-        SubscriptionRef.update(running, (current) => {
+        changeRunning((current) => {
           const next = new Map(current);
           next.delete(handlers.plugin.name);
           return next;
@@ -505,6 +515,7 @@ const makeSources = Effect.gen(function* () {
         ),
       attached: Effect.map(SubscriptionRef.get(running), runningNames),
       attachedChanges: Stream.map(SubscriptionRef.changes(running), runningNames),
+      attachRevision: Ref.get(attachRevision),
     }),
   ).pipe(
     Context.add(
@@ -873,6 +884,11 @@ export class TriggerSources extends Context.Service<
     readonly attached: Effect.Effect<ReadonlySet<PluginName>>;
     /** The plugins whose sources are attached now, then after each attach or detach. */
     readonly attachedChanges: Stream.Stream<ReadonlySet<PluginName>>;
+    /**
+     * A number that goes up after each attach or detach, also when a plugin starts again with other
+     * settings. A cache of what the handlers answer is stale once it changes.
+     */
+    readonly attachRevision: Effect.Effect<number>;
   }
 >()("@usine/orchestrator/plugins/supervisor/TriggerSources") {
   static readonly layer = Layer.effectContext(makeSources).pipe(
@@ -934,6 +950,7 @@ export class TriggerSources extends Context.Service<
     takesDeliveries: () => Effect.succeedNone,
     attached: Effect.succeed(new Set<PluginName>()),
     attachedChanges: Stream.make(new Set<PluginName>()),
+    attachRevision: Effect.succeed(0),
   });
 }
 
