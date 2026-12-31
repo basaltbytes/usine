@@ -2,9 +2,11 @@
 
 use std::collections::BTreeSet;
 
+use rune::ElementInfo;
+use usine_rune_core::api::types::InstanceCan;
+
 use super::versions::{compile, mount_held};
 use super::*;
-use crate::ui::components::percent_encode;
 
 /// The plugin `builds` with the section `queue` under **Overview**. `show` is the code of its
 /// handler, and `before` runs once.
@@ -35,9 +37,39 @@ pub(super) fn section(rt: &Runtime<AppState>, id: &str) -> Vec<String> {
         .collect()
 }
 
-/// The key of the first item of the script's section that runs `command`.
-fn item(command: &str) -> String {
-    format!("nav-builds.queue-{}-1", percent_encode(command))
+/// The section `queue` of `init.js`, which can run every command. Each item has its command as the
+/// label.
+fn runs<'a>(commands: impl IntoIterator<Item = &'a str>) -> ScriptFiles {
+    let items = commands.into_iter();
+    let items = items.map(|command| json!({ "label": command, "command": command }));
+    let items: Value = items.collect();
+    user_script(&format!(
+        r#"import {{ addEntry }} from "@usine/desktop/init";
+addEntry("sidebar", {{ id: "queue", title: "Queue", position: 21, show: () => ({{ items: {items} }}) }});"#
+    ))
+}
+
+/// The rows of the section `id` from top to bottom, which have the labels of their items.
+fn rows(rt: &Runtime<AppState>, id: &str) -> Vec<ElementInfo> {
+    let place = format!("/section-{id}/");
+    let elements = rt.elements().into_iter().filter(|e| !e.exiting);
+    elements
+        .filter(|e| e.path.contains(&place) && e.label.is_some())
+        .collect()
+}
+
+/// The first row of the section `id` with this label.
+fn row(rt: &Runtime<AppState>, id: &str, label: &str) -> ElementInfo {
+    let mut rows = rows(rt, id).into_iter();
+    let row = rows.find(|row| row.label.as_deref() == Some(label));
+    row.unwrap_or_else(|| panic!("no row {label}"))
+}
+
+/// Presses the first row of the section `id` with this label.
+fn press_row(rt: &mut Runtime<AppState>, id: &str, label: &str) {
+    let row = row(rt, id, label);
+    rt.click(&row.path);
+    frame(rt);
 }
 
 /// The folds that the app has asked to save since the last call.
@@ -54,16 +86,23 @@ fn top_of(rt: &Runtime<AppState>, key: &str) -> f32 {
     rt.find(key).unwrap_or_else(|| panic!("no {key}")).1
 }
 
-/// The rows of the script's section that are highlighted.
-fn highlighted(rt: &Runtime<AppState>) -> Vec<String> {
-    let elements = rt.elements().into_iter().filter(|e| e.item_selected);
-    let keys = elements.filter_map(|e| e.key);
-    keys.filter(|key| key.starts_with("nav-builds.")).collect()
+/// The labels of the rows of the section `id` that are highlighted.
+fn highlighted(rt: &Runtime<AppState>, id: &str) -> Vec<String> {
+    let rows = rows(rt, id).into_iter().filter(|row| row.item_selected);
+    rows.filter_map(|row| row.label).collect()
 }
 
-/// Moves with the keyboard to the row `key` of the sidebar.
-fn focus(rt: &mut Runtime<AppState>, key: &str) {
-    let in_sidebar = |rt: &Runtime<AppState>| focused(rt).is_some_and(|k| k.starts_with("nav-"));
+/// The label of the row of the section `id` that has the focus.
+fn focused_row(rt: &Runtime<AppState>, id: &str) -> Option<String> {
+    rows(rt, id).into_iter().find(|row| row.focused)?.label
+}
+
+/// Moves with the keyboard to the first row of the section `id` with this label.
+pub(super) fn focus(rt: &mut Runtime<AppState>, id: &str, label: &str) {
+    let in_sidebar = |rt: &Runtime<AppState>| {
+        let mut elements = rt.elements().into_iter();
+        elements.any(|e| e.focused && e.key.is_some_and(|key| key.starts_with("nav-")))
+    };
     for _ in 0..60 {
         if in_sidebar(rt) {
             break;
@@ -72,12 +111,12 @@ fn focus(rt: &mut Runtime<AppState>, key: &str) {
     }
     press_key(rt, Key::Home);
     for _ in 0..200 {
-        if focused(rt).as_deref() == Some(key) {
+        if focused_row(rt, id).as_deref() == Some(label) {
             return;
         }
         press_key(rt, Key::Down);
     }
-    panic!("the keyboard never reached {key}");
+    panic!("the keyboard never reached {label}");
 }
 
 /// Catches a row that only the mouse can use, one that drops the target of its command, and a
@@ -90,22 +129,17 @@ fn an_item_runs_its_command_by_a_press_and_with_enter() {
   { label: "Again", command: "nav.board:core" },
 ] })"#;
     let (mut rt, _sent) = mount(vec![lists("", show)], &[]);
-    assert_eq!(
-        section(&rt, "builds.queue"),
-        ["Queue", "Board", "Note", "Again"]
-    );
-    let board = item("nav.board:core");
-    rt.click(&board);
-    frame(&mut rt);
+    let id = "builds.queue";
+    assert_eq!(section(&rt, id), ["Queue", "Board", "Note", "Again"]);
+    press_row(&mut rt, id, "Board");
     assert_eq!(page(&rt), "nav.board:core");
-    rt.click(&item("builds.note"));
-    frame(&mut rt);
+    press_row(&mut rt, id, "Note");
     assert_eq!(log(&rt, "builds"), ["ran"]);
 
-    for row in [board.clone(), board.replace("-1", "-2")] {
+    for row in ["Board", "Again"] {
         rt.state.route = Route::Overview;
         frame(&mut rt);
-        focus(&mut rt, &row);
+        focus(&mut rt, id, row);
         press_key(&mut rt, Key::Enter);
         assert_eq!(page(&rt), "nav.board:core", "{row}");
     }
@@ -126,15 +160,16 @@ fn the_focus_stays_on_its_item_when_others_move() {
     newest_first.last_outcomes.reverse();
     let oldest_first = desk(&rt, 2);
     apply(&mut rt, BackendEvent::DeskLoaded(one));
-    let first = item("loop.open:core/run-0");
-    focus(&mut rt, &first);
+    let id = "builds.queue";
+    focus(&mut rt, id, "run-0");
     for (desk, labels) in [
         (newest_first, ["Queue", "run-1", "run-0"]),
         (oldest_first, ["Queue", "run-0", "run-1"]),
     ] {
         apply(&mut rt, BackendEvent::DeskLoaded(desk));
-        assert_eq!(section(&rt, "builds.queue"), labels);
-        assert_eq!(focused(&rt).as_ref(), Some(&first), "{labels:?}");
+        assert_eq!(section(&rt, id), labels);
+        let focused = focused_row(&rt, id);
+        assert_eq!(focused.as_deref(), Some("run-0"), "{labels:?}");
         press_key(&mut rt, Key::Enter);
         let opened = rt.state.loops_ui.drawer_loop.as_deref();
         assert_eq!(opened, Some("core/run-0"), "{labels:?}");
@@ -278,7 +313,7 @@ fn the_51st_item_is_behind_show_more() {
     let more = || "Show more".to_owned();
     assert_eq!(ends(&rt), (51, more()));
     let more_row = |rt: &mut Runtime<AppState>| {
-        focus(rt, "nav-more-builds.queue");
+        focus(rt, "builds.queue", "Show more");
         press_key(rt, Key::Enter);
     };
     more_row(&mut rt);
@@ -296,11 +331,13 @@ fn the_51st_item_is_behind_show_more() {
 }
 
 /// Catches a highlight that is missing, that stays on the page before, or that needs the exact form
-/// in which the app names a page.
+/// in which the app names a page. Also catches one of a command that the app refuses, because its
+/// target doesn't fit.
 #[test]
 fn the_item_of_the_page_on_screen_is_highlighted() {
     let show = r#"() => ({ items: [
   { label: "Overview", command: "nav.overview" },
+  { label: "Refused", command: "nav.overview:core" },
   { label: "Board", command: "nav.board:core" },
   { label: "Run", command: "run.open", target: "run-142" },
   { label: "Conversation", command: "conversation.open:conv-1" },
@@ -316,53 +353,166 @@ fn the_item_of_the_page_on_screen_is_highlighted() {
     };
     rt.state.conversation_ui.selected_conversation_id = Some("conv-1".to_owned());
     for (route, expected) in [
-        (Route::Overview, Some("nav.overview")),
-        (board("core"), Some("nav.board:core")),
+        (Route::Overview, Some("Overview")),
+        (board("core"), Some("Board")),
         (board("billing"), None),
-        (run(Some("core")), Some("run.open:run-142")),
-        (run(None), Some("run.open:run-142")),
-        (Route::Conversations, Some("conversation.open:conv-1")),
+        (run(Some("core")), Some("Run")),
+        (run(None), Some("Run")),
+        (Route::Conversations, Some("Conversation")),
         (Route::Workers, None),
     ] {
         rt.state.route = route.clone();
         frame(&mut rt);
-        let expected = expected.map(item);
-        assert_eq!(highlighted(&rt), Vec::from_iter(expected), "{route:?}");
+        let expected = expected.map(str::to_owned);
+        let shown = highlighted(&rt, "builds.queue");
+        assert_eq!(shown, Vec::from_iter(expected), "{route:?}");
     }
 }
 
 /// Catches an item that opens its page and isn't highlighted there, because the command names the
-/// page in another form than the app does, and one that is highlighted for another loop or history
-/// of the same page.
+/// page in another form than the app does, and one that is highlighted for another loop, history,
+/// conversation, or form of the same page.
 #[test]
 fn an_item_is_highlighted_from_its_press_until_another_page_opens() {
-    let commands = [
-        "loop.open:core/implement",
-        "loop.open:core/review",
-        "history.open:agent/coding-agent",
-        "history.open:agent/reviewer",
-        "history.open:loop/core/implement@core",
-        "task.open:core/acme/core#0142",
-        "run.open:/run-142",
-        "agent.open:coding-agent",
+    // The commands of a group open the same page.
+    let groups: &[&[&str]] = &[
+        &["loop.open:core/implement"],
+        &["loop.open:core/review"],
+        &["history.open:agent/coding-agent"],
+        &["history.open:worker/coding-agent"],
+        &["history.open:agent/reviewer"],
+        &["history.open:loop/core/implement@core"],
+        &["task.open:core/acme/core#0142"],
+        &["run.open:/run-142", "run.open:core/run-142"],
+        &["agent.open:coding-agent"],
+        &["conversation.open:conv-1"],
+        &["conversation.open:conv-2"],
+        &["binding.new:grace", "binding.new:Grace"],
+        &["binding.new:ada"],
+        &["binding.new"],
     ];
-    let items = commands.map(|command| json!({ "label": command, "command": command }));
-    let show = format!("() => ({{ items: {} }})", json!(items));
-    let (mut rt, _sent) = mount(vec![lists("", &show)], &[]);
+    let id = "user.queue";
+    let (mut rt, _sent) = mount(vec![runs(groups.concat())], &[]);
     // A run opens in the drawer in a window without tabs, unless the page of a run is on screen.
     let run = Route::RunDetail {
         project: None,
         run_id: "run-141".to_owned(),
     };
-    for command in commands {
-        rt.state.route = run.clone();
-        frame(&mut rt);
-        assert_eq!(highlighted(&rt), Vec::<String>::new(), "before {command}");
-        rt.click(&item(command));
-        frame(&mut rt);
-        assert_ne!(rt.state.route, run, "{command}");
-        assert_eq!(highlighted(&rt), [item(command)], "{command}");
+    for group in groups {
+        for command in *group {
+            rt.state.route = run.clone();
+            frame(&mut rt);
+            let before = highlighted(&rt, id);
+            assert_eq!(before, Vec::<String>::new(), "before {command}");
+            press_row(&mut rt, id, command);
+            assert_ne!(rt.state.route, run, "{command}");
+            assert_eq!(highlighted(&rt, id), *group, "{command}");
+        }
     }
+}
+
+/// Catches the item of a new conversation of the instance that is highlighted over the composer of
+/// one in a project.
+#[test]
+fn a_new_conversation_is_highlighted_only_in_its_scope() {
+    let (id, new) = ("user.queue", "conversation.new-instance");
+    let (mut rt, _sent) = mount_in("conversations", vec![runs([new])], &[]);
+    rt.state.session_can = Some(InstanceCan {
+        converse: Can::allowed(),
+        ..Default::default()
+    });
+    press_row(&mut rt, id, new);
+    assert_eq!(highlighted(&rt, id), [new]);
+    rt.state.conversation_ui.selected_scope = Some(Some("core".to_owned()));
+    frame(&mut rt);
+    assert_eq!(highlighted(&rt, id), Vec::<String>::new());
+}
+
+/// Catches an item that opens the task on screen and isn't highlighted, because its command names
+/// the pull request of that task, another project, or the repository in another case. Also catches
+/// one that is highlighted for another task.
+#[test]
+fn an_item_is_highlighted_on_the_page_of_the_task_that_it_opens() {
+    let id = "user.queue";
+    let same = [
+        "task.open:core/acme/core#188",
+        "task.open:core/Acme/Core#142",
+        "task.open:billing/acme/core#142",
+    ];
+    let other = "task.open:core/acme/core#143";
+    let script = || runs(same.into_iter().chain(["nav.overview", other]));
+    for tabs in [false, true] {
+        let (mut rt, _sent) = mount_in("task-files", vec![script()], &[]);
+        if tabs {
+            rt.state.show_tabs();
+            frame(&mut rt);
+        }
+        let task = rt.state.route.clone();
+        assert_eq!(highlighted(&rt, id), same, "tabs: {tabs}");
+        for command in same {
+            if tabs {
+                press_row(&mut rt, id, "nav.overview");
+                assert_eq!(highlighted(&rt, id), ["nav.overview"]);
+            }
+            press_row(&mut rt, id, command);
+            assert_eq!(rt.state.route, task, "{command}, tabs: {tabs}");
+            assert_eq!(highlighted(&rt, id), same, "{command}, tabs: {tabs}");
+        }
+        press_row(&mut rt, id, other);
+        assert_eq!(highlighted(&rt, id), [other], "tabs: {tabs}");
+    }
+}
+
+/// Catches an item that opens its page in a normal tab and isn't highlighted while that tab is
+/// selected, and one that is highlighted while the tab waits behind the current one.
+#[test]
+fn an_item_that_opens_a_tab_is_highlighted_while_the_tab_is_selected() {
+    let id = "builds.queue";
+    let show = r#"() => ({ items: [
+  { label: "Overview", command: "nav.overview" },
+  { label: "Board", command: "tab.open:nav.board:core" },
+  { label: "Loops", command: "tab.open-behind:nav.loops:core" },
+] })"#;
+    let (mut rt, _sent) = mount(vec![lists("", show)], &[]);
+    rt.state.show_tabs();
+    frame(&mut rt);
+    assert_eq!(highlighted(&rt, id), ["Overview"]);
+    press_row(&mut rt, id, "Loops");
+    assert_eq!(highlighted(&rt, id), ["Overview"]);
+    for (tab, label) in [("2", "Loops"), ("1", "Overview")] {
+        rt.update(|state, tx| assert!(state.run_command(ids::TAB_SELECT.on(tab), tx)));
+        frame(&mut rt);
+        assert_eq!(highlighted(&rt, id), [label]);
+    }
+    press_row(&mut rt, id, "Board");
+    assert_eq!(page(&rt), "nav.board:core");
+    assert_eq!(highlighted(&rt, id), ["Board"]);
+}
+
+/// Catches the item of a loop that is highlighted over the list, which shows no drawer, and one that
+/// isn't highlighted over the source of a loop that has no drawer.
+#[test]
+fn the_item_of_a_loop_is_highlighted_with_its_drawer_or_its_source() {
+    let (id, pending) = ("builds.queue", "loop.open:core/pending");
+    let show = format!(r#"() => ({{ items: [{{ label: "Pending", command: "{pending}" }}] }})"#);
+    let (mut rt, _sent) = mount_in("loops", vec![lists("", &show)], &[]);
+    press_row(&mut rt, id, "Pending");
+    assert_eq!(highlighted(&rt, id), ["Pending"]);
+    rt.click("loops-view-switch/segment1");
+    frame(&mut rt);
+    assert_eq!(highlighted(&rt, id), Vec::<String>::new());
+
+    press_row(&mut rt, id, "Pending");
+    let without_it = BackendEvent::FlowProjectLoaded {
+        project: "core".to_owned(),
+        error: None,
+        head_number: 43,
+        project_entity: None,
+        loop_entities: Vec::new(),
+    };
+    apply(&mut rt, without_it);
+    assert!(rt.find("loop-source-back").is_some());
+    assert_eq!(highlighted(&rt, id), ["Pending"]);
 }
 
 /// Catches a section that vanishes or takes the sidebar with it when it throws, an error that nobody
@@ -389,8 +539,7 @@ fn a_section_that_throws_keeps_its_heading_and_says_so_once() {
     let words = "init.js:7: missing is not defined";
     assert_eq!(problem(&rt, "builds").as_deref(), Some(words));
 
-    rt.click("nav-failed-builds.queue");
-    frame(&mut rt);
+    press_row(&mut rt, "builds.queue", "Couldn't show");
     assert!(rt.state.desktop_plugins.dialog_open);
     rt.update(|state, _| crate::ui::desktop_plugins::close(state));
 
@@ -430,9 +579,7 @@ fn an_item_that_the_app_does_not_take_as_it_is_says_so_once() {
             ]
         );
     }
-    let mut elements = rt.elements().into_iter();
-    let row = elements.find(|e| e.key.as_deref() == Some("nav-builds.queue-0"));
-    assert!(!row.expect("the row").focusable);
+    assert!(!row(&rt, "builds.queue", "Retry 2").focusable);
     assert_eq!(
         log(&rt, "builds"),
         [

@@ -54,7 +54,7 @@ impl AppState {
     }
 
     /// The page to open for `route`: the one of its task when a tab has it.
-    fn page_for(&self, route: Route) -> Route {
+    pub(in crate::state) fn page_for(&self, route: Route) -> Route {
         let task = route.task_key().and_then(|key| self.task_page(&key));
         task.cloned().unwrap_or(route)
     }

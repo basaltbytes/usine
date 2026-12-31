@@ -188,15 +188,26 @@ impl AppState {
 impl AppState {
     /// Whether the page on screen is the one that `destination` opens.
     pub(crate) fn shows_destination(&self, destination: &Destination) -> bool {
-        // A run has one page, whichever project its command names.
-        if let Destination::Route(Route::RunDetail { run_id, .. }) = destination {
-            return matches!(&self.route, Route::RunDetail { run_id: shown, .. } if shown == run_id);
-        }
-        destination.route().as_ref() == Some(&self.route)
+        let Some(route) = destination.route().map(|route| self.page_for(route)) else {
+            return false;
+        };
+        let on_screen = match route {
+            // A run has one page, whichever project its command names.
+            Route::RunDetail { .. } => route.tab_key() == self.route.tab_key(),
+            _ => route == self.route,
+        };
+        on_screen
             && match destination {
                 Destination::Loop { name, .. } => loops::shown_loop(self) == Some(name),
-                Destination::NewBinding { .. } => {
-                    self.entity_editor.creating && self.entity_editor.kind == "binding"
+                Destination::NewBinding { login } => {
+                    let form = &self.entity_editor;
+                    // GitHub ignores the case of a login.
+                    let member = |login: &Option<String>| {
+                        login.as_ref().map(|login| login.to_ascii_lowercase())
+                    };
+                    form.creating
+                        && form.kind == "binding"
+                        && member(&form.create_member_prefill) == member(login)
                 }
                 Destination::History {
                     project,
@@ -206,8 +217,10 @@ impl AppState {
                 Destination::Conversation(ConversationTarget::Existing(id)) => {
                     self.page_conversation() == Some(id)
                 }
-                Destination::Conversation(ConversationTarget::New { .. }) => {
+                Destination::Conversation(ConversationTarget::New { scope }) => {
+                    let shown = || self.default_new_conversation_scope();
                     self.page_conversation().is_none()
+                        && scope.as_ref().is_none_or(|scope| *scope == shown())
                 }
                 _ => true,
             }

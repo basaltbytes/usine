@@ -14,7 +14,7 @@ use usine_rune_core::runtime::start_isolated_runtime;
 use super::super::LogLevel;
 use super::super::log::Clock;
 use super::super::watchdog::Watchdog;
-use super::sections::section;
+use super::sections::{focus, section};
 use super::watch::{Events, eventually};
 use super::*;
 use crate::window::{MIN_WINDOW_SIZE, desktop_app};
@@ -466,7 +466,7 @@ for (let at = 0; at < 40; at += 1) {
 const entry = (id, text) => addEntry("status_bar", { id, show: () => ({ text }) });
 const first = entry("e0", "Old");
 for (let at = 0; at < 33; at += 1) addEntry("overview", { id: `c${at}`, title: "C", draw: () => null });
-for (let at = 0; at < 33; at += 1) addEntry("sidebar", { id: `s${at}`, title: "S", show: () => null });
+for (let at = 0; at < 33; at += 1) addEntry("sidebar", { id: `s${at}`, title: `Section ${at}`, show: () => ({ items: [] }) });
 for (let at = 1; at < 40; at += 1) entry(`e${at}`, "A");
 console.log("goes on");
 entry("e1", "New");
@@ -485,8 +485,10 @@ app.onRoute(() => console.log(`${calls} calls, ${loads} loads`));"#;
     assert_eq!(log(&rt, "user"), expected);
     assert_eq!(status(&rt, "user"), Status::On);
 
-    let sections = rt.state.desktop_plugins.entry_names("user").sidebar;
-    assert_eq!(sections.len(), 32);
+    let headings = (0..33).map(|at| section(&rt, &format!("user.s{at}")));
+    let mut expected: Vec<_> = (0..32).map(|at| vec![format!("Section {at}")]).collect();
+    expected.push(Vec::new());
+    assert_eq!(headings.collect::<Vec<_>>(), expected);
     let ids = rt.state.desktop_plugins.entries_of("user");
     assert_eq!(ids.len(), 32);
     assert!(ids.contains(&"user.late".to_owned()), "{ids:?}");
@@ -500,7 +502,8 @@ app.onRoute(() => console.log(`${calls} calls, ${loads} loads`));"#;
     assert_eq!(lines.last().expect("a line"), "21 calls, 21 loads");
 }
 
-/// Catches a section whose items the app reads without an end, and items that go without a word.
+/// Catches a section whose items the app reads without an end, items that go without a word, and a
+/// **Show more** that stops before the last item.
 #[test]
 fn a_section_has_at_most_500_items() {
     let shown = |count: usize| {
@@ -510,10 +513,13 @@ const items = Array.from({{ length: {count} }}, (_, at) => ({{ label: `Item ${{a
 addEntry("sidebar", {{ id: "all", title: "All", show: () => ({{ items }}) }});"#
         );
         let (mut rt, _sent) = mount(vec![user_script(&init)], &[]);
-        for _ in 0..10 {
-            rt.state.show_more_sidebar_items("user.all");
+        // The focus stays on the row while items appear above it.
+        focus(&mut rt, "user.all", "Show more");
+        for _ in 0..9 {
+            let last = section(&rt, "user.all").pop();
+            assert_eq!(last.as_deref(), Some("Show more"));
+            press_key(&mut rt, Key::Enter);
         }
-        frame(&mut rt);
         let last = section(&rt, "user.all").pop();
         (last.expect("a row"), log(&rt, "user"))
     };
