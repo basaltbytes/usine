@@ -66,6 +66,10 @@ interface FakeServer {
   /** Holds every task read until it resolves. */
   taskDelay: Promise<void> | undefined;
   taskRequests: Array<string>;
+  /** The entries after the body of each item that has any, by item number. */
+  entries: Map<number, ReadonlyArray<ItemEntryView>>;
+  /** The number of entries that polling doesn't store, for every item. */
+  omittedEntries: number;
   /** Holds the answer to every Run again until it resolves. */
   runAgainDelay: Promise<void> | undefined;
   overview: FactoryOverview;
@@ -106,6 +110,8 @@ const initialServer = (): FakeServer => ({
   taskUnavailable: false,
   taskDelay: undefined,
   taskRequests: [],
+  entries: new Map(),
+  omittedEntries: 0,
   runAgainDelay: undefined,
   overview: taskOverview(),
   fileRequests: [],
@@ -351,6 +357,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
     .find(({ number }) => String(number) === described);
   if (method === "GET" && item !== undefined) {
     const text = `Description of #${item.number}`;
+    const entries = fake.entries.get(item.number) ?? [];
     return json(
       JSON.stringify(
         Schema.encodeSync(ItemView)(
@@ -374,9 +381,10 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
                 offset: 0,
                 length: text.length,
               }),
+              ...entries,
             ],
-            entriesTotal: 1,
-            omitted: 0,
+            entriesTotal: 1 + entries.length,
+            omitted: fake.omittedEntries,
             next: null,
           }),
         ),

@@ -19,6 +19,7 @@ import { TaskHeader } from "~/features/tasks/components/header";
 import { TaskPullRequests } from "~/features/tasks/components/pull-requests";
 import { taskQuery } from "~/lib/tasks/queries";
 import { TaskHistory } from "~/features/tasks/components/history/history";
+import { ItemComments } from "~/features/tasks/components/comments";
 import { ItemBody, TaskResult } from "~/features/tasks/components/result";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { cn } from "~/lib/utils";
@@ -237,8 +238,9 @@ export const TaskPage = ({
         )}
         {hasIssueTab && (
           <TabsContent value="issue">
-            <div className="pt-3">
+            <div className="flex flex-col gap-8 pt-3">
               <ItemBody task={view} item={issue} folds={false} />
+              <ItemComments task={view} item={issue} />
             </div>
           </TabsContent>
         )}

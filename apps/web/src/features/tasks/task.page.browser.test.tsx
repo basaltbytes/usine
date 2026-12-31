@@ -8,7 +8,13 @@ import { BoardTaskView, BoardView, TaskOpeningView } from "@usine/api/board";
 import { RunSummaryView } from "@usine/api/run";
 import { refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
-import { TaskItemView, TaskPullRequestState, TaskRunLaneView, TaskView } from "@usine/api/task";
+import {
+  ItemEntryView,
+  TaskItemView,
+  TaskPullRequestState,
+  TaskRunLaneView,
+  TaskView,
+} from "@usine/api/task";
 import { Array as EffectArray, Option } from "effect";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
@@ -654,4 +660,37 @@ it("refreshes the task when Retry follows a pull request whose head changed", as
   await expect.element(changes.getByText("src/reader.ts", { exact: true })).toBeVisible();
   expect(fake.taskRequests.length).toBeGreaterThan(requests);
   expect(fake.fileRequests.at(-1)).toContain("head=" + pushed);
+});
+
+// Catches an Issue tab that shows only the description, or that loses the order of the thread.
+it("shows the issue's description, then its comments and review comments in order", async () => {
+  const entry = (index: number, fields: Partial<ItemEntryView> & { readonly text: string }) =>
+    ItemEntryView.make({
+      entry: index,
+      kind: "comment",
+      author: "PhilDL",
+      at: null,
+      offset: 0,
+      length: fields.text.length,
+      ...fields,
+    });
+  fake.entries.set(40, [
+    entry(1, { at: "2026-10-18T09:00:00Z", text: "Reproduced on **main**." }),
+    entry(2, { author: null, at: "2026-10-18T10:00:00Z", text: "Cut short", length: 90_000 }),
+    entry(3, { kind: "review-comment", author: "ada", path: "src/reader.ts", text: "Rename it." }),
+  ]);
+  fake.omittedEntries = 4;
+  await mount(40);
+  await page.getByRole("tab", { name: "Issue #40", exact: true }).click();
+  const thread = page.getByRole("region", { name: /^Comments/u });
+  await expect.element(thread).toBeVisible();
+  await expect.element(page.getByText("Description of #40", { exact: true })).toBeVisible();
+  const [first, second, review] = thread.getByRole("listitem").elements();
+  expect(first?.textContent).toMatch(/^PhilDLComment.+Reproduced on main\.$/u);
+  expect(first?.querySelector("time")?.dateTime).toBe("2026-10-18T09:00:00Z");
+  expect(second?.textContent).toMatch(/^Deleted accountComment.*Cut shortThe rest is on GitHub$/u);
+  expect(review?.textContent).toBe("adaReview commentsrc/reader.tsRename it.");
+  await expect
+    .element(thread.getByRole("link", { name: "4 more comments are on GitHub" }))
+    .toBeVisible();
 });

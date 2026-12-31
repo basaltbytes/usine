@@ -1,4 +1,3 @@
-import { ArrowSquareOutIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { TaskItemView, TaskPageView } from "@usine/api/task";
 import { useState } from "react";
@@ -6,6 +5,7 @@ import { ItemMark } from "~/components/item/mark";
 import { Markdown } from "~/components/markdown";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
+import { GitHubRest } from "~/features/tasks/components/github-rest";
 import { SectionEmpty } from "~/features/tasks/components/section";
 import {
   bodyTruncated,
@@ -79,15 +79,7 @@ export const ItemBody = ({ task, item, folds }: ItemBodyProps) => {
             </Button>
           )}
           {body.text.length < body.length && (
-            <a
-              href={item.url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-4"
-            >
-              {bodyTruncated}
-              <ArrowSquareOutIcon aria-hidden="true" className="size-3" />
-            </a>
+            <GitHubRest href={item.url}>{bodyTruncated}</GitHubRest>
           )}
         </div>
       )}
