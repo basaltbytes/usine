@@ -454,10 +454,7 @@ impl UpdaterService {
         ) {
             Ok(url) => url,
             Err(err) => {
-                return self.apply_event(UpdaterEvent::CheckFailed {
-                    attempt,
-                    message: err.to_string(),
-                });
+                return self.fail_check(attempt, channel, "manifest address", err.to_string());
             }
         };
 
@@ -475,34 +472,28 @@ impl UpdaterService {
                     error = %err,
                     "Failed to fetch desktop update manifest"
                 );
-                return self.apply_event(UpdaterEvent::CheckFailed {
-                    attempt,
-                    message: format!("Failed to reach update server: {err}"),
-                });
+                let message = format!("Failed to reach update server: {err}");
+                return self.fail_check(attempt, channel, "network", message);
             }
         };
 
         if !response.status().is_success() {
-            return self.apply_event(UpdaterEvent::CheckFailed {
-                attempt,
-                message: format!("Update server returned HTTP {}", response.status()),
-            });
+            let message = format!("Update server returned HTTP {}", response.status());
+            return self.fail_check(attempt, channel, "HTTP status", message);
         }
 
         let raw_bytes = match read_bounded_bytes(response, MAX_MANIFEST_BYTES as u64).await {
             Ok(bytes) => bytes,
             Err(message) => {
-                return self.apply_event(UpdaterEvent::CheckFailed { attempt, message });
+                return self.fail_check(attempt, channel, "response body", message);
             }
         };
 
         let raw_text = match String::from_utf8(raw_bytes) {
             Ok(text) => text,
             Err(_) => {
-                return self.apply_event(UpdaterEvent::CheckFailed {
-                    attempt,
-                    message: "Update manifest is not valid UTF-8".to_owned(),
-                });
+                let message = "Update manifest is not valid UTF-8".to_owned();
+                return self.fail_check(attempt, channel, "manifest", message);
             }
         };
 
@@ -515,10 +506,7 @@ impl UpdaterService {
                         error = %err,
                         "Rejected invalid desktop update manifest"
                     );
-                    return self.apply_event(UpdaterEvent::CheckFailed {
-                        attempt,
-                        message: err.to_string(),
-                    });
+                    return self.fail_check(attempt, channel, "manifest", err.to_string());
                 }
             };
 
@@ -544,8 +532,29 @@ impl UpdaterService {
             checked_at: Utc::now().to_rfc3339(),
             decision,
             signature_target,
-            needed_contract: manifest.release.needed_contract().map(str::to_owned),
+            needed_contract: manifest.release.needed_contract().cloned(),
         })
+    }
+
+    /// Ends a check. An update that is on offer stays, so only the log says that the check failed.
+    fn fail_check(
+        &self,
+        attempt: Attempt,
+        channel: UpdateChannel,
+        failure: &'static str,
+        message: String,
+    ) -> Vec<UpdaterEffect> {
+        let mut state = self.lock_state();
+        if state.attempt == attempt && state.keeps_offer() {
+            info!(
+                channel = channel.as_str(),
+                failure,
+                error = %message,
+                held = state.is_held(),
+                "Kept the update on offer after a failed check"
+            );
+        }
+        advance(&mut state, UpdaterEvent::CheckFailed { attempt, message })
     }
 
     async fn execute_download_and_stage(&self, plan: DownloadStagePlan) -> Vec<UpdaterEffect> {
@@ -779,6 +788,8 @@ mod tests {
     use crate::updater::verify::sha256_hex;
 
     use super::*;
+
+    mod held;
 
     struct RecordingStageBackend {
         staged_calls: AtomicUsize,
@@ -1073,34 +1084,6 @@ mod tests {
             assert_eq!(backend.installed(), [version]);
         }
         server.abort();
-    }
-
-    /// Catches a relaunch that asks for a restart into an update that waits for the instance.
-    #[tokio::test]
-    async fn a_staged_update_still_waits_for_the_instance_after_a_relaunch() {
-        let next = UpdateChannel::Next;
-        let tmp = TempDir::new().expect("tempdir");
-        let receipt = StagedUpdate {
-            version: NEXT_VERSION.to_owned(),
-            channel: next.as_str().to_owned(),
-            sha256: "0".repeat(64),
-            staged_path: tmp.path().to_owned(),
-            installed_path: tmp.path().to_owned(),
-            staged_at: "2026-12-13T12:00:00Z".to_owned(),
-            notes_url: None,
-            needed_contract: Some("fedcba9876543210".to_owned()),
-        };
-        save_staged_receipt(tmp.path(), &receipt).expect("save");
-        let backend = Arc::new(RecordingStageBackend::new());
-        let build = (STABLE_VERSION, UpdateChannel::Stable);
-        let service = launch("http://127.0.0.1:1", tmp.path(), backend, build, next);
-        assert!(!service.snapshot().held);
-        let contract = Some("0123456789abcdef".to_owned());
-        let snapshot = Arc::clone(&service)
-            .follow_instance(Some(ConnectedInstance { contract }))
-            .await;
-        assert_eq!(ready(&snapshot), Some(NEXT_VERSION));
-        assert!(snapshot.held);
     }
 
     /// Catches a restart that installs another version than the one that the app offers.

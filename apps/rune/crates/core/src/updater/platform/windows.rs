@@ -426,7 +426,7 @@ mod tests {
     use crate::updater::policy::{PolicyDecision, StartInputs};
     use crate::updater::service::{UpdaterConfig, UpdaterService};
     use crate::updater::snapshot::UpdaterStatus;
-    use crate::version_gate::UpdateChannel;
+    use crate::version_gate::{ApiContract, UpdateChannel};
 
     use super::*;
 
@@ -503,7 +503,7 @@ mod tests {
             channel: "stable".to_owned(),
             sha256: "b".repeat(64),
             notes_url: None,
-            needed_contract: None,
+            needed_contract: ApiContract::parse("fedcba9876543210"),
             signing_team_id: None,
             linux_signing_key_hex: None,
             windows_publisher: None,
@@ -625,6 +625,9 @@ mod tests {
         fs::create_dir_all(data_dir.join("versions/0.9.0")).expect("old version");
         let staged = stage_windows_update_in(&data_dir, &req).expect("stage windows");
         publish_staged_update(&updates_dir, &staged).expect("publish");
+        let receipt = load_staged_receipt(&updates_dir).expect("staged receipt");
+        let needed = receipt.needed_contract.map(String::from);
+        assert_eq!(needed.as_deref(), Some("fedcba9876543210"));
 
         let version = data_dir.join("versions/0.11.0");
         assert_eq!(staged.staged_path, version.join(WINDOWS_BINARY_NAME));

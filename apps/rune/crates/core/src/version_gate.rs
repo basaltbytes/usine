@@ -29,6 +29,33 @@ pub const WINDOWS_PUBLISHER: &str = env!("USINE_WINDOWS_PUBLISHER");
 /// Request and response header naming the API version contract (`packages/api/src/versions.ts`).
 pub const API_VERSION_HEADER: &str = "x-usine-api-version";
 
+/// The fingerprint of an API before v1: 16 lowercase hex digits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ApiContract(String);
+
+impl ApiContract {
+    /// Returns `None` when `raw` isn't a fingerprint.
+    pub fn parse(raw: &str) -> Option<Self> {
+        let valid = raw.len() == 16 && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        valid.then(|| Self(raw.to_owned()))
+    }
+}
+
+impl TryFrom<String> for ApiContract {
+    type Error = String;
+
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        Self::parse(&raw).ok_or_else(|| format!("invalid API fingerprint `{raw}`"))
+    }
+}
+
+impl From<ApiContract> for String {
+    fn from(contract: ApiContract) -> Self {
+        contract.0
+    }
+}
+
 /// Desktop release update channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

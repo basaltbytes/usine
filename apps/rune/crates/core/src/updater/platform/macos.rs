@@ -660,6 +660,8 @@ mod tests {
     #[cfg(target_os = "macos")]
     use crate::updater::platform::publish_staged_update;
     use crate::updater::platform::save_staged_receipt;
+    #[cfg(target_os = "macos")]
+    use crate::version_gate::ApiContract;
 
     use super::*;
 
@@ -890,7 +892,7 @@ mod tests {
                 channel: "stable".to_owned(),
                 sha256: "a".repeat(64),
                 notes_url: Some("https://github.com/basaltbytes/usine/releases/tag/v0.11.0".into()),
-                needed_contract: None,
+                needed_contract: ApiContract::parse("fedcba9876543210"),
                 signing_team_id: None,
                 linux_signing_key_hex: None,
                 windows_publisher: None,
@@ -900,6 +902,8 @@ mod tests {
         .expect("stage macos zip");
 
         assert_eq!(receipt.version, "0.11.0");
+        let needed = receipt.needed_contract.clone().map(String::from);
+        assert_eq!(needed.as_deref(), Some("fedcba9876543210"));
         assert!(receipt.staged_path.is_dir());
         assert!(older_dir.exists(), "a superseded staging can still finish");
 

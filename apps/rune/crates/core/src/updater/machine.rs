@@ -3,7 +3,7 @@
 use crate::updater::policy::{InstallSource, PolicyDecision};
 use crate::updater::protocol::{Target, UpdateDecision};
 use crate::updater::snapshot::{UpdaterSnapshot, UpdaterStatus};
-use crate::version_gate::UpdateChannel;
+use crate::version_gate::{ApiContract, UpdateChannel};
 
 /// Monotonic generation counter fencing async updater operations against stale completions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -41,8 +41,8 @@ impl AvailableUpdate {
 /// The instance that the app is connected to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectedInstance {
-    /// Fingerprint of its API. Older instances don't send one.
-    pub contract: Option<String>,
+    /// Fingerprint of its API, unless the app doesn't know it: older instances don't send one.
+    pub contract: Option<ApiContract>,
 }
 
 /// Internal pure state of the updater state machine.
@@ -65,7 +65,7 @@ pub struct MachineState {
     pub instance: Option<ConnectedInstance>,
     /// [`Release::needed_contract`](crate::updater::Release::needed_contract) of the release that
     /// the channel offers.
-    pub needed_contract: Option<String>,
+    pub needed_contract: Option<ApiContract>,
     /// Whether the operator started the current download, which no instance then stops.
     pub download_by_hand: bool,
 }
@@ -148,6 +148,12 @@ impl MachineState {
         })
     }
 
+    /// Returns whether the update on offer stays on screen while a check runs in the background, and
+    /// after one that failed.
+    pub fn keeps_offer(&self) -> bool {
+        self.is_held() || matches!(self.status, UpdaterStatus::ReadyToRestart { .. })
+    }
+
     fn is_non_updatable(&self) -> bool {
         !self.policy.is_allowed() || matches!(self.install_source, InstallSource::SourceCheckout)
     }
@@ -174,7 +180,7 @@ pub enum UpdaterEvent {
         checked_at: String,
         decision: UpdateDecision,
         signature_target: Option<Target>,
-        needed_contract: Option<String>,
+        needed_contract: Option<ApiContract>,
     },
     CheckFailed {
         attempt: Attempt,
@@ -227,7 +233,7 @@ pub struct DownloadStagePlan {
     pub signature_target: Option<Target>,
     pub notes_url: Option<String>,
     pub is_channel_switch: bool,
-    pub needed_contract: Option<String>,
+    pub needed_contract: Option<ApiContract>,
 }
 
 /// Side effects requested by [`step`] for the async service layer to execute.
@@ -269,9 +275,7 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
                 return (state, Vec::new());
             }
 
-            let silent_refresh = !manual
-                && (matches!(state.status, UpdaterStatus::ReadyToRestart { .. })
-                    || state.is_held());
+            let silent_refresh = !manual && state.keeps_offer();
             state.attempt = state.attempt.next();
             let attempt = state.attempt;
             let channel = state.active_channel;
@@ -312,10 +316,7 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
             if attempt != state.attempt {
                 return (state, Vec::new());
             }
-            if state.is_held()
-                || state.staged_version.is_some()
-                    && matches!(state.status, UpdaterStatus::ReadyToRestart { .. })
-            {
+            if state.keeps_offer() {
                 return (state, Vec::new());
             }
             state.status = UpdaterStatus::Error { message };
@@ -919,20 +920,28 @@ mod tests {
     const NEW_API: &str = "fedcba9876543210";
 
     fn connect(state: MachineState, contract: Option<&str>) -> (MachineState, Vec<UpdaterEffect>) {
-        let contract = contract.map(str::to_owned);
+        let contract = contract.and_then(ApiContract::parse);
         let instance = Some(ConnectedInstance { contract });
         step(state, UpdaterEvent::InstanceChanged(instance))
     }
 
     /// `state` after a background check that finds 0.11.0, which needs the API `needed`.
     fn offered(state: MachineState, needed: Option<&str>) -> (MachineState, Vec<UpdaterEffect>) {
+        decided(state, offer("0.11.0"), needed)
+    }
+
+    fn decided(
+        state: MachineState,
+        decision: UpdateDecision,
+        needed: Option<&str>,
+    ) -> (MachineState, Vec<UpdaterEffect>) {
         let (state, _) = step(state, UpdaterEvent::CheckRequested { manual: false });
-        let mut finished = check_finished(&state, offer("0.11.0"));
+        let mut finished = check_finished(&state, decision);
         if let UpdaterEvent::CheckFinished {
             needed_contract, ..
         } = &mut finished
         {
-            *needed_contract = needed.map(str::to_owned);
+            *needed_contract = needed.and_then(ApiContract::parse);
         }
         step(state, finished)
     }
@@ -979,6 +988,45 @@ mod tests {
         }
     }
 
+    /// Catches an installation that the app doesn't update itself, and that offers the new version
+    /// without a word about the instance.
+    #[test]
+    fn an_update_that_the_operator_installs_waits_too() {
+        let version = || "0.11.0".to_owned();
+        for decision in [
+            UpdateDecision::DownloadOnly {
+                version: version(),
+                url: "https://releases.usine.dev/Usine.dmg".to_owned(),
+                notes_url: None,
+            },
+            UpdateDecision::PackageManaged {
+                version: version(),
+                command: None,
+                notes_url: None,
+            },
+        ] {
+            let (state, _) = connect(direct_state(true), Some(OLD_API));
+            let (state, _) = decided(state, decision, Some(NEW_API));
+            assert!(state.snapshot().held, "{:?}", state.status);
+            let (state, effects) = connect(state, Some(NEW_API));
+            assert!(!state.snapshot().held, "{:?}", state.status);
+            assert_eq!(effects, [UpdaterEffect::EmitSnapshot]);
+        }
+    }
+
+    /// Catches a release that downloads the update although the operator turned that off.
+    #[test]
+    fn without_automatic_downloads_a_released_update_waits_for_the_operator() {
+        let (state, _) = connect(direct_state(false), Some(OLD_API));
+        let (state, _) = offered(state, Some(NEW_API));
+        assert!(state.is_held());
+        let (state, effects) = connect(state, Some(NEW_API));
+        assert!(!state.is_held());
+        assert_eq!(effects, [UpdaterEffect::EmitSnapshot]);
+        let is_offered = matches!(state.status, UpdaterStatus::UpdateAvailable { .. });
+        assert!(is_offered, "{:?}", state.status);
+    }
+
     /// Catches an update that stays behind after the upgrade it waited for, or after the operator
     /// left the instance.
     #[test]
@@ -997,10 +1045,16 @@ mod tests {
     #[test]
     fn an_instance_that_connects_later_holds_the_update() {
         let (downloading, _) = offered(direct_state(true), Some(NEW_API));
-        let (stopped, effects) = connect(downloading.clone(), Some(OLD_API));
-        assert_eq!(effects, [UpdaterEffect::EmitSnapshot]);
-        assert!(stopped.is_held());
-        assert!(stopped.attempt > downloading.attempt);
+        let attempt = downloading.attempt;
+        let verification = UpdaterEvent::VerificationStarted { attempt };
+        let (verifying, _) = step(downloading.clone(), verification);
+        assert!(matches!(verifying.status, UpdaterStatus::Verifying { .. }));
+        for unfinished in [downloading.clone(), verifying] {
+            let (stopped, effects) = connect(unfinished, Some(OLD_API));
+            assert_eq!(effects, [UpdaterEffect::EmitSnapshot]);
+            assert!(stopped.is_held());
+            assert!(stopped.attempt > attempt);
+        }
 
         let (ready, effects) = connect(staged(downloading), Some(OLD_API));
         assert_eq!(effects, [UpdaterEffect::EmitSnapshot]);

@@ -720,6 +720,7 @@ mod tests {
     use crate::updater::platform::publish_staged_update;
     #[cfg(unix)]
     use crate::updater::verify::{encode_hex_lower, linux_signature_payload, sha256_hex};
+    use crate::version_gate::ApiContract;
 
     use super::*;
 
@@ -843,7 +844,7 @@ mod tests {
                 channel: "stable".to_owned(),
                 sha256: sha.clone(),
                 notes_url: None,
-                needed_contract: None,
+                needed_contract: ApiContract::parse("fedcba9876543210"),
                 signing_team_id: None,
                 linux_signing_key_hex: Some(pub_hex),
                 windows_publisher: None,
@@ -852,6 +853,9 @@ mod tests {
         )
         .expect("stage valid linux update");
         publish_staged_update(&updates_dir, &staged).expect("publish");
+        let receipt = load_staged_receipt(&updates_dir).expect("staged receipt");
+        let needed = receipt.needed_contract.map(String::from);
+        assert_eq!(needed.as_deref(), Some("fedcba9876543210"));
         assert!(staged.staged_path.is_file());
         let mode = fs::metadata(&staged.staged_path)
             .expect("metadata")

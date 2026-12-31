@@ -150,7 +150,7 @@ impl RuntimeActor {
             return;
         };
         let instance = match self.snapshot.phase {
-            ServerPhase::Ready => self.connected_instance(),
+            ServerPhase::Ready => Some(self.connected_instance()),
             ServerPhase::Idle | ServerPhase::Error => None,
             ServerPhase::Bootstrapping
             | ServerPhase::Starting

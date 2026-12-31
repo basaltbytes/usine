@@ -11,7 +11,7 @@ use tracing::{debug, info, warn};
 
 use crate::api::types::ApiVersions;
 use crate::shell_env::is_executable_file;
-use crate::version_gate::{API_CONTRACT, CLIENT_VERSION, evaluate_versions};
+use crate::version_gate::{API_CONTRACT, ApiContract, CLIENT_VERSION, evaluate_versions};
 
 use super::{ConfigError, SERVER_ENTRY_ENV};
 
@@ -383,12 +383,7 @@ fn read_api_package_version(api_pkg_dir: &Path) -> Option<String> {
 
 fn read_api_contract(api_pkg_dir: &Path) -> Option<String> {
     let raw = fs::read_to_string(api_pkg_dir.join("dist/contract.txt")).ok()?;
-    let trimmed = raw.trim();
-    is_valid_contract_hash(trimmed).then(|| trimmed.to_owned())
-}
-
-fn is_valid_contract_hash(raw: &str) -> bool {
-    raw.len() == 16 && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    ApiContract::parse(raw.trim()).map(String::from)
 }
 
 fn discover_usine_cli_on_path(

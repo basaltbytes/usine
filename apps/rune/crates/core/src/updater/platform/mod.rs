@@ -19,6 +19,7 @@ use crate::config::{ConfigError, atomic_write};
 use crate::updater::platform::helper::ApplyHelper;
 use crate::updater::policy::InstallSource;
 use crate::updater::verify::VerifyError;
+use crate::version_gate::ApiContract;
 
 /// Filename storing the staged update receipt inside `DesktopPaths::updates_dir`.
 pub const STAGED_RECEIPT_FILE: &str = "staged-update.json";
@@ -166,7 +167,7 @@ pub struct StagedUpdate {
     pub notes_url: Option<String>,
     /// See [`crate::updater::Release::needed_contract`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub needed_contract: Option<String>,
+    pub needed_contract: Option<ApiContract>,
 }
 
 /// Input parameters for verifying and staging a downloaded release archive.
@@ -178,7 +179,7 @@ pub struct StageRequest {
     pub channel: String,
     pub sha256: String,
     pub notes_url: Option<String>,
-    pub needed_contract: Option<String>,
+    pub needed_contract: Option<ApiContract>,
     pub signing_team_id: Option<String>,
     pub linux_signing_key_hex: Option<String>,
     pub windows_publisher: Option<String>,
