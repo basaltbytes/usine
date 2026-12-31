@@ -19,7 +19,7 @@ use crate::updater::http::{
     stream_and_verify_to_file,
 };
 use crate::updater::machine::{
-    Attempt, DownloadStagePlan, MachineState, UpdaterEffect, UpdaterEvent, step,
+    Attempt, ConnectedInstance, DownloadStagePlan, MachineState, UpdaterEffect, UpdaterEvent, step,
 };
 use crate::updater::platform::{
     PlatformError, PlatformTarget, StageRequest, StagedUpdate, clear_staged_receipt, handoff_apply,
@@ -30,7 +30,7 @@ use crate::updater::protocol::{
     InstallContext, MAX_MANIFEST_BYTES, allow_http_loopback_default, channel_manifest_url, decide,
     parse_manifest, resolve_manifest_base_url, rollout_bucket,
 };
-use crate::updater::snapshot::{UpdaterSnapshot, UpdaterStatus};
+use crate::updater::snapshot::UpdaterSnapshot;
 use crate::version_gate::{
     BUILD_CHANNEL, CLIENT_VERSION, LINUX_SIGNING_KEY_HEX, SIGNING_TEAM_ID, UpdateChannel,
     WINDOWS_PUBLISHER, default_update_channel,
@@ -217,6 +217,7 @@ impl UpdaterService {
             });
         if let Some(receipt) = restored_staged {
             let is_switch = receipt.channel != config.build_channel;
+            machine.needed_contract = receipt.needed_contract;
             machine =
                 machine.with_preexisting_staged(receipt.version, receipt.notes_url, is_switch);
         }
@@ -314,6 +315,20 @@ impl UpdaterService {
         target: UpdateChannel,
     ) -> impl Future<Output = UpdaterSnapshot> + Send + 'static {
         self.commit_switch(UpdaterEvent::SwitchChannel { target })
+    }
+
+    /// Takes into account which instance the app is connected to. As with
+    /// [`Self::switch_channel`], calls take effect in their order. The returned future downloads an
+    /// update that no longer waits for the instance.
+    pub fn follow_instance(
+        self: Arc<Self>,
+        instance: Option<ConnectedInstance>,
+    ) -> impl Future<Output = UpdaterSnapshot> + Send + 'static {
+        let effects = self.apply_event(UpdaterEvent::InstanceChanged(instance));
+        async move {
+            self.drive_effects(effects).await;
+            self.snapshot()
+        }
     }
 
     fn commit_switch(
@@ -529,6 +544,7 @@ impl UpdaterService {
             checked_at: Utc::now().to_rfc3339(),
             decision,
             signature_target,
+            needed_contract: manifest.release.needed_contract().map(str::to_owned),
         })
     }
 
@@ -541,6 +557,7 @@ impl UpdaterService {
             signature_target,
             notes_url,
             is_channel_switch,
+            needed_contract,
         } = plan;
 
         let downloads_dir = self.config.updates_dir.join("downloads");
@@ -609,6 +626,7 @@ impl UpdaterService {
             channel: channel.as_str().to_owned(),
             sha256: target.sha256.clone(),
             notes_url: notes_url.clone(),
+            needed_contract,
             signing_team_id: self.config.signing_team_id.clone(),
             linux_signing_key_hex: self.config.linux_signing_key_hex.clone(),
             windows_publisher: self.config.windows_publisher.clone(),
@@ -685,6 +703,15 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 fn advance(state: &mut MachineState, event: UpdaterEvent) -> Vec<UpdaterEffect> {
     let (next, effects) = step(state.clone(), event);
+    if next.is_held() != state.is_held() {
+        info!(
+            held = next.is_held(),
+            status = ?next.status,
+            instance = ?next.instance,
+            needed_contract = ?next.needed_contract,
+            "Checked whether the update waits for an upgrade of the instance"
+        );
+    }
     *state = next;
     effects
 }
@@ -737,20 +764,6 @@ fn remove_file_best_effort(path: &Path) {
     }
 }
 
-/// Checks if a [`UpdaterStatus`] represents a user-actionable update prompt.
-pub fn is_actionable_status(status: &UpdaterStatus) -> bool {
-    matches!(
-        status,
-        UpdaterStatus::UpdateAvailable { .. }
-            | UpdaterStatus::ReadyToRestart { .. }
-            | UpdaterStatus::DownloadRequired { .. }
-            | UpdaterStatus::PackageManaged {
-                available_version: Some(_),
-                ..
-            }
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -762,6 +775,7 @@ mod tests {
 
     use crate::EVENT_WAIT;
     use crate::updater::platform::save_staged_receipt;
+    use crate::updater::snapshot::UpdaterStatus;
     use crate::updater::verify::sha256_hex;
 
     use super::*;
@@ -803,6 +817,7 @@ mod tests {
                 installed_path: req.archive_path.with_file_name("installed.bin"),
                 staged_at: "2026-12-13T12:00:00Z".to_owned(),
                 notes_url: req.notes_url.clone(),
+                needed_contract: req.needed_contract.clone(),
             })
         }
 
@@ -1058,6 +1073,34 @@ mod tests {
             assert_eq!(backend.installed(), [version]);
         }
         server.abort();
+    }
+
+    /// Catches a relaunch that asks for a restart into an update that waits for the instance.
+    #[tokio::test]
+    async fn a_staged_update_still_waits_for_the_instance_after_a_relaunch() {
+        let next = UpdateChannel::Next;
+        let tmp = TempDir::new().expect("tempdir");
+        let receipt = StagedUpdate {
+            version: NEXT_VERSION.to_owned(),
+            channel: next.as_str().to_owned(),
+            sha256: "0".repeat(64),
+            staged_path: tmp.path().to_owned(),
+            installed_path: tmp.path().to_owned(),
+            staged_at: "2026-12-13T12:00:00Z".to_owned(),
+            notes_url: None,
+            needed_contract: Some("fedcba9876543210".to_owned()),
+        };
+        save_staged_receipt(tmp.path(), &receipt).expect("save");
+        let backend = Arc::new(RecordingStageBackend::new());
+        let build = (STABLE_VERSION, UpdateChannel::Stable);
+        let service = launch("http://127.0.0.1:1", tmp.path(), backend, build, next);
+        assert!(!service.snapshot().held);
+        let contract = Some("0123456789abcdef".to_owned());
+        let snapshot = Arc::clone(&service)
+            .follow_instance(Some(ConnectedInstance { contract }))
+            .await;
+        assert_eq!(ready(&snapshot), Some(NEXT_VERSION));
+        assert!(snapshot.held);
     }
 
     /// Catches a restart that installs another version than the one that the app offers.

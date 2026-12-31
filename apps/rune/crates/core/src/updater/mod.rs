@@ -10,7 +10,8 @@ pub mod snapshot;
 pub mod verify;
 
 pub use machine::{
-    Attempt, AvailableUpdate, DownloadStagePlan, MachineState, UpdaterEffect, UpdaterEvent, step,
+    Attempt, AvailableUpdate, ConnectedInstance, DownloadStagePlan, MachineState, UpdaterEffect,
+    UpdaterEvent, step,
 };
 pub use platform::macos::{APPLY_UPDATE_FLAG, ApplyUpdateArgs};
 pub use platform::{
@@ -29,7 +30,7 @@ pub use protocol::{
 };
 pub use service::{
     DEFAULT_NEXT_CHECK_INTERVAL, DEFAULT_STABLE_CHECK_INTERVAL, PlatformStageBackend,
-    UpdaterConfig, UpdaterError, UpdaterService, UpdaterStageBackend, is_actionable_status,
+    UpdaterConfig, UpdaterError, UpdaterService, UpdaterStageBackend,
     load_or_create_rollout_bucket,
 };
 pub use snapshot::{UpdaterSnapshot, UpdaterStatus};

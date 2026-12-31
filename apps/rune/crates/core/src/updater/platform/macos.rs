@@ -281,6 +281,7 @@ pub fn stage_macos_update_for_bundle(
         installed_path: installed_bundle.to_path_buf(),
         staged_at: Utc::now().to_rfc3339(),
         notes_url: req.notes_url.clone(),
+        needed_contract: req.needed_contract.clone(),
     };
 
     info!(
@@ -825,6 +826,7 @@ mod tests {
                 installed_path: installed.clone(),
                 staged_at: "2026-12-13T12:00:00Z".to_owned(),
                 notes_url: None,
+                needed_contract: None,
             },
         )
         .expect("save receipt");
@@ -888,6 +890,7 @@ mod tests {
                 channel: "stable".to_owned(),
                 sha256: "a".repeat(64),
                 notes_url: Some("https://github.com/basaltbytes/usine/releases/tag/v0.11.0".into()),
+                needed_contract: None,
                 signing_team_id: None,
                 linux_signing_key_hex: None,
                 windows_publisher: None,

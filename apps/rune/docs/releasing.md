@@ -189,6 +189,8 @@ Override the manifest base URL during testing with `USINE_UPDATE_BASE_URL` (HTTP
 
 When `--brew-published` is passed on `stable`, `distributions` also includes `{ "kind": "brew", "cask": "basaltbytes/tap/usine", "version": "<version>", "command": "brew upgrade --cask basaltbytes/tap/usine" }`.
 
+The app compares `api_contract` with the fingerprint of the connected instance. While they differ, it holds the update instead of installing it by itself, unless `required` is `true`. A manifest without `api_contract` never holds an update.
+
 Clients validate that target URLs stay same-origin over HTTPS under `/basaltbytes/usine/releases/download/`, stream-verify exact byte size and SHA-256, apply deterministic per-install `rollout_percent` bucketing, and compare version/SHA equality rather than SemVer ordering so rollbacks and `stable` <-> `next` channel switches work reliably.
 
 ## Local packaging and verification

@@ -817,6 +817,7 @@ mod tests {
             status,
             last_checked_at: Some("2026-12-10T17:55:00Z".to_owned()),
             pending_channel_switch: None,
+            held: false,
         }
     }
 
@@ -1024,6 +1025,7 @@ mod tests {
             checked_at: "2026-12-10T17:55:00Z".to_owned(),
             decision,
             signature_target: None,
+            needed_contract: None,
         };
         step(checking, finished).0
     }

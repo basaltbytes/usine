@@ -153,6 +153,7 @@ pub fn stage_windows_update_in(
         installed_path: data_dir.join(WINDOWS_INSTALL_RECEIPT_FILE),
         staged_at: Utc::now().to_rfc3339(),
         notes_url: req.notes_url.clone(),
+        needed_contract: req.needed_contract.clone(),
     };
 
     info!(
@@ -502,6 +503,7 @@ mod tests {
             channel: "stable".to_owned(),
             sha256: "b".repeat(64),
             notes_url: None,
+            needed_contract: None,
             signing_team_id: None,
             linux_signing_key_hex: None,
             windows_publisher: None,

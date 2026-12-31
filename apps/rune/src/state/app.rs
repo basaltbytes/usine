@@ -72,6 +72,7 @@ impl AppState {
                 status: UpdaterStatus::Idle,
                 last_checked_at: None,
                 pending_channel_switch: None,
+                held: false,
             },
             updates_modal_open: false,
             app_settings_cover: false,

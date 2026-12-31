@@ -14,6 +14,7 @@ use crate::config::{
 };
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
 use crate::runtime::fetch::ActiveView;
+use crate::updater::ConnectedInstance;
 use crate::version_gate::{VersionGateState, version_header};
 
 /// Active local or remote connection target currently driven by [`RuntimeActor`].
@@ -270,6 +271,8 @@ pub(super) fn match_current_device_token(
 pub(super) struct VerifiedVersion {
     origin: String,
     header: String,
+    /// Fingerprint of the API of the instance.
+    contract: Option<String>,
 }
 
 impl RuntimeActor {
@@ -278,7 +281,16 @@ impl RuntimeActor {
         self.verified_version = Some(VerifiedVersion {
             origin: normalize_origin(origin),
             header: header.to_owned(),
+            contract: versions.contract.clone(),
         });
+    }
+
+    /// Returns the instance whose versions the app checked, or `None` when it didn't send any.
+    pub(super) fn connected_instance(&self) -> Option<ConnectedInstance> {
+        let verified = self.verified_version.as_ref()?;
+        Some(ConnectedInstance {
+            contract: verified.contract.clone(),
+        })
     }
 
     pub(super) fn verified_version_for(&self, origin: &str) -> Option<&str> {

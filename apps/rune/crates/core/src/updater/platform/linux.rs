@@ -266,6 +266,7 @@ pub fn stage_linux_update_in(
         installed_path: data_dir.join(CURRENT_SYMLINK_NAME),
         staged_at: Utc::now().to_rfc3339(),
         notes_url: req.notes_url.clone(),
+        needed_contract: req.needed_contract.clone(),
     };
 
     info!(
@@ -821,6 +822,7 @@ mod tests {
                     channel: "stable".to_owned(),
                     sha256: sha.clone(),
                     notes_url: None,
+                    needed_contract: None,
                     signing_team_id: None,
                     linux_signing_key_hex: Some(pub_hex.clone()),
                     windows_publisher: None,
@@ -841,6 +843,7 @@ mod tests {
                 channel: "stable".to_owned(),
                 sha256: sha.clone(),
                 notes_url: None,
+                needed_contract: None,
                 signing_team_id: None,
                 linux_signing_key_hex: Some(pub_hex),
                 windows_publisher: None,

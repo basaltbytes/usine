@@ -54,6 +54,22 @@ pub enum UpdaterStatus {
     },
 }
 
+impl UpdaterStatus {
+    /// Returns whether an update waits for the operator.
+    pub fn is_actionable(&self) -> bool {
+        matches!(
+            self,
+            Self::UpdateAvailable { .. }
+                | Self::ReadyToRestart { .. }
+                | Self::DownloadRequired { .. }
+                | Self::PackageManaged {
+                    available_version: Some(_),
+                    ..
+                }
+        )
+    }
+}
+
 /// Complete immutable snapshot emitted to the UI whenever updater state changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdaterSnapshot {
@@ -64,6 +80,8 @@ pub struct UpdaterSnapshot {
     pub status: UpdaterStatus,
     pub last_checked_at: Option<String>,
     pub pending_channel_switch: Option<UpdateChannel>,
+    /// Whether the update on offer waits for an upgrade of the connected instance.
+    pub held: bool,
 }
 
 impl UpdaterSnapshot {

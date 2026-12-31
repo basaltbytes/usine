@@ -210,6 +210,7 @@ pub(crate) fn scene_desktop_updates(state: &mut AppState) {
         },
         last_checked_at: Some("2026-12-10T17:55:00Z".to_owned()),
         pending_channel_switch: None,
+        held: false,
     };
     state.updates_modal_open = true;
 }
@@ -242,6 +243,7 @@ pub(crate) fn scene_version_mismatch_channel(state: &mut AppState) {
         status: UpdaterStatus::Idle,
         last_checked_at: None,
         pending_channel_switch: None,
+        held: false,
     };
 }
 
@@ -264,6 +266,7 @@ pub(crate) fn scene_version_mismatch_server_older(state: &mut AppState) {
         status: UpdaterStatus::Idle,
         last_checked_at: None,
         pending_channel_switch: None,
+        held: false,
     };
 }
 
@@ -286,6 +289,7 @@ pub(crate) fn scene_version_mismatch_next_on_stable(state: &mut AppState) {
         status: UpdaterStatus::Idle,
         last_checked_at: None,
         pending_channel_switch: None,
+        held: false,
     };
 }
 

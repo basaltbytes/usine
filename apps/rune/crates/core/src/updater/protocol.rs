@@ -239,12 +239,22 @@ pub struct Distribution {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {
     pub version: String,
+    /// Fingerprint of the API that the build speaks. Earlier manifests don't have it.
+    pub api_contract: Option<String>,
     pub published_at: String,
     pub notes_url: Option<String>,
     pub rollout_percent: u8,
     pub required: bool,
     pub targets: BTreeMap<String, Target>,
     pub distributions: Vec<Distribution>,
+}
+
+impl Release {
+    /// Returns the API fingerprint that a connected instance needs before the app installs this
+    /// release by itself. Returns `None` for a required release, which waits for no instance.
+    pub fn needed_contract(&self) -> Option<&str> {
+        self.api_contract.as_deref().filter(|_| !self.required)
+    }
 }
 
 /// Validated schema-1 desktop release manifest.
@@ -317,6 +327,8 @@ struct RawManifest {
 #[derive(Deserialize)]
 struct RawRelease {
     version: String,
+    #[serde(default)]
+    api_contract: Option<String>,
     #[serde(default)]
     published_at: String,
     #[serde(default)]
@@ -453,6 +465,7 @@ pub fn parse_manifest(
         channel,
         release: Release {
             version: raw_manifest.release.version,
+            api_contract: raw_manifest.release.api_contract,
             published_at: raw_manifest.release.published_at,
             notes_url,
             rollout_percent: raw_manifest.release.rollout_percent as u8,
@@ -927,6 +940,27 @@ mod tests {
             parsed.release.targets["macos-arm64"].url,
             "https://releases.usine.dev/files/Usine-0.10.1-next.1.zip"
         );
+    }
+
+    /// Catches a manifest from before the field that no longer parses, and a required release that
+    /// waits for an instance.
+    #[test]
+    fn only_a_release_that_can_wait_needs_a_contract() {
+        let raw = sample_github_manifest_json("stable", "0.10.0");
+        let url =
+            "https://github.com/basaltbytes/usine/releases/download/desktop-stable/stable.json";
+        let needed = |raw: &str| {
+            let manifest = parse_manifest(raw, url, false).expect("manifest");
+            manifest.release.needed_contract().map(str::to_owned)
+        };
+        assert_eq!(needed(&raw), None);
+
+        let contract = r#""version": "0.10.0", "api_contract": "455bdcdcb7df3ca8","#;
+        let raw = raw.replacen(r#""version": "0.10.0","#, contract, 1);
+        assert_eq!(needed(&raw).as_deref(), Some("455bdcdcb7df3ca8"));
+
+        let raw = raw.replace(r#""required": false"#, r#""required": true"#);
+        assert_eq!(needed(&raw), None);
     }
 
     #[test]

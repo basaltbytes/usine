@@ -27,6 +27,24 @@ pub struct AvailableUpdate {
     pub is_channel_switch: bool,
 }
 
+impl AvailableUpdate {
+    fn status(&self) -> UpdaterStatus {
+        UpdaterStatus::UpdateAvailable {
+            version: self.version.clone(),
+            notes_url: self.notes_url.clone(),
+            required: self.required,
+            is_channel_switch: self.is_channel_switch,
+        }
+    }
+}
+
+/// The instance that the app is connected to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConnectedInstance {
+    /// Fingerprint of its API. Older instances don't send one.
+    pub contract: Option<String>,
+}
+
 /// Internal pure state of the updater state machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MachineState {
@@ -44,6 +62,12 @@ pub struct MachineState {
     pub staged_version: Option<String>,
     pub staged_notes_url: Option<String>,
     pub staged_is_channel_switch: bool,
+    pub instance: Option<ConnectedInstance>,
+    /// [`Release::needed_contract`](crate::updater::Release::needed_contract) of the release that
+    /// the channel offers.
+    pub needed_contract: Option<String>,
+    /// Whether the operator started the current download, which no instance then stops.
+    pub download_by_hand: bool,
 }
 
 impl MachineState {
@@ -72,6 +96,9 @@ impl MachineState {
             staged_version: None,
             staged_notes_url: None,
             staged_is_channel_switch: false,
+            instance: None,
+            needed_contract: None,
+            download_by_hand: false,
         }
     }
 
@@ -106,7 +133,19 @@ impl MachineState {
             status: self.status.clone(),
             last_checked_at: self.last_checked_at.clone(),
             pending_channel_switch: self.pending_channel_switch,
+            held: self.is_held(),
         }
+    }
+
+    /// Returns whether an update waits that the connected instance can't talk to.
+    pub fn is_held(&self) -> bool {
+        self.status.is_actionable() && self.instance_lags()
+    }
+
+    fn instance_lags(&self) -> bool {
+        self.instance.as_ref().is_some_and(|instance| {
+            self.needed_contract.is_some() && instance.contract != self.needed_contract
+        })
     }
 
     fn is_non_updatable(&self) -> bool {
@@ -135,6 +174,7 @@ pub enum UpdaterEvent {
         checked_at: String,
         decision: UpdateDecision,
         signature_target: Option<Target>,
+        needed_contract: Option<String>,
     },
     CheckFailed {
         attempt: Attempt,
@@ -173,6 +213,8 @@ pub enum UpdaterEvent {
         attempt: Attempt,
         message: String,
     },
+    /// The app connected to an instance, or no longer has one.
+    InstanceChanged(Option<ConnectedInstance>),
 }
 
 /// Parameters describing a verified archive download and platform staging operation.
@@ -185,6 +227,7 @@ pub struct DownloadStagePlan {
     pub signature_target: Option<Target>,
     pub notes_url: Option<String>,
     pub is_channel_switch: bool,
+    pub needed_contract: Option<String>,
 }
 
 /// Side effects requested by [`step`] for the async service layer to execute.
@@ -226,8 +269,9 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
                 return (state, Vec::new());
             }
 
-            let silent_refresh =
-                !manual && matches!(state.status, UpdaterStatus::ReadyToRestart { .. });
+            let silent_refresh = !manual
+                && (matches!(state.status, UpdaterStatus::ReadyToRestart { .. })
+                    || state.is_held());
             state.attempt = state.attempt.next();
             let attempt = state.attempt;
             let channel = state.active_channel;
@@ -254,20 +298,23 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
             checked_at,
             decision,
             signature_target,
+            needed_contract,
         } => {
             if attempt != state.attempt {
                 return (state, Vec::new());
             }
             state.last_checked_at = Some(checked_at);
-            handle_decision(state, attempt, decision, signature_target)
+            state.needed_contract = needed_contract;
+            handle_decision(state, decision, signature_target)
         }
 
         UpdaterEvent::CheckFailed { attempt, message } => {
             if attempt != state.attempt {
                 return (state, Vec::new());
             }
-            if state.staged_version.is_some()
-                && matches!(state.status, UpdaterStatus::ReadyToRestart { .. })
+            if state.is_held()
+                || state.staged_version.is_some()
+                    && matches!(state.status, UpdaterStatus::ReadyToRestart { .. })
             {
                 return (state, Vec::new());
             }
@@ -283,29 +330,8 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
                 return (state, Vec::new());
             };
             state.attempt = state.attempt.next();
-            let attempt = state.attempt;
-            let channel = state.active_channel;
-            let total_bytes = available.target.size;
-            state.status = UpdaterStatus::Downloading {
-                version: available.version.clone(),
-                downloaded_bytes: 0,
-                total_bytes,
-            };
-            (
-                state,
-                vec![
-                    UpdaterEffect::DownloadAndStage(Box::new(DownloadStagePlan {
-                        attempt,
-                        channel,
-                        version: available.version,
-                        target: available.target,
-                        signature_target: available.signature_target,
-                        notes_url: available.notes_url,
-                        is_channel_switch: available.is_channel_switch,
-                    })),
-                    UpdaterEffect::EmitSnapshot,
-                ],
-            )
+            state.download_by_hand = true;
+            start_download(state, available)
         }
 
         UpdaterEvent::DownloadProgress {
@@ -458,7 +484,76 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
             state.status = UpdaterStatus::Error { message };
             (state, vec![UpdaterEffect::EmitSnapshot])
         }
+
+        UpdaterEvent::InstanceChanged(instance) => follow_instance(state, instance),
     }
+}
+
+/// Holds the update that `instance` can't talk to, or goes on with the one that no longer waits.
+fn follow_instance(
+    mut state: MachineState,
+    instance: Option<ConnectedInstance>,
+) -> (MachineState, Vec<UpdaterEffect>) {
+    let was_held = state.is_held();
+    state.instance = instance;
+
+    let downloads = matches!(
+        state.status,
+        UpdaterStatus::Downloading { .. } | UpdaterStatus::Verifying { .. }
+    );
+    if downloads
+        && !state.download_by_hand
+        && state.instance_lags()
+        && let Some(available) = &state.available_install
+    {
+        state.status = available.status();
+        // Ends the download.
+        state.attempt = state.attempt.next();
+        return (state, vec![UpdaterEffect::EmitSnapshot]);
+    }
+
+    if was_held == state.is_held() {
+        return (state, Vec::new());
+    }
+    if was_held
+        && state.auto_download
+        && matches!(state.status, UpdaterStatus::UpdateAvailable { .. })
+        && let Some(available) = state.available_install.clone()
+    {
+        state.attempt = state.attempt.next();
+        state.download_by_hand = false;
+        return start_download(state, available);
+    }
+    (state, vec![UpdaterEffect::EmitSnapshot])
+}
+
+/// Downloads `available` as the current attempt.
+fn start_download(
+    mut state: MachineState,
+    available: AvailableUpdate,
+) -> (MachineState, Vec<UpdaterEffect>) {
+    state.status = UpdaterStatus::Downloading {
+        version: available.version.clone(),
+        downloaded_bytes: 0,
+        total_bytes: available.target.size,
+    };
+    let plan = DownloadStagePlan {
+        attempt: state.attempt,
+        channel: state.active_channel,
+        version: available.version,
+        target: available.target,
+        signature_target: available.signature_target,
+        notes_url: available.notes_url,
+        is_channel_switch: available.is_channel_switch,
+        needed_contract: state.needed_contract.clone(),
+    };
+    (
+        state,
+        vec![
+            UpdaterEffect::DownloadAndStage(Box::new(plan)),
+            UpdaterEffect::EmitSnapshot,
+        ],
+    )
 }
 
 /// Makes `target` the active channel, drops what the previous one offered, and checks its manifest.
@@ -472,6 +567,7 @@ fn follow_channel(
     state.staged_version = None;
     state.staged_notes_url = None;
     state.staged_is_channel_switch = false;
+    state.needed_contract = None;
     state.attempt = state.attempt.next();
     let attempt = state.attempt;
     state.status = UpdaterStatus::Checking;
@@ -490,7 +586,6 @@ fn follow_channel(
 
 fn handle_decision(
     mut state: MachineState,
-    attempt: Attempt,
     decision: UpdateDecision,
     signature_target: Option<Target>,
 ) -> (MachineState, Vec<UpdaterEffect>) {
@@ -540,44 +635,21 @@ fn handle_decision(
             state.staged_version = None;
             state.staged_notes_url = None;
             state.staged_is_channel_switch = false;
-            state.available_install = Some(AvailableUpdate {
-                version: version.clone(),
-                target: target.clone(),
-                signature_target: signature_target.clone(),
-                notes_url: notes_url.clone(),
+            let available = AvailableUpdate {
+                version,
+                target,
+                signature_target,
+                notes_url,
                 required,
                 is_channel_switch,
-            });
+            };
+            state.available_install = Some(available.clone());
 
-            if state.auto_download {
-                let channel = state.active_channel;
-                state.status = UpdaterStatus::Downloading {
-                    version: version.clone(),
-                    downloaded_bytes: 0,
-                    total_bytes: target.size,
-                };
-                (
-                    state,
-                    vec![
-                        UpdaterEffect::DownloadAndStage(Box::new(DownloadStagePlan {
-                            attempt,
-                            channel,
-                            version,
-                            target,
-                            signature_target,
-                            notes_url,
-                            is_channel_switch,
-                        })),
-                        UpdaterEffect::EmitSnapshot,
-                    ],
-                )
+            if state.auto_download && !state.instance_lags() {
+                state.download_by_hand = false;
+                start_download(state, available)
             } else {
-                state.status = UpdaterStatus::UpdateAvailable {
-                    version,
-                    notes_url,
-                    required,
-                    is_channel_switch,
-                };
+                state.status = available.status();
                 (state, vec![UpdaterEffect::EmitSnapshot])
             }
         }
@@ -702,6 +774,7 @@ mod tests {
                 checked_at: "2026-12-13T12:00:00Z".to_owned(),
                 decision: UpdateDecision::UpToDate,
                 signature_target: None,
+                needed_contract: None,
             },
         );
         assert!(stale_effects.is_empty());
@@ -721,6 +794,7 @@ mod tests {
                     required: false,
                 },
                 signature_target: None,
+                needed_contract: None,
             },
         );
         assert_eq!(ok_effects, vec![UpdaterEffect::EmitSnapshot]);
@@ -787,6 +861,7 @@ mod tests {
                 checked_at: "2026-12-13T12:00:00Z".to_owned(),
                 decision: UpdateDecision::UpToDate,
                 signature_target: None,
+                needed_contract: None,
             },
         );
         assert!(stale.is_empty());
@@ -836,7 +911,136 @@ mod tests {
             checked_at: "2026-12-13T12:00:00Z".to_owned(),
             decision,
             signature_target: None,
+            needed_contract: None,
         }
+    }
+
+    const OLD_API: &str = "0123456789abcdef";
+    const NEW_API: &str = "fedcba9876543210";
+
+    fn connect(state: MachineState, contract: Option<&str>) -> (MachineState, Vec<UpdaterEffect>) {
+        let contract = contract.map(str::to_owned);
+        let instance = Some(ConnectedInstance { contract });
+        step(state, UpdaterEvent::InstanceChanged(instance))
+    }
+
+    /// `state` after a background check that finds 0.11.0, which needs the API `needed`.
+    fn offered(state: MachineState, needed: Option<&str>) -> (MachineState, Vec<UpdaterEffect>) {
+        let (state, _) = step(state, UpdaterEvent::CheckRequested { manual: false });
+        let mut finished = check_finished(&state, offer("0.11.0"));
+        if let UpdaterEvent::CheckFinished {
+            needed_contract, ..
+        } = &mut finished
+        {
+            *needed_contract = needed.map(str::to_owned);
+        }
+        step(state, finished)
+    }
+
+    fn downloads(effects: &[UpdaterEffect]) -> bool {
+        let download =
+            |effect: &UpdaterEffect| matches!(effect, UpdaterEffect::DownloadAndStage(_));
+        effects.iter().any(download)
+    }
+
+    fn staged(state: MachineState) -> MachineState {
+        let finished = UpdaterEvent::StageFinished {
+            attempt: state.attempt,
+            version: "0.11.0".to_owned(),
+            notes_url: None,
+            is_channel_switch: false,
+        };
+        step(state, finished).0
+    }
+
+    /// 0.11.0, which waits for the connected instance.
+    fn held() -> MachineState {
+        let (state, _) = connect(direct_state(true), Some(OLD_API));
+        let (state, _) = offered(state, Some(NEW_API));
+        assert!(state.is_held());
+        state
+    }
+
+    /// Catches an update that the app installs although it can't talk to the instance afterwards,
+    /// and one that waits for no reason. A required release needs no contract.
+    #[test]
+    fn an_update_waits_only_for_a_connected_instance_with_another_api() {
+        let instance = |contract| connect(direct_state(true), contract).0;
+        for (name, state, needed, waits) in [
+            ("another API", instance(Some(OLD_API)), Some(NEW_API), true),
+            ("no fingerprint", instance(None), Some(NEW_API), true),
+            ("same API", instance(Some(NEW_API)), Some(NEW_API), false),
+            ("older manifest", instance(Some(OLD_API)), None, false),
+            ("no connection", direct_state(true), Some(NEW_API), false),
+        ] {
+            let (state, effects) = offered(state, needed);
+            assert_eq!(state.snapshot().held, waits, "{name}");
+            assert_eq!(downloads(&effects), !waits, "{name}");
+        }
+    }
+
+    /// Catches an update that stays behind after the upgrade it waited for, or after the operator
+    /// left the instance.
+    #[test]
+    fn an_update_goes_on_once_no_instance_holds_it() {
+        let (upgraded, effects) = connect(held(), Some(NEW_API));
+        assert!(!upgraded.is_held());
+        assert!(downloads(&effects));
+
+        let (disconnected, effects) = step(held(), UpdaterEvent::InstanceChanged(None));
+        assert!(!disconnected.is_held());
+        assert!(downloads(&effects));
+    }
+
+    /// Catches a download that stages an update for an instance that connected in the meantime, and
+    /// one that still asks for a restart after the operator went to another instance.
+    #[test]
+    fn an_instance_that_connects_later_holds_the_update() {
+        let (downloading, _) = offered(direct_state(true), Some(NEW_API));
+        let (stopped, effects) = connect(downloading.clone(), Some(OLD_API));
+        assert_eq!(effects, [UpdaterEffect::EmitSnapshot]);
+        assert!(stopped.is_held());
+        assert!(stopped.attempt > downloading.attempt);
+
+        let (ready, effects) = connect(staged(downloading), Some(OLD_API));
+        assert_eq!(effects, [UpdaterEffect::EmitSnapshot]);
+        assert!(ready.is_held());
+        let (ready, effects) = connect(ready, Some(NEW_API));
+        assert_eq!(effects, [UpdaterEffect::EmitSnapshot]);
+        assert!(!ready.is_held());
+        assert!(matches!(ready.status, UpdaterStatus::ReadyToRestart { .. }));
+    }
+
+    /// Catches a held update that the operator can't install, or whose download an instance stops.
+    #[test]
+    fn the_operator_installs_a_held_update_by_hand() {
+        let (downloading, effects) = step(held(), UpdaterEvent::DownloadRequested);
+        assert!(downloads(&effects));
+        let (downloading, effects) = connect(downloading, None);
+        assert!(effects.is_empty());
+        let ready = staged(downloading);
+        assert!(ready.is_held());
+        let (_, effects) = step(ready, UpdaterEvent::ApplyRequested);
+        assert!(matches!(
+            effects.first(),
+            Some(UpdaterEffect::ApplyAndRelaunch { .. })
+        ));
+    }
+
+    /// Catches a badge that blinks at each background check, or that an offline check removes.
+    #[test]
+    fn a_background_check_keeps_a_held_update_on_screen() {
+        let held = held();
+        let (checking, effects) =
+            step(held.clone(), UpdaterEvent::CheckRequested { manual: false });
+        assert_eq!(checking.snapshot(), held.snapshot());
+        assert!(!effects.contains(&UpdaterEffect::EmitSnapshot));
+        let failed = UpdaterEvent::CheckFailed {
+            attempt: checking.attempt,
+            message: "offline".to_owned(),
+        };
+        let (failed, _) = step(checking, failed);
+        assert_eq!(failed.snapshot(), held.snapshot());
     }
 
     /// Catches a switch under an update that the app is already installing.
@@ -946,6 +1150,7 @@ mod tests {
                     required: false,
                 },
                 signature_target: None,
+                needed_contract: None,
             },
         );
 
@@ -1029,6 +1234,7 @@ mod tests {
                     required: false,
                 },
                 signature_target: None,
+                needed_contract: None,
             },
         );
         assert!(matches!(
@@ -1067,6 +1273,7 @@ mod tests {
                 checked_at: "2026-12-13T12:30:00Z".to_owned(),
                 decision: UpdateDecision::UpToDate,
                 signature_target: None,
+                needed_contract: None,
             },
         );
         assert_eq!(state.status, UpdaterStatus::UpToDate);
@@ -1151,6 +1358,7 @@ mod tests {
                     notes_url: None,
                 },
                 signature_target: None,
+                needed_contract: None,
             },
         );
         assert_eq!(
