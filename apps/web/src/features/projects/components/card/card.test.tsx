@@ -65,7 +65,7 @@ import { elapsedLabel } from "~/lib/strings";
 import { WithRouter } from "~/lib/testing/memory-router";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
-import { boardOverview, taskUsageOf } from "~/lib/projects/fixture";
+import { boardOverview, openedIssueOverview, taskUsageOf } from "~/lib/projects/fixture";
 import { runState } from "~/lib/testing/run-state";
 
 // @ts-expect-error needsYou controls the attention ring
@@ -569,22 +569,26 @@ describe("Board card stall note", () => {
     assert.notInclude(markup, ">Retry<");
   });
 
+  const openedIssueCards = (failedRun: boolean) =>
+    openedIssueOverview({ state: "Failed", failedRun }).projects.flatMap(({ board }) =>
+      board.lanes.flatMap(({ items }) => items),
+    );
+
   // Catches a card that retries the Run on another Item that opened its issue, which can open a
   // second issue.
   it("shows no failure and no Retry for the failed Run that opened the issue from another Item", () => {
-    const opener = RunSummaryView.make({
-      ...runOnItem("Failed", [attempt(1, "Checks failed")]),
-      itemKey: issueLink(10, "Import the orders").itemKey,
-    });
-    const card = BoardTaskView.make({
-      ...suppressed,
-      ...cardRuns([opener], opener),
-      needsYou: false,
-    });
-    const markup = render(false, [card], []);
-    assert.include(markup, "Board lanes");
-    assert.notInclude(markup, "Checks failed");
+    const markup = render(false, openedIssueCards(false), []);
+    assert.include(markup, "Retry the wall import on a write conflict");
+    assert.notInclude(markup, "The triage&#x27;s CI failed");
     assert.notInclude(markup, ">Retry<");
+  });
+
+  // Catches a card that hides every failure of a Task that a Run opened.
+  it("shows the failure and Retry of the issue's own Run beside the failed Run that opened it", () => {
+    const markup = render(false, openedIssueCards(true), []);
+    assert.include(markup, "The wall import&#x27;s checks failed");
+    assert.notInclude(markup, "The triage&#x27;s CI failed");
+    assert.strictEqual(markup.split(">Retry<").length - 1, 1);
   });
 
   it("offers Retry on a failed Run whose agent didn't change", () => {

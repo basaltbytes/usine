@@ -235,11 +235,14 @@ const task = (
   );
   const current = members.at(-1) ?? members[0];
   const state = extra.state ?? (current.kind === "pr" ? "pr-open" : "issue-open");
-  // As the server does, a failed Run on a closed or merged Item doesn't need the operator.
+  // As the server does, a Run needs the operator only on one of the Task's Items, and a failed Run
+  // only on an open one.
   const needsYou = (run: RunSummaryView) =>
-    run.can.approve.allowed ||
-    (run.can.resolveFailure.allowed &&
-      !members.some(({ itemKey, state }) => itemKey === run.itemKey && isSettledItemState(state)));
+    members.some(
+      ({ itemKey, state }) =>
+        itemKey === run.itemKey &&
+        (run.can.approve.allowed || (run.can.resolveFailure.allowed && !isSettledItemState(state))),
+    );
   const preferred = [...runs].reverse().find(needsYou) ?? runs.at(-1);
   return BoardTaskView.make({
     repository: boardRepository,
@@ -463,19 +466,38 @@ const sentryItem = (id: string, label: string) =>
 
 /**
  * Returns a Board with only issue #162, which the Run `triage-opened` on a Sentry issue opened, and
- * the Run `triage-quiet` on another Sentry issue, which opened none.
+ * the Run `triage-quiet` on another Sentry issue, which opened none. The Run `triage-opened` is in
+ * `state`; with `failedRun`, #162 also has a newer failed Run of its own.
  */
-export const openedIssueOverview = () => {
+export const openedIssueOverview = ({
+  state = "Succeeded",
+  failedRun = false,
+}: {
+  readonly state?: "Succeeded" | "Failed" | "Running";
+  readonly failedRun?: boolean;
+} = {}) => {
   const conflict = sentryItem("7909215722", "MANYWALLS-CONVEX-M Error: write conflict");
   const timeout = sentryItem("7909215723", "MANYWALLS-CONVEX-N Error: request timed out");
   const opened = link(162, "issue", "Retry the wall import on a write conflict");
-  const triage = (id: string, item: ItemRef) =>
-    run(id, BoardItemLink.make({ ...opened, itemKey: item.key }), "triage", "Succeeded", 60, [
-      attempt(1, minutesAgo(60), null, minutesAgo(55)),
+  const triage = (id: string, item: ItemRef, state: "Succeeded" | "Failed" | "Running") =>
+    run(id, BoardItemLink.make({ ...opened, itemKey: item.key }), "triage", state, 60, [
+      state === "Running"
+        ? attempt(1, minutesAgo(60), "running")
+        : attempt(
+            1,
+            minutesAgo(60),
+            state === "Failed" ? "The triage's CI failed" : null,
+            minutesAgo(55),
+          ),
     ]);
-  const opener = triage("triage-opened", conflict);
-  const quiet = triage("triage-quiet", timeout);
-  const card = task([opened], ["backlog"], [opener], { pools: [pool("apiKeys", 1_500, 0.75)] });
+  const opener = triage("triage-opened", conflict, state);
+  const quiet = triage("triage-quiet", timeout, "Succeeded");
+  const own = run("run-162", opened, "implement", "Failed", 30, [
+    attempt(1, minutesAgo(30), "The wall import's checks failed", minutesAgo(20)),
+  ]);
+  const card = task([opened], ["backlog"], failedRun ? [opener, own] : [opener], {
+    pools: [pool("apiKeys", 1_500, 0.75)],
+  });
   const project = boardProject();
   return ReadyOverview.make({
     ...boardOverview(),
@@ -498,8 +520,14 @@ export const openedIssueOverview = () => {
               items: [
                 BoardTaskView.make({
                   ...card,
+                  // As the server does, the card keeps another opening Run only while it is open.
+                  runContext: card.runContext.filter(({ closedAt }) => closedAt === null),
                   openings: [
-                    TaskOpeningView.make({ runId: opener.id, item: conflict, usage: card.usage }),
+                    TaskOpeningView.make({
+                      runId: opener.id,
+                      item: conflict,
+                      usage: taskUsageOf([opener], [pool("apiKeys", 1_500, 0.75)]),
+                    }),
                   ],
                 }),
               ],
