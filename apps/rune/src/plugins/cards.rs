@@ -12,7 +12,7 @@ use rune_psychoscript::{Data, ErrorKind, ScriptError};
 use super::api::Ages;
 use super::draw::Basis;
 use super::engine::Engine;
-use super::faults::{Limit, describe};
+use super::faults::{Limit, Thrown, describe};
 use super::register::AddedCard;
 use super::{HostedScript, ScriptState};
 use crate::state::AppState;
@@ -125,9 +125,10 @@ impl Engine {
         let render = || self.script.with_event_tag(card.number, render);
         let drawn = self.watched(|| shared.while_drawing(render));
         let reading = shared.end_reading();
+        let thrown = shared.take_thrown();
 
         let drawn = match self.check() {
-            Ok(()) => drawn.map_err(|error| describe(&error, self.code())),
+            Ok(()) => drawn.map_err(|error| self.problem(&error, thrown)),
             Err(limit) => Err(stopped(limit)),
         };
         let (body, outcome) = match drawn {
@@ -166,6 +167,14 @@ impl Engine {
         body
     }
 
+    /// What the error card says. Without a value that the script threw, `error` is the engine's own.
+    fn problem(&self, error: &ScriptError, thrown: Option<Thrown>) -> String {
+        thrown.map_or_else(
+            || describe(error, self.code()),
+            |thrown| thrown.describe(self.code()),
+        )
+    }
+
     fn is_stale(&self, number: u64, theme: &Provided<UsineTheme>) -> bool {
         let held = self.cards.held.borrow();
         held.get(&number).is_none_or(|held| {
@@ -194,14 +203,14 @@ impl Engine {
             let Some(card) = held.get_mut(&number) else {
                 continue;
             };
-            let error = ScriptError::new(ErrorKind::Runtime, failure.problem.clone());
-            card.outcome = Outcome::Failed(describe(&error, self.code()));
+            let error = ScriptError::new(ErrorKind::Runtime, failure.logged);
+            card.outcome = Outcome::Failed(self.problem(&error, failure.thrown));
             // The card shows none of its nodes any longer. The list of the row can be one that the
             // script kept from an earlier draw, and then follows what that one read.
             let earlier = std::mem::replace(&mut card.basis, card.own.clone());
             card.basis.include(&earlier.only(&failure.origin));
             self.shared().forget_earlier_rows(number);
-            thrown.push(failure.problem);
+            thrown.push(error.message);
             changed = true;
         }
         (changed, thrown)

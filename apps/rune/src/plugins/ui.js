@@ -3,6 +3,8 @@
 // the nodes of the engine. `host` holds the functions of `api.rs`.
 return (host, { check, callable, attempt, warn }) => {
   const engine = host.engineNodes;
+  // A script can replace it later.
+  const { isError } = Error;
   // The card that draws now, or whose row does.
   let card = null;
   // The app builds the rows on screen after the draw, so nothing notes what a row reads.
@@ -113,7 +115,8 @@ return (host, { check, callable, attempt, warn }) => {
     try {
       return notAsync(name, call());
     } catch (error) {
-      host.rowFailed(owner.number, errorOf(error));
+      const thrown = errorOf(error);
+      host.rowFailed(owner.number, thrown, isError(thrown));
       return null;
     } finally {
       ({ card, inRow } = before);
@@ -191,7 +194,9 @@ return (host, { check, callable, attempt, warn }) => {
       try {
         return notAsync("draw", call());
       } catch (error) {
-        throw errorOf(error);
+        const thrown = errorOf(error);
+        host.drawFailed(thrown, isError(thrown));
+        throw thrown;
       } finally {
         card = null;
         // The draw can have read more since a list asked for the key of a row.

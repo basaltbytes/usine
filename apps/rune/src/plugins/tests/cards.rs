@@ -149,17 +149,47 @@ fn a_card_that_throws_shows_its_error_once() {
     assert_eq!(status(&rt, "builds"), Status::On);
 }
 
-/// Catches an error card without the words of a thrown value that has no place in the script, and
-/// one that names a place in the code of the app.
+/// Catches an error card without the words of a thrown value, one that names a place in the code of
+/// the app, and one that takes a part of the script's words for a place or a note of the compiler.
 #[test]
-fn a_thrown_value_without_a_place_shows_its_text() {
+fn a_thrown_value_shows_the_words_of_the_script() {
     for (draw, problem) in [
         ("throw 'broken';", "broken"),
         ("throw '';", "it threw an empty text"),
         ("throw { code: 3 };", "{ code: 3 }"),
+        ("throw '12:30: Build failed';", "12:30: Build failed"),
+        ("throw 'Build failed (12:30)';", "Build failed (12:30)"),
+        (
+            "throw 'Build failed. Code must be numeric.';",
+            "Build failed. Code must be numeric.",
+        ),
+        (
+            "throw 'TypeError: broken\\n    at f (init.js:3:1)';",
+            "TypeError: broken at f (init.js:3:1)",
+        ),
+        (
+            "throw { message: 'Build failed', stack: new Error('debug').stack };",
+            "Build failed",
+        ),
+        (
+            "throw { code: 3, stack: 'Error: debug' };",
+            "{ code: 3, stack: \"Error: debug\" }",
+        ),
         (
             "const error = new Error('no stack'); error.stack = ''; throw error;",
             "no stack",
+        ),
+        (
+            "throw new Error('12:30: Build failed (12:30). Code must be numeric');",
+            "init.js:3: 12:30: Build failed (12:30). Code must be numeric",
+        ),
+        (
+            "const error = new Error('broken'); error.message = 'Build 7: broken'; throw error;",
+            "init.js:3: Build 7: broken",
+        ),
+        (
+            "throw new Error('Wrapped: Error: broken\\n    at f (init.js:1:1)');",
+            "init.js:3: Wrapped: Error: broken at f (init.js:1:1)",
         ),
     ] {
         let row = format!("return ui.virtualList({{ count: 1, renderRow: () => {{ {draw} }} }});");

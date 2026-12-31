@@ -19,7 +19,7 @@ use usine_rune_core::plugins::contract::{self, SlotUse};
 use usine_rune_core::plugins::{ScriptId, is_script_id, one_line};
 
 use super::engine::TIME_LIMIT;
-use super::faults::HOST_FILE;
+use super::faults::{HOST_FILE, Thrown};
 use super::nodes::{self, Look};
 use super::snapshots::{Snapshots, View};
 use super::version::UnknownFields;
@@ -101,7 +101,10 @@ pub(super) struct Origin {
 
 /// Why a row can't show.
 pub(super) struct RowFailure {
-    pub problem: String,
+    /// The error as the log shows it.
+    pub logged: String,
+    /// `None` when the engine can't show what the script returned.
+    pub thrown: Option<Thrown>,
     pub origin: Origin,
 }
 
@@ -158,6 +161,8 @@ pub(super) struct Shared {
     /// The listeners for each view, in the order in which the script added them.
     listeners: [RefCell<Vec<u32>>; View::ALL.len()],
     reading: RefCell<Option<Reading>>,
+    /// What the last draw threw, until the host takes it.
+    thrown: RefCell<Option<Thrown>>,
     rows: Rows,
     drawing: Drawing,
     pub look: Look,
@@ -187,6 +192,7 @@ impl Shared {
             prints: Cell::default(),
             listeners: Default::default(),
             reading: RefCell::default(),
+            thrown: RefCell::default(),
             rows: Rows::default(),
             drawing: Drawing::default(),
             look,
@@ -306,6 +312,10 @@ impl Shared {
         }
     }
 
+    pub fn take_thrown(&self) -> Option<Thrown> {
+        self.thrown.take()
+    }
+
     /// The cards whose rows threw, with the first error of each.
     pub fn take_row_failures(&self) -> BTreeMap<u64, RowFailure> {
         self.rows.failures.take()
@@ -316,15 +326,16 @@ impl Shared {
         let Some(card) = self.rows.open.get() else {
             return false;
         };
-        self.fail_row(card, || problem.to_owned());
+        self.fail_row(card, problem.to_owned(), None);
         true
     }
 
     /// Keeps the first error of the rows of `card`.
-    fn fail_row(&self, card: u64, problem: impl FnOnce() -> String) {
+    fn fail_row(&self, card: u64, logged: String, thrown: Option<Thrown>) {
         let mut failures = self.rows.failures.borrow_mut();
         failures.entry(card).or_insert_with(|| RowFailure {
-            problem: problem(),
+            logged,
+            thrown,
             origin: self.rows.origin.borrow().clone(),
         });
     }
@@ -561,8 +572,16 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     let failures = Rc::clone(shared);
     let row_failed = ctx.new_local_fn("rowFailed", move |ctx, args| {
         if let Some(card) = args.get(0).as_u32() {
-            failures.fail_row(card.into(), || ctx.format_val(args.get(1)));
+            let logged = ctx.format_val(args.get(1));
+            let thrown = thrown(ctx, args.get(1), args.get(2));
+            failures.fail_row(card.into(), logged, Some(thrown));
         }
+        Ok(Val::UNDEFINED)
+    });
+    let failures = Rc::clone(shared);
+    let draw_failed = ctx.new_local_fn("drawFailed", move |ctx, args| {
+        let thrown = thrown(ctx, args.get(0), args.get(1));
+        failures.thrown.replace(Some(thrown));
         Ok(Val::UNDEFINED)
     });
     let duration = ctx.new_local_fn("duration", |ctx, args| {
@@ -596,6 +615,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         ("rowsOf", rows_of),
         ("hasTime", has_time),
         ("rowFailed", row_failed),
+        ("drawFailed", draw_failed),
         ("duration", duration),
         ("number", number),
         ("problem", problem),
@@ -607,6 +627,28 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
 
 fn text(ctx: &HostCtx<'_>, value: Val) -> String {
     ctx.as_str(value).unwrap_or_default()
+}
+
+/// Reads what a draw or a row threw, while the script still has the value.
+fn thrown(ctx: &mut HostCtx<'_>, value: Val, is_error: Val) -> Thrown {
+    // The engine writes an object as its `stack`, but not one in a list.
+    let list = ctx.new_array(1);
+    ctx.array_push(list, value);
+    let listed = ctx.format_val(list);
+    let inner = listed.strip_prefix('[').and_then(|it| it.strip_suffix(']'));
+    let written = inner.unwrap_or(&listed).to_owned();
+    let field = |name: &str| ctx.obj_get_str(value, name).and_then(|v| ctx.as_str(v));
+    if is_error.as_bool() == Some(true) {
+        return Thrown::Error {
+            text: written,
+            stack: field("stack").unwrap_or_default(),
+        };
+    }
+    let message = || {
+        let message = ctx.is_object(value).then(|| field("message")).flatten();
+        message.filter(|message| !message.trim().is_empty())
+    };
+    Thrown::Value(ctx.as_str(value).or_else(message).unwrap_or(written))
 }
 
 /// Why `value` can't be a `kind`, for the error that the script gets.

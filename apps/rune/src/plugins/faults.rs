@@ -58,6 +58,33 @@ pub(super) fn cut_problem(text: &str) -> String {
     one_line(text, MAX_PROBLEM)
 }
 
+/// What a script threw while it drew a card or a row.
+pub(super) enum Thrown {
+    /// An `Error`, with its class and its message as `text`.
+    Error { text: String, stack: String },
+    /// The text of any other value.
+    Value(String),
+}
+
+impl Thrown {
+    /// The words of the script, with the place in it that the stack of an `Error` names.
+    pub fn describe(&self, code: &ScriptCode) -> String {
+        let (text, stack) = match self {
+            Self::Error { text, stack } => (text, stack),
+            Self::Value(text) => return cut_problem(text),
+        };
+        // The message comes first in the stack, and can quote the stack of another error.
+        let trace = stack.strip_prefix(text.as_str()).unwrap_or(stack);
+        let place = trace.split_once(TRACE);
+        let place = place.and_then(|(_, trace)| place_in(trace, code));
+        let message = plain(text);
+        cut_problem(&match place {
+            Some((file, line)) => format!("{file}:{line}: {message}"),
+            None => message,
+        })
+    }
+}
+
 /// The error with its place in the script, such as `init.js:12: total is not defined`.
 pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     if let Some(limit) = Limit::of(error.kind) {
@@ -78,10 +105,10 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     let (file, message) = own_file.map_or((None, message), |(file, rest)| (Some(file), rest));
     let (message, line) = split_place(message.trim());
 
-    let frames = trace.into_iter().flat_map(|trace| trace.split(TRACE));
-    let in_trace = frames
-        .filter_map(frame)
-        .find(|(file, _)| code.files().contains_key(*file));
+    let in_trace = trace.and_then(|trace| place_in(trace, code));
+    let message = message
+        .split_once(". Code must be")
+        .map_or(message, |(message, _)| message);
     let message = plain(message);
     cut_problem(&match in_trace.or(file.zip(line)) {
         Some((file, line)) => format!("{file}:{line}: {message}"),
@@ -90,6 +117,12 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
             None => message,
         },
     })
+}
+
+/// The first place of `trace` that is in the script.
+fn place_in<'a>(trace: &'a str, code: &ScriptCode) -> Option<(&'a str, u32)> {
+    let mut frames = trace.split(TRACE).filter_map(frame);
+    frames.find(|(file, _)| code.files().contains_key(*file))
 }
 
 /// The file and the line of `total (init.js:12:3)`. The lines of the source can follow the last
@@ -128,9 +161,6 @@ fn plain(message: &str) -> String {
         Some((class, rest)) if is_class(class) => rest,
         _ => &message,
     };
-    let message = message
-        .split_once(". Code must be")
-        .map_or(message, |(message, _)| message);
     message.strip_suffix('.').unwrap_or(message).to_owned()
 }
 
