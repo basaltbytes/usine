@@ -5,11 +5,12 @@ import { Option } from "effect";
 import type { FlowLane } from "./lanes";
 import type { LayoutLoop } from "./layout";
 import {
+  labelChanges,
   lineId,
   moments,
-  momentItem,
   rows,
   startId,
+  targetItem,
   type FlowLoop,
   type ItemKind,
   type Labels,
@@ -100,7 +101,7 @@ export const labelRow = (
   );
   const used = loops.flatMap((loop) => [
     ...loop.label,
-    ...rows(loop).flatMap(({ change }) => change.add),
+    ...labelChanges(loop).flatMap(({ change }) => change.add),
   ]);
   const names = [...lanes.map(({ label }) => label), ...declared.map(({ name }) => name), ...used];
   return names
@@ -131,6 +132,8 @@ export type LabelUsage = {
   readonly adds: ReadonlyArray<{ readonly loop: FlowLoop; readonly moment: Moment }>;
   /** The moments that remove it, with their loop. */
   readonly removes: ReadonlyArray<{ readonly loop: FlowLoop; readonly moment: Moment }>;
+  /** The loops with a `github.labels` effect that adds or removes it, at any moment. */
+  readonly effects: ReadonlyArray<FlowLoop>;
 };
 
 /** Returns how `loops` use label `name`. */
@@ -146,6 +149,9 @@ export const labelUsage = (name: string, loops: ReadonlyArray<FlowLoop>): LabelU
     skips: loops.filter((loop) => includesLabel(loop.without, name)),
     adds: at("add"),
     removes: at("remove"),
+    effects: loops.filter((loop) =>
+      loop.effects.some(({ add, remove }) => includesLabel([...add, ...remove], name)),
+    ),
   };
 };
 
@@ -155,12 +161,13 @@ export const usageLoops = (usage: LabelUsage): ReadonlyArray<LoopName> => [
     ...usage.starts.map(({ name }) => name),
     ...usage.skips.map(({ name }) => name),
     ...[...usage.adds, ...usage.removes].map(({ loop }) => loop.name),
+    ...usage.effects.map(({ name }) => name),
   ]),
 ];
 
 /** Returns the note above label `name`, or `null` when loops add it. */
 export const labelNote = (name: string, loops: ReadonlyArray<FlowLoop>): LabelNote | null => {
-  const changes = loops.flatMap((loop) => rows(loop).map(({ change }) => change));
+  const changes = loops.flatMap((loop) => labelChanges(loop).map(({ change }) => change));
   const added = changes.some(({ add }) => includesLabel(add, name));
   const started = loops.some((loop) => includesLabel(loop.label, name));
   if (added) return null;
@@ -170,21 +177,22 @@ export const labelNote = (name: string, loops: ReadonlyArray<FlowLoop>): LabelNo
 
 /**
  * Returns the kinds of item that carry label `name`, issue first: a loop's start labels and its
- * changes are on the item that its trigger names, and the change on the pull request when CI
- * passes is on the pull request. A label that no loop starts on, adds, or removes has none.
+ * changes are on the item that its trigger names, except the ones on the pull request when CI
+ * passes and on the issues that a run opened. A label that no loop starts on, adds, or removes has
+ * none.
  */
 export const labelItems = (
   name: string,
   loops: ReadonlyArray<FlowLoop>,
 ): ReadonlyArray<ItemKind> => {
   const kinds = new Set(
-    loops.flatMap((loop): ReadonlyArray<ItemKind> => [
+    loops.flatMap((loop) => [
       ...(includesLabel(loop.label, name) ? [loop.kind] : []),
-      ...moments(loop)
+      ...labelChanges(loop)
         .filter(
           ({ change }) => includesLabel(change.add, name) || includesLabel(change.remove, name),
         )
-        .map((moment) => momentItem(loop, moment)),
+        .map(({ target }) => targetItem(loop, target)),
     ]),
   );
   return (["issue", "pr"] as const).filter((kind) => kinds.has(kind));

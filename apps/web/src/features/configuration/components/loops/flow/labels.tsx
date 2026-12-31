@@ -40,6 +40,8 @@ type LabelListProps = {
   readonly stop: (label: string) => string;
   /** Whether a label can be taken out; the last start label of a loop without `if` can't. */
   readonly removable?: boolean;
+  /** The labels of the list that can't be taken out, because an effect of the loop has them. */
+  readonly fixed?: Labels;
   /** Called with `true` to add `label` to the list, and `false` to take it out. */
   readonly onChange: (label: GitHubLabelName, present: boolean) => void;
 };
@@ -51,6 +53,7 @@ export const LabelList = ({
   choose,
   stop,
   removable = true,
+  fixed = [],
   onChange,
 }: LabelListProps) => {
   const { editable } = useFlow();
@@ -61,7 +64,7 @@ export const LabelList = ({
       {labels.map((name) => (
         <span key={name} className="inline-flex max-w-full min-w-0 items-center">
           <FlowLabelChip name={name} className="min-w-0" />
-          {editable && removable && (
+          {editable && removable && !includesLabel(fixed, name) && (
             <Button
               variant="ghost"
               size="icon-xs"
@@ -98,15 +101,17 @@ export const LabelList = ({
 
 type ChangeEditorProps = {
   readonly change: LabelChange;
+  /** The part of `change` in the loop's `labels`, which the editor can take out. */
+  readonly declared: LabelChange;
   /** Called with the list that `label` is added to (`present`) or taken out of. */
   readonly onChange: (key: "add" | "remove", label: GitHubLabelName, present: boolean) => void;
   readonly className?: string;
 };
 
 /** The labels that one moment adds and removes. A label can't be in both lists. */
-export const ChangeEditor = ({ change, onChange, className }: ChangeEditorProps) => {
-  const { declared } = useFlow();
-  const choices = labelChoices(declared, change.add, change.remove);
+export const ChangeEditor = ({ change, declared, onChange, className }: ChangeEditorProps) => {
+  const flow = useFlow();
+  const choices = labelChoices(flow.declared, change.add, change.remove);
   return (
     <dl
       className={cn(
@@ -118,6 +123,7 @@ export const ChangeEditor = ({ change, onChange, className }: ChangeEditorProps)
       <dd className="min-w-0">
         <LabelList
           labels={change.add}
+          fixed={labelChoices(change.add, declared.add)}
           choices={choices}
           choose={flowCopy.chooseAdd}
           stop={flowCopy.stopAdding}
@@ -128,6 +134,7 @@ export const ChangeEditor = ({ change, onChange, className }: ChangeEditorProps)
       <dd className="min-w-0">
         <LabelList
           labels={change.remove}
+          fixed={labelChoices(change.remove, declared.remove)}
           choices={choices}
           choose={flowCopy.chooseRemove}
           stop={flowCopy.stopRemoving}

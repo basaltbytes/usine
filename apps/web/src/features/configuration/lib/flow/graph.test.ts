@@ -4,7 +4,14 @@ import { ConfigurationView } from "@usine/api/configuration";
 import { Option, Schema } from "effect";
 import { expect, it } from "vitest";
 import { configurationJson } from "~/lib/configuration/fixture";
-import { dogfoodFlowLoop, dogfoodLoopNames, dogfoodProjectViewJson } from "./fixture";
+import {
+  dogfoodFlowLoop,
+  dogfoodLoopNames,
+  dogfoodProjectViewJson,
+  flowLoopOf,
+  triageErrorsValue,
+  unlabeledLoopValue,
+} from "./fixture";
 import {
   accentPalette,
   labelFields,
@@ -81,6 +88,25 @@ it("notes a label that loops only remove as used", () => {
     },
   };
   expect(labelNote("needs-design", [...loops, removing])).toBeNull();
+});
+
+// Catches a label marked "No loop uses this label", left out of the row, or not renamed, when an
+// effect at a moment without a row is all that uses it.
+it("counts a label that an effect adds at a moment without a row as used", () => {
+  const closing = flowLoopOf(
+    unlabeledLoopValue("usine/close", "github.issue", {
+      effects: [{ use: "github.labels", on: ["succeeded"], with: { add: ["needs-design"] } }],
+    }),
+  );
+  expect(labelNote("needs-design", [closing])).toBeNull();
+  expect(labelRow({ lanes: [] }, [], [closing]).map(({ name }) => name)).toEqual(["needs-design"]);
+  expect(labelItems("needs-design", [closing])).toEqual(["issue"]);
+  expect(usageLoops(labelUsage("needs-design", [closing]))).toEqual(["usine/close"]);
+});
+
+// Catches a label on an opened issue that shows no kind of item, or the kind of the loop's stream.
+it("puts the label of an opened issue on issues, whatever the loop runs on", () => {
+  expect(labelItems("ready-for-agent", [flowLoopOf(triageErrorsValue)])).toEqual(["issue"]);
 });
 
 it("derives the kinds of item that carry a label from the loops", () => {

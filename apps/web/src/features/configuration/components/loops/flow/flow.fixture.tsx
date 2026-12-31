@@ -9,9 +9,7 @@ import {
   ConfigurationCapabilitiesView,
   ConfigurationView,
   LoopFileView,
-  StreamView,
 } from "@usine/api/configuration";
-import { StreamName } from "@usine/core/plugin";
 import { ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
@@ -24,6 +22,8 @@ import {
   dogfoodLoopValue,
   dogfoodProjectJson,
   dogfoodProjectViewJson,
+  flowStreams,
+  unlabeledLoopValue,
 } from "~/features/configuration/lib/flow/fixture";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
@@ -124,19 +124,29 @@ type ShownConfiguration = Omit<typeof configuration, "projects"> & {
   >;
 };
 
+/** Returns a store of `shown`. A loop without a value in `overrides` declares no label change. */
 export const store = (
   overrides: Partial<LoopFlowStore> = {},
   shown: ShownConfiguration = configuration,
 ): LoopFlowStore => ({
   configuration: JSON.stringify(shown),
   session: sessionJsonOf(JSON.stringify(adminGrants)),
-  loops: Object.fromEntries(
-    dogfoodLoopNames.map((name) => [
-      name,
-      { value: dogfoodLoopValue(name), text: dogfoodLoopFiles[name] },
-    ]),
-  ),
   ...overrides,
+  loops: {
+    ...Object.fromEntries(
+      shown.loops.map(({ name, stream }) => [
+        name,
+        { value: unlabeledLoopValue(name, stream), text: "" },
+      ]),
+    ),
+    ...Object.fromEntries(
+      dogfoodLoopNames.map((name) => [
+        name,
+        { value: dogfoodLoopValue(name), text: dogfoodLoopFiles[name] },
+      ]),
+    ),
+    ...overrides.loops,
+  },
 });
 
 export const viewer = [
@@ -154,26 +164,8 @@ export const maintainer = [
   }),
 ];
 
-/** The streams of the fixture, and one of a plugin whose items have no labels. */
-const capabilities = () => {
-  const fixture = capabilitiesFixture();
-  return ConfigurationCapabilitiesView.make({
-    ...fixture,
-    streams: fixture.streams.flatMap((stream) =>
-      stream.name === "github.issue"
-        ? [
-            stream,
-            StreamView.make({
-              ...stream,
-              name: StreamName.make("sentry.issue"),
-              label: "Sentry issue",
-              labels: false,
-            }),
-          ]
-        : [stream],
-    ),
-  });
-};
+const capabilities = () =>
+  ConfigurationCapabilitiesView.make({ ...capabilitiesFixture(), streams: flowStreams });
 
 /**
  * Gives each test of the file a page of its own. `open` renders the Loops page of a store, and

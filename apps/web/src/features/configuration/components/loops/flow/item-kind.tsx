@@ -1,5 +1,9 @@
 import { GitPullRequestIcon, IssueOpenedIcon } from "@primer/octicons-react";
-import type { ItemKind } from "~/features/configuration/lib/flow/model";
+import type { LabelTarget } from "@usine/core/effect";
+import { TextTooltip } from "~/components/text-tooltip";
+import { targetItem, type FlowLoop, type ItemKind } from "~/features/configuration/lib/flow/model";
+import { flowCopy } from "~/features/configuration/strings";
+import { itemKindLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 
 type ItemKindIconProps = {
@@ -16,5 +20,39 @@ export const ItemKindIcon = ({ kind, label, className }: ItemKindIconProps) => {
     <Glyph size={12} aria-hidden className={cn("shrink-0", className)} />
   ) : (
     <Glyph size={12} aria-label={label} className={cn("shrink-0", className)} />
+  );
+};
+
+type RunsOnProps = { readonly loop: FlowLoop; readonly className?: string };
+
+/** The kind of item that a loop runs on, or its stream's name when it has no item to label. */
+export const RunsOn = ({ loop, className }: RunsOnProps) =>
+  loop.kind === null ? (
+    <span className={cn("shrink-0 font-mono text-xs text-muted-foreground", className)}>
+      {loop.stream}
+    </span>
+  ) : (
+    <TextTooltip text={flowCopy.runsOn(loop.kind)}>
+      <span
+        className={cn("flex shrink-0 items-center gap-1 text-xs text-muted-foreground", className)}
+      >
+        <ItemKindIcon kind={loop.kind} label={null} />
+        {itemKindLabel(loop.kind)}
+      </span>
+    </TextTooltip>
+  );
+
+type TargetMarkProps = { readonly loop: FlowLoop; readonly target: LabelTarget };
+
+/** The item that a change of `loop` labels: an issue, a pull request, or an issue it opened. */
+export const TargetMark = ({ loop, target }: TargetMarkProps) => {
+  const kind = targetItem(loop, target);
+  return (
+    kind !== null && (
+      <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+        <ItemKindIcon kind={kind} label={null} />
+        {target === "opened_issue" ? flowCopy.openedIssue : itemKindLabel(kind)}
+      </span>
+    )
   );
 };

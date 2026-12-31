@@ -1,10 +1,25 @@
 import { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName } from "@usine/core/loop";
-import { Result } from "effect";
+import { Result, type Schema } from "effect";
 import { expect, it } from "vitest";
 import { applyEdit, labelEdit } from "./edits";
-import { dogfoodFlowLoop, dogfoodLoopNames, dogfoodLoopValue, flowStreams } from "./fixture";
-import { lines, moments, problemPlace, readFlowLoop, rows, writeFlowLoop } from "./model";
+import {
+  dogfoodFlowLoop,
+  dogfoodLoopNames,
+  dogfoodLoopValue,
+  flowLoopOf,
+  triageErrorsValue,
+  unlabeledLoopValue,
+} from "./fixture";
+import {
+  drawsLabels,
+  lines,
+  moments,
+  problemPlace,
+  readFlowLoop,
+  rows,
+  writeFlowLoop,
+} from "./model";
 
 it("draws one line for each label that the dogfood loops add, and no other line", () => {
   expect(
@@ -25,7 +40,7 @@ it("draws one line for each label that the dogfood loops add, and no other line"
   ]);
 });
 
-it("reads an item loop's kind from its stream, and no loop on a stream without items", () => {
+it("reads a loop's kind from its stream, and none on a stream without an item to label", () => {
   expect(dogfoodFlowLoop("usine/start-dev")).toMatchObject({
     stream: "github.issue",
     kind: "issue",
@@ -33,9 +48,104 @@ it("reads an item loop's kind from its stream, and no loop on a stream without i
   expect(dogfoodFlowLoop("usine/review-pr")).toMatchObject({ stream: "github.pr", kind: "pr" });
   const value = dogfoodLoopValue("usine/start-dev");
   const scheduled = { ...value, trigger: { on: "schedule", if: "true", cron: "0 9 * * *" } };
-  expect(Result.getOrThrow(readFlowLoop(scheduled, flowStreams))).toBeNull();
-  // Until the streams load, no loop reads as an item loop.
-  expect(Result.getOrThrow(readFlowLoop(value, []))).toBeNull();
+  expect(flowLoopOf(scheduled).kind).toBeNull();
+  // A stream that the server doesn't list, such as one of a removed plugin.
+  expect(Result.getOrThrow(readFlowLoop(value, [])).kind).toBeNull();
+});
+
+/** Returns the ends of the lines of a loop on `on` with `effects`, without the loop's name. */
+const effectLines = (
+  on: string,
+  effects: ReadonlyArray<{ readonly on: ReadonlyArray<string>; readonly with: Schema.JsonObject }>,
+  fields: Schema.JsonObject = {},
+) =>
+  lines([
+    flowLoopOf(
+      unlabeledLoopValue("usine/labeler", on, {
+        ...fields,
+        effects: effects.map((effect) => ({ use: "github.labels", ...effect })),
+      }),
+    ),
+  ]).map(({ moment, label }) => [moment, label]);
+
+// Catches a loop that changes labels only through effects and has no line out of it.
+it("draws the line of an issue loop whose only label change is an effect at start", () => {
+  expect(effectLines("github.issue", [{ on: ["start"], with: { add: ["in-progress"] } }])).toEqual([
+    ["start", "in-progress"],
+  ]);
+});
+
+// Catches an effect's label that has no line, a line out of the wrong row, and a line for a moment
+// that has no row.
+it("draws a line for each label that an effect adds at a moment with a row, and for no other", () => {
+  const outcomes = { real: { when: "Real." }, noise: { when: "Noise." } };
+  expect(
+    effectLines(
+      "github.issue",
+      [
+        { on: ["start", "question"], with: { add: ["triage"], remove: ["new"] } },
+        { on: ["blocked"], with: { add: ["stuck"] } },
+        { on: ["outcome.real"], with: { add: ["triaged"] } },
+        { on: ["outcome.real"], with: { target: "opened_issue", add: ["ready"] } },
+        { on: ["ci_green"], with: { add: ["done"] } },
+        { on: ["ci_green"], with: { target: "pull_request", add: ["review"] } },
+        { on: ["succeeded", "failed", "canceled", "handed_off"], with: { add: ["closed"] } },
+        { on: ["outcome"], with: { add: ["any-outcome"] } },
+      ],
+      { outcomes },
+    ),
+  ).toEqual([
+    ["start", "triage"],
+    ["outcome:real", "triaged"],
+    ["opened-issue:real", "ready"],
+    ["green", "done"],
+    ["green-pr", "review"],
+    ["question", "triage"],
+    ["blocked", "stuck"],
+  ]);
+});
+
+// Catches two lines, with one id, for a label that both `labels` and an effect add at one moment.
+it("draws one line for a label that a loop's labels and its effect both add", () => {
+  expect(
+    effectLines("github.issue", [{ on: ["start"], with: { add: ["Triage", "ours"] } }], {
+      labels: { _tag: "Some", value: { onStart: { add: ["triage"], remove: [] } } },
+    }),
+  ).toEqual([
+    ["start", "triage"],
+    ["start", "ours"],
+  ]);
+});
+
+// Catches a loop on the canvas without a label, and a loop that sets one missing from the canvas.
+it.each([
+  ["a schedule loop without labels", unlabeledLoopValue("usine/audit", "schedule"), false],
+  ["an issue loop without labels", unlabeledLoopValue("usine/all", "github.issue"), false],
+  ["an issue loop with a trigger label", dogfoodLoopValue("usine/start-dev"), true],
+  [
+    "an issue loop that only labels at start",
+    unlabeledLoopValue("usine/all", "github.issue", {
+      labels: { _tag: "Some", value: { onStart: { add: ["triage"], remove: [] } } },
+    }),
+    true,
+  ],
+  ["a plugin loop that labels the issue it opened", triageErrorsValue, true],
+  [
+    "a loop with an effect at a moment without a row",
+    unlabeledLoopValue("usine/all", "github.issue", {
+      effects: [{ use: "github.labels", on: ["failed"], with: { add: ["broken"] } }],
+    }),
+    true,
+  ],
+  [
+    "a loop with an effect of another kind",
+    unlabeledLoopValue("usine/all", "sentry.issue", {
+      effects: [{ use: "webhook.post", on: ["failed"], with: { endpoint: "ops", add: ["x"] } }],
+    }),
+    false,
+  ],
+])("decides whether the canvas draws %s", (_, value, drawn) => {
+  expect(drawsLabels(flowLoopOf(value))).toBe(drawn);
 });
 
 it("hides the rows that change no label", () => {
@@ -54,8 +164,7 @@ it.each(dogfoodLoopNames)("writes %s back to the stored value it read", (name) =
 
 it("writes a loop that declared no labels without labels after an edit is undone", () => {
   const value = { ...dogfoodLoopValue("usine/review-pr"), labels: { _tag: "None" } };
-  const loop = Result.getOrThrow(readFlowLoop(value, flowStreams));
-  if (loop === null) throw new Error("Expected an item loop");
+  const loop = flowLoopOf(value);
   const label = GitHubLabelName.make("agent-in-progress");
   const slot = { kind: "moment", moment: { kind: "start" }, key: "add" } as const;
   const added = applyEdit(loop, labelEdit(slot, label, true));

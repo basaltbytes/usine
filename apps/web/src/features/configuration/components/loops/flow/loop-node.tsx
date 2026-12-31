@@ -1,5 +1,6 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import {
+  changesLabels,
   shortName,
   type Labels,
   type FlowLoop,
@@ -10,9 +11,8 @@ import { flowCopy } from "~/features/configuration/strings";
 import { cn } from "~/lib/utils";
 import { AgentBrain } from "~/components/agent-brain";
 import { TextTooltip } from "~/components/text-tooltip";
-import { itemKindLabel } from "~/lib/strings";
 import { useFlow, type FlowAgent } from "./context";
-import { ItemKindIcon } from "./item-kind";
+import { RunsOn } from "./item-kind";
 import { FlowRow, LabelToken } from "./row";
 
 export type LoopNodeData = {
@@ -46,7 +46,7 @@ const ChipLine = ({ words, labels }: ChipLineProps) => (
 );
 
 /**
- * A loop: its name, the kind of item it runs on, its agent, the other labels it starts on, the labels it starts without, and one
+ * A loop: its name, the kind of item or the stream it runs on, its agent, the other labels it starts on, the labels it starts without, and one
  * row per moment at which usine changes labels. Its heights match `flowSizes.loop`.
  */
 export const LoopNode = ({ data }: NodeProps<LoopNodeType>) => {
@@ -79,12 +79,7 @@ export const LoopNode = ({ data }: NodeProps<LoopNodeType>) => {
               <span className="shrink-0 text-xs text-muted-foreground">{flowCopy.changedMark}</span>
             )
           )}
-          <TextTooltip text={flowCopy.runsOn(loop.kind)}>
-            <span className="ml-auto flex shrink-0 items-center gap-1 self-center text-xs text-muted-foreground">
-              <ItemKindIcon kind={loop.kind} label={null} />
-              {itemKindLabel(loop.kind)}
-            </span>
-          </TextTooltip>
+          <RunsOn loop={loop} className="ml-auto self-center" />
         </span>
         <span className="flex w-full items-center gap-2 text-xs text-muted-foreground">
           <span className="shrink-0">
@@ -98,7 +93,8 @@ export const LoopNode = ({ data }: NodeProps<LoopNodeType>) => {
       <ul className="border-t border-border py-1">
         {rows.length === 0 ? (
           <li className="flex h-7 items-center px-3 text-xs text-muted-foreground italic">
-            {flowCopy.changesNoLabel}
+            {/* An effect at a moment without a row, such as the end of the run, changes labels too. */}
+            {loop.effects.some(changesLabels) ? null : flowCopy.changesNoLabel}
           </li>
         ) : (
           rows.map((moment) => <FlowRow key={moment.id} loop={loop} moment={moment} />)

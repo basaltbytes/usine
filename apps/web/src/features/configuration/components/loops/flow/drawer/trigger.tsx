@@ -25,7 +25,10 @@ const copy = flowCopy.drawer;
 
 type TriggerProps = { readonly entry: ShownLoop; readonly problems: ReadonlyArray<FormProblem> };
 
-/** The streams of items that a loop can run on, as buttons. */
+/**
+ * The streams of items that a loop can run on, as buttons. A loop on any other stream, such as a
+ * schedule, shows its stream's name.
+ */
 export const StreamField = ({ entry, problems }: TriggerProps) => {
   const { editable, setField } = useFlow();
   const id = useId();
@@ -42,7 +45,7 @@ export const StreamField = ({ entry, problems }: TriggerProps) => {
       <span id={id} className="text-xs font-medium">
         {copy.runsOn}
       </span>
-      {editable ? (
+      {editable && current !== undefined ? (
         <ToggleGroup
           aria-labelledby={id}
           variant="outline"
@@ -53,10 +56,14 @@ export const StreamField = ({ entry, problems }: TriggerProps) => {
             const next = streamNamed(streams, name);
             if (next === undefined) return;
             setField(entry.loop.name, "trigger.on", next.name);
-            // Only a loop on a stream that lists `check` posts a check run, and the field hides on
-            // any other one.
-            if (!next.loopKeys.includes("check") && objectValue(entry.value.check)._tag === "Some")
-              setField(entry.loop.name, "check", { _tag: "None" });
+            // The drawer hides the fields that the new stream doesn't have, and the server refuses
+            // their values.
+            for (const key of ["check", "labels"] as const)
+              if (!next.loopKeys.includes(key) && objectValue(entry.value[key])._tag === "Some")
+                setField(entry.loop.name, key, { _tag: "None" });
+            if (!next.labels)
+              for (const key of ["label", "without"] as const)
+                setField(entry.loop.name, `trigger.${key}`, undefined);
           }}
         >
           {streams.map((stream) => (

@@ -1,41 +1,36 @@
 import { PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { useState } from "react";
-import { TextTooltip } from "~/components/text-tooltip";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import { canDeclareOutcomes, labelEdit } from "~/features/configuration/lib/flow/edits";
 import {
-  momentItem,
   momentRef,
   moments,
   shortName,
   type FlowLoop,
+  type LabelChange,
   type Moment,
 } from "~/features/configuration/lib/flow/model";
 import type { FormProblem } from "~/features/configuration/lib/forms";
 import { flowCopy } from "~/features/configuration/strings";
-import { itemKindLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 import {
   messagesAt,
   useFlow,
   type ShownLoop,
 } from "~/features/configuration/components/loops/flow/context";
+import { LabelEffects } from "./effects";
 import { Problems } from "./field";
-import { ItemKindIcon } from "~/features/configuration/components/loops/flow/item-kind";
+import { Changes, MomentTitle } from "./moment";
 import { ChangeEditor } from "~/features/configuration/components/loops/flow/labels";
 import {
-  MomentIcon,
   momentGroup,
   type MomentGroup,
 } from "~/features/configuration/components/loops/flow/moment-icon";
 import { OutcomeForm } from "~/features/configuration/components/loops/flow/outcome-form";
-import { LabelToken, momentText } from "~/features/configuration/components/loops/flow/row";
+import { momentText } from "~/features/configuration/components/loops/flow/row";
 
 const copy = flowCopy.drawer;
-
-/** Whether a moment adds or removes a label. */
-const changes = (moment: Moment) => moment.change.add.length + moment.change.remove.length > 0;
 
 type MomentGroupRuleProps = { readonly group: MomentGroup };
 
@@ -49,36 +44,10 @@ const MomentGroupRule = ({ group }: MomentGroupRuleProps) => (
 
 type MomentProps = { readonly loop: FlowLoop; readonly moment: Moment };
 
-type MomentTitleProps = MomentProps & { readonly className?: string };
-
-/** A moment's icon and title, with the item when it isn't the loop's own, as the card has it. */
-const MomentTitle = ({ loop, moment, className }: MomentTitleProps) => {
-  const item = momentItem(loop, moment);
-  return (
-    <span className={cn("flex min-w-0 items-center gap-1.5", className)}>
-      <MomentIcon moment={moment} />
-      {moment.kind === "outcome" ? (
-        // An outcome is declared by the loop: a named tag. The built-in moments are plain text.
-        <TextTooltip text={copy.declaredOutcome}>
-          <span className="truncate rounded-sm border border-input bg-secondary px-1.5 py-px font-mono text-foreground">
-            {momentText(moment).title}
-          </span>
-        </TextTooltip>
-      ) : (
-        <span className="truncate text-muted-foreground">{momentText(moment).title}</span>
-      )}
-      {item !== loop.kind && (
-        <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
-          <ItemKindIcon kind={item} label={null} />
-          {itemKindLabel(item)}
-        </span>
-      )}
-    </span>
-  );
-};
+type MomentEditorProps = MomentProps & { readonly declared: LabelChange };
 
 /** One moment's label editor; an outcome also renames, describes, and removes. */
-const MomentEditor = ({ loop, moment }: MomentProps) => {
+const MomentEditor = ({ loop, moment, declared }: MomentEditorProps) => {
   const { edit } = useFlow();
   const [renaming, setRenaming] = useState(false);
   const outcome = moment.kind === "outcome" ? moment.outcome : null;
@@ -88,6 +57,7 @@ const MomentEditor = ({ loop, moment }: MomentProps) => {
     <div className="flex flex-col gap-2">
       <ChangeEditor
         change={moment.change}
+        declared={declared}
         onChange={(key, label, present) =>
           edit(
             loop.name,
@@ -139,45 +109,34 @@ const emptyGroup = (loop: FlowLoop, group: MomentGroup): string | null => {
   return null;
 };
 
-type ChangesProps = { readonly moment: Moment };
-
-/** The labels a moment adds and removes, or that it changes none. */
-const Changes = ({ moment }: ChangesProps) => (
-  <span className="flex min-w-0 flex-1 flex-wrap gap-x-2.5 gap-y-0.5">
-    {changes(moment) ? (
-      <>
-        {moment.change.add.map((name) => (
-          <LabelToken key={`add:${name}`} name={name} change="add" />
-        ))}
-        {moment.change.remove.map((name) => (
-          <LabelToken key={`remove:${name}`} name={name} change="remove" />
-        ))}
-      </>
-    ) : (
-      <span className="text-muted-foreground/70">{copy.noChange}</span>
-    )}
-  </span>
-);
-
 type MomentRowProps = MomentProps & {
   readonly open: boolean;
   readonly setOpen: (open: boolean) => void;
   readonly problems: ReadonlyArray<string>;
 };
 
-/** A moment as a row that opens its editor in a popover to its left. */
+/**
+ * A moment as a row that opens its editor in a popover to its left. A row of a change that only
+ * effects make has no editor.
+ */
 const MomentRow = ({ loop, moment, open, setOpen, problems }: MomentRowProps) => {
   const { editable } = useFlow();
+  const { title, phrase } = momentText(moment);
   const content = (
     <>
-      <MomentTitle loop={loop} moment={moment} className="w-36 shrink-0" />
-      <Changes moment={moment} />
+      <MomentTitle
+        loop={loop}
+        kind={moment.kind}
+        title={title}
+        target={moment.target === "item" ? null : moment.target}
+        className={cn("shrink-0", moment.target === "opened_issue" ? "w-52" : "w-36")}
+      />
+      <Changes change={moment.change} />
     </>
   );
   const rowClass =
     "-mx-2 flex min-h-8 w-[calc(100%+1rem)] items-start gap-3 rounded-md px-2 py-2 text-left text-xs leading-4";
-  if (!editable) return <div className={rowClass}>{content}</div>;
-  const { title, phrase } = momentText(moment);
+  if (!editable || moment.declared === null) return <div className={rowClass}>{content}</div>;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -203,7 +162,7 @@ const MomentRow = ({ loop, moment, open, setOpen, problems }: MomentRowProps) =>
         {moment.kind === "outcome" && (
           <p className="text-xs text-muted-foreground">{moment.outcome.when}</p>
         )}
-        <MomentEditor loop={loop} moment={moment} />
+        <MomentEditor loop={loop} moment={moment} declared={moment.declared} />
       </PopoverContent>
     </Popover>
   );
@@ -214,17 +173,21 @@ type LabelChangesProps = {
   readonly problems: ReadonlyArray<FormProblem>;
 };
 
-/** The label changes of a loop, in four parts that are always there: start, outcomes, CI, stops. */
+/**
+ * The label changes of a loop: its `labels` in four parts that are always there (start, outcomes,
+ * CI, stops), then its `github.labels` effects. A loop without an item to label has only effects.
+ */
 export const LabelChanges = ({ entry, problems }: LabelChangesProps) => {
   const { editable } = useFlow();
   const [open, setOpen] = useState<string | null>(null);
   const [declaring, setDeclaring] = useState(false);
   const loop = entry.loop;
-  if (loop.labels === null && !declaring)
+  const effects = loop.effects.length > 0 && <LabelEffects loop={loop} />;
+  if (loop.kind === null || (loop.labels === null && !declaring))
     return (
       <div className="flex flex-col items-start gap-2 text-sm">
-        <p className="text-muted-foreground">{copy.noLabels}</p>
-        {editable && (
+        {effects || <p className="text-muted-foreground">{copy.noLabels}</p>}
+        {editable && loop.kind !== null && (
           <Button variant="outline" size="sm" onClick={() => setDeclaring(true)}>
             {copy.declareLabels}
           </Button>
@@ -253,7 +216,7 @@ export const LabelChanges = ({ entry, problems }: LabelChangesProps) => {
                     setOpen={(next) => setOpen(next ? moment.id : null)}
                     problems={messagesAt(problems, moment.id)}
                   />
-                  {moment.kind === "outcome" && (
+                  {moment.kind === "outcome" && moment.target === "item" && (
                     <p className="mb-1 line-clamp-2 pl-5 text-xs text-muted-foreground">
                       {moment.outcome.when}
                     </p>
@@ -272,6 +235,7 @@ export const LabelChanges = ({ entry, problems }: LabelChangesProps) => {
           </section>
         );
       })}
+      {effects}
     </div>
   );
 };

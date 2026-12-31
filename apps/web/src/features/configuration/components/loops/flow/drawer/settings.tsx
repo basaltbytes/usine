@@ -34,14 +34,16 @@ const ciOf = (value: Schema.JsonObject): Ci | null => {
 type SetField = (path: string, next: Schema.Json | undefined) => void;
 
 /**
- * Turns waiting for CI on or off; a loop that waits must declare what it changes when CI passes.
- * Turning it on gives the loop the change that `stored`, the loop as the page read it, declares.
+ * Turns waiting for CI on or off. A loop whose stream lets it declare `labels` (`labeled`) must then
+ * declare what it changes when CI passes: turning it on gives the loop the change that `stored`, the
+ * loop as the page read it, declares.
  */
 const setCi = (
   value: Schema.JsonObject,
   set: SetField,
   ci: Ci | null,
   stored: Schema.JsonObject,
+  labeled: boolean,
 ) => {
   const labels = objectValue(value.labels);
   const declared = labels._tag === "Some" ? objectValue(labels.value) : {};
@@ -52,7 +54,7 @@ const setCi = (
     return;
   }
   set("ci", { _tag: "Some", value: { fixLoop: ci.fixLoop, timeoutSeconds: ci.timeoutSeconds } });
-  if (declared.onGreen !== undefined) return;
+  if (!labeled || declared.onGreen !== undefined) return;
   const onGreen = objectValue(objectValue(stored.labels).value).onGreen ?? { add: [], remove: [] };
   set("labels", { _tag: "Some", value: { ...declared, onGreen } });
 };
@@ -86,6 +88,8 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
   const check = objectValue(value.check);
   const checkName = check._tag === "Some" ? stringValue(check.value) : "";
   const stream = useStream(entry.loop.stream);
+  const labeled = stream?.loopKeys.includes("labels") === true;
+  const changeCi = (next: Ci | null) => setCi(value, set, next, stored, labeled);
   return (
     <div className="grid gap-x-4 gap-y-5">
       <Field
@@ -138,7 +142,7 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
             <Checkbox
               checked={ci !== null}
               onCheckedChange={(checked) =>
-                setCi(value, set, checked ? { fixLoop: name, timeoutSeconds: 1800 } : null, stored)
+                changeCi(checked ? { fixLoop: name, timeoutSeconds: 1800 } : null)
               }
             />
             {copy.waitForCi}
@@ -156,9 +160,7 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
                     variant="form"
                     className="w-full [&_select]:w-full"
                     value={ci.fixLoop}
-                    onChange={(event) =>
-                      setCi(value, set, { ...ci, fixLoop: event.target.value }, stored)
-                    }
+                    onChange={(event) => changeCi({ ...ci, fixLoop: event.target.value })}
                   >
                     {loops.map((loop) => (
                       <option key={loop} value={loop}>
@@ -181,9 +183,7 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
                     min={1}
                     max={1440}
                     value={Math.round(ci.timeoutSeconds / 60)}
-                    onChange={(minutes) =>
-                      setCi(value, set, { ...ci, timeoutSeconds: minutes * 60 }, stored)
-                    }
+                    onChange={(minutes) => changeCi({ ...ci, timeoutSeconds: minutes * 60 })}
                   />
                 ) : (
                   <p id={id} className="text-sm tabular-nums">

@@ -2,7 +2,6 @@ import { WarningIcon } from "@phosphor-icons/react";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import { labelEdit } from "~/features/configuration/lib/flow/edits";
 import {
-  momentItem,
   momentRef,
   shortName,
   type FlowLoop,
@@ -11,10 +10,9 @@ import {
 } from "~/features/configuration/lib/flow/model";
 import { includesLabel } from "~/features/configuration/lib/flow/graph";
 import { flowCopy } from "~/features/configuration/strings";
-import { itemKindLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 import { problemsAt, useFlow } from "./context";
-import { ItemKindIcon } from "./item-kind";
+import { TargetMark } from "./item-kind";
 import { accentColor } from "~/features/configuration/components/loops/flow/label/node";
 import { ChangeEditor } from "./labels";
 import { MomentIcon } from "./moment-icon";
@@ -78,46 +76,46 @@ const ChangeTokens = ({ change }: ChangeTokensProps) => (
 );
 
 /**
- * The row's moment, the kind of item when it isn't the one the loop runs on, the labels it adds
+ * The row's moment, the item when it isn't the one the loop runs on, the labels it adds
  * and removes, and a mark when the server refused it.
  */
-const RowContent = ({ loop, moment, problems }: RowContentProps) => {
-  const item = momentItem(loop, moment);
-  return (
-    <>
-      <span className="flex w-32 shrink-0 items-center gap-1.5 overflow-hidden">
-        <MomentIcon moment={moment} />
-        <span
-          className={cn(
-            "truncate",
-            moment.kind === "outcome" ? "font-mono" : "text-muted-foreground",
-          )}
-        >
-          {momentText(moment).title}
-        </span>
-        {item !== loop.kind && (
-          <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
-            <ItemKindIcon kind={item} label={null} />
-            {itemKindLabel(item)}
-          </span>
-        )}
-      </span>
-      <ChangeTokens change={moment.change} />
-      {problems > 0 && (
-        <WarningIcon weight="fill" aria-hidden className="size-3.5 shrink-0 text-destructive" />
+const RowContent = ({ loop, moment, problems }: RowContentProps) => (
+  <>
+    <span
+      className={cn(
+        "flex shrink-0 items-center gap-1.5 overflow-hidden",
+        moment.target === "opened_issue" ? "w-44" : "w-32",
       )}
-    </>
-  );
-};
+    >
+      <MomentIcon kind={moment.kind} />
+      <span
+        className={cn(
+          "truncate",
+          moment.kind === "outcome" ? "font-mono" : "text-muted-foreground",
+        )}
+      >
+        {momentText(moment).title}
+      </span>
+      {moment.target !== "item" && <TargetMark loop={loop} target={moment.target} />}
+    </span>
+    <ChangeTokens change={moment.change} />
+    {problems > 0 && (
+      <WarningIcon weight="fill" aria-hidden className="size-3.5 shrink-0 text-destructive" />
+    )}
+  </>
+);
 
 type FlowRowProps = { readonly loop: FlowLoop; readonly moment: Moment };
 
-/** A row of a loop node: what usine changes at one moment. It opens the row's editor. */
+/**
+ * A row of a loop node: what usine changes at one moment. It opens the row's editor, except when only
+ * effects make the change.
+ */
 export const FlowRow = ({ loop, moment }: FlowRowProps) => {
   const { editable, edit, failures, open, setOpen } = useFlow();
   const problems = problemsAt(failures.get(loop.name), moment.id);
   const { phrase } = momentText(moment);
-  if (!editable)
+  if (!editable || moment.declared === null)
     return (
       <li className="flex h-7 items-center gap-2 px-3 text-xs">
         <RowContent loop={loop} moment={moment} problems={problems.length} />
@@ -165,6 +163,7 @@ export const FlowRow = ({ loop, moment }: FlowRowProps) => {
           ))}
           <ChangeEditor
             change={moment.change}
+            declared={moment.declared}
             onChange={(key, label, present) =>
               edit(
                 loop.name,

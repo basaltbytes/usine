@@ -30,8 +30,8 @@ type DraftForm = { readonly value: Schema.JsonObject; readonly loop: FlowLoop };
 
 /**
  * Returns `value` after `change`, and the loop that the Flow view reads from it. A value that no
- * longer reads as an issue or pull request loop, such as one with a blank prompt, keeps the last
- * loop that it read as, so that the canvas and the label editors stay.
+ * longer reads as a loop, such as one with an invalid label, keeps the last loop that it read as, so
+ * that the canvas and the label editors stay.
  */
 const applyChange = (
   { value, loop }: DraftForm,
@@ -43,11 +43,7 @@ const applyChange = (
     return { value: writeFlowLoop(value, next), loop: next };
   }
   const next = withField(value, change.path, change.value);
-  const read = readFlowLoop(next, streams);
-  return {
-    value: next,
-    loop: Result.isSuccess(read) && read.success !== null ? read.success : loop,
-  };
+  return { value: next, loop: Result.getOrElse(readFlowLoop(next, streams), () => loop) };
 };
 
 /**
@@ -81,8 +77,8 @@ const renameChange = ({ from, to }: Rename): DraftChange => ({
 
 /**
  * Returns the draft of the loop that `read` holds with each of `renames` applied and no other
- * change, or `null` when the loop uses none of the renamed labels or isn't a loop that the Flow
- * view edits. Reload loop uses it, so that a reloaded loop keeps the label renames of the page.
+ * change, or `null` when the loop uses none of the renamed labels or `read` doesn't hold a loop.
+ * Reload loop uses it, so that a reloaded loop keeps the label renames of the page.
  */
 export const reloadedDraft = (
   read: ConfigurationEntityView,
@@ -90,7 +86,7 @@ export const reloadedDraft = (
   streams: ReadonlyArray<StreamView>,
 ): LoopDraft | null => {
   const loop = readFlowLoop(read.value, streams);
-  if (Result.isFailure(loop) || loop.success === null) return null;
+  if (Result.isFailure(loop)) return null;
   const stored = { read, loop: loop.success };
   return renames.reduce<LoopDraft | null>(
     (draft, rename) => editDraft(draft ?? undefined, stored, renameChange(rename), streams),

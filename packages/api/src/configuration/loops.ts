@@ -1,3 +1,4 @@
+import { DeclaredEffect } from "@usine/core/effect";
 import { LoopFileName, LoopName, OutcomeName, PriorityValue } from "@usine/core/loop";
 import { GitHubLabelName } from "@usine/core/label";
 import { ConfigProblem } from "@usine/core/configuration";
@@ -30,7 +31,7 @@ const LabelChangeJson = Schema.Struct({
 
 /**
  * The fields of a loop's form JSON that draw its label flow: its name, its trigger's stream,
- * condition, and labels, and the label changes that it declares. Decoding ignores the other
+ * condition, and labels, and its `labels`, `outcomes`, and `effects`. Decoding ignores the other
  * fields, which a client that writes the flow back keeps from the stored value.
  */
 export const FlowLoopJson = Schema.Struct({
@@ -67,6 +68,15 @@ export const FlowLoopJson = Schema.Struct({
       }),
     }),
   ]),
+  /** The outcomes declared beside `labels`, which change no label of their own. */
+  outcomes: Schema.optionalKey(
+    Schema.Record(
+      OutcomeName,
+      Schema.Struct({ when: Schema.String, charge: Schema.optionalKey(Schema.Boolean) }),
+    ),
+  ),
+  /** The loop's effects of every kind; the `github.labels` ones change labels. */
+  effects: DeclaredEffect.pipe(Schema.Array, Schema.optionalKey),
 });
 export type FlowLoopJson = typeof FlowLoopJson.Type;
 

@@ -17,7 +17,6 @@ import type { DraftFailure } from "~/features/configuration/lib/flow/save";
 import { useLoopCheck } from "~/features/configuration/hooks/loop-check";
 import { rejectionMessage } from "~/lib/api";
 import { flowCopy } from "~/features/configuration/strings";
-import { itemKindLabel } from "~/lib/strings";
 import {
   messagesAt,
   useFlow,
@@ -28,7 +27,7 @@ import { AgentField } from "./agent";
 import { LabelChanges } from "./labels";
 import { SettingsFields } from "./settings";
 import { ConditionField, StreamField, TriggerLabels } from "./trigger";
-import { ItemKindIcon } from "~/features/configuration/components/loops/flow/item-kind";
+import { RunsOn } from "~/features/configuration/components/loops/flow/item-kind";
 import { PromptEditor } from "~/features/configuration/components/loops/flow/prompt-editor";
 import { RunState } from "~/features/configuration/components/loops/flow/run-state";
 
@@ -183,12 +182,7 @@ export const LoopDrawer = ({
             >
               {shortName(entry.loop.name)}
             </h2>
-            <TextTooltip text={flowCopy.runsOn(entry.loop.kind)}>
-              <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                <ItemKindIcon kind={entry.loop.kind} label={null} />
-                {itemKindLabel(entry.loop.kind)}
-              </span>
-            </TextTooltip>
+            <RunsOn loop={entry.loop} />
             <Button
               variant="ghost"
               size="icon-sm"
@@ -240,7 +234,7 @@ export const LoopDrawer = ({
         )}
         <Section title={copy.sections.triggers}>
           <StreamField entry={entry} problems={problems} />
-          <TriggerLabels entry={entry} />
+          {entry.loop.kind !== null && <TriggerLabels entry={entry} />}
           <ConditionField entry={entry} problems={problems} />
         </Section>
         <Section title={copy.sections.task}>

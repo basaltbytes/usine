@@ -57,7 +57,7 @@ export const streamNamed = (
 ): StreamView | undefined => streams.find((stream) => stream.name === name);
 
 /**
- * Whether loops on the stream named `name` change labels, so that the Flow view's canvas draws them.
+ * Whether the items of the stream named `name` have labels, so that a loop on it can declare `labels`.
  * `false` for a stream that `streams` doesn't list, such as one of a removed plugin.
  */
 export const changesLabels = (streams: ReadonlyArray<StreamView>, name: string): boolean =>
