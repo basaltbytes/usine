@@ -1018,7 +1018,7 @@ fn with_github_changes_places_effects_and_tool_actions_with_deterministic_applic
                     "at": iso_at(20),
                     "applicationId": 104,
                     "moment": "ci_green",
-                    "target": "acme/repo#2",
+                    "target": "42",
                     "added": [{ "name": "ready-for-review", "color": "0e8a16", "description": null }],
                     "removed": []
                 }
@@ -1066,14 +1066,14 @@ fn with_github_changes_places_effects_and_tool_actions_with_deterministic_applic
     assert_eq!(rows[3].key(), "loop-labels:att-1:103");
     assert!(matches!(
         &rows[3],
-        ChapterRow::LoopLabels { moment, added, .. }
+        ChapterRow::LoopLabels { moment, added, opened_issue: None, .. }
             if moment == "succeeded" && added.len() == 1 && added[0].name == "shipped"
     ));
     assert!(matches!(&rows[4], ChapterRow::Message { text, .. } if text == "Wrapping up."));
     assert_eq!(rows[5].key(), "loop-labels:att-1:104");
     assert!(matches!(
         &rows[5],
-        ChapterRow::LoopLabels { moment, .. } if moment == "ci_green"
+        ChapterRow::LoopLabels { moment, opened_issue: Some(42), .. } if moment == "ci_green"
     ));
     assert!(matches!(&rows[6], ChapterRow::Ending { .. }));
 

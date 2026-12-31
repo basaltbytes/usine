@@ -248,6 +248,8 @@ pub enum ChapterRow {
         key: String,
         at: String,
         moment: String,
+        /// The number of the issue that the run opened, if the labels changed on it.
+        opened_issue: Option<u64>,
         added: Vec<LabelView>,
         removed: Vec<LabelView>,
     },
