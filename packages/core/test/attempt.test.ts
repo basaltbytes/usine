@@ -187,6 +187,10 @@ describe("auto-retry law", () => {
         expect((yield* failureAfterIssues(id, unpunctuated, issues)).message).toContain(
           "status 422. The attempt reported",
         );
+        for (const message of ["Failed?", "Failed!"])
+          expect(
+            (yield* failureAfterIssues(id, AgentFailure.make({ message }), issues)).message,
+          ).toContain(`${message} The attempt reported`);
         // An outcome's refusal goes through the same sentence when the run opened no issue.
         expect(messageAfterIssues("Label refused", [])).toBe("Label refused");
         const unreachable = yield* failureAfterIssues(id, infra, issues);
