@@ -12,7 +12,7 @@ use super::*;
 use crate::commands::{BackendEvent, EventSink};
 
 const MANIFEST: &str =
-    r#"{ "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.3" }"#;
+    r#"{ "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.4" }"#;
 
 fn write(root: &Path, path: &str, text: &str) {
     let path = root.join(path);
@@ -145,8 +145,8 @@ fn a_wrong_manifest_on_disk_stops_the_plugin() {
     let root = config.path();
     let with = |commands: &str| {
         let contributes =
-            format!(r#""contract": "0.3", "contributes": {{ "commands": {commands} }}"#);
-        MANIFEST.replace(r#""contract": "0.3""#, &contributes)
+            format!(r#""contract": "0.4", "contributes": {{ "commands": {commands} }}"#);
+        MANIFEST.replace(r#""contract": "0.4""#, &contributes)
     };
     let command = r#"{ "id": "open", "title": "Open" }"#;
     write(root, "plugins/builds/init.js", "");
@@ -182,13 +182,19 @@ fn a_plugin_on_disk_declares_at_most_32_entries() {
     write(root, "plugins/builds/init.js", "");
     let declare = |slot: &str, entries: &[String]| {
         let contributes = format!(
-            r#""contract": "0.3", "contributes": {{ "slots": {{ "{slot}": [{}] }} }}"#,
+            r#""contract": "0.4", "contributes": {{ "slots": {{ "{slot}": [{}] }} }}"#,
             entries.join(",")
         );
-        let manifest = MANIFEST.replace(r#""contract": "0.3""#, &contributes);
+        let manifest = MANIFEST.replace(r#""contract": "0.4""#, &contributes);
         write(root, "plugins/builds/plugin.json", &manifest);
     };
-    for (slot, fields) in [("status_bar", ""), ("sidebar", r#", "title": "Queue""#)] {
+    let titled = r#", "title": "Queue""#;
+    for (slot, path, fields) in [
+        ("status_bar", ".status_bar", ""),
+        ("sidebar", ".sidebar", titled),
+        ("inspector.agent", r#"["inspector.agent"]"#, titled),
+        ("inspector.worker", r#"["inspector.worker"]"#, titled),
+    ] {
         let entry = |at: usize| format!(r#"{{ "id": "e{at}"{fields} }}"#);
         let mut entries: Vec<_> = (0..32).map(entry).collect();
         declare(slot, &entries);
@@ -197,12 +203,12 @@ fn a_plugin_on_disk_declares_at_most_32_entries() {
         declare(slot, &entries);
         assert_eq!(
             problem(&read(root)["builds"]),
-            format!("contributes.slots.{slot} has more than 32 items")
+            format!("contributes.slots{path} has more than 32 items")
         );
         declare(slot, &[entry(0), entry(0)]);
         assert_eq!(
             problem(&read(root)["builds"]),
-            format!("contributes.slots.{slot}[1].id is used twice: e0")
+            format!("contributes.slots{path}[1].id is used twice: e0")
         );
     }
 }

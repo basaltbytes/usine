@@ -79,6 +79,8 @@ declare module "@usine/desktop" {
   export type SlotName =
     | "sidebar"
     | "status_bar"
+    | "inspector.agent"
+    | "inspector.worker"
     | "overview";
 
   export type RunState =
@@ -256,9 +258,21 @@ declare module "@usine/desktop" {
     target?: string;
   }
 
+  /** What the page on screen shows, for a section in the inspector of an agent. */
+  export interface ShownAgent {
+    /** `id` is the name of the agent, as in `agent` of a `Run`. */
+    agent: { id: string };
+  }
+
+  /** What the page on screen shows, for a section in the inspector of a worker. */
+  export interface ShownWorker {
+    /** `id` is the name of the worker, as in `name` of a `Worker`. */
+    worker: { id: string };
+  }
+
   export interface Plugin {
     commands?: Record<string, () => unknown>;
-    slots?: { sidebar?: Record<string, () => Rows | null | undefined>; status_bar?: Record<string, () => StatusItem | null | undefined>; overview?: Record<string, () => View | null | undefined> };
+    slots?: { sidebar?: Record<string, () => Rows | null | undefined>; status_bar?: Record<string, () => StatusItem | null | undefined>; "inspector.agent"?: Record<string, (shown: ShownAgent) => View | null | undefined>; "inspector.worker"?: Record<string, (shown: ShownWorker) => View | null | undefined>; overview?: Record<string, () => View | null | undefined> };
   }
 
   export interface InitCommand {
@@ -301,14 +315,38 @@ declare module "@usine/desktop" {
     draw: () => View | null | undefined;
   }
 
+  export interface InitAgentSection {
+    /** Lowercase letters, digits, and hyphens. */
+    id: string;
+    /** The heading of the section. */
+    title: string;
+    /** The app's own sections are at 5, 10, 20, 90, and 100. */
+    position?: number;
+    /** Draws the section under its heading. Returns `null` to show nothing, not even the heading. */
+    draw: (shown: ShownAgent) => View | null | undefined;
+  }
+
+  export interface InitWorkerSection {
+    /** Lowercase letters, digits, and hyphens. */
+    id: string;
+    /** The heading of the section. */
+    title: string;
+    /** The app's own sections are at 10, 20, 90, and 100. */
+    position?: number;
+    /** Draws the section under its heading. Returns `null` to show nothing, not even the heading. */
+    draw: (shown: ShownWorker) => View | null | undefined;
+  }
+
   /** What each place takes. */
   export interface InitEntries {
     sidebar: InitSection;
     status_bar: InitEntry;
+    "inspector.agent": InitAgentSection;
+    "inspector.worker": InitWorkerSection;
     overview: InitCard;
   }
 
-  /** A node, which the functions of `@usine/desktop/ui` return while a card is drawn. */
+  /** A node, which the functions of `@usine/desktop/ui` return while a card or an inspector section is drawn. */
   export type View = { readonly __view: never };
 
   export type Child = View | null | undefined | boolean | readonly Child[];
@@ -534,7 +572,7 @@ declare module "@usine/desktop" {
     count: number;
     /** The height of a row before it was drawn. */
     estimatedRowHeight?: number;
-    /** Draws one row, after the card itself. Read data before the list, because `data` can't be read here. */
+    /** Draws one row, after the card or the section itself. Read data before the list, because `data` can't be read here. */
     renderRow: (index: number) => View | null;
     /** Tells a row from the others when they change places. */
     rowKey?: (index: number) => string | number;
@@ -703,7 +741,7 @@ declare module "@usine/desktop" {
   /** Supplies the handlers of a plugin, one for each ID in its `plugin.json`. Export the result as the default export. */
   export function definePlugin(plugin: Plugin): Plugin;
   export const commands: {
-    /** Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry and the function that draws a card can't call this. */
+    /** Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry and the function that draws a card or an inspector section can't call this. */
     run(id: string, target?: string | null): Promise<RunResult>;
   };
   export const data: {
@@ -725,7 +763,7 @@ declare module "@usine/desktop" {
     connection(): Connection;
   };
   export const format: {
-    /** An ISO 8601 time as an age, such as `5m ago`. A status bar entry, a sidebar section, or a card that shows one stays current. */
+    /** An ISO 8601 time as an age, such as `5m ago`. A status bar entry, a sidebar section, a card, or an inspector section that shows one stays current. */
     relativeTime(time: string): string;
     /** A duration, such as `1 h 4 min`. */
     duration(milliseconds: number): string;
@@ -734,7 +772,7 @@ declare module "@usine/desktop" {
   };
 }
 
-/** The parts of a card, for the function that draws it. */
+/** The parts of a card or an inspector section, for the function that draws it. */
 declare module "@usine/desktop/ui" {
   import type { Icon, RunState, View, Child, Version, BoxProps, TextProps, RichPart, ListProps, IconProps, PillProps, StatusProps, HeadingProps, CalloutProps, EmptyProps, ButtonProps, IconButtonProps, LinkProps } from "@usine/desktop";
 
@@ -760,13 +798,13 @@ declare module "@usine/desktop/ui" {
   export function pill(label: string | number, props?: PillProps | null): View;
   /** The pill that the app shows for the state of a run. */
   export function status(state: RunState, props?: StatusProps | null): View;
-  /** A heading inside a card, with its children at the end of the line. */
+  /** A heading inside a card or an inspector section, with its children at the end of the line. */
   export function heading(title: string, props?: HeadingProps | null, children?: readonly Child[]): View;
   /** A notice in a frame. Its children are the buttons. */
   export function callout(text: string, props?: CalloutProps | null, children?: readonly Child[]): View;
   /** The line that the app shows in place of an empty list. */
   export function empty(message: string, props?: EmptyProps | null): View;
-  /** A button. The card is drawn again right after a press. */
+  /** A button. The card or the section is drawn again right after a press. */
   export function button(label: string, props: ButtonProps): View;
   /** A button that shows only an icon. */
   export function iconButton(icon: Icon, props: IconButtonProps): View;
@@ -780,7 +818,7 @@ declare module "@usine/desktop/init" {
 
   /** Adds a command to the palette. The app puts `user.` before its ID. A script has at most 100 commands. */
   export function addCommand(command: InitCommand): Remove;
-  /** Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries, 32 sidebar sections, and 32 cards. */
+  /** Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 entries in each place. */
   export function addEntry<S extends SlotName>(slot: S, entry: InitEntries[S]): Remove;
   /** Runs a command on a key chord, such as `mod+u`. `null` frees the chord. */
   export function bindKey(chord: string, command: string | null): Remove;

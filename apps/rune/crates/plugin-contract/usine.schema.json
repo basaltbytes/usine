@@ -72,7 +72,7 @@
         "title": {
           "type": "string",
           "minLength": 1,
-          "description": "The heading over the items."
+          "description": "The heading of the section."
         },
         "position": {
           "type": "integer",
@@ -120,6 +120,18 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/EntryDeclaration"
+          }
+        },
+        "inspector.agent": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SectionDeclaration"
+          }
+        },
+        "inspector.worker": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SectionDeclaration"
           }
         },
         "overview": {

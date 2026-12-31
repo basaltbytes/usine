@@ -14,6 +14,10 @@ pub(super) type Held = Rc<RefCell<Vec<Work>>>;
 
 /// A window that compiles its scripts beside itself, once the test lets it.
 pub(super) fn mount_held(scripts: Vec<ScriptFiles>) -> (Mounted, Held) {
+    mount_held_in("overview", scripts)
+}
+
+pub(super) fn mount_held_in(scene: &str, scripts: Vec<ScriptFiles>) -> (Mounted, Held) {
     let held = Held::default();
     let compiler = {
         let held = Rc::clone(&held);
@@ -22,7 +26,7 @@ pub(super) fn mount_held(scripts: Vec<ScriptFiles>) -> (Mounted, Held) {
             Ok(())
         })
     };
-    let mounted = mount_scene("overview", (1360.0, 860.0), |state| {
+    let mounted = mount_scene(scene, (1360.0, 860.0), |state| {
         state.is_scene_fixture = false;
         state.desk_loaded = true;
         state.desktop_plugins.compiler = compiler;
@@ -63,7 +67,7 @@ fn renamed(code: &str) -> ScriptFiles {
         "id": "builds",
         "name": "Next",
         "version": "0.2.0",
-        "contract": "0.3",
+        "contract": "0.4",
         "contributes": declares("builds", "mod+shift+u"),
     });
     plugin_from(PluginSource::Installed, "builds", &manifest, code)
@@ -92,7 +96,7 @@ fn open_details(rt: &mut Runtime<AppState>, id: &str) {
 /// script stays stopped.
 #[test]
 fn a_script_that_stopped_starts_the_version_that_ran() {
-    let refusal = "Builds requires contract 0.4. This version of usine has 0.3.";
+    let refusal = "Builds requires contract 0.5. This version of usine has 0.4.";
     let broken = renamed("const = 1;");
     for (newer, words) in [
         (newer("console.log('wrong version ran');"), refusal),
@@ -545,7 +549,7 @@ bindKey("mod+o", "builds.opne");"#;
             "id": "builds",
             "name": "Builds",
             "version": "0.1.0",
-            "contract": "0.3",
+            "contract": "0.4",
             "contributes": declares("builds", key),
         })
         .to_string()
@@ -605,7 +609,7 @@ fn every_import_brings_in_its_file_and_a_type_brings_in_none() {
             "id": "builds",
             "name": "Builds",
             "version": "0.1.0",
-            "contract": "0.3",
+            "contract": "0.4",
             "contributes": { "slots": { "status_bar": [{ "id": "item" }] } },
         });
         let init = format!(
@@ -701,7 +705,7 @@ export default definePlugin({
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.3",
+        "contract": "0.4",
         "contributes": declares("builds", "mod+shift+u"),
     });
     let show = |source| {

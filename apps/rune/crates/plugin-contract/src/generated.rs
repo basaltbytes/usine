@@ -5,7 +5,7 @@ use serde::Deserialize;
 use crate::{Declaration, DeclaredField, Field, Kind, Module, Shape, SlotUse};
 
 /// The version of the contract.
-pub const VERSION: &str = "0.3";
+pub const VERSION: &str = "0.4";
 
 pub const MODULES: &[Module] = &[
     Module { name: "@usine/desktop", functions: &["definePlugin", "commands.run", "data.overview", "data.projects", "data.onChange", "toast", "app.route", "app.onRoute", "app.connection", "format.relativeTime", "format.duration", "format.number"] },
@@ -145,6 +145,18 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ShownAgent",
+        fields: &[
+            Field { name: "agent", optional: false },
+        ],
+    },
+    Shape {
+        name: "ShownWorker",
+        fields: &[
+            Field { name: "worker", optional: false },
+        ],
+    },
+    Shape {
         name: "Plugin",
         fields: &[
             Field { name: "commands", optional: true },
@@ -187,10 +199,30 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "InitAgentSection",
+        fields: &[
+            Field { name: "id", optional: false },
+            Field { name: "title", optional: false },
+            Field { name: "position", optional: true },
+            Field { name: "draw", optional: false },
+        ],
+    },
+    Shape {
+        name: "InitWorkerSection",
+        fields: &[
+            Field { name: "id", optional: false },
+            Field { name: "title", optional: false },
+            Field { name: "position", optional: true },
+            Field { name: "draw", optional: false },
+        ],
+    },
+    Shape {
         name: "InitEntries",
         fields: &[
             Field { name: "sidebar", optional: false },
             Field { name: "status_bar", optional: false },
+            Field { name: "inspector.agent", optional: false },
+            Field { name: "inspector.worker", optional: false },
             Field { name: "overview", optional: false },
         ],
     },
@@ -439,8 +471,8 @@ pub const ROLES: &[&str] = &["alert", "article", "blockquote", "button", "cell",
 pub const SLOTS: &[(&str, SlotUse)] = &[
     ("sidebar", SlotUse::Shape("rows")),
     ("status_bar", SlotUse::Shape("status")),
-    ("inspector.agent", SlotUse::Closed("not yet")),
-    ("inspector.worker", SlotUse::Closed("not yet")),
+    ("inspector.agent", SlotUse::Shape("view")),
+    ("inspector.worker", SlotUse::Shape("view")),
     ("overview", SlotUse::Shape("view")),
     ("app_settings", SlotUse::Closed("not yet")),
     ("menu_bar", SlotUse::Closed("not yet")),
@@ -465,7 +497,7 @@ pub static ENTRY_DECLARATION: Declaration = Declaration {
 pub struct SectionDeclaration {
     /// The section's name, which the app puts after the plugin's own.
     pub id: String,
-    /// The heading over the items.
+    /// The heading of the section.
     pub title: String,
     /// Where the section shows, lowest first.
     pub position: Option<u16>,
@@ -503,6 +535,12 @@ pub struct SlotDeclarations {
     pub sidebar: Vec<SectionDeclaration>,
     #[serde(default)]
     pub status_bar: Vec<EntryDeclaration>,
+    #[serde(rename = "inspector.agent")]
+    #[serde(default)]
+    pub inspector_agent: Vec<SectionDeclaration>,
+    #[serde(rename = "inspector.worker")]
+    #[serde(default)]
+    pub inspector_worker: Vec<SectionDeclaration>,
     #[serde(default)]
     pub overview: Vec<CardDeclaration>,
 }
@@ -511,6 +549,8 @@ pub static SLOT_DECLARATIONS: Declaration = Declaration {
     fields: &[
         DeclaredField { name: "sidebar", kind: Kind::List(&SECTION_DECLARATION), optional: true },
         DeclaredField { name: "status_bar", kind: Kind::List(&ENTRY_DECLARATION), optional: true },
+        DeclaredField { name: "inspector.agent", kind: Kind::List(&SECTION_DECLARATION), optional: true },
+        DeclaredField { name: "inspector.worker", kind: Kind::List(&SECTION_DECLARATION), optional: true },
         DeclaredField { name: "overview", kind: Kind::List(&CARD_DECLARATION), optional: true },
     ],
 };

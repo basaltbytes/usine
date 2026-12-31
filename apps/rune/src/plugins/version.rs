@@ -5,12 +5,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use rune::Chord;
-use usine_rune_core::plugins::contract::{CardDeclaration, EntryDeclaration, SectionDeclaration};
+use usine_rune_core::plugins::contract::{EntryDeclaration, SectionDeclaration};
 use usine_rune_core::plugins::{
     PluginSource, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
 };
 
 use super::imports::Reach;
+use super::pages::CardSlot;
 
 /// Code with the manifest and the place that it came with. The host starts, stops, and starts
 /// again a whole version, so that code never runs under the manifest of another one.
@@ -35,7 +36,15 @@ pub(crate) struct Declared<'a> {
     pub commands: &'a [DeclaredCommand],
     pub entries: &'a [EntryDeclaration],
     pub sections: &'a [SectionDeclaration],
-    pub cards: &'a [CardDeclaration],
+    pub cards: Vec<DeclaredCard<'a>>,
+}
+
+/// A card on Overview or a section of an inspector.
+pub(crate) struct DeclaredCard<'a> {
+    pub slot: CardSlot,
+    pub id: &'a str,
+    pub title: &'a str,
+    pub position: Option<u16>,
 }
 
 impl Accepted {
@@ -99,11 +108,19 @@ impl Accepted {
     /// What `plugin.json` declares, or `None` for `init.js`, which registers in code.
     pub fn declared(&self) -> Option<Declared<'_>> {
         let slots = &self.script.contributes()?.slots;
+        let agent = sections_of(CardSlot::AgentInspector, &slots.inspector_agent);
+        let worker = sections_of(CardSlot::WorkerInspector, &slots.inspector_worker);
+        let cards = slots.overview.iter().map(|card| DeclaredCard {
+            slot: CardSlot::Overview,
+            id: &card.id,
+            title: &card.title,
+            position: card.position,
+        });
         Some(Declared {
             commands: &self.commands,
             entries: &slots.status_bar,
             sections: &slots.sidebar,
-            cards: &slots.overview,
+            cards: agent.chain(worker).chain(cards).collect(),
         })
     }
 
@@ -113,6 +130,18 @@ impl Accepted {
             Some(PluginSource::Installed) | None => UnknownFields::Ignore,
         }
     }
+}
+
+fn sections_of(
+    slot: CardSlot,
+    sections: &[SectionDeclaration],
+) -> impl Iterator<Item = DeclaredCard<'_>> {
+    sections.iter().map(move |section| DeclaredCard {
+        slot,
+        id: &section.id,
+        title: &section.title,
+        position: section.position,
+    })
 }
 
 /// What becomes of a field that the contract doesn't have.

@@ -131,14 +131,14 @@ return (host) => {
 
   // What the script registered, by ID.
   const commands = new Map();
-  const entries = new Map();
-  const sections = new Map();
-  const cards = new Map();
   // The places of the window that take entries, and the words of their errors.
+  const place = (handler, one, many) => ({ added: new Map(), handler, one, many });
   const slots = {
-    status_bar: { added: entries, one: "entry", many: "status bar entries", handler: "show" },
-    sidebar: { added: sections, one: "section", many: "sidebar sections", handler: "show" },
-    overview: { added: cards, one: "card", many: "cards", handler: "draw" },
+    status_bar: place("show", "entry", "status bar entries"),
+    sidebar: place("show", "section", "sidebar sections"),
+    "inspector.agent": place("draw", "agent section", "sections in the inspector of an agent"),
+    "inspector.worker": place("draw", "worker section", "sections in the inspector of a worker"),
+    overview: place("draw", "card", "cards"),
   };
   // The chords in the order of the calls. A later one goes before an earlier one.
   const keys = [];
@@ -177,7 +177,8 @@ return (host) => {
     return true;
   };
   const MOST_ENTRIES = 32;
-  // A card that takes the ID of another one gets a number of its own, and so none of its rows.
+  // A section of an inspector counts as a card. A card that takes the ID of another one gets a
+  // number of its own, and so none of its rows.
   let lastCard = 0;
   const MOST_LISTENERS = 64;
   const listeners = { overview: new Map(), projects: new Map(), route: new Map() };
@@ -276,8 +277,13 @@ return (host) => {
       callable(entry[handler], `${handler} of the ${one} ${id}`);
       if (position !== undefined && position !== null) check("position", position);
       if (!added.has(id) && isFull(added.size, MOST_ENTRIES, many)) return () => {};
-      const own = { id, title, position: position ?? null, [handler]: () => entry[handler]() };
-      if (slot === "overview") {
+      const own = {
+        id,
+        title,
+        position: position ?? null,
+        [handler]: (shown) => entry[handler](shown),
+      };
+      if (handler === "draw") {
         lastCard += 1;
         own.number = lastCard;
       }
@@ -328,20 +334,18 @@ return (host) => {
         if (typeof handler !== "function") {
           throw new Error(`${file} has no handler for the ${kind} ${id}`);
         }
-        add(id, () => handlers[id]());
+        add(id, (shown) => handlers[id](shown));
       }
       for (const id of Object.keys(handlers)) {
         if (!ids.includes(id)) engine.console.warn(`The ${kind} ${id} isn't in plugin.json`);
       }
     };
     pair("command", declared.commands, plugin.commands, (id, run) => commands.set(id, { run }));
-    pair("entry", declared.status_bar, plugin.slots?.status_bar, (id, show) =>
-      entries.set(id, { show }),
-    );
-    pair("section", declared.sidebar, plugin.slots?.sidebar, (id, show) =>
-      sections.set(id, { show }),
-    );
-    pair("card", declared.overview, plugin.slots?.overview, (id, draw) => cards.set(id, { draw }));
+    for (const [slot, { added, one, handler }] of Object.entries(slots)) {
+      pair(one, declared.slots[slot], plugin.slots?.[slot], (id, fn) =>
+        added.set(id, { [handler]: fn }),
+      );
+    }
   };
 
   // The engine reads each node of this module once, when it starts, for the tags of JSX. A script
@@ -374,23 +378,35 @@ return (host) => {
     adopt,
     listed: () => ({
       commands: [...commands.values()].map(({ id, title }) => ({ id, title })),
-      entries: [...entries.values()].map(({ id, position }) => ({ id, position })),
-      sections: [...sections.values()].map(({ id, title, position }) => ({ id, title, position })),
-      cards: [...cards.values()].map(({ id, title, position, number }) => ({
+      entries: [...slots.status_bar.added.values()].map(({ id, position }) => ({ id, position })),
+      sections: [...slots.sidebar.added.values()].map(({ id, title, position }) => ({
         id,
         title,
         position,
-        number,
       })),
+      cards: Object.entries(slots)
+        .filter(([, { handler }]) => handler === "draw")
+        .flatMap(([slot, { added }]) =>
+          [...added.values()].map(({ id, title, position, number }) => ({
+            slot,
+            id,
+            title,
+            position,
+            number,
+          })),
+        ),
       keys: keys.map(({ chord, command }) => ({ chord, command })),
     }),
     // The title comes from the app, because the handler can change or remove its own command.
     run: (id, title) => attempt(id, title, () => commands.get(id)?.run()),
     show: (slot, id) => slots[slot].added.get(id)?.show(),
-    // `draws` changes with each draw, and `data` with one that has other data. The engine comes
-    // first with a value that the contract doesn't have.
-    draw: (_engine, id, title, number, draws, data) =>
-      ui.draw({ id, title, number, draws, data }, () => cards.get(id)?.draw()),
+    // `draws` changes with each draw, and `data` with one that has other data. `shown` is what the
+    // page on screen shows, and `null` on Overview. The engine comes first with a value that the
+    // contract doesn't have.
+    draw: (_engine, slot, id, title, number, draws, data, shown) =>
+      ui.draw({ id, title, number, draws, data }, () =>
+        slots[slot].added.get(id)?.draw(shown ?? undefined),
+      ),
     // One listener at a time, because each can change what the next one reads.
     notify(view, id) {
       const fn = listeners[view].get(id);

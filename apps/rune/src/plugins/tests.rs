@@ -4,6 +4,7 @@ mod cards;
 mod console;
 mod display;
 mod guide;
+mod inspectors;
 mod limits;
 mod requests;
 mod sections;
@@ -19,6 +20,7 @@ use usine_rune_core::config::OperatorConfig;
 use usine_rune_core::plugins::contract::{self, SlotUse};
 use usine_rune_core::plugins::{Place, PluginFiles, PluginSource, ScriptFiles};
 
+use super::pages::CardSlot;
 use super::{ScriptState, Status};
 use crate::commands::{ids, page_call};
 use crate::state::{AppState, Route};
@@ -212,9 +214,9 @@ fn opens(id: &str, key: &str, code: &str) -> ScriptFiles {
     plugin(id, &name, contributes, code)
 }
 
-/// The plugin `builds` for the contract 0.4.
+/// The plugin `builds` for the contract 0.5.
 fn newer(code: &str) -> ScriptFiles {
-    for_contract("0.4", code)
+    for_contract("0.5", code)
 }
 
 /// The plugin `builds` for the contract `version`.
@@ -551,7 +553,7 @@ fn a_plugin_that_is_off_gives_back_what_it_covered() {
 /// before.
 #[test]
 fn a_plugin_for_another_contract_is_not_started() {
-    for contract in ["0.2", "0.4"] {
+    for contract in ["0.3", "0.5"] {
         let other = for_contract(contract, &code("nav.board", "Builds"));
         let (mut rt, _sent) = mount(vec![other], &[]);
         assert_eq!(status(&rt, "builds"), Status::NotCompatible, "{contract}");
@@ -560,7 +562,7 @@ fn a_plugin_for_another_contract_is_not_started() {
             state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
         });
         frame(&mut rt);
-        let words = format!("Builds requires contract {contract}. This version of usine has 0.3.");
+        let words = format!("Builds requires contract {contract}. This version of usine has 0.4.");
         let mut shown = rt.elements().into_iter().filter_map(|e| e.text);
         assert!(shown.any(|text| text == words), "{contract}");
     }
@@ -587,13 +589,19 @@ fn a_script_that_blocked_the_window_is_named_and_off() {
     assert!(rt.state.has_toast(words));
 }
 
-/// Catches a slot that scripts can't use and that no row of the contract explains.
+/// Catches a slot that scripts can't use and that no row of the contract explains, and one that the
+/// contract opens and no script can draw in.
 #[test]
 fn every_slot_has_a_row_in_the_contract() {
     let mut slots = crate::slots::Slots::default();
     let named: Vec<&str> = slots.named().iter().map(|(name, _)| *name).collect();
     let rows: Vec<&str> = contract::SLOTS.iter().map(|(name, _)| *name).collect();
     assert_eq!(named, rows);
+    let views = contract::SLOTS
+        .iter()
+        .filter(|(_, slot_use)| *slot_use == SlotUse::Shape("view"));
+    let views: Vec<&str> = views.map(|(name, _)| *name).collect();
+    assert_eq!(views, CardSlot::ALL.map(CardSlot::name));
     for (name, slot_use) in contract::SLOTS {
         match slot_use {
             // The app draws no other shape.
