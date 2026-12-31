@@ -101,41 +101,48 @@ fn a_run_without_an_item_has_the_name_of_its_loop_everywhere() {
 fn a_run_on_a_plugins_item_has_the_name_of_the_item_everywhere() {
     let (rt, _sent) = mount_scene("overview-running-plugin-item", (1360.0, 860.0), |_| {});
     let running = group(&rt.state, "Running");
-    for (index, id, name) in [
-        (0, "run-triage-1", "CORE-M Error: write conflict"),
+    for (index, id, name, line) in [
+        (
+            0,
+            "run-triage-1",
+            "CORE-M Error: write conflict",
+            "CORE-M Error: write conflict",
+        ),
         (
             1,
             "run-triage-2",
             "CORE-N Error: request timed out while the import reads its first page",
+            // The menu cuts a long name.
+            "CORE-N Error: request timed out while the import reads…",
         ),
-        (3, "run-nightly", "nightly-audit"),
+        (3, "run-nightly", "nightly-audit", "nightly-audit"),
     ] {
         assert_eq!(texts(&rt, &format!("nav-run-{id}"))[0], name);
         assert_eq!(texts(&rt, &format!("running-{id}"))[0], name);
-        // The menu cuts a long name.
-        let line = running[index].split(['…', '·']).next().expect("name");
-        assert!(name.starts_with(line.trim_end()), "{line}");
+        let (label, _elapsed) = running[index].split_once(" · ").expect("elapsed time");
+        assert_eq!(label, line);
     }
     let failed = "CORE-P Error: the upload has no file";
     assert_eq!(texts(&rt, "nav-run-run-triage-3")[0], failed);
     assert_eq!(group(&rt.state, "Failed"), [failed]);
 }
 
-/// Catches a running run that loses the name of its item while it waits for background work, because
-/// the entry about the wait doesn't have the name.
+/// Catches a running run that loses the name of its item, or gets the name of another run's, while it
+/// waits for background work, because the entry about the wait doesn't have the name.
 #[test]
 fn a_run_that_waits_for_background_work_keeps_the_name_of_a_plugins_item() {
     let (rt, _sent) = mount_scene("overview-running-plugin-item", (1360.0, 860.0), |state| {
         let wait = json!({
-            "_tag": "BackgroundWaitNeed", "id": "wait", "runId": "run-triage-1",
+            "_tag": "BackgroundWaitNeed", "id": "wait", "runId": "run-triage-2",
             "repository": "acme/core", "loop": "core/triage",
-            "itemKey": state.desk.running[0].run.item_key,
+            "itemKey": state.desk.running[1].run.item_key,
         });
         set_needs(state, [wait]);
     });
-    let name = "CORE-M Error: write conflict";
-    assert_eq!(texts(&rt, "nav-run-run-triage-1"), [name, "Waiting"]);
-    assert_eq!(group(&rt.state, "Needs attention"), [name]);
+    let name = "CORE-N Error: request timed out while the import reads its first page";
+    assert_eq!(texts(&rt, "nav-run-run-triage-2"), [name, "Waiting"]);
+    let line = "CORE-N Error: request timed out while the import reads its…";
+    assert_eq!(group(&rt.state, "Needs attention"), [line]);
 }
 
 /// Catches an entry that names a pull request while the sidebar names its issue, and an approval
