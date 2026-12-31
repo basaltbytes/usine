@@ -18,6 +18,7 @@ use crate::ui::loops::{LoopsViewMode, open_loop_drawer};
 const SENTRY: &str = "loop-strip-core/triage-errors";
 const TRIAGE: &str = "core/triage-errors";
 const IMPLEMENT: &str = "core/implement";
+const REVIEW: &str = "core/review";
 /// A loop that a test creates.
 const DEMO: &str = "core/demo";
 /// The issue loop of `loops-flow-opened-issue`.
@@ -413,6 +414,38 @@ fn quarantine_closes_the_form_of_a_label_that_leaves_the_canvas() {
     }
 }
 
+/// Catches the form of a label that closes and loses its text when a loop is quarantined, although
+/// another loop keeps the label on the canvas in a different case.
+#[test]
+fn quarantine_keeps_the_form_of_a_label_that_another_loop_spells_differently() {
+    let (mut rt, _rx) = build_loops_runtime("loops");
+    for (id, label) in [(IMPLEMENT, "Triage"), (REVIEW, "triage")] {
+        edit_field(&mut rt, id, "trigger.label", Some(json!([label])));
+    }
+    // The new label is outside the window.
+    click_key(&mut rt, "flow-zoom-fit");
+    refresh(&mut rt);
+    rt.click("flow-label-triage");
+    refresh(&mut rt);
+    click_key(&mut rt, "label-form-description");
+    rt.paste("keep this");
+    refresh(&mut rt);
+    let form = rt.state.loops_ui.open_label.as_ref().expect("form");
+    assert_eq!(form.original_name.as_deref(), Some("Triage"));
+
+    quarantine(&mut rt, IMPLEMENT);
+
+    let labels = rt
+        .state
+        .loops_ui
+        .build_scene_data("core", rt.state.configuration.as_ref())
+        .labels;
+    assert!(labels.iter().any(|label| label.name == "triage"));
+    assert!(rt.presented("label-form-body").is_some());
+    let form = rt.state.loops_ui.open_label.as_ref().expect("form");
+    assert_eq!(form.desc_edit.text, "keep this");
+}
+
 /// Returns the reply to the creation of `core/demo` from the default template, with `labels`.
 fn demo_created(labels: Value) -> BackendEvent {
     let mut value = new_loop_template("core", "demo", "coding-agent");
@@ -517,7 +550,7 @@ fn only_issue_and_pull_request_loops_can_fix_ci() {
         rt.find(&select_option_key("drawer-ci-fix-select", id))
             .is_some()
     };
-    for id in [IMPLEMENT, "core/review", "core/fix-ci"] {
+    for id in [IMPLEMENT, REVIEW, "core/fix-ci"] {
         assert!(offers(id), "{id}");
     }
     for id in [TRIAGE, "core/nightly-audit"] {

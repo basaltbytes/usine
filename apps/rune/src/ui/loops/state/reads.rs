@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use tracing::{info, warn};
 use usine_rune_core::api::types::{ConfigurationEntityView, ConfigurationView, LoopFileView};
 use usine_rune_core::flow::{
-    FlowLoop, FlowStream, Focus, LoopText, StoredEntity, is_on_canvas, read_flow_loop,
+    FlowLoop, FlowStream, Focus, LoopText, StoredEntity, is_on_canvas, read_flow_loop, same_label,
 };
 
 use super::LoopsUiState;
@@ -263,7 +263,7 @@ impl LoopsUiState {
             && let Some(project) = self.project.as_deref()
         {
             let labels = self.build_scene_data(project, Some(config)).labels;
-            if labels.iter().all(|label| label.name != name) {
+            if labels.iter().all(|label| !same_label(&label.name, name)) {
                 info!(label = %name, "Closed the label's form: the canvas no longer has the label");
                 self.open_label = None;
                 if matches!(self.selected, Some(Focus::Label(_))) {
