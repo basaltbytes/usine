@@ -4,6 +4,7 @@ use serde_json::json;
 use usine_rune_core::plugins::{Place, PluginFiles, PluginSource, RawScript, ScriptFiles};
 
 use super::desktop::SCENE_NOW_MS;
+use super::sidebar;
 use super::{sample_run_summary, seed_ready_base};
 use crate::state::{AppState, Route};
 
@@ -225,6 +226,44 @@ pub(crate) fn card_error(state: &mut AppState) {
 pub(crate) fn card_loading(state: &mut AppState) {
     card(state);
     state.desktop_plugins.hold_starts();
+}
+
+/// A section between **Running** and **Conversations**.
+const RELEASE: &str = r#"
+import { data, definePlugin } from "@usine/desktop";
+
+export default definePlugin({
+  slots: {
+    sidebar: {
+      release: () => {
+        const overview = data.overview();
+        return {
+          items: [
+            { label: "Release notes", icon: "book", detail: "Draft" },
+            { label: "Attention before 4.2", icon: "alert", count: overview?.needs.length, command: "nav.overview" },
+            { label: "Board of Core", icon: "board", count: 12, command: "nav.board", target: "core" },
+            { label: "Runs on staging since the last release", icon: "history", count: 1280, command: "nav.tasks", target: "core" },
+            { label: "Workers", icon: "server", detail: "2 of 3 online", command: "nav.workers" },
+          ],
+        };
+      },
+    },
+  },
+});
+"#;
+
+pub(crate) fn section(state: &mut AppState) {
+    sidebar::tree(state);
+    state.desk_loaded = true;
+    let section = json!({ "id": "release", "title": "Release 4.2", "position": 45 });
+    let contributes = json!({ "slots": { "sidebar": [section] } });
+    let scripts = vec![plugin("shipping", "Shipping", contributes, RELEASE)];
+    state.take_plugin_files(all(scripts, &[]));
+}
+
+pub(crate) fn section_folded(state: &mut AppState) {
+    section(state);
+    state.set_sidebar_open("shipping.release", false);
 }
 
 /// Fourteen entries, of which a narrow window has no room for the last ones. The first one also has
