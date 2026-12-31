@@ -35,7 +35,7 @@ In **Tasks**, hover over a task title, status time, or list of loops to see the 
 
 Middle-click a board card, a task row, or a configuration row with a linked name to open its details in a new tab. Buttons and other links in the card or row keep their own actions.
 
-If a run opened an issue, for example from a Sentry issue, that run belongs to the issue's task, even when no other loop has run on the issue. The item that the run came from appears under the title in **Tasks**, and beside the run in the history of the task page.
+If a run opened an issue, for example from a Sentry issue, that run belongs to the issue's task, even when no other loop has run on the issue. The item that the run came from appears under the title in **Tasks**, and beside the run in the history of the task page. If that run fails, only the task of its own item needs attention. The card of the issue that it opened has no **Retry** or other action for it.
 
 When you open an item from a board lane, **Tasks**, or another list and go back to the list, it shows the same place. Reloading the browser page clears these positions.
 

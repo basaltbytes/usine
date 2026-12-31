@@ -2,9 +2,14 @@ import { isOpenTag } from "@usine/core/run/state";
 import { LoopName } from "@usine/core/loop";
 import { isSettledItemState } from "@usine/config/board";
 import { type RunStateView, RunSummaryView } from "@usine/api/run";
-import { BoardItemLink } from "@usine/api/board";
+import { BoardItemLink, isTaskItemRun } from "@usine/api/board";
 
-/** Summarizes task history while retaining runs that affect current actions and status. */
+/**
+ * Summarizes task history while retaining runs that affect current actions and status. A run on an
+ * item outside `items`, which opened one of the task's issues, is retained in three cases: while it
+ * is open, as `preferred`, or if it handed off to another retained run. The task of its own item
+ * shows its failure.
+ */
 export const boardRunSummary = (
   runs: ReadonlyArray<RunSummaryView>,
   preferred: RunSummaryView | null,
@@ -14,15 +19,17 @@ export const boardRunSummary = (
   const settled = new Set(
     items.filter(({ state }) => isSettledItemState(state)).map(({ itemKey }) => itemKey),
   );
-  const latest = runs.at(-1);
+  const own = runs.filter((run) => isTaskItemRun({ items }, run));
+  const latest = own.at(-1);
   const retained = new Map(
     runs
       .filter(
         (run) =>
-          attentionRuns.has(run.id) ||
-          run.id === latest?.id ||
           isOpenTag(run.state._tag) ||
-          (run.failureUnresolved && !settled.has(run.itemKey)),
+          (own.includes(run) &&
+            (attentionRuns.has(run.id) ||
+              run.id === latest?.id ||
+              (run.failureUnresolved && !settled.has(run.itemKey)))),
       )
       .map((run) => [run.id, run]),
   );

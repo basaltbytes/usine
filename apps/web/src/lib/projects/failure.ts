@@ -1,4 +1,4 @@
-import { boardTaskRuns } from "@usine/api/board";
+import { boardTaskRuns, isTaskItemRun } from "@usine/api/board";
 import type { Harness } from "@usine/core/agent/brain";
 import { isSettledItemState } from "@usine/core/project";
 import type { BoardTaskView } from "@usine/api/board";
@@ -7,10 +7,11 @@ import { failureMessage } from "~/lib/runs/strings";
 
 /**
  * Returns whether the operator must resolve the failure of `run`, one of the Task's Runs: it's
- * unresolved, and the Run's Item isn't closed or merged.
+ * unresolved, and the Run's Item is one of the Task's and isn't closed or merged.
  */
 export const failureNeedsYou = (item: BoardTaskView, run: RunSummaryView): boolean =>
   run.failureUnresolved &&
+  isTaskItemRun(item, run) &&
   !item.items.some(({ itemKey, state }) => itemKey === run.itemKey && isSettledItemState(state));
 
 /** A failed Run that needs attention, with the message of its latest failed Attempt. */

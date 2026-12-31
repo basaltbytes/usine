@@ -15,7 +15,7 @@ import {
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
 } from "@usine/api/board";
-import { boardTaskRuns } from "@usine/api/board";
+import { boardTaskRuns, isTaskItemRun } from "@usine/api/board";
 import {
   accessNeedRevision,
   accessRevisionRepositories,
@@ -129,23 +129,29 @@ export const needRepositories = (need: NeedFact) =>
     UnresponsiveWorkerNeed: ({ attempts }) => attempts.map(({ repository }) => repository),
   });
 
+/**
+ * Returns whether one of `needs` is on an item of `task` or on a run that worked on one. A need on a
+ * run that only opened one of the task's issues marks the task of that run's own item instead.
+ */
 export const taskNeedsAttention = (
   task: {
     readonly items: ReadonlyArray<Pick<BoardTaskView["items"][number], "itemKey">>;
-    readonly runs: ReadonlyArray<Pick<RunSummaryView, "id">>;
+    readonly runs: ReadonlyArray<Pick<RunSummaryView, "id" | "itemKey">>;
   },
   needs: ReadonlyArray<NeedFact | NeedView>,
-): boolean =>
-  needs.some((need) => {
+): boolean => {
+  const own = new Set(task.runs.filter((run) => isTaskItemRun(task, run)).map(({ id }) => id));
+  return needs.some((need) => {
     if (need._tag === "UnresponsiveWorkerNeed")
-      return need.attempts.some(({ runId }) => task.runs.some(({ id }) => id === runId));
-    if ("runId" in need) return task.runs.some(({ id }) => id === need.runId);
+      return need.attempts.some(({ runId }) => own.has(runId));
+    if ("runId" in need) return own.has(need.runId);
     if (need._tag === "CycleBudgetNeed")
       return task.items.some(({ itemKey }) => itemKey === need.ask.itemKey);
     if (need._tag === "BoardProjectionNeed")
       return task.items.some(({ itemKey }) => itemKey === need.failure.itemKey);
     return false;
   });
+};
 
 /** Returns the ID of `project`, or the slug of its repository in a repository-only projection. */
 const projectIdOf = (project: ProjectView): ProjectId =>

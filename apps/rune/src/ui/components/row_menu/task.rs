@@ -99,11 +99,14 @@ pub(super) fn entries(
                 item_key: item_key.to_owned(),
                 list,
             };
-            let mut offered =
-                run.map_or_else(Vec::new, |run| plain_actions(state, run, of, subject));
+            // The actions of a run that opened the task's issue are on the task of its own item.
+            let mut offered = run
+                .filter(|run| item.is_item_run(run))
+                .map_or_else(Vec::new, |run| plain_actions(state, run, of, subject));
             cancel = offered.pop_if(|action| action.command == ids::RUN_CANCEL);
             actions.extend(offered.into_iter().map(|action| action.entry()));
-            actions.extend(item.run.as_ref().and_then(|ended| {
+            let ended = item.run.as_ref().filter(|run| item.is_item_run(run));
+            actions.extend(ended.and_then(|ended| {
                 let item_key = Some(item.item_key.clone());
                 let again = run_again(ended, Some(project.to_owned()), item_key)?;
                 Some(Entry {
