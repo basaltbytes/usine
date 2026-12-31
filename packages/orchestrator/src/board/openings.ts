@@ -1,5 +1,5 @@
 import type { PoolDescriptor } from "@usine/core/agent/pool";
-import type { ItemKey, ItemRef } from "@usine/core/item";
+import { IssueNumber, type ItemKey, type ItemRef } from "@usine/core/item";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import type { RunStoreError } from "@usine/engine/engine";
@@ -63,14 +63,16 @@ export const readOpenings = Effect.fn("Board.readOpenings")(function* (
   describe: (run: RunSummaryView) => Effect.Effect<ItemRef, RunStoreError>,
 ) {
   yield* Effect.annotateCurrentSpan({ repository });
-  const issues = items.filter(({ stream }) => stream === issueStreamName);
+  const issues = items.flatMap(({ stream, itemKey, ordinal }) =>
+    stream === issueStreamName ? [{ itemKey, number: IssueNumber.make(ordinal) }] : [],
+  );
   const opening = yield* reader.openingRuns(
     repository,
-    issues.map(({ ordinal }) => ordinal),
+    issues.map(({ number }) => number),
   );
   const entries = yield* Effect.forEach(
-    issues.flatMap(({ itemKey, ordinal }) => {
-      const summary = opening.get(ordinal);
+    issues.flatMap(({ itemKey, number }) => {
+      const summary = opening.get(number);
       return summary === undefined ? [] : [{ itemKey, summary }];
     }),
     ({ itemKey, summary }) => {

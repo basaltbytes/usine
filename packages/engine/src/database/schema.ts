@@ -24,7 +24,7 @@ import { AttemptNumber, AttemptTask, AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { DedupKey, EventId } from "@usine/core/event";
 import type { PluginName, StreamName } from "@usine/core/plugin";
-import { ItemKey } from "@usine/core/item";
+import { type IssueNumber, ItemKey } from "@usine/core/item";
 import { CycleLimit, CycleBudgetAskId } from "@usine/core/cycle-budget";
 import {
   LoopName,
@@ -599,7 +599,7 @@ export const runIssues = snakeCase.table(
   "usine_run_issues",
   {
     repository: text().$type<RepositoryName>().notNull(),
-    issueNumber: integer().notNull(),
+    issueNumber: integer().$type<IssueNumber>().notNull(),
     runId: text().$type<RunId>().notNull(),
     attemptId: text().$type<AttemptId>().notNull(),
     itemKey: text().$type<ItemKey>().notNull(),

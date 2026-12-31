@@ -205,6 +205,7 @@ const withUncardedRuns = Effect.fn("Operator.uncardedRuns")(function* (
   openings: IssueOpenings,
   describe: (run: RunSummaryView) => Effect.Effect<ItemRef, RunStoreError>,
 ) {
+  yield* Effect.annotateCurrentSpan({ project: project.id ?? project.repository });
   const carded = new Map(
     project.board.lanes.flatMap(({ items }) =>
       items.flatMap((task) => task.items.map((item) => [item.itemKey, item] as const)),

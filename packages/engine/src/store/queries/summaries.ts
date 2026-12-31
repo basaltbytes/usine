@@ -1,5 +1,5 @@
 import { type RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
-import type { ItemKey } from "@usine/core/item";
+import type { IssueNumber, ItemKey } from "@usine/core/item";
 import type { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { and, asc, desc, eq, gte, inArray, isNull, isNotNull, ne, or, sql } from "drizzle-orm";
@@ -113,9 +113,10 @@ export const summaryQueries = (database: RunDatabaseClient) => {
 
   const openingRunSummaries = Effect.fn("RunStoreQueries.openingRunSummaries")(function* (
     repository: RepositoryName,
-    issueNumbers: ReadonlyArray<number>,
+    issueNumbers: ReadonlyArray<IssueNumber>,
   ) {
-    if (issueNumbers.length === 0) return new Map<number, RunSummary>();
+    yield* Effect.annotateCurrentSpan({ repository, issues: issueNumbers.length });
+    if (issueNumbers.length === 0) return new Map<IssueNumber, RunSummary>();
     const opened = yield* database
       .select({ issueNumber: runIssues.issueNumber, runId: runIssues.runId })
       .from(runIssues)

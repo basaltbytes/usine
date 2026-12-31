@@ -15,6 +15,7 @@ import * as AttemptChannel from "@usine/core/attempt/channel";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import { SalvageRef } from "@usine/core/attempt/salvage";
 import { Event } from "@usine/core/event";
+import { IssueNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
@@ -280,7 +281,8 @@ describe("local worker", () => {
             assert(accepted._tag === "Claimed");
             const snapshot = yield* waitFor(engine, accepted.runId, state);
             assert.strictEqual(snapshot.attempts.length, 1);
-            const opening = yield* reader.openingRuns(input.repository, [7]);
+            const verified = IssueNumber.make(7);
+            const opening = yield* reader.openingRuns(input.repository, [verified]);
             if (state === "Failed") {
               const [failure] = attemptFailures(snapshot.attempts);
               assert.strictEqual(failure?.[0], "AgentFailure");
@@ -295,7 +297,7 @@ describe("local worker", () => {
               view.issues.map((issue) => issue.number),
               [7],
             );
-            assert.strictEqual(opening.get(7)?.run.id, accepted.runId);
+            assert.strictEqual(opening.get(verified)?.run.id, accepted.runId);
           }),
       ),
     LIVE_TEST_TIMEOUT,

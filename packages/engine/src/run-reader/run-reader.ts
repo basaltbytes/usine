@@ -16,7 +16,7 @@ import { events as storedEvents, runs, triggerEvents } from "../database/schema.
 import type { DedupKey } from "@usine/core/event";
 import type { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { ItemKey } from "@usine/core/item";
+import { type IssueNumber, ItemKey } from "@usine/core/item";
 import { ReadSnapshot, RunDatabase } from "../database/database.ts";
 import { latestPoolRateLimits } from "./pool-rate-limits.ts";
 import {
@@ -58,7 +58,7 @@ const makeRunReader = Effect.gen(function* () {
   );
   const openingRuns = Effect.fn("RunReader.openingRuns")(function* (
     repository: RepositoryName,
-    issueNumbers: ReadonlyArray<number>,
+    issueNumbers: ReadonlyArray<IssueNumber>,
   ) {
     yield* Effect.annotateCurrentSpan({ repository, issues: issueNumbers.length });
     const opening = yield* snapshot
@@ -281,8 +281,8 @@ export class RunReader extends Context.Service<
      */
     readonly openingRuns: (
       repository: RepositoryName,
-      issueNumbers: ReadonlyArray<number>,
-    ) => Effect.Effect<ReadonlyMap<number, RunSummary>, RunStoreError>;
+      issueNumbers: ReadonlyArray<IssueNumber>,
+    ) => Effect.Effect<ReadonlyMap<IssueNumber, RunSummary>, RunStoreError>;
     /** Returns the Run's state, effective task and Agent, Step result, and Attempt history. */
     readonly inspect: (runId: RunId) => Effect.Effect<RunSnapshot, RunStoreError>;
     /** Returns polling metadata for one run without prompts, results, or comments. */

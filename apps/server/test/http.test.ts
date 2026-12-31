@@ -161,6 +161,7 @@ import {
   BoardItemLink,
   BoardTaskView,
   ReadOnlyBoardLaneView,
+  UncardedRunView,
 } from "@usine/api/board";
 import {
   ColdTranscriptRequest,
@@ -2515,7 +2516,7 @@ it.live(
     }),
 );
 
-it.live("retains all linked card membership when the board read omits settled cards", () =>
+it.live("lists the runs without a card when the board read omits a settled card", () =>
   Effect.gen(function* () {
     const item = task.items[0];
     const original = overview.projects[0];
@@ -2528,27 +2529,20 @@ it.live("retains all linked card membership when the board read omits settled ca
       number: GitHubItemNumber.make(42),
       state: "pr-merged",
     });
+    const carded = RunSummaryView.make({
+      ...run,
+      attempts: run.attempts.map((attempt) => AttemptSummaryView.make(attempt)),
+    });
+    const triage = (id: string) =>
+      RunSummaryView.make({ ...carded, id: RunId.make(id), itemKey: ItemKey.make(`sentry:${id}`) });
+    const opener = triage("triage-opener");
+    const quiet = triage("triage-quiet");
     const card = BoardTaskView.make({
       ...current,
       repository: repositoryName,
       items: [member, current],
-      ...boardRunSummary(
-        [
-          RunSummaryView.make({
-            ...run,
-            attempts: run.attempts.map((attempt) => AttemptSummaryView.make(attempt)),
-          }),
-        ],
-        RunSummaryView.make({
-          ...run,
-          attempts: run.attempts.map((attempt) => AttemptSummaryView.make(attempt)),
-        }),
-        [member, current],
-      ),
-      run: RunSummaryView.make({
-        ...run,
-        attempts: run.attempts.map((attempt) => AttemptSummaryView.make(attempt)),
-      }),
+      ...boardRunSummary([carded], carded, [member, current]),
+      run: carded,
       pullRequest: null,
       needsYou: false,
       loops: [],
@@ -2563,6 +2557,15 @@ it.live("retains all linked card membership when the board read omits settled ca
     });
     const project = ProjectView.make({
       ...original,
+      runs: [carded, opener, quiet],
+      uncardedRuns: [
+        UncardedRunView.make({
+          runId: opener.id,
+          item: rawItemRef(opener.itemKey),
+          issues: [member],
+        }),
+        UncardedRunView.make({ runId: quiet.id, item: null, issues: [] }),
+      ],
       board: BoardView.make({
         failures: [],
         lanes: [
@@ -2598,7 +2601,14 @@ it.live("retains all linked card membership when the board read omits settled ca
       assert.strictEqual(paged.board.lanes[0]?.totalItems, 1);
       assert.deepStrictEqual(
         paged.runs?.map(({ id }) => id),
-        project.runs?.map(({ id }) => id),
+        [carded.id, opener.id, quiet.id],
+      );
+      assert.deepStrictEqual(
+        paged.uncardedRuns.map(({ runId, issues }) => [runId, issues.map(({ number }) => number)]),
+        [
+          [opener.id, [member.number]],
+          [quiet.id, []],
+        ],
       );
     } finally {
       yield* Effect.promise(() => boardApp.dispose());
