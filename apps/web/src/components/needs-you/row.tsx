@@ -1,4 +1,5 @@
 import type { NeedView } from "@usine/api/needs";
+import type { ItemRef } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
 import { DateTime, Match, Option } from "effect";
 import type { ReactNode } from "react";
@@ -14,6 +15,8 @@ interface NeedRow {
   /** Shown before the title of an entry without an item, such as a severity icon. */
   readonly icon?: ReactNode;
   readonly loop?: LoopName;
+  /** The item of a stream other than GitHub's, which names an entry without a GitHub item. */
+  readonly source?: ItemRef | null;
   /** When the condition started, as an ISO 8601 timestamp. */
   readonly since?: string;
   /** A fact shown after the detail, such as when the condition ends. */
@@ -41,9 +44,10 @@ export const needRow = (need: NeedView): NeedRow =>
       description: notice.message,
       since: DateTime.formatIso(since),
     }),
-    ApprovalNeed: ({ loop, approvalDecision }) => ({
-      heading: loop,
+    ApprovalNeed: ({ loop, source, approvalDecision }) => ({
+      heading: source?.label ?? loop,
       loop,
+      source,
       description: approvalAskLine(approvalDecision),
     }),
     EffectExpansionFailureNeed: ({ loop, notice }) => ({
