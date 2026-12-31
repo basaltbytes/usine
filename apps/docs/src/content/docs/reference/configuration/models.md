@@ -66,7 +66,7 @@ The catalog has one entry for each harness ID. This example has one model and le
 | Field | Description |
 | --- | --- |
 | `options` | The options of a model that `models` doesn't list. |
-| `models` | The models to suggest, each with its `id`, `label`, and `options`. It's empty for a harness whose models depend on your providers, such as Pi and OpenCode. |
+| `models` | The models to suggest, each with its `id`, `label`, and `options`. It's empty for Antigravity, OpenCode, and Pi. |
 
 ### Option
 
