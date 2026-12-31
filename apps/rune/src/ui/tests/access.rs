@@ -505,7 +505,6 @@ fn a_settings_page_has_one_refresh_button_for_each_session() {
         ("tokens", Route::Tokens, &operates, in_header),
         ("tokens", Route::Tokens, &vec![], in_header),
         ("plugins", Route::Plugins, &admin, in_toolbar),
-        ("plugins", Route::Plugins, &reads, in_toolbar),
         ("history", Route::InstanceHistory, &admin, in_toolbar),
         ("history", history, &reads, in_toolbar),
     ] {

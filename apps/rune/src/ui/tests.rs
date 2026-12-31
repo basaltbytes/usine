@@ -1735,6 +1735,13 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
                 )));
             }
             Route::Plugins => {
+                // The toolbar's refresh reads the section that the page entered.
+                assert!(cmds.iter().any(|c| matches!(
+                    c,
+                    AppCommand::EnterConfigSection {
+                        section: ConfigSection::Configuration
+                    }
+                )));
                 assert!(cmds.iter().any(|c| matches!(c, AppCommand::LoadPlugins)));
             }
             Route::PluginDetail { name } => {
