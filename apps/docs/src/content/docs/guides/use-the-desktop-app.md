@@ -424,7 +424,7 @@ Comments that you haven't sent and the text of the open box stay on this compute
 
 ## Check when a page last updated
 
-Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup**, **Conversations**, and the pages of runs omit this line. On every page, hover over the refresh button in the toolbar to see when the app last updated it.
+Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup**, **Conversations**, and the pages of runs omit this line. On every page, hover over the refresh button in the toolbar to see when the app last updated it. Select the button to read the page again. On **Members**, also select **Refresh** in the page header to read the role bindings again.
 
 While the app loads a task or run, placeholder lines show where the details will appear. An empty board, task list, or conversation list explains how to get started. If the app can't load a task, a red alert shows the error. Select **Retry** to request the task again.
 
@@ -448,7 +448,7 @@ On **Board** and **Loops**, a divider separates the fixed heading and actions fr
 
 If a table is wider than the window, a scroll bar at its lower edge stays visible. Drag the bar or scroll sideways to reach the other columns and their buttons.
 
-In **Loops > Flow**, the canvas has the loops that start on a label, or that add or remove one through `labels` or a [`github.labels` effect](/reference/configuration/loops/#effects). An outcome that labels the issue that its run opened shows **Opened issue** beside its name. Every other loop is listed below the canvas: loops that start on a schedule with their cron expression, and the rest with their stream, such as `sentry.issue`. They stay in view while a loop's drawer is open. The drawer lists the loop's effects of this kind under **github.labels**. To change them, edit the loop's YAML.
+In **Loops > Flow**, the canvas has the loops that start on a label, or that add or remove one through `labels` or a [`github.labels` effect](/reference/configuration/loops/#effects). An outcome that labels the issue that its run opened shows **Opened issue** beside its name. When a row has more label changes than fit, it ends with the number of the others, such as **+2**. Hover over the row to see all of them. Every other loop is listed below the canvas: loops that start on a schedule with their cron expression, and the rest with their stream, such as `sentry.issue`. They stay in view while a loop's drawer is open. The drawer lists the loop's effects of this kind under **github.labels**. To change them, edit the loop's YAML.
 
 When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane. If you can't move a card, you can't drag it, and its menu has no **Move to**.
 
