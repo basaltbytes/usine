@@ -42,6 +42,7 @@ impl AppState {
                     ed.source_input = TextEdit::new(entity.text.clone());
                     ed.form_value = entity.value.clone();
                     ed.form_inputs.clear();
+                    ed.effort_follows_model = false;
                     ed.entity = Some(entity);
                     ed.load_error = None;
                     ed.conflict_latest = None;

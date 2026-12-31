@@ -37,7 +37,7 @@ impl AppState {
         self.workspace.list_open = false;
         self.sidebar_ui.account_menu_open = false;
         self.conversation_ui.filter_menu = None;
-        self.computers.menu = None;
+        self.computers.close_menus();
         self.theme_select.close();
     }
 

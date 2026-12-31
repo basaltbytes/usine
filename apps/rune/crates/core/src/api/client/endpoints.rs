@@ -635,7 +635,7 @@ impl UsineClient {
         self.get_json(&["api", "configuration", "head"], &[]).await
     }
 
-    /// Reads harness labels, brand marks, and reasoning capabilities.
+    /// Reads harness labels, brand marks, and what each form can choose from.
     pub async fn configuration_capabilities(
         &self,
     ) -> Result<ConfigurationCapabilitiesView, ApiError> {

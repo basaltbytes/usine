@@ -286,6 +286,7 @@ impl AppState {
                 self.loops_ui
                     .sync_from_configuration(self.configuration.as_ref());
             }
+            BackendEvent::ModelCatalogLoaded(catalog) => self.model_catalog = catalog,
             BackendEvent::CapabilitiesLoaded(caps) => {
                 self.capabilities = caps;
                 self.capabilities_revision = self.capabilities_revision.wrapping_add(1);

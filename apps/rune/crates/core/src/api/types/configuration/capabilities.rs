@@ -215,8 +215,8 @@ pub struct StreamCapabilityView {
 }
 
 /// Capabilities returned by `GET /api/configuration/capabilities`: supported harnesses,
-/// supervisor-capable harnesses, reasoning efforts, harness marks/handoffs, billing pools,
-/// form kinds, registered loop streams, worker kinds, and API-key providers.
+/// supervisor-capable harnesses, harness marks/handoffs, billing pools, form kinds, registered loop
+/// streams, worker kinds, and API-key providers.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigurationCapabilitiesView {
@@ -226,8 +226,6 @@ pub struct ConfigurationCapabilitiesView {
     pub harness_details: Vec<HarnessPresentationView>,
     #[serde(default)]
     pub supervisor_harnesses: Vec<String>,
-    #[serde(default)]
-    pub efforts: Vec<String>,
     #[serde(default)]
     pub pools: Vec<PoolDescriptorView>,
     #[serde(default)]

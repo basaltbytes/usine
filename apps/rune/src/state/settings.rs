@@ -199,6 +199,9 @@ pub struct EntityEditorState {
     pub deleting: bool,
     pub delete_message: TextEdit,
     pub persona_preview: bool,
+    /// Whether the brain in the form is new and nobody set its effort yet. The effort is then the
+    /// default one of the model.
+    pub effort_follows_model: bool,
     pub create_kind: Option<String>,
     pub create_step: CreateEntityStep,
     pub create_template: Option<Box<ConfigurationDraftView>>,
@@ -243,6 +246,7 @@ impl Default for EntityEditorState {
             deleting: false,
             delete_message: TextEdit::default(),
             persona_preview: false,
+            effort_follows_model: false,
             create_kind: None,
             create_step: CreateEntityStep::Name,
             create_template: None,
@@ -301,6 +305,7 @@ impl EntityEditorState {
             self.draft_problems = template.problems.clone();
             self.text_mode = template.value.is_null();
             self.form_inputs.clear();
+            self.effort_follows_model = true;
         }
     }
 

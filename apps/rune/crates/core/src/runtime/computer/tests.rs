@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use tokio::sync::Semaphore;
 
 use super::*;
-use crate::api::types::{BrainSpec, Effort};
+use crate::api::types::Effort;
 use crate::commands::EventSink;
 use crate::config::LaunchOptions;
 use crate::keychain::{MemorySecretStore, SecretStore};
@@ -669,12 +669,11 @@ fn a_link_that_ended_starts_again_on_a_check_and_not_by_itself() {
     };
     app.wait("the end", ended);
     app.forget("ended");
-    let brain = BrainSpec {
+    app.send(ComputerCommand::SetDefaults {
         harness: "codex".to_owned(),
         model: "gpt-5.5".to_owned(),
-        effort: Effort::new("high").expect("an effort"),
-    };
-    app.send(ComputerCommand::SetDefaults(brain));
+        effort: Effort::new("high"),
+    });
     app.send(ComputerCommand::Check { again: false });
     app.send(ComputerCommand::SetName("Desk".to_owned()));
     let renamed = app.wait("the changes", |computer| computer.name() == "Desk");

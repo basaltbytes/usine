@@ -425,7 +425,8 @@ pub(super) fn handle_remote_request(
                     MockReply::json(200, json!({ "needsYou": [], "dismissedNeeds": [] }))
                 }
                 ("GET", "/api/views/desk") => MockReply::json(200, json!({})),
-                ("GET", "/api/configuration/capabilities") => MockReply::json(200, json!({})),
+                ("GET", "/api/configuration/capabilities")
+                | ("GET", "/api/configuration/models") => MockReply::json(200, json!({})),
                 ("GET", "/api/operations") | ("GET", "/api/agents") => {
                     MockReply::json(200, json!([]))
                 }

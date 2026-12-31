@@ -303,7 +303,6 @@ fn setup_drawer_runtime(
             own_tools: None,
         }],
         supervisor_harnesses: Vec::new(),
-        efforts: Vec::new(),
         pools: Vec::new(),
         form_kinds: Vec::new(),
         streams: Vec::new(),

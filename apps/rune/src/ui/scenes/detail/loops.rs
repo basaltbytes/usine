@@ -59,7 +59,6 @@ fn seed_loops(
             own_tools: Some("read-only".to_owned()),
         }],
         supervisor_harnesses: vec!["default".to_owned()],
-        efforts: vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()],
         pools: Vec::new(),
         streams: Vec::new(),
         form_kinds: Vec::new(),

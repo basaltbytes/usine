@@ -14,7 +14,7 @@ use crate::state::{
 };
 use crate::ui::conversations::inbox::inbox_row_key;
 use crate::ui::scenes::computers::{
-    claude, codex, computer, on_remote, signed_out, without_supervisor,
+    claude, codex, computer, on_remote, report, signed_out, without_supervisor,
 };
 use crate::ui::tests::shortcut;
 use crate::ui::tests_design::keyed;
@@ -98,9 +98,9 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     click(&mut rt, "codex");
     assert_eq!(name(&rt, "conv-model"), "Model: GPT-6 Astra");
     click(&mut rt, "conv-effort");
-    assert_eq!(name(&rt, "low"), "low");
-    click(&mut rt, "xhigh");
-    assert_eq!(name(&rt, "conv-effort"), "Effort: xhigh");
+    assert_eq!(name(&rt, "conv-effort-option-0"), "Low");
+    click(&mut rt, "conv-effort-option-3");
+    assert_eq!(name(&rt, "conv-effort"), "Effort: Extra high");
     send(&mut rt, "What needs me?");
     let place = sent(&mut rx).into_iter().find_map(|command| match command {
         AppCommand::CreateConversation { place, .. } => Some(place),
@@ -114,10 +114,10 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     assert_eq!(rt.paint_keep_mismatches(), 0);
 }
 
-/// Catches an effort that the instance doesn't suggest and that a reply on another model loses, such
-/// as one that the member typed in `config.json`.
+/// Catches an effort that the catalog doesn't list and that the control hides or a reply on another
+/// model loses, such as one that the member typed in `config.json`.
 #[test]
-fn a_reply_keeps_an_effort_that_the_instance_does_not_suggest() {
+fn a_reply_keeps_an_effort_that_the_catalog_does_not_list() {
     let (mut rt, mut rx) = mount_scene("conversations-usage-limit", SIZE, |state| {
         let conversation = state.active_conversation.as_mut().expect("conversation");
         let Place::Computer { brain, .. } = &mut conversation.conversation.place else {
@@ -126,11 +126,7 @@ fn a_reply_keeps_an_effort_that_the_instance_does_not_suggest() {
         brain.effort = Effort::new("ultra").expect("an effort");
     });
     while rx.try_recv().is_ok() {}
-    click(&mut rt, "conv-effort");
-    assert_eq!(name(&rt, "low"), "low");
-    assert_eq!(name(&rt, "ultra"), "ultra");
-    rt.key(KeyEvent::from(Key::Escape));
-    frame(&mut rt);
+    assert_eq!(name(&rt, "conv-effort"), "Effort: ultra");
     click(&mut rt, "conv-model");
     click(&mut rt, "claude-sonnet-5-6");
     rt.state.composer_input.text = "Go on".to_owned();
@@ -142,6 +138,43 @@ fn a_reply_keeps_an_effort_that_the_instance_does_not_suggest() {
     });
     let expected = brain("claude", "claude-sonnet-5-6", "ultra");
     assert_eq!(place.as_ref().and_then(PlaceChoice::brain), Some(&expected));
+}
+
+/// Catches a composer that refuses an effort that the catalog doesn't list, one that suggests the
+/// efforts of another model, and an effort that doesn't follow the model until the member sets it,
+/// or that follows it after that.
+#[test]
+fn the_effort_follows_the_model_until_the_member_sets_it() {
+    let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
+        let models = [("gpt-6.3-astra", "Astra"), ("gpt-6-sol", "Sol")];
+        on_remote(state, true, vec![report("codex", &models)]);
+    });
+    assert_eq!(name(&rt, "conv-effort"), "Effort: Low");
+    click(&mut rt, "conv-model");
+    click(&mut rt, "gpt-6-sol");
+    assert_eq!(name(&rt, "conv-effort"), "Effort: Medium");
+
+    let enter = |rt: &mut Runtime<AppState>, effort: &str| {
+        click(rt, "conv-effort");
+        rt.paste(effort);
+        frame(rt);
+        rt.key(KeyEvent::from(Key::Enter));
+        frame(rt);
+    };
+    // Only the other model lists "persistent", so this is an entry for the typed text.
+    enter(&mut rt, "persistent");
+    assert_eq!(name(&rt, "conv-effort"), "Effort: persistent");
+    click(&mut rt, "conv-model");
+    click(&mut rt, "gpt-6.3-astra");
+    assert_eq!(name(&rt, "conv-effort"), "Effort: Persistent");
+    enter(&mut rt, "extra");
+    assert_eq!(name(&rt, "conv-effort"), "Effort: Extra high");
+    send(&mut rt, "What needs me?");
+    let place = created(&mut rx).flatten().expect("a place");
+    assert_eq!(
+        place.brain(),
+        Some(&brain("codex", "gpt-6.3-astra", "xhigh"))
+    );
 }
 
 /// Catches a new conversation that ignores the switch or its defaults, and one that moves to this

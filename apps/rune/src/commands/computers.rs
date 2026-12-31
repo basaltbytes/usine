@@ -1,7 +1,7 @@
 //! The commands about where conversations run, and about the agents on this computer.
 
 use rune::Tx;
-use usine_rune_core::api::types::{Effort, HarnessReport, PlaceChoice};
+use usine_rune_core::api::types::{BrainSpec, Effort, HarnessReport, PlaceChoice};
 use usine_rune_core::commands::ComputerCommand;
 use usine_rune_core::conversations::computers::{
     Sentence, TurnAction, agent_label, runnable_agents,
@@ -9,7 +9,9 @@ use usine_rune_core::conversations::computers::{
 
 use super::pages::open_supervisor_settings;
 use super::{Command, CommandId, Section, Target, ids};
-use crate::state::{AGENTS, AgentHelp, AppState, Composer, OpenIn, PlaceId, SupervisorPart};
+use crate::state::{
+    AGENTS, AgentHelp, AppState, BrainChange, Composer, OpenIn, PlaceId, SupervisorPart,
+};
 use crate::ui::app_settings;
 use crate::ui::app_settings::computer::{agent_command, install_page, is_shown};
 use crate::ui::components::open_external_url;
@@ -241,11 +243,12 @@ fn model_targets(agents: &[HarnessReport], harness: Option<&str>) -> Vec<Target>
     targets.collect()
 }
 
-/// The efforts that the instance suggests.
-fn effort_targets(s: &AppState) -> Vec<Target> {
-    let targets = s.capabilities.efforts.iter().map(|effort| Target {
-        id: effort.clone(),
-        title: labeled(Sentence::Effort, effort),
+/// The efforts that the catalog lists for the model of `brain`.
+fn effort_targets(s: &AppState, brain: Option<&BrainSpec>) -> Vec<Target> {
+    let choices = brain.map(|brain| s.model_catalog.effort_choices(&brain.harness, &brain.model));
+    let targets = choices.into_iter().flatten().map(|choice| Target {
+        id: choice.id.clone(),
+        title: labeled(Sentence::Effort, &choice.label),
     });
     targets.collect()
 }
@@ -257,30 +260,30 @@ fn defaults() -> Vec<Command> {
         let agents = runnable_agents(s.computers.own_agents());
         agents.cloned().collect::<Vec<_>>()
     };
-    let available = |s: &AppState| shows_section(s) && s.computers.defaults().is_some();
+    let available = |s: &AppState| shows_section(s) && s.default_brain().is_some();
     vec![
         Command::on_target(ids::COMPUTER_SET_AGENT, |s, agent, _| {
-            s.change_defaults(|brain| brain.harness = agent.to_owned())
+            s.change_defaults(&BrainChange::Agent(agent.to_owned()))
         })
         .subtitle(NEW_CONVERSATIONS)
         .available(available)
         .targets(move |s| agent_targets(&runnable(s))),
         Command::on_target(ids::COMPUTER_SET_MODEL, |s, model, _| {
-            s.change_defaults(|brain| brain.model = model.to_owned())
+            s.change_defaults(&BrainChange::Model(model.to_owned()))
         })
         .subtitle(NEW_CONVERSATIONS)
         .available(available)
         .targets(move |s| {
-            let agent = s.computers.defaults().map(|brain| brain.harness);
+            let agent = s.default_brain().map(|brain| brain.harness);
             model_targets(&runnable(s), agent.as_deref())
         }),
         Command::on_target(ids::COMPUTER_SET_EFFORT, |s, effort, _| {
             let effort = Effort::new(effort);
-            effort.is_some_and(|effort| s.change_defaults(|brain| brain.effort = effort))
+            effort.is_some_and(|effort| s.change_defaults(&BrainChange::Effort(effort)))
         })
         .subtitle(NEW_CONVERSATIONS)
         .available(available)
-        .targets(effort_targets),
+        .rows(|s| effort_targets(s, s.default_brain().as_ref())),
     ]
 }
 
@@ -317,7 +320,7 @@ fn composer() -> Vec<Command> {
             targets.collect()
         }),
         Command::on_target(ids::CONVERSATION_SET_AGENT, |s, agent, _| {
-            s.change_brain(|brain| brain.harness = agent.to_owned())
+            s.change_brain(&BrainChange::Agent(agent.to_owned()))
         })
         .subtitle(THIS_CONVERSATION)
         .section(Section::Page)
@@ -327,7 +330,7 @@ fn composer() -> Vec<Command> {
             agent_targets(&s.agents_at(&place))
         }),
         Command::on_target(ids::CONVERSATION_SET_MODEL, |s, model, _| {
-            s.change_brain(|brain| brain.model = model.to_owned())
+            s.change_brain(&BrainChange::Model(model.to_owned()))
         })
         .subtitle(THIS_CONVERSATION)
         .section(Section::Page)
@@ -339,12 +342,15 @@ fn composer() -> Vec<Command> {
         }),
         Command::on_target(ids::CONVERSATION_SET_EFFORT, |s, effort, _| {
             let effort = Effort::new(effort);
-            effort.is_some_and(|effort| s.change_brain(|brain| brain.effort = effort))
+            effort.is_some_and(|effort| s.change_brain(&BrainChange::Effort(effort)))
         })
         .subtitle(THIS_CONVERSATION)
         .section(Section::Page)
         .available(on_computer)
-        .targets(effort_targets),
+        .rows(|s| {
+            let place = chosen_place(s).unwrap_or_default();
+            effort_targets(s, place.brain())
+        }),
     ]
 }
 

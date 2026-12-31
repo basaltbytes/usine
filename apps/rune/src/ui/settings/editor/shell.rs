@@ -140,6 +140,7 @@ pub(super) fn reload_entity_from_latest(state: &mut AppState, config: &EntityEdi
         ed.source_input = TextEdit::new(latest.text.clone());
         ed.form_value = latest.value.clone();
         ed.form_inputs.clear();
+        ed.effort_follows_model = false;
         ed.entity = Some(latest);
         ed.load_error = None;
     } else {
@@ -158,6 +159,7 @@ pub(super) fn discard_edits(state: &mut AppState, slot: EditorSlot) {
     if let Some(entity) = ed.entity.clone() {
         ed.source_input = TextEdit::new(entity.text);
         ed.form_value = entity.value;
+        ed.effort_follows_model = false;
     } else {
         ed.restore_template();
     }

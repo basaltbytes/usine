@@ -122,6 +122,7 @@ async fn saved_session_starts_all_initial_reads_before_overview_or_auth_info_ret
             "/api/views/desk",
             "/api/tokens",
             "/api/configuration/capabilities",
+            "/api/configuration/models",
             "/api/operations",
             "/api/agents",
             "/api/computers",

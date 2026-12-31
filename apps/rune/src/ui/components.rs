@@ -58,7 +58,7 @@ pub use keycap::{
 pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
 pub(crate) use menu::menu_surface;
 pub use menu::{MenuItemExt, MenuRow, mount_with_pages};
-pub use option_list::OptionList;
+pub use option_list::{ListOption, OptionList};
 pub use page::{
     keep_scroll, page_frame, page_header, page_scroll, page_scroll_with, section_heading,
 };

@@ -8,8 +8,8 @@ use chrono::{DateTime, TimeZone};
 use serde::Deserialize;
 
 use crate::api::types::{
-    BrainSpec, ComputerView, ConversationStatusView, Effort, HarnessReport, Place, PlaceChoice,
-    RanOn, TurnFailureView, TurnStateView,
+    BrainSpec, ComputerView, ConversationStatusView, Effort, HarnessReport, ModelCatalog, Place,
+    PlaceChoice, RanOn, TurnFailureView, TurnStateView,
 };
 use crate::transcript::age_label;
 
@@ -161,8 +161,13 @@ impl<'a> From<&'a BrainSpec> for BrainWish<'a> {
 }
 
 /// Returns `wish` as far as a computer with `harnesses` can run it: its agent and model when the
-/// computer has them, or the first that it has. Returns `None` when no agent there can run.
-pub fn brain_on(harnesses: &[HarnessReport], wish: BrainWish<'_>) -> Option<BrainSpec> {
+/// computer has them, or the first that it has, and the default effort of that model in `catalog`
+/// when the wish has none. Returns `None` when no agent there can run.
+pub fn brain_on(
+    catalog: &ModelCatalog,
+    harnesses: &[HarnessReport],
+    wish: BrainWish<'_>,
+) -> Option<BrainSpec> {
     let find = |harness| runnable_agents(harnesses).find(|report| report.harness == harness);
     let agent = wish
         .harness
@@ -176,7 +181,9 @@ pub fn brain_on(harnesses: &[HarnessReport], wish: BrainWish<'_>) -> Option<Brai
     Some(BrainSpec {
         harness: agent.harness.clone(),
         model: model.id.clone(),
-        effort: wish.effort.unwrap_or_default(),
+        effort: wish
+            .effort
+            .unwrap_or_else(|| catalog.default_effort(&agent.harness, &model.id)),
     })
 }
 
@@ -531,7 +538,7 @@ mod tests {
                 model: Some(model),
                 effort,
             };
-            let brain = brain_on(&reports, wish).expect("a brain");
+            let brain = brain_on(&ModelCatalog::default(), &reports, wish).expect("a brain");
             [brain.harness, brain.model, brain.effort.as_str().to_owned()]
         };
         assert_eq!(
@@ -540,7 +547,29 @@ mod tests {
         );
         assert_eq!(on("codex", "sonnet", None), ["codex", "gpt", "medium"]);
         assert_eq!(on("gemini", "sonnet", None), ["claude", "sonnet", "medium"]);
-        assert_eq!(brain_on(&[], BrainWish::default()), None);
+        let catalog: ModelCatalog = serde_json::from_value(serde_json::json!({
+            "codex": {
+                "options": [],
+                "models": [{
+                    "id": "gpt",
+                    "label": "GPT",
+                    "options": [{
+                        "id": "effort",
+                        "label": "Effort",
+                        "kind": "select",
+                        "choices": [{ "id": "low", "label": "Low", "default": true }],
+                    }],
+                }],
+            },
+        }))
+        .expect("a catalog");
+        let wish = BrainWish {
+            harness: Some("codex"),
+            ..BrainWish::default()
+        };
+        let brain = brain_on(&catalog, &reports, wish).expect("a brain");
+        assert_eq!(brain.effort.as_str(), "low");
+        assert_eq!(brain_on(&catalog, &[], BrainWish::default()), None);
     }
 
     /// Catches a message that asks for another member's computer, which the instance refuses.

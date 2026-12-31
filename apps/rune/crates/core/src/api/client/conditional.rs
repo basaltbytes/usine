@@ -1,8 +1,8 @@
 use super::{ApiError, UsineClient, decode_json_response, split_repository};
 use crate::api::types::{
     AttentionView, ConfigurationCapabilitiesView, ConfigurationView, ConversationListResponse,
-    DeskView, FactoryOverview, ProjectView, RunStatisticsView, StatisticsView, StatisticsWindow,
-    TaskView,
+    DeskView, FactoryOverview, ModelCatalog, ProjectView, RunStatisticsView, StatisticsView,
+    StatisticsWindow, TaskView,
 };
 use reqwest::header::{ETAG, IF_NONE_MATCH};
 use reqwest::{Method, StatusCode};
@@ -133,6 +133,14 @@ impl UsineClient {
         etag: Option<&str>,
     ) -> Result<Conditional<ConfigurationCapabilitiesView>, ApiError> {
         self.get_conditional(&["api", "configuration", "capabilities"], &[], etag)
+            .await
+    }
+
+    pub(crate) async fn configuration_models_conditional(
+        &self,
+        etag: Option<&str>,
+    ) -> Result<Conditional<ModelCatalog>, ApiError> {
+        self.get_conditional(&["api", "configuration", "models"], &[], etag)
             .await
     }
 

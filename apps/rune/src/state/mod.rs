@@ -50,8 +50,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
     ApiVersions, AuthInfoView, ConfigurationCapabilitiesView, ConfigurationView,
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    DeskView, FactoryOverview, InstanceCan, NeedView, PermissionGrant, PluginOperationView,
-    PluginsView, ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
+    DeskView, FactoryOverview, InstanceCan, ModelCatalog, NeedView, PermissionGrant,
+    PluginOperationView, PluginsView, ProjectView, ProviderStatusView, SetupIdentityRefusedRepo,
+    SetupStateView,
 };
 use usine_rune_core::commands::{
     AppCommand, BrowserAuthState, InstanceUpgrade, LogLine, ReadError, ServerSnapshot,
@@ -81,7 +82,8 @@ pub use board::{
 };
 pub(crate) use computers::AGENTS;
 pub use computers::{
-    AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceId, PlaceOption, SupervisorPart,
+    AgentHelp, BrainChange, ComputersState, ControlHost, PlaceControl, PlaceId, PlaceOption,
+    SupervisorPart,
 };
 pub use conversations::{
     ConversationFilter, ConversationList, ConversationPanelState, ConversationPanelView,
@@ -252,6 +254,8 @@ pub struct AppState {
     pub configuration: Option<ConfigurationView>,
     pub capabilities: ConfigurationCapabilitiesView,
     pub capabilities_revision: u64,
+    /// The models and options that the forms and the composer suggest.
+    pub model_catalog: ModelCatalog,
     /// Changes with what [`Self::reference_catalog`] reads.
     pub(super) catalog_revision: u64,
     pub server_versions: Option<ApiVersions>,

@@ -8,7 +8,7 @@ mod statistics;
 
 use crate::state::{AppState, EntityEditorState, Route};
 use crate::ui::scenes::attention::removed_worker;
-use crate::ui::scenes::seed_ready_base;
+use crate::ui::scenes::{model_catalog, seed_ready_base};
 pub(crate) use access::{
     scene_access, scene_members, scene_project_access, scene_tokens, scene_tokens_operations_unread,
 };
@@ -137,6 +137,7 @@ fn seed_full_mode_base(state: &mut AppState) {
         *web_pages = "all".to_owned();
     }
     state.capabilities = demo_capabilities();
+    state.model_catalog = model_catalog();
     state.configuration = Some(demo_configuration());
     state.agents = vec![
         "coding-agent".to_owned(),
@@ -448,14 +449,32 @@ pub(crate) fn scene_agent_unsaved(state: &mut AppState) {
     ed.dirty = true;
 }
 
-/// Agent detail with an effort that no suggestion has, typed and not saved yet.
+/// Agent detail with an effort that the catalog doesn't list, typed and not saved yet.
 pub(crate) fn scene_agent_effort(state: &mut AppState) {
-    scene_agent_detail(state);
+    codex_agent(state, "gpt-6.3-astra", "experimental");
     let ed = &mut state.entity_editor;
-    ed.form_value["effort"] = json!("persistent");
     ed.form_inputs
-        .insert("agent.effort".to_owned(), TextEdit::new("persistent"));
+        .insert("agent.effort".to_owned(), TextEdit::new("experimental"));
     ed.dirty = true;
+}
+
+/// The page of an agent that runs `model` with Codex, which the shipped catalog knows.
+fn codex_agent(state: &mut AppState, model: &str, effort: &str) {
+    scene_agent_detail(state);
+    let value = &mut state.entity_editor.form_value;
+    value["harness"] = json!("codex");
+    value["model"] = json!(model);
+    value["effort"] = json!(effort);
+}
+
+/// Agent detail with every effort of a model of the catalog.
+pub(crate) fn scene_agent_efforts(state: &mut AppState) {
+    codex_agent(state, "gpt-6.3-astra", "persistent");
+}
+
+/// Agent detail with a model that the catalog doesn't list, which has the efforts of its harness.
+pub(crate) fn scene_agent_unlisted_model(state: &mut AppState) {
+    codex_agent(state, "gpt-next", "high");
 }
 
 fn demo_revisions(kind: &str, identifier: &str) -> Vec<ConfigurationRevisionSummary> {

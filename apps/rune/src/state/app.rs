@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
-    Action, ConfigurationCapabilitiesView, DeskView, NeedView, ProjectView,
+    Action, ConfigurationCapabilitiesView, DeskView, ModelCatalog, NeedView, ProjectView,
 };
 use usine_rune_core::commands::{
     AppCommand, BrowserAuthState, InstanceUpgrade, ServerSnapshot, SetupManifestState,
@@ -131,6 +131,7 @@ impl AppState {
             configuration: None,
             capabilities: ConfigurationCapabilitiesView::default(),
             capabilities_revision: 0,
+            model_catalog: ModelCatalog::default(),
             catalog_revision: 0,
             server_versions: None,
             plugins: None,
@@ -277,6 +278,7 @@ impl AppState {
         self.configuration = None;
         self.capabilities = ConfigurationCapabilitiesView::default();
         self.capabilities_revision = self.capabilities_revision.wrapping_add(1);
+        self.model_catalog = ModelCatalog::default();
         self.catalog_revision += 1;
         self.server_versions = None;
         self.plugins = None;

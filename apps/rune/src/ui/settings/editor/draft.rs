@@ -147,6 +147,7 @@ pub fn apply_draft(
                     }
                     ed.form_value = view.value;
                     ed.form_inputs.clear();
+                    ed.effort_follows_model = false;
                 } else {
                     ed.source_input = TextEdit::new(view.text);
                 }

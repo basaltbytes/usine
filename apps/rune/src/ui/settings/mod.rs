@@ -3,8 +3,8 @@
 
 pub mod access;
 pub mod agents;
+mod brain;
 pub mod editor;
-mod effort;
 pub mod history;
 pub mod instance;
 pub mod members;

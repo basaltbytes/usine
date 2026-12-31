@@ -1,6 +1,7 @@
 //! Scenes of conversations that run on the member's computers.
 
 use rune::TextEdit;
+use rune_kit::ComboboxEvent;
 use serde_json::json;
 use usine_rune_core::api::types::{
     BrainSpec, ComputerView, ConversationStatusView, Effort, FactoryOverview, HarnessReport,
@@ -12,6 +13,7 @@ use usine_rune_core::conversations::computers::{Sentence, agent_label};
 
 use super::desktop::{SCENE_NOW_MS, scene_connections};
 use super::detail::scene_conversations;
+use super::model_catalog;
 use crate::menu_bar::QuitTo;
 use crate::state::{AgentHelp, AppState, ControlHost, PlaceControl};
 
@@ -125,8 +127,7 @@ pub(crate) fn on_remote(state: &mut AppState, enabled: bool, reports: Vec<Harnes
         refusal: None,
     };
     state.conversation_status = Some(ready);
-    let efforts = ["low", "medium", "high", "xhigh"];
-    state.capabilities.efforts = efforts.map(str::to_owned).to_vec();
+    state.model_catalog = model_catalog();
     // A remote instance's runs go on without the app.
     state.server.pid = None;
     state.server.remote_origin = Some("usine.example.com".to_owned());
@@ -202,6 +203,15 @@ pub(super) fn composer_open(state: &mut AppState) {
     state.on_computers_loaded(Ok(listed));
     without_supervisor(state);
     state.computers.menu = Some((ControlHost::Page, PlaceControl::RunsOn));
+}
+
+/// The efforts of a model of the catalog.
+pub(super) fn effort_open(state: &mut AppState) {
+    new_conversation(state);
+    let models = [("gpt-6.3-astra", "GPT-6.3-Astra")];
+    on_remote(state, true, vec![report("codex", &models)]);
+    let efforts = state.computers.effort_list_mut(ControlHost::Page);
+    efforts.step(ComboboxEvent::Toggle { current: Some("0") });
 }
 
 /// The app started a moment ago, and the member wrote a message meanwhile.
