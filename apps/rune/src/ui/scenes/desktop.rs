@@ -215,6 +215,24 @@ pub(crate) fn scene_desktop_updates(state: &mut AppState) {
     state.updates_modal_open = true;
 }
 
+/// An update that waits for an upgrade of the instance, with the way there in the sidebar.
+pub(crate) fn scene_update_held_badge(state: &mut AppState) {
+    scene_settings_updates_held(state);
+    state.updates_modal_open = false;
+}
+
+/// The same update, which the operator can still install by hand.
+pub(crate) fn scene_settings_updates_held(state: &mut AppState) {
+    scene_desktop_updates(state);
+    state.updater.held = true;
+    state.updater.status = UpdaterStatus::UpdateAvailable {
+        version: "0.11.0".to_owned(),
+        notes_url: Some("https://github.com/basaltbytes/usine/releases/tag/v0.11.0".to_owned()),
+        required: false,
+        is_channel_switch: false,
+    };
+}
+
 /// A pre-release build with nothing to install.
 pub(crate) fn scene_desktop_updates_pre_release(state: &mut AppState) {
     scene_desktop_updates(state);

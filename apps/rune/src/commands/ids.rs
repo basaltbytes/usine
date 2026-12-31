@@ -69,6 +69,7 @@ ids! {
     COMPUTER_SET_EFFORT = "computer.set-effort";
     CONNECTIONS_OPEN = "connections.open";
     UPDATES_OPEN = "updates.open";
+    UPDATES_OPEN_INSTANCE_UPGRADE = "updates.open-instance-upgrade";
     DESKTOP_PLUGINS_OPEN = "desktop-plugins.open";
     DESKTOP_PLUGINS_RELOAD = "desktop-plugins.reload";
     DESKTOP_PLUGINS_TOGGLE = "desktop-plugins.toggle";

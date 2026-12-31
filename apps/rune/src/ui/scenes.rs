@@ -355,6 +355,11 @@ static SCENES: &[SceneEntry] = &[
         "desktop-updates-pre-release",
         desktop::scene_desktop_updates_pre_release,
     ),
+    ("update-held-badge", desktop::scene_update_held_badge),
+    (
+        "settings-updates-held",
+        desktop::scene_settings_updates_held,
+    ),
     ("app-settings", app_settings::page),
     ("app-settings-focus", app_settings::focused),
     ("app-settings-experimental", app_settings::experimental),

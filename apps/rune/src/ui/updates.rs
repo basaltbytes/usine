@@ -1,13 +1,13 @@
 //! Desktop auto-updater entry in the account menu and Updates modal (`#1712`).
 
 use chrono::{DateTime, Local};
-use rune::{El, Icon, Tx, col, icon, row, text};
+use rune::{Cursor, El, Icon, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
@@ -18,6 +18,9 @@ use crate::ui::shell;
 
 /// The label of the switch that follows the pre-release channel, and of its command while off.
 pub(crate) const PRE_RELEASE_LABEL: &str = "Get pre-release versions";
+
+/// The badge of an update that waits for an upgrade of the instance, and the command it runs.
+pub(crate) const HELD_LABEL: &str = "Update needs an instance upgrade";
 
 /// Follows the other release channel, without a confirmation: an update installs only when the
 /// operator restarts the app.
@@ -153,8 +156,63 @@ pub(crate) fn notice(state: &AppState, theme: &UsineTheme) -> Option<El> {
     }
 }
 
+/// Says above the account row that an update waits for an upgrade of the instance. A press opens the
+/// page of that upgrade.
+pub(crate) fn held_badge(state: &AppState, theme: &UsineTheme) -> Option<El> {
+    if !state.updater.held {
+        return None;
+    }
+    let k = &theme.kit;
+    let ink = theme.ink(theme.colors.accent);
+    let badge = row()
+        .key("sidebar-update-held")
+        .label(HELD_LABEL)
+        .w_full()
+        .px(16.0)
+        .py(8.0)
+        .gap(8.0)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        // The row fills the pane's width, which would clip a ring around it.
+        .focus_ring(2.0, -2.0, k.c.border_focus)
+        .press_on_return()
+        .child(
+            icon(&icons::ARROW_DOWN, 16.0)
+                .color(ink)
+                .shrink_by(0.0)
+                .a11y_hidden(),
+        )
+        .child(
+            text(HELD_LABEL)
+                .font(k.ty.small_medium)
+                .color(ink)
+                .wrap()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .a11y_hidden(),
+        )
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
+            s.run_command(ids::UPDATES_OPEN_INSTANCE_UPGRADE, tx);
+        });
+    Some(
+        k.interactive(badge)
+            .opens_page(ids::UPDATES_OPEN_INSTANCE_UPGRADE)
+            .role("button"),
+    )
+}
+
 /// Describes the update status for the account menu, which opens the Updates modal.
 pub(crate) fn menu_entry(state: &AppState) -> UpdatesMenuEntry {
+    if state.updater.held {
+        // `held_badge` says why it waits.
+        return UpdatesMenuEntry {
+            label: "Update available",
+            glyph: &icons::ARROW_DOWN,
+            badge: None,
+        };
+    }
     let (label, glyph, badge) = match &state.updater.status {
         UpdaterStatus::ReadyToRestart { .. } => (
             "Restart to update",
@@ -283,6 +341,21 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
 }
 
 fn status_section(state: &AppState, theme: &UsineTheme) -> El {
+    let status = status_card(state, theme);
+    if !state.updater.held {
+        return status;
+    }
+    col().w_full().gap(8.0).child(status).child(
+        text("This instance needs an upgrade before this version can connect to it.")
+            .key("updates-held")
+            .font(theme.kit.ty.small)
+            .color(theme.colors.text_muted)
+            .wrap()
+            .w_full(),
+    )
+}
+
+fn status_card(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
     match &state.updater.status {
         UpdaterStatus::ReadyToRestart {
@@ -711,6 +784,7 @@ mod tests {
     use rune::rune_json::Value;
     use rune::{Cursor, Env, Key, KeyEvent, Runtime, TextEdit, Tx};
     use tokio::sync::mpsc;
+    use usine_rune_core::api::types::{PermissionGrant, PermissionScope};
     use usine_rune_core::commands::{AppCommand, BackendEvent};
     use usine_rune_core::updater::{
         InstallSource, MachineState, PolicyDecision, Target, UpdateDecision, UpdaterEvent,
@@ -718,7 +792,8 @@ mod tests {
     };
     use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
 
-    use crate::state::{AppState, scenes};
+    use super::HELD_LABEL;
+    use crate::state::{AppState, Route, scenes};
     use crate::ui::tests_design::keyed;
     use crate::ui::tests_layout::accessibility_node;
     use crate::ui::{on_key, view};
@@ -1119,6 +1194,74 @@ mod tests {
                 "{name}: {in_menu}"
             );
         }
+    }
+
+    /// Catches a badge that still asks for a restart, one that opens another page, an update window
+    /// that no longer installs the update, and an upgrade that the app starts by itself.
+    #[test]
+    fn a_held_update_leads_to_the_upgrade_page_and_still_installs_by_hand() {
+        let direct = |status| UpdaterSnapshot {
+            held: true,
+            ..sample_snapshot(InstallSource::DirectAutoUpdate, status)
+        };
+        let version = || "0.11.0".to_owned();
+        let available = direct(UpdaterStatus::UpdateAvailable {
+            version: version(),
+            notes_url: None,
+            required: false,
+            is_channel_switch: false,
+        });
+        let staged = direct(UpdaterStatus::ReadyToRestart {
+            version: version(),
+            notes_url: None,
+            is_channel_switch: false,
+        });
+        for (snapshot, button) in [
+            (available, "updates-download-btn"),
+            (staged, "updates-restart-btn"),
+        ] {
+            let (mut rt, mut rx) = overview_runtime();
+            rt.state.updater = snapshot.clone();
+            rt.invalidate();
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let texts = collect_text(&rt);
+            assert!(texts.iter().any(|text| text == HELD_LABEL));
+            assert!(!texts.iter().any(|text| text == "Ready" || text == "New"));
+            assert_a11y_clean(&rt, button);
+            rt.click("sidebar-update-held");
+            assert_eq!(rt.state.route, Route::InstanceSettings);
+
+            show(&mut rt, snapshot);
+            let line = "This instance needs an upgrade before this version can connect to it.";
+            assert!(collect_text(&rt).iter().any(|text| text == line));
+            rt.click(button);
+            let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+            let sends = |wanted: fn(&AppCommand) -> bool| sent.iter().any(wanted);
+            // The app asks before a restart that interrupts the runs of this scene.
+            assert!(sends(|c| matches!(c, AppCommand::DownloadUpdate)) || rt.state.asks_to_quit());
+            assert!(!sends(|c| matches!(c, AppCommand::StartUpgrade { .. })));
+        }
+    }
+
+    /// Catches a badge that does nothing for a member, whom the link to the settings refuses.
+    #[test]
+    fn the_held_badge_opens_the_same_page_for_a_member() {
+        let (mut rt, _rx) = overview_runtime();
+        rt.state.session_loaded = true;
+        rt.state.session_permissions = vec![PermissionGrant {
+            permission: "read".to_owned(),
+            scope: PermissionScope::Project {
+                project: "core".to_owned(),
+            },
+        }];
+        rt.state.updater.held = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.is_admin());
+        rt.click("sidebar-update-held");
+        assert_eq!(rt.state.route, Route::InstanceSettings);
     }
 
     fn snapshot_on(active_channel: UpdateChannel) -> UpdaterSnapshot {

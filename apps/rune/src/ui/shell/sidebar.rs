@@ -23,6 +23,7 @@ use crate::commands::{CommandCall, OpensPage, ids};
 use crate::state::{AppState, CONVERSATIONS, RUNNING, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::usine_mark_el;
+use crate::ui::updates;
 
 /// Between the edges of the sidebar and what it lists.
 const LIST_PADDING: f32 = 8.0;
@@ -72,11 +73,16 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             col()
                 .mx(-LIST_PADDING)
-                .h(40.0)
                 .shrink_by(0.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                 .border_layout()
-                .child(account::account_row(state, theme)),
+                .children(updates::held_badge(state, theme))
+                .child(
+                    col()
+                        .h(39.0)
+                        .shrink_by(0.0)
+                        .child(account::account_row(state, theme)),
+                ),
         );
     sidebar.header(brand_row(state, theme)).body(body).build(k)
 }
