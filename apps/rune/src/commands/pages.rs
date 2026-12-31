@@ -73,23 +73,6 @@ pub(crate) fn page_call(route: &Route) -> CommandCall {
     }
 }
 
-/// Whether `call` opens the page on screen, in whatever form it names that page.
-pub(crate) fn opens_shown_page(state: &AppState, call: &CommandCall) -> bool {
-    let target = call.target.as_deref().unwrap_or_default();
-    if call.id == ids::TAB_OPEN {
-        return opens_shown_page(state, &target.into());
-    }
-    // The project in the target of a run can be left out, or be another one than that of its page.
-    if [ids::RUN_OPEN, ids::RUN_OPEN_PAGE].contains(&call.id) {
-        let run = run_and_project(state, target).1;
-        return matches!(&state.route, Route::RunDetail { run_id, .. } if *run_id == run);
-    }
-    let conversation = state.page_conversation();
-    let conversation = conversation.map(|id| ids::CONVERSATION_OPEN.on(id));
-    let mut shown = [page_call(&state.route)].into_iter().chain(conversation);
-    shown.any(|page| page == *call)
-}
-
 fn destination(
     id: CommandId,
     title: &'static str,
@@ -98,10 +81,12 @@ fn destination(
     shows: fn(&AppState) -> bool,
 ) -> Command {
     let path = web_path(&route);
+    let page = Destination::from(route.clone());
     Command::new(id, title, move |s, tx| {
         s.open_page(SCOPE, route.clone(), tx);
     })
     .opens_page()
+    .destination(move |_, _| Some(page.clone()))
     .address(move |_, _| path.clone())
     .subtitle(subtitle)
     .section(Section::Destinations)
@@ -120,6 +105,7 @@ fn project_page(
         s.open_page(SCOPE, route(project.to_owned()), tx);
     })
     .opens_page()
+    .destination(move |_, project| Some(route(project.to_owned()).into()))
     .address(move |_, project| web_path(&route(project.to_owned())))
     .subtitle(subtitle)
     .section(Section::Destinations)
@@ -332,6 +318,7 @@ fn destinations() -> Vec<Command> {
 fn app_settings_command() -> Command {
     Command::new(ids::SETTINGS_OPEN, "App settings", open_app_settings)
         .opens_page()
+        .destination(|_, _| Some(Route::AppSettings.into()))
         .address(|_, _| web_path(&Route::AppSettings))
         .subtitle("Theme and other preferences of this app")
         .section(Section::Destinations)
@@ -376,25 +363,34 @@ fn opens<R: Outcome>(
     on_item(id, run).opens_page()
 }
 
+/// Opens what `find` finds for the target.
+fn opens_destination(
+    id: CommandId,
+    find: impl Fn(&AppState, &str) -> Option<Destination> + Clone + 'static,
+) -> Command {
+    let page = find.clone();
+    opens(id, move |s, target, tx| {
+        let Some(page) = page(s, target) else {
+            return false;
+        };
+        s.open_page(SCOPE, page, tx);
+        true
+    })
+    .destination(find)
+}
+
 /// Opens the page that `read` finds in the target.
 fn opens_route(id: CommandId, read: fn(&str) -> Option<Route>) -> Command {
-    opens(id, move |s, target, tx| {
-        if let Some(route) = read(target) {
-            s.open_page(SCOPE, route, tx);
-        }
-    })
-    .address(move |_, target| web_path(&read(target)?))
-    .target_form(move |target| read(target).is_some())
+    opens_destination(id, move |_, target| Some(read(target)?.into()))
+        .address(move |_, target| web_path(&read(target)?))
+        .target_form(move |target| read(target).is_some())
 }
 
 /// Like [`opens_route`], for a page that only some members can access.
 fn opens_restricted(id: CommandId, read: fn(&str) -> Option<Route>) -> Command {
-    opens(id, move |s, target, tx| {
-        let Some(route) = read(target).filter(|route| s.can_access_route(route)) else {
-            return false;
-        };
-        s.open_page(SCOPE, route, tx);
-        true
+    opens_destination(id, move |s, target| {
+        let route = read(target).filter(|route| s.can_access_route(route))?;
+        Some(route.into())
     })
     .address(move |_, target| web_path(&read(target)?))
     .target_form(move |target| read(target).is_some())
@@ -408,17 +404,16 @@ fn row_commands() -> Vec<Command> {
             let (project, run) = run_and_project(s, target);
             s.open_run(SCOPE, project, run, tx);
         })
+        .destination(run_destination)
         .address(run_address)
         .target_form(names_run)
         .full_target(full_run)
         .open_to_plugins(),
-        opens(ids::LOOP_OPEN, |s, name, tx| {
-            let Some(project) = loop_project_target(s, name) else {
-                return false;
-            };
-            let name = name.to_owned();
-            s.open_page(SCOPE, Destination::Loop { project, name }, tx);
-            true
+        opens_destination(ids::LOOP_OPEN, |s, name| {
+            Some(Destination::Loop {
+                project: loop_project_target(s, name)?,
+                name: name.to_owned(),
+            })
         })
         .address(|s, name| {
             let project = loop_project_target(s, name)?;
@@ -428,33 +423,29 @@ fn row_commands() -> Vec<Command> {
         })
         .target_form(has_all_parts)
         .open_to_plugins(),
-        opens(ids::AGENT_OPEN, |s, agent, tx| {
+        opens_destination(ids::AGENT_OPEN, |_, agent| {
             let agent = agent.to_owned();
-            s.open_page(SCOPE, Route::AgentDetail { agent }, tx);
+            Some(Route::AgentDetail { agent }.into())
         })
         .address(|_, agent| {
             let agent = agent.to_owned();
             web_path(&Route::AgentDetail { agent })
         })
         .open_to_plugins(),
-        opens(ids::WORKER_OPEN, |s, worker, tx| {
+        opens_destination(ids::WORKER_OPEN, |_, worker| {
             let worker = worker.to_owned();
-            s.open_page(SCOPE, Route::WorkerDetail { worker }, tx);
+            Some(Route::WorkerDetail { worker }.into())
         })
         .address(|_, worker| {
             let worker = worker.to_owned();
             web_path(&Route::WorkerDetail { worker })
         })
         .open_to_plugins(),
-        opens(ids::HISTORY_OPEN, |s, target, tx| {
-            if let Some(entity) = history_entity(target) {
-                s.open_history(SCOPE, entity.project, entity.kind, &entity.identifier, tx);
-            }
-        })
-        .target_form(|target| history_entity(target).is_some())
-        .open_to_plugins(),
-        opens(ids::CONVERSATION_OPEN, |s, id, tx| {
-            s.open_page(SCOPE, Destination::conversation(id), tx);
+        opens_destination(ids::HISTORY_OPEN, |_, target| history_destination(target))
+            .target_form(|target| history_destination(target).is_some())
+            .open_to_plugins(),
+        opens_destination(ids::CONVERSATION_OPEN, |_, id| {
+            Some(Destination::conversation(id))
         })
         .address(|_, id| Some(format!("/?conversation={}", percent_encode(id))))
         .open_to_plugins(),
@@ -466,6 +457,7 @@ fn row_commands() -> Vec<Command> {
             },
         )
         .opens_page()
+        .destination(|s, _| Some(s.new_instance_conversation()))
         .unlisted()
         .available(starts_conversations)
         .when(no_surface_over_page),
@@ -477,9 +469,9 @@ fn settings_commands() -> Vec<Command> {
     vec![
         opens_restricted(ids::REPOSITORY_OPEN, repository_route),
         opens_route(ids::BINDING_OPEN, binding_route),
-        opens(ids::BINDING_NEW, |s, login, tx| {
+        opens_destination(ids::BINDING_NEW, |_, login| {
             let login = (!login.is_empty()).then(|| login.to_owned());
-            s.open_page(SCOPE, Destination::NewBinding { login }, tx);
+            Some(Destination::NewBinding { login })
         })
         // Without a member, the form starts empty.
         .default_target(|_| Some(String::new()))
@@ -496,6 +488,7 @@ fn settings_commands() -> Vec<Command> {
             s.open_page(SCOPE, Route::NewInstanceRule, tx);
         })
         .opens_page()
+        .destination(|_, _| Some(Route::NewInstanceRule.into()))
         .unlisted()
         .available(|s| s.can_read_overview() && s.can_access_route(&Route::NewInstanceRule))
         .when(no_surface_over_page),
@@ -509,19 +502,16 @@ fn settings_commands() -> Vec<Command> {
 /// Commands on the run drawer and the supervisor panel.
 fn surface_commands() -> Vec<Command> {
     vec![
-        opens(ids::RUN_OPEN_PAGE, |s, target, tx| {
-            let (project, run_id) = run_and_project(s, target);
-            s.open_page(SCOPE, Route::RunDetail { project, run_id }, tx);
-        })
-        .address(run_address)
-        .target_form(names_run)
-        .full_target(full_run)
-        .default_target(|s| {
-            let (project, run) = s.drawer_run()?;
-            run_page_target(project.as_deref(), run).target
-        })
-        .titled(|_| "Open run page".into())
-        .section(Section::Page),
+        opens_destination(ids::RUN_OPEN_PAGE, run_destination)
+            .address(run_address)
+            .target_form(names_run)
+            .full_target(full_run)
+            .default_target(|s| {
+                let (project, run) = s.drawer_run()?;
+                run_page_target(project.as_deref(), run).target
+            })
+            .titled(|_| "Open run page".into())
+            .section(Section::Page),
         on_item(ids::RUN_OPEN_DRAWER, |s, target, _| {
             let (project, run) = run_and_project(s, target);
             s.open_run_drawer(SCOPE, project, run);
@@ -606,6 +596,11 @@ fn run_and_project(state: &AppState, target: &str) -> (Option<String>, String) {
             (project, target.to_owned())
         }
     }
+}
+
+fn run_destination(state: &AppState, target: &str) -> Option<Destination> {
+    let (project, run_id) = run_and_project(state, target);
+    Some(Route::RunDetail { project, run_id }.into())
 }
 
 /// The page of a run is in the project of its loop, which can differ from the one on screen.
@@ -717,23 +712,17 @@ pub(crate) fn history_target(project: Option<&str>, kind: &str, identifier: &str
     })
 }
 
-struct HistoryEntity<'a> {
-    project: Option<&'a str>,
-    kind: &'a str,
-    identifier: String,
-}
-
 /// Reads the target that [`history_target`] writes.
-fn history_entity(target: &str) -> Option<HistoryEntity<'_>> {
+fn history_destination(target: &str) -> Option<Destination> {
     let (kind, entity) = target.split_once('/')?;
     let (identifier, project) = entity.rsplit_once('@').unwrap_or((entity, ""));
     let project = (!project.is_empty()).then_some(project);
     if kind.is_empty() || !project.is_none_or(has_all_parts) {
         return None;
     }
-    Some(HistoryEntity {
-        project,
-        kind,
+    Some(Destination::History {
+        project: project.map(str::to_owned),
+        kind: Some(kind.to_owned()),
         identifier: unescaped(identifier)?,
     })
 }

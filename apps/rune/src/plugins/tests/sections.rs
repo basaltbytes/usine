@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use super::versions::{compile, mount_held};
 use super::*;
+use crate::ui::components::percent_encode;
 
 /// The plugin `builds` with the section `queue` under **Overview**. `show` is the code of its
 /// handler, and `before` runs once.
@@ -25,13 +26,28 @@ export default definePlugin({{
 }
 
 /// The texts of a section of the sidebar from top to bottom, with its heading.
-fn section(rt: &Runtime<AppState>, id: &str) -> Vec<String> {
+pub(super) fn section(rt: &Runtime<AppState>, id: &str) -> Vec<String> {
     let place = format!("/section-{id}/");
     let elements = rt.elements().into_iter().filter(|e| !e.exiting);
     elements
         .filter(|e| e.path.contains(&place))
         .filter_map(|e| e.text)
         .collect()
+}
+
+/// The key of the first item of the script's section that runs `command`.
+fn item(command: &str) -> String {
+    format!("nav-builds.queue-{}-1", percent_encode(command))
+}
+
+/// The folds that the app has asked to save since the last call.
+fn folds(sent: &mut UnboundedReceiver<AppCommand>) -> Vec<(String, bool)> {
+    let sent = std::iter::from_fn(|| sent.try_recv().ok());
+    let folds = sent.filter_map(|command| match command {
+        AppCommand::SetSidebarFolded { key, folded } => Some((key, folded)),
+        _ => None,
+    });
+    folds.collect()
 }
 
 fn top_of(rt: &Runtime<AppState>, key: &str) -> f32 {
@@ -64,42 +80,74 @@ fn focus(rt: &mut Runtime<AppState>, key: &str) {
     panic!("the keyboard never reached {key}");
 }
 
-/// Catches a row that only the mouse can use, and one that drops the target of its command.
+/// Catches a row that only the mouse can use, one that drops the target of its command, and a
+/// second row with the same command that the keyboard can't reach.
 #[test]
 fn an_item_runs_its_command_by_a_press_and_with_enter() {
     let show = r#"() => ({ items: [
   { label: "Board", icon: "board", command: "nav.board", target: "core" },
   { label: "Note", command: "builds.note" },
+  { label: "Again", command: "nav.board:core" },
 ] })"#;
     let (mut rt, _sent) = mount(vec![lists("", show)], &[]);
-    assert_eq!(section(&rt, "builds.queue"), ["Queue", "Board", "Note"]);
-    rt.click("nav-builds.queue-0");
+    assert_eq!(
+        section(&rt, "builds.queue"),
+        ["Queue", "Board", "Note", "Again"]
+    );
+    let board = item("nav.board:core");
+    rt.click(&board);
     frame(&mut rt);
     assert_eq!(page(&rt), "nav.board:core");
-    rt.click("nav-builds.queue-1");
+    rt.click(&item("builds.note"));
     frame(&mut rt);
     assert_eq!(log(&rt, "builds"), ["ran"]);
 
-    rt.state.route = Route::Overview;
-    frame(&mut rt);
-    focus(&mut rt, "nav-builds.queue-0");
-    press_key(&mut rt, Key::Enter);
-    assert_eq!(page(&rt), "nav.board:core");
+    for row in [board.clone(), board.replace("-1", "-2")] {
+        rt.state.route = Route::Overview;
+        frame(&mut rt);
+        focus(&mut rt, &row);
+        press_key(&mut rt, Key::Enter);
+        assert_eq!(page(&rt), "nav.board:core", "{row}");
+    }
 }
 
-/// Catches a fold that `config.json` loses, one that only the arrow reaches, and a command that
-/// folds a section without a heading.
+/// Catches an Enter that runs the command of another item, because new data moved the items while
+/// the keyboard was on one.
+#[test]
+fn the_focus_stays_on_its_item_when_others_move() {
+    let show = r#"() => ({
+  items: (data.overview()?.recentRuns ?? []).map((run) => ({
+    label: run.id, command: "loop.open", target: `core/${run.id}`,
+  })),
+})"#;
+    let (mut rt, _sent) = mount(vec![lists("", show)], &[]);
+    let one = desk(&rt, 1);
+    let mut newest_first = desk(&rt, 2);
+    newest_first.last_outcomes.reverse();
+    let oldest_first = desk(&rt, 2);
+    apply(&mut rt, BackendEvent::DeskLoaded(one));
+    let first = item("loop.open:core/run-0");
+    focus(&mut rt, &first);
+    for (desk, labels) in [
+        (newest_first, ["Queue", "run-1", "run-0"]),
+        (oldest_first, ["Queue", "run-0", "run-1"]),
+    ] {
+        apply(&mut rt, BackendEvent::DeskLoaded(desk));
+        assert_eq!(section(&rt, "builds.queue"), labels);
+        assert_eq!(focused(&rt).as_ref(), Some(&first), "{labels:?}");
+        press_key(&mut rt, Key::Enter);
+        let opened = rt.state.loops_ui.drawer_loop.as_deref();
+        assert_eq!(opened, Some("core/run-0"), "{labels:?}");
+        rt.state.loops_ui.drawer_loop = None;
+    }
+}
+
+/// Catches a fold that the app doesn't save or doesn't apply when it starts, one that only the arrow
+/// reaches, and a command that folds a section without a heading. The preferences tests of the core
+/// cover that `config.json` keeps it.
 #[test]
 fn a_folded_section_is_still_folded_after_a_restart() {
     let queue = || lists("", r#"() => ({ items: [{ label: "Item" }] })"#);
-    let folds = |sent: &mut UnboundedReceiver<AppCommand>| {
-        let sent = std::iter::from_fn(|| sent.try_recv().ok());
-        let folds = sent.filter_map(|command| match command {
-            AppCommand::SetSidebarFolded { key, folded } => Some((key, folded)),
-            _ => None,
-        });
-        folds.collect::<Vec<_>>()
-    };
     let id = "builds.queue";
     let (mut rt, mut sent) = mount(vec![queue()], &[]);
     rt.click("section-builds.queue/section-header");
@@ -125,10 +173,44 @@ fn a_folded_section_is_still_folded_after_a_restart() {
     };
     apply(&mut restarted, saved);
     assert_eq!(section(&restarted, id), ["Queue"]);
+}
 
-    let (mut rt, mut sent) = mount(vec![lists("", "() => null")], &[]);
-    rt.update(|state, tx| assert!(!state.run_command(ids::SIDEBAR_FOLD.on(id), tx)));
+/// Catches a section without a heading that folds because another one of its script has one, and a
+/// section that the user hides whose handler still runs.
+#[test]
+fn a_section_that_does_not_show_neither_folds_nor_draws() {
+    let init = r#"import { addEntry } from "@usine/desktop/init";
+import { data } from "@usine/desktop";
+addEntry("sidebar", { id: "none", title: "None", show: () => null });
+addEntry("sidebar", { id: "runs", title: "Runs", show: () => {
+  const { length } = data.overview()?.recentRuns ?? [];
+  console.log(`draws ${length}`);
+  return { items: [{ label: `${length} runs` }] };
+} });"#;
+    let (mut rt, mut sent) = mount(vec![user_script(init)], &[]);
+    rt.update(|state, tx| assert!(!state.run_command(ids::SIDEBAR_FOLD.on("user.none"), tx)));
     assert_eq!(folds(&mut sent), []);
+
+    configure(&mut rt, json!({}), json!({ "sidebar": ["user.none"] }));
+    rt.state.desktop_plugins.clear_log("user");
+    let seven = desk(&rt, 7);
+    apply(&mut rt, BackendEvent::DeskLoaded(seven));
+    assert_eq!(log(&rt, "user"), Vec::<String>::new());
+    configure(&mut rt, json!({}), json!({}));
+    assert_eq!(section(&rt, "user.runs"), ["Runs", "7 runs"]);
+}
+
+/// Catches items that stay as they were when a command changes only what the script itself holds.
+#[test]
+fn a_command_that_changes_the_script_reaches_its_items() {
+    let init = r#"import { addCommand, addEntry } from "@usine/desktop/init";
+let step = 0;
+addCommand({ id: "step", title: "Step", key: "mod+shift+u", run: () => { step += 1; } });
+addEntry("sidebar", { id: "steps", title: "Steps", show: () => ({ items: [{ label: `Step ${step}` }] }) });"#;
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    assert_eq!(section(&rt, "user.steps"), ["Steps", "Step 0"]);
+    press(&mut rt, 'U');
+    assert_eq!(section(&rt, "user.steps"), ["Steps", "Step 1"]);
 }
 
 /// Catches a section with nothing to show that leaves its heading or a gap, one that shows before
@@ -234,18 +316,52 @@ fn the_item_of_the_page_on_screen_is_highlighted() {
     };
     rt.state.conversation_ui.selected_conversation_id = Some("conv-1".to_owned());
     for (route, expected) in [
-        (Route::Overview, Some(0)),
-        (board("core"), Some(1)),
+        (Route::Overview, Some("nav.overview")),
+        (board("core"), Some("nav.board:core")),
         (board("billing"), None),
-        (run(Some("core")), Some(2)),
-        (run(None), Some(2)),
-        (Route::Conversations, Some(3)),
+        (run(Some("core")), Some("run.open:run-142")),
+        (run(None), Some("run.open:run-142")),
+        (Route::Conversations, Some("conversation.open:conv-1")),
         (Route::Workers, None),
     ] {
         rt.state.route = route.clone();
         frame(&mut rt);
-        let expected = expected.map(|at| format!("nav-builds.queue-{at}"));
+        let expected = expected.map(item);
         assert_eq!(highlighted(&rt), Vec::from_iter(expected), "{route:?}");
+    }
+}
+
+/// Catches an item that opens its page and isn't highlighted there, because the command names the
+/// page in another form than the app does, and one that is highlighted for another loop or history
+/// of the same page.
+#[test]
+fn an_item_is_highlighted_from_its_press_until_another_page_opens() {
+    let commands = [
+        "loop.open:core/implement",
+        "loop.open:core/review",
+        "history.open:agent/coding-agent",
+        "history.open:agent/reviewer",
+        "history.open:loop/core/implement@core",
+        "task.open:core/acme/core#0142",
+        "run.open:/run-142",
+        "agent.open:coding-agent",
+    ];
+    let items = commands.map(|command| json!({ "label": command, "command": command }));
+    let show = format!("() => ({{ items: {} }})", json!(items));
+    let (mut rt, _sent) = mount(vec![lists("", &show)], &[]);
+    // A run opens in the drawer in a window without tabs, unless the page of a run is on screen.
+    let run = Route::RunDetail {
+        project: None,
+        run_id: "run-141".to_owned(),
+    };
+    for command in commands {
+        rt.state.route = run.clone();
+        frame(&mut rt);
+        assert_eq!(highlighted(&rt), Vec::<String>::new(), "before {command}");
+        rt.click(&item(command));
+        frame(&mut rt);
+        assert_ne!(rt.state.route, run, "{command}");
+        assert_eq!(highlighted(&rt), [item(command)], "{command}");
     }
 }
 

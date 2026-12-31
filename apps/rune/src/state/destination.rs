@@ -174,23 +174,6 @@ impl AppState {
         self.open_project_run(run, project);
     }
 
-    /// Opens the history of one entity, in `project` or in the whole instance.
-    pub(crate) fn open_history(
-        &mut self,
-        scope: CommandScope,
-        project: Option<&str>,
-        kind: &str,
-        identifier: &str,
-        tx: &mut Tx,
-    ) {
-        let history = Destination::History {
-            project: project.map(str::to_owned),
-            kind: Some(kind.to_owned()),
-            identifier: identifier.to_owned(),
-        };
-        self.open_page(scope, history, tx);
-    }
-
     /// Opens the supervisor panel on a conversation.
     pub(crate) fn open_supervisor(&mut self, _: CommandScope, conversation: &str) {
         self.open_conversation_panel(ConversationPanelView::Thread(conversation.to_owned()));
@@ -203,6 +186,33 @@ impl AppState {
 }
 
 impl AppState {
+    /// Whether the page on screen is the one that `destination` opens.
+    pub(crate) fn shows_destination(&self, destination: &Destination) -> bool {
+        // A run has one page, whichever project its command names.
+        if let Destination::Route(Route::RunDetail { run_id, .. }) = destination {
+            return matches!(&self.route, Route::RunDetail { run_id: shown, .. } if shown == run_id);
+        }
+        destination.route().as_ref() == Some(&self.route)
+            && match destination {
+                Destination::Loop { name, .. } => loops::shown_loop(self) == Some(name),
+                Destination::NewBinding { .. } => {
+                    self.entity_editor.creating && self.entity_editor.kind == "binding"
+                }
+                Destination::History {
+                    project,
+                    kind,
+                    identifier,
+                } => self.lists_history(project.as_deref(), kind.as_deref(), identifier),
+                Destination::Conversation(ConversationTarget::Existing(id)) => {
+                    self.page_conversation() == Some(id)
+                }
+                Destination::Conversation(ConversationTarget::New { .. }) => {
+                    self.page_conversation().is_none()
+                }
+                _ => true,
+            }
+    }
+
     /// Opens the page on screen again, to read what failed to load.
     pub fn reload_page(&mut self) {
         self.navigate(self.route.clone());

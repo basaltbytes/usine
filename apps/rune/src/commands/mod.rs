@@ -6,6 +6,7 @@
 
 mod computers;
 mod desktop_plugins;
+mod destination;
 pub(crate) mod diff;
 mod dispatch;
 mod first_party;
@@ -30,8 +31,8 @@ pub use keymap::SkippedBinding;
 pub(crate) use keymap::{StoppedBindings, is_plain, json_type};
 pub use keys::KeyContext;
 pub(crate) use pages::{
-    binding_target, history_target, opens_shown_page, page_call, repository_target, rule_target,
-    run_page_target, run_target, task_route, task_target,
+    binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
+    run_target, task_route, task_target,
 };
 pub(crate) use tabs::tab_target;
 
@@ -188,6 +189,7 @@ pub struct Command {
     opens_page: bool,
     /// See [`Command::address`].
     address: Option<Address>,
+    destination: Option<destination::FindsPage>,
     /// The feature that the command belongs to, and why it is refused while that is off.
     experimental: Option<(Flag, &'static str)>,
     keeps_key: Shared<bool>,
@@ -213,6 +215,7 @@ impl Command {
             open_to_plugins: false,
             opens_page: false,
             address: None,
+            destination: None,
             experimental: None,
             keeps_key: Rc::new(|_| false),
             run,

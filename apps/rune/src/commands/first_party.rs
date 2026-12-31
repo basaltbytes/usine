@@ -56,6 +56,7 @@ fn actions() -> Vec<Command> {
             s.open_page(CommandScope(()), s.new_conversation(), tx);
         })
         .opens_page()
+        .destination(|s, _| Some(s.new_conversation()))
         .chord(primary('n'))
         .available(starts_conversations)
         .when(no_surface_over_page),

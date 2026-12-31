@@ -1,12 +1,15 @@
 //! The rows of a section that a script adds to the sidebar.
 
+use std::collections::HashMap;
+
 use rune::{El, Tx, el, text};
 
 use super::row::{Section, TreeRow};
-use crate::commands::{ids, opens_shown_page};
+use crate::commands::{CommandCall, ids};
 use crate::plugins::SectionItem;
 use crate::state::AppState;
 use crate::theme::icons;
+use crate::ui::components::percent_encode;
 
 /// The widest detail, so that the label keeps most of a narrow sidebar.
 const MAX_DETAIL: f32 = 96.0;
@@ -16,10 +19,19 @@ pub(crate) fn section(state: &AppState, id: &str, title: &str, items: &[SectionI
     let theme = &state.theme;
     Section::new(id.to_owned(), title.to_owned()).build(state, theme, || {
         let shown = items.iter().take(state.sidebar_items_shown(id));
-        let rows = shown.enumerate();
-        let mut rows: Vec<El> = rows
-            .map(|(at, item)| item_row(state, format!("nav-{id}-{at}"), item))
-            .collect();
+        let mut same: HashMap<&CommandCall, usize> = HashMap::new();
+        let rows = shown.enumerate().map(|(at, item)| {
+            let key = match item.command() {
+                Some(command) => {
+                    let count = same.entry(command).or_default();
+                    *count += 1;
+                    command_key(id, command, *count)
+                }
+                None => format!("nav-{id}-{at}"),
+            };
+            item_row(state, key, item)
+        });
+        let mut rows: Vec<El> = rows.collect();
         if rows.len() < items.len() {
             let more = TreeRow::new("Show more").mark(el()).quiet();
             let section = id.to_owned();
@@ -32,6 +44,13 @@ pub(crate) fn section(state: &AppState, id: &str, title: &str, items: &[SectionI
         }
         rows
     })
+}
+
+/// The key of the row that is the `nth` of its section with `command`. It doesn't depend on the other
+/// rows, so that the focus stays on the command when new data moves the row.
+fn command_key(section: &str, command: &CommandCall, nth: usize) -> String {
+    let command = percent_encode(&command.to_string());
+    format!("nav-{section}-{command}-{nth}")
 }
 
 fn item_row(state: &AppState, key: String, item: &SectionItem) -> El {
@@ -48,7 +67,7 @@ fn item_row(state: &AppState, key: String, item: &SectionItem) -> El {
     }
     match item.command() {
         Some(command) => {
-            row.selected(opens_shown_page(state, command))
+            row.selected(state.opens_shown_page(command))
                 .build(key, theme, command.clone())
         }
         None => row.build_inert(key, theme),
