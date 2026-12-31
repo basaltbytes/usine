@@ -176,3 +176,53 @@ fn the_links_of_a_run_that_opened_many_issues_stay_clear_of_its_state() {
         );
     }
 }
+
+/// Catches a card that retries or cancels the run on another item that opened its issue. A retry can
+/// open a second issue.
+#[test]
+fn a_card_offers_no_action_on_the_run_that_opened_its_issue() {
+    let (mut rt, _rx) = build_scene("board-opened-by-run", (1440.0, 900.0));
+    let mut offered = |state: &str| {
+        let project = rt.state.projects.get_mut("core").expect("the project");
+        let mut cards = project
+            .board
+            .lanes
+            .iter_mut()
+            .filter_map(|lane| match lane {
+                BoardLaneView::WritableBoardLane { items, .. } => {
+                    items.iter_mut().find(|card| card.number == 162)
+                }
+                _ => None,
+            });
+        let card = cards.next().expect("the opened issue");
+        let opener = card.run.as_ref().expect("the opening run");
+        let mut run = make_run(&opener.id, &opener.item_key, "core/triage", state);
+        run.attempts[0].outcome = (state == "Failed").then(|| AttemptOutcomeView::Failed {
+            failure: FailureView::AgentFailure {
+                message: "CI failed".to_owned(),
+            },
+            report: None,
+            outcome: None,
+        });
+        card.run = Some(run);
+        rt.state.row_menu = None;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        click_key(&mut rt, "card-menu-btn-acme/core#162");
+        assert!(rt.find("copy-number").is_some());
+        let mut keys = vec![
+            "card-failure-note-acme/core#162",
+            "card-retry-btn-triage-opened",
+            "retry",
+            "cancel-run",
+            "run-again",
+            "open-run",
+        ];
+        keys.retain(|key| rt.find(key).is_some());
+        keys
+    };
+
+    assert!(offered("Failed").is_empty());
+    assert_eq!(offered("Running"), ["open-run"]);
+    assert!(offered("Succeeded").is_empty());
+}

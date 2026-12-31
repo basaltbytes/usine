@@ -471,6 +471,12 @@ impl BoardTaskView {
         runs
     }
 
+    /// Returns whether `run` worked on one of this task's items. It didn't if it opened one of the
+    /// task's issues from another item: the task of that item has the run's failure and actions.
+    pub fn is_item_run(&self, run: &RunSummaryView) -> bool {
+        !self.openings.iter().any(|opening| opening.run_id == run.id)
+    }
+
     /// Returns the originating item of this task: the earliest `issue` by number, or else the
     /// earliest linked item by number.
     pub fn origin_item(&self) -> Option<&BoardItemLink> {
