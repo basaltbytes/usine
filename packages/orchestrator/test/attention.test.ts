@@ -15,6 +15,7 @@ import { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
+import { ApprovalDecision } from "@usine/core/run/approval";
 import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
 import { CapacityGroup } from "@usine/core/attempt";
 import { CapacityWait } from "@usine/engine/engine";
@@ -36,7 +37,7 @@ import {
   PoolLimitFact,
   SourceFailureFact,
 } from "../src/operator/needs/fact.ts";
-import type { AttentionKey } from "@usine/core/attention";
+import { AttentionKey, AttentionRevision } from "@usine/core/attention";
 import {
   attentionAudiences,
   attentionKey,
@@ -378,16 +379,31 @@ it("shows one entry per capacity group and keeps it dismissed while the group re
   });
 });
 
-it("keeps an approval dismissed when a plugin names its item, and reads a dismissal without the name", () => {
-  const unnamed = ApprovalFact.make({
+// Catches a dismissed approval that comes back after an upgrade or a change of the loop's agent, and
+// one that stays dismissed when something else asks for the approval.
+it("keeps an approval dismissed when its item gets a name and its agent changes, until its decision changes", () => {
+  // The revision that usine saved before approvals had `source`.
+  const saved = AttentionKey.make({
     id: "approval:run",
+    revision: AttentionRevision.make(
+      '{"_tag":"ApprovalNeed","id":"approval:run","repository":"test/project","runId":"run","approvalDecision":{"required":true,"basis":"loop","condition":null,"error":null,"askLabel":null,"labels":[]},"loop":"triage","item":null}',
+    ),
+  });
+  const alwaysAsks = ApprovalDecision.make({
+    required: true,
+    basis: "loop",
+    condition: null,
+    error: null,
+    askLabel: null,
+    labels: [],
+  });
+  const approval = ApprovalFact.make({
+    id: saved.id,
     repository: RepositoryName.make("test/project"),
     runId: RunId.make("run"),
+    approvalDecision: alwaysAsks,
     loop: LoopName.make("triage"),
     item: null,
-  });
-  const named = ApprovalFact.make({
-    ...unnamed,
     source: ItemRef.make({
       key: ItemKey.make("sentry:79"),
       source: PluginName.make("sentry"),
@@ -395,12 +411,26 @@ it("keeps an approval dismissed when a plugin names its item, and reads a dismis
       label: "CONVEX-79 Error: write conflict",
       url: Option.none(),
     }),
+    brain: BrainSpec.make({
+      harness: Harness.make("claude"),
+      model: ModelId.make("claude-sonnet-5-6"),
+      effort: Effort.make("high"),
+    }),
   });
-  assert.deepStrictEqual(partition([named], [attentionKey(unnamed)]), {
+  assert.deepStrictEqual(partition([approval], [saved]), {
     needsYou: [],
-    dismissedNeeds: [named],
+    dismissedNeeds: [approval],
   });
-  assert.deepStrictEqual(attentionAudiences(attentionKey(named)), [
-    { _tag: "Repository", repository: named.repository },
+  assert.deepStrictEqual(attentionAudiences(attentionKey(approval)), [
+    { _tag: "Repository", repository: approval.repository },
   ]);
+
+  const asksForIdentity = ApprovalFact.make({
+    ...approval,
+    approvalDecision: ApprovalDecision.make({ ...alwaysAsks, basis: "identity" }),
+  });
+  assert.deepStrictEqual(partition([asksForIdentity], [saved]), {
+    needsYou: [asksForIdentity],
+    dismissedNeeds: [],
+  });
 });

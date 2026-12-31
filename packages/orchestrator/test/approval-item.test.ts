@@ -4,18 +4,25 @@ import { LoopFile } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
 import { type ItemKey, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
+import { RepositoryName } from "@usine/core/repository";
+import { RunId } from "@usine/core/run";
+import { ApprovalDecision } from "@usine/core/run/approval";
 import * as RunState from "@usine/core/run/state";
+import { ItemProjection } from "@usine/engine/item-projection";
 import { RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import { gitHubItemKey } from "@usine/github/item";
+import { GitHubPolling } from "@usine/github/polling";
 import { Sources } from "@usine/plugin/source";
 import { testLayer } from "@usine/plugin/testing";
 import { gitHubPlugin } from "@usine/plugin-github";
 import { schedulePlugin, scheduleStream } from "@usine/plugin-schedule";
 import sentryPlugin from "@usine/plugin-sentry";
 import { Effect, Layer, Option, Ref } from "effect";
+import { GitHubBackoff } from "../src/github-client/backoff.ts";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { agentFile, loop } from "./support/operator.ts";
+import { testPluginGitHubLayer } from "./support/polling.ts";
 import { sentryItem, sentryKey, sentrySource, sentryStream } from "./support/sentry.ts";
 import { type AttachedSource, attachedSourcesLayer } from "./support/sources.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
@@ -28,26 +35,60 @@ import {
   taskReads,
 } from "./support/task.ts";
 
+const otherRepository = RepositoryName.make("basaltbytes/docs");
+
 const scheduleSource = Effect.gen(function* () {
   const { source } = yield* Sources;
   assert(Option.isSome(source));
   return source.value;
 }).pipe(Effect.provide(testLayer(schedulePlugin, { settings: {} })));
 
-/** A Run of `name` on `itemKey` that waits for approval. */
-const waiting = (name: string, itemKey: ItemKey) =>
+const gitHubSource = Effect.gen(function* () {
+  const { source } = yield* Sources;
+  assert(Option.isSome(source));
+  return source.value;
+}).pipe(
+  Effect.provide(
+    testLayer(gitHubPlugin, { settings: { pollInterval: 60, webhooks: { mode: "off" } } }).pipe(
+      Layer.provide(testPluginGitHubLayer),
+      Layer.provide(Layer.merge(Layer.mock(GitHubPolling)({}), GitHubBackoff.layer)),
+    ),
+  ),
+);
+
+/** Run `id` of `loop` on `itemKey`, which waits for approval. */
+const waiting = (id: string, loop: string, itemKey: ItemKey, decision?: ApprovalDecision) =>
   RunSnapshot.make({
-    ...summary(name, 1, name, RunState.Waiting.make(), "2026-12-30T09:00:00.000Z", () => []),
+    ...summary(id, 1, loop, RunState.Waiting.make(), "2026-12-30T09:00:00.000Z", () => []),
     itemKey,
+    approvalDecision: Option.fromUndefinedOr(decision),
   });
 
+const alwaysAsks = ApprovalDecision.make({
+  required: true,
+  basis: "loop",
+  condition: null,
+  error: null,
+  askLabel: null,
+  labels: [],
+});
+
+/** An issue of a repository without a board, which a Run in `repository` works on. */
+const elsewhere = ItemProjection.make({
+  ...issue(163, "Retry the write"),
+  itemKey: gitHubItemKey(otherRepository, 163),
+  repository: Option.some(otherRepository),
+});
+
 const runs = [
-  waiting("triage", sentryKey("79")),
-  waiting("implement", gitHubItemKey(repository, 162)),
-  waiting("nightly", sourceItemKey(schedulePlugin.name, [repository])),
+  waiting("triage-79", "triage", sentryKey("79")),
+  waiting("triage-80", "triage", sentryKey("80"), alwaysAsks),
+  waiting("on-board", "implement", gitHubItemKey(repository, 162)),
+  waiting("off-board", "implement", elsewhere.itemKey),
+  waiting("nightly", "nightly", sourceItemKey(schedulePlugin.name, [repository])),
 ];
 
-/** Reads the approvals of `runs` while the sources of `attached` run. */
+/** Reads the approvals of `runs`, by Run, while the sources of `attached` run. */
 const approvals = (attached: ReadonlyArray<AttachedSource>) =>
   Effect.gen(function* () {
     const loaded = LoadedInstance.make({
@@ -66,7 +107,12 @@ const approvals = (attached: ReadonlyArray<AttachedSource>) =>
         }),
       ],
     });
-    const items = [issue(162, "Fix the write conflict"), yield* sentryItem("79")];
+    const items = [
+      issue(162, "Fix the write conflict"),
+      elsewhere,
+      yield* sentryItem("79"),
+      yield* sentryItem("80"),
+    ];
     const requested = yield* Ref.make<ReadonlyArray<string>>([]);
     const layer = taskObservation.pipe(
       Layer.updateService(RunReader, (reader) => ({
@@ -83,55 +129,69 @@ const approvals = (attached: ReadonlyArray<AttachedSource>) =>
       (operator) => operator.overview,
     ).pipe(Effect.provide(layer));
     return new Map(
-      needsYou.flatMap((need) => (need._tag === "ApprovalNeed" ? [[need.loop, need]] : [])),
+      needsYou.flatMap((need) => (need._tag === "ApprovalNeed" ? [[need.runId, need]] : [])),
     );
   });
 
-const approvalOf = (needs: Effect.Success<ReturnType<typeof approvals>>, name: string) => {
-  const need = needs.get(LoopName.make(name));
-  assert(need !== undefined, name);
+const approvalOf = (needs: Effect.Success<ReturnType<typeof approvals>>, id: string) => {
+  const need = needs.get(RunId.make(id));
+  assert(need !== undefined, id);
   return need;
 };
+
+const sentryUrl = (id: string) => `https://basaltbytes.sentry.io/issues/${id}/`;
 
 describe("The approval of a waiting Run", () => {
   it.effect("names the item of a plugin's stream, and no item for a schedule Run", () =>
     Effect.gen(function* () {
       const needs = yield* approvals([
+        { plugin: gitHubPlugin, source: yield* gitHubSource },
         { plugin: sentryPlugin, source: yield* sentrySource },
         { plugin: schedulePlugin, source: yield* scheduleSource },
       ]);
-      const url = "https://basaltbytes.sentry.io/issues/79/";
-      const triage = approvalOf(needs, "triage");
-      assert.isNull(triage.item);
-      assert(triage.source !== null);
-      assert.strictEqual(triage.source.label, "CONVEX-79 Error: write conflict");
-      assert.strictEqual(Option.getOrNull(triage.source.url)?.href, url);
-      const implement = approvalOf(needs, "implement");
-      assert.strictEqual(implement.item?.title, "Fix the write conflict");
-      assert.isNull(implement.source);
-      const nightly = approvalOf(needs, "nightly");
-      assert.isNull(nightly.item);
-      assert.isNull(nightly.source);
-
-      // The notice, which the desktop notification shows, names and links both items alike.
-      assert.strictEqual(triage.notice.message, "CONVEX-79 Error: write conflict");
-      assert.strictEqual(implement.notice.message, "Fix the write conflict");
-      const links = [triage, implement].map(({ notice }) =>
-        notice.actions.flatMap((action) =>
-          action._tag === "Open" ? [[action.label, action.url.href]] : [],
-        ),
+      assert.deepStrictEqual(
+        [...needs].map(([id, { item, source }]) => [
+          id,
+          item?.title ?? null,
+          source && [source.label, Option.getOrNull(source.url)?.href],
+        ]),
+        [
+          ["triage-79", null, ["CONVEX-79 Error: write conflict", sentryUrl("79")]],
+          ["triage-80", null, ["CONVEX-80 Error: write conflict", sentryUrl("80")]],
+          ["on-board", "Fix the write conflict", null],
+          ["off-board", "Retry the write", null],
+          ["nightly", null, null],
+        ],
       );
-      assert.deepStrictEqual(links, [
-        [["Open item", url]],
-        [["Open item", `https://github.com/${repository}/issues/162`]],
-      ]);
+
+      // The notice, which the desktop notification shows, links both kinds of item alike. It names
+      // the item only when no saved decision says why the Run waits.
+      assert.deepStrictEqual(
+        ["triage-79", "triage-80", "on-board"].map((id) => {
+          const { message, actions } = approvalOf(needs, id).notice;
+          return [
+            message,
+            actions.flatMap((action) =>
+              action._tag === "Open" ? [[action.label, action.url.href]] : [],
+            ),
+          ];
+        }),
+        [
+          ["CONVEX-79 Error: write conflict", [["Open item", sentryUrl("79")]]],
+          ["Always asks", [["Open item", sentryUrl("80")]]],
+          [
+            "Fix the write conflict",
+            [["Open item", `https://github.com/${repository}/issues/162`]],
+          ],
+        ],
+      );
     }),
   );
 
   it.effect("names no item while its plugin doesn't run, instead of the raw key", () =>
     Effect.gen(function* () {
       const needs = yield* approvals([]);
-      const triage = approvalOf(needs, "triage");
+      const triage = approvalOf(needs, "triage-79");
       assert.isNull(triage.item);
       assert.isNull(triage.source);
     }),

@@ -16,7 +16,7 @@ import { currentReport } from "../../github-access/github-access.ts";
 import { accessCheckNeeds, accessNeeds } from "../github-access/projection.ts";
 import { explainedFailures, sourceFailureNeeds } from "../source-failures.ts";
 import { groupProjectViews } from "../projects.ts";
-import { readApprovalItems, readApprovalSources } from "../approval.ts";
+import { isWaitingRun, readApprovalItems, readApprovalSources } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
 import { partitionNeeds, projectAttention, poolAttentionFor } from "../attention.ts";
@@ -554,11 +554,12 @@ const makeOverviewReader = Effect.gen(function* () {
         ),
       ),
     );
-    const approvalItems = yield* readApprovalItems(managedRuns, cardedItems).pipe(
+    const waitingRuns = managedRuns.filter(isWaitingRun);
+    const approvalItems = yield* readApprovalItems(waitingRuns, cardedItems).pipe(
       Effect.provideService(ItemProjectionReader, itemReader),
     );
     const approvalSources = yield* readApprovalSources(
-      managedRuns,
+      waitingRuns,
       approvalItems,
       describeRunItem,
     ).pipe(Effect.provideService(StreamCatalog, streams));
