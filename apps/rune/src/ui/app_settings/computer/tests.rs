@@ -1,5 +1,5 @@
 use rune::{Key, KeyEvent, Runtime, TextEdit};
-use usine_rune_core::api::types::{ComputerView, HarnessReport};
+use usine_rune_core::api::types::{ComputerView, Effort, HarnessReport};
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, SignInError, ThisComputer,
 };
@@ -593,6 +593,31 @@ fn a_new_default_agent_brings_its_own_model() {
         effort: None,
     };
     assert_eq!(asked, [defaults]);
+}
+
+/// Catches a default model that must be one that the computer reports, and a change of the model that
+/// saves an effort that the member didn't set or drops one that they set.
+#[test]
+fn a_default_model_can_be_any_and_leaves_a_set_effort() {
+    let tall = (SIZE.0, 1100.0);
+    for effort in [None, Effort::new("persistent")] {
+        let (mut rt, mut rx) = mount_scene("computer-signed-in", tall, |state| {
+            let settings = &mut state.computers.this.settings;
+            settings.agent = Some("codex".to_owned());
+            settings.effort.clone_from(&effort);
+        });
+        asked(&mut rx);
+        click(&mut rt, "computer-default-model");
+        rt.paste("gpt-next");
+        frame(&mut rt);
+        press(&mut rt, Key::Enter);
+        let defaults = ComputerCommand::SetDefaults {
+            harness: "codex".to_owned(),
+            model: "gpt-next".to_owned(),
+            effort,
+        };
+        assert_eq!(asked(&mut rx), [defaults]);
+    }
 }
 
 /// Catches a computer that one press removes.

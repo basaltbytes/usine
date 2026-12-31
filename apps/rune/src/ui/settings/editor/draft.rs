@@ -6,6 +6,7 @@ use usine_rune_core::commands::AppCommand;
 
 use super::generate_save_token;
 use crate::state::{AppState, EditorSlot, Route, TabKey};
+use crate::ui::settings::brain::refresh_effort;
 use crate::ui::settings::{access, agents, instance, project, repository, workers};
 
 const VALIDATE_SETTINGS: WakeKey = WakeKey::new(0x5553_494E_455F_4452);
@@ -147,11 +148,12 @@ pub fn apply_draft(
                     }
                     ed.form_value = view.value;
                     ed.form_inputs.clear();
-                    ed.effort_follows_model = false;
+                    ed.text_mode = false;
+                    refresh_effort(state, slot);
                 } else {
                     ed.source_input = TextEdit::new(view.text);
+                    ed.text_mode = true;
                 }
-                ed.text_mode = !ed.text_mode;
             }
         }
     }

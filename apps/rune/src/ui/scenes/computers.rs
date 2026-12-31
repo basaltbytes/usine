@@ -210,7 +210,9 @@ pub(super) fn effort_open(state: &mut AppState) {
     new_conversation(state);
     let models = [("gpt-6.3-astra", "GPT-6.3-Astra")];
     on_remote(state, true, vec![report("codex", &models)]);
-    let efforts = state.computers.effort_list_mut(ControlHost::Page);
+    let efforts = state
+        .computers
+        .value_list_mut(ControlHost::Page, PlaceControl::Effort);
     efforts.step(ComboboxEvent::Toggle { current: Some("0") });
 }
 

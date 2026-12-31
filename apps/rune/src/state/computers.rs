@@ -25,6 +25,7 @@ mod reports;
 mod supervisor;
 
 pub use brain::BrainChange;
+use brain::EffortMode;
 use reports::with_own_agents;
 pub use supervisor::{AgentHelp, SupervisorPart};
 
@@ -95,9 +96,7 @@ pub struct PlaceOption {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ChosenPlace {
     place: PlaceChoice,
-    /// Whether the member set the effort, or a conversation has it. It then stays when the model
-    /// changes.
-    effort_set: bool,
+    effort_mode: EffortMode,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -114,8 +113,8 @@ pub struct ComputersState {
     /// The places that the member chose for a conversation and that no message carried yet.
     places: HashMap<String, ChosenPlace>,
     pub menu: Option<(ControlHost, PlaceControl)>,
-    /// The open lists of efforts, and what the member typed in each.
-    effort_lists: HashMap<ControlHost, ComboboxState>,
+    /// The open lists of models and efforts, and what the member typed in each.
+    value_lists: HashMap<(ControlHost, PlaceControl), ComboboxState>,
     /// The turns whose message is on its way again, or whose move to the instance is.
     pub acting_turns: HashSet<String>,
     pub turn_errors: HashMap<String, String>,
@@ -192,17 +191,25 @@ impl ComputersState {
             .find(|computer| computer.id == self.this.id)
     }
 
-    pub(crate) fn effort_list(&self, host: ControlHost) -> Option<&ComboboxState> {
-        self.effort_lists.get(&host)
+    pub(crate) fn value_list(
+        &self,
+        host: ControlHost,
+        control: PlaceControl,
+    ) -> Option<&ComboboxState> {
+        self.value_lists.get(&(host, control))
     }
 
-    pub(crate) fn effort_list_mut(&mut self, host: ControlHost) -> &mut ComboboxState {
-        self.effort_lists.entry(host).or_default()
+    pub(crate) fn value_list_mut(
+        &mut self,
+        host: ControlHost,
+        control: PlaceControl,
+    ) -> &mut ComboboxState {
+        self.value_lists.entry((host, control)).or_default()
     }
 
     pub(super) fn close_menus(&mut self) {
         self.menu = None;
-        self.effort_lists.clear();
+        self.value_lists.clear();
     }
 
     /// Whether the app doesn't know yet which agents run here. What the instance has from an earlier
@@ -598,11 +605,11 @@ impl AppState {
         runnable_agents(&harnesses).cloned().collect()
     }
 
-    fn choose_place(&mut self, composer: &Composer, place: PlaceChoice, effort_set: bool) {
+    fn choose_place(&mut self, composer: &Composer, place: PlaceChoice, effort_mode: EffortMode) {
         if self.route == Route::Conversations {
             self.keep_tab_on_screen();
         }
-        let chosen = ChosenPlace { place, effort_set };
+        let chosen = ChosenPlace { place, effort_mode };
         match composer {
             Composer::Reply(id) => {
                 self.computers.places.insert(id.clone(), chosen);
@@ -621,31 +628,26 @@ impl AppState {
             return false;
         }
         let PlaceId::Computer(id) = id else {
-            self.choose_place(&composer, PlaceChoice::Instance, false);
+            self.choose_place(&composer, PlaceChoice::Instance, EffortMode::Automatic);
             return true;
         };
         let chosen = self.place_for(&composer).unwrap_or_default();
-        let effort_set = self.has_set_effort(&composer);
+        let mode = self.effort_mode(&composer);
         if chosen.computer() == Some(id) {
-            self.choose_place(&composer, chosen, effort_set);
+            self.choose_place(&composer, chosen, mode);
             return true;
         }
         let here = *id == self.computers.this.id;
-        let (brain, effort_set) = match chosen {
-            PlaceChoice::Computer { brain, .. } => (Some(brain), effort_set),
-            PlaceChoice::Instance if here => (
-                self.default_brain(),
-                self.computers.this.settings.effort.is_some(),
-            ),
-            PlaceChoice::Instance => (None, false),
+        let (brain, mode) = match chosen {
+            PlaceChoice::Computer { brain, .. } => (Some(brain), mode),
+            PlaceChoice::Instance if here => (self.default_brain(), self.default_effort_mode()),
+            PlaceChoice::Instance => (None, EffortMode::Automatic),
         };
         let Some(computer) = self.computer(id) else {
             return false;
         };
-        let mut wish = brain.as_ref().map(BrainWish::from).unwrap_or_default();
-        if !effort_set {
-            wish.effort = None;
-        }
+        let wish = brain.as_ref().map(|brain| mode.wish(brain));
+        let wish = wish.unwrap_or_default();
         let Some(brain) = brain_on(&self.model_catalog, &computer.harnesses, wish) else {
             return false;
         };
@@ -655,7 +657,7 @@ impl AppState {
                 computer: computer.id,
                 brain,
             },
-            effort_set,
+            mode,
         );
         true
     }

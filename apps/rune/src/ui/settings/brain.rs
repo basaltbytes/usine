@@ -7,7 +7,7 @@ use rune::{Cursor, El, TextEdit, col, row};
 use rune_kit::TextInput;
 use serde_json::Value;
 
-use crate::state::AppState;
+use crate::state::{AppState, EditorSlot, EntityEditorState};
 use crate::theme::UsineTheme;
 use crate::ui::components::{INSPECTOR_PILL_MAX_W, ListOption, OptionList, Pill};
 use crate::ui::markdown::sanitize_key_segment;
@@ -55,6 +55,82 @@ enum Owner {
     Supervisor,
 }
 
+impl Owner {
+    /// Returns the owner of the brain in the form of `editor`, if the form has one.
+    fn of(editor: &EntityEditorState) -> Option<Self> {
+        match editor.kind.as_str() {
+            "agent" => Some(Self::Agent(sanitize_key_segment(&editor.identifier))),
+            "settings" => Some(Self::Supervisor),
+            _ => None,
+        }
+    }
+
+    /// Returns the names of the objects around the fields.
+    const fn path(&self) -> &'static [&'static str] {
+        match self {
+            Self::Agent(_) => &[],
+            Self::Supervisor => &["settings", "supervisor"],
+        }
+    }
+
+    /// Returns the key of the draft of `field` in [`EntityEditorState::form_inputs`].
+    fn input_key(&self, field: BrainField) -> String {
+        match self {
+            Self::Agent(_) => format!("agent.{}", field.name()),
+            Self::Supervisor => format!("settings.supervisor.{}", field.name()),
+        }
+    }
+
+    fn read<'a>(&self, editor: &'a EntityEditorState, field: BrainField) -> &'a str {
+        let names = self.path().iter().copied().chain([field.name()]);
+        let mut value = Some(&editor.form_value);
+        for name in names {
+            value = value.and_then(|value| value.get(name));
+        }
+        value.and_then(Value::as_str).unwrap_or_default()
+    }
+
+    fn write(&self, editor: &mut EntityEditorState, field: BrainField, value: String) {
+        if let Some(root) = editor.form_value.as_object_mut() {
+            let path = self.path().iter();
+            let brain = path.fold(root, |parent, name| ensure_nested_object(parent, name));
+            brain.insert(field.name().to_owned(), Value::String(value));
+        }
+    }
+
+    fn show(&self, editor: &mut EntityEditorState, field: BrainField, value: &str) {
+        let inputs = &mut editor.form_inputs;
+        inputs.insert(self.input_key(field), TextEdit::new(value));
+    }
+
+    /// Gives the brain in the form of `slot` the default effort of its model, unless the operator
+    /// set one.
+    fn follow_model(&self, state: &mut AppState, slot: EditorSlot) {
+        let editor = state.editor(slot);
+        if !editor.effort_follows_model {
+            return;
+        }
+        let [harness, model] =
+            [BrainField::Harness, BrainField::Model].map(|field| self.read(editor, field));
+        let effort = state.model_catalog.default_effort(harness, model);
+        let editor = state.editor_mut(slot);
+        self.show(editor, BrainField::Effort, effort.as_str());
+        self.write(editor, BrainField::Effort, effort.as_str().to_owned());
+    }
+}
+
+/// Gives a new brain in the form of `slot` the default effort of its model. The operator can have
+/// written the brain before the app had the model catalog.
+pub(crate) fn refresh_effort(state: &mut AppState, slot: EditorSlot) {
+    let editor = state.editor(slot);
+    // A new entity has no value until its template is there or the operator starts a form.
+    if let Some(owner) = Owner::of(editor)
+        && !owner.read(editor, BrainField::Harness).is_empty()
+    {
+        owner.follow_model(state, slot);
+    }
+}
+
 impl BrainForm {
     pub fn agent(name: &str, start: impl Fn(&mut AppState) + 'static) -> Self {
         Self {
@@ -70,14 +146,6 @@ impl BrainForm {
         }
     }
 
-    /// Returns the names of the objects around the fields.
-    const fn path(&self) -> &'static [&'static str] {
-        match self.owner {
-            Owner::Agent(_) => &[],
-            Owner::Supervisor => &["settings", "supervisor"],
-        }
-    }
-
     pub fn problem<'a>(&self, state: &'a AppState, field: BrainField) -> Option<&'a str> {
         match self.owner {
             Owner::Agent(_) => field_problem(state, field.name()),
@@ -87,10 +155,7 @@ impl BrainForm {
 
     /// Returns the key of the draft of `field` in `entity_editor.form_inputs`.
     pub fn input_key(&self, field: BrainField) -> String {
-        match self.owner {
-            Owner::Agent(_) => format!("agent.{}", field.name()),
-            Owner::Supervisor => format!("settings.supervisor.{}", field.name()),
-        }
+        self.owner.input_key(field)
     }
 
     /// Returns the key of the text field of `field`.
@@ -111,38 +176,18 @@ impl BrainForm {
     }
 
     fn read(&self, state: &AppState, field: BrainField) -> String {
-        let names = self.path().iter().copied().chain([field.name()]);
-        let mut value = Some(&state.entity_editor.form_value);
-        for name in names {
-            value = value.and_then(|value| value.get(name));
-        }
-        let text = value.and_then(Value::as_str);
-        text.unwrap_or_default().to_owned()
-    }
-
-    fn write(&self, state: &mut AppState, field: BrainField, value: String) {
-        (self.start)(state);
-        if let Some(root) = state.entity_editor.form_value.as_object_mut() {
-            let brain = self
-                .path()
-                .iter()
-                .fold(root, |parent, name| ensure_nested_object(parent, name));
-            brain.insert(field.name().to_owned(), Value::String(value));
-        }
+        self.owner.read(&state.entity_editor, field).to_owned()
     }
 
     /// Changes `field` as the operator typed it. Until they set an effort, a new brain has the
     /// default one of its model.
     fn typed(&self, state: &mut AppState, field: BrainField, value: String) {
-        self.write(state, field, value);
+        (self.start)(state);
+        self.owner.write(&mut state.entity_editor, field, value);
         if field == BrainField::Effort {
             state.entity_editor.effort_follows_model = false;
-        } else if state.entity_editor.effort_follows_model {
-            let harness = self.read(state, BrainField::Harness);
-            let model = self.read(state, BrainField::Model);
-            let effort = state.model_catalog.default_effort(&harness, &model);
-            self.show(state, BrainField::Effort, effort.as_str());
-            self.write(state, BrainField::Effort, effort.as_str().to_owned());
+        } else {
+            self.owner.follow_model(state, EditorSlot::Settings);
         }
         state.entity_editor.changed();
     }
@@ -150,14 +195,9 @@ impl BrainForm {
     /// Changes `field` to a value that the operator picked, and shows it in the text field, if any.
     pub fn pick(&self, state: &mut AppState, field: BrainField, value: &str) {
         if field != BrainField::Harness {
-            self.show(state, field, value);
+            self.owner.show(&mut state.entity_editor, field, value);
         }
         self.typed(state, field, value.to_owned());
-    }
-
-    fn show(&self, state: &mut AppState, field: BrainField, value: &str) {
-        let inputs = &mut state.entity_editor.form_inputs;
-        inputs.insert(self.input_key(field), TextEdit::new(value));
     }
 
     fn text_field(
@@ -299,37 +339,4 @@ impl BrainForm {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::Value;
-
-    use super::{BrainField, BrainForm};
-    use crate::state::AppState;
-
-    const CASES: &str = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../packages/core/test/fixtures/model-options.json"
-    ));
-
-    /// Catches a form that changes the effort at another time than the web app does.
-    #[test]
-    fn a_change_leaves_the_effort_that_the_web_app_leaves() {
-        let cases: Value = serde_json::from_str(CASES).expect("the shared cases");
-        let changes = cases["changes"].as_array().expect("changes");
-        assert!(!changes.is_empty());
-        for case in changes {
-            let mut state = AppState::new("/tmp/usine-brain-test".into(), None);
-            state.model_catalog =
-                serde_json::from_value(cases["catalog"].clone()).expect("a catalog");
-            state.entity_editor.form_value = case["brain"].clone();
-            state.entity_editor.effort_follows_model = case["effortSet"] == false;
-            let form = BrainForm::agent("builder", |_| {});
-            for field in [BrainField::Harness, BrainField::Model, BrainField::Effort] {
-                if let Some(value) = case["change"][field.name()].as_str() {
-                    form.pick(&mut state, field, value);
-                }
-            }
-            let brain = &state.entity_editor.form_value;
-            assert_eq!(brain["effort"], case["effort"], "{}", case["name"]);
-        }
-    }
-}
+mod tests;

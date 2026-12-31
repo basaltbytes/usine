@@ -298,6 +298,12 @@ impl EntityEditorState {
         self.draft_check = DraftCheck::Changed;
     }
 
+    /// Notes an edit of the source, which can set any field of the form.
+    pub fn source_changed(&mut self) {
+        self.effort_follows_model = false;
+        self.changed();
+    }
+
     pub fn restore_template(&mut self) {
         if let Some(template) = &self.create_template {
             self.form_value = template.value.clone();

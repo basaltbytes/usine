@@ -144,6 +144,17 @@ async fn saved_session_starts_all_initial_reads_before_overview_or_auth_info_ret
             matches!(event, BackendEvent::AuthInfoLoaded(_)).then_some(())
         })
         .await;
+    // The models of the instance reach the app, whose forms suggest them.
+    let catalog = app
+        .sink
+        .wait_for(0, |event| match event {
+            BackendEvent::ModelCatalogLoaded(catalog) => Some(catalog.clone()),
+            _ => None,
+        })
+        .await;
+    let models = catalog.models("codex").iter();
+    let models: Vec<_> = models.map(|model| model.id.as_str()).collect();
+    assert_eq!(models, ["gpt-next"]);
     app.handle.shutdown_and_wait();
     for req in recorded.lock().unwrap().iter() {
         if req.target != "/api/versions" {

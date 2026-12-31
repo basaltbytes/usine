@@ -4,7 +4,7 @@ use rune::Tx;
 use usine_rune_core::api::types::{BrainSpec, Effort, HarnessReport, PlaceChoice};
 use usine_rune_core::commands::ComputerCommand;
 use usine_rune_core::conversations::computers::{
-    Sentence, TurnAction, agent_label, runnable_agents,
+    Sentence, TurnAction, agent_label, runnable_agents, suggested_models,
 };
 
 use super::pages::open_supervisor_settings;
@@ -233,12 +233,12 @@ fn agent_targets(agents: &[HarnessReport]) -> Vec<Target> {
     targets.collect()
 }
 
-fn model_targets(agents: &[HarnessReport], harness: Option<&str>) -> Vec<Target> {
-    let agent = agents.iter().find(|r| Some(r.harness.as_str()) == harness);
-    let models = agent.into_iter().flat_map(|report| &report.models);
-    let targets = models.map(|model| Target {
-        id: model.id.clone(),
+/// The models that the app suggests for the agent of `brain`.
+fn model_targets(s: &AppState, agents: &[HarnessReport], brain: Option<&BrainSpec>) -> Vec<Target> {
+    let models = brain.map(|brain| suggested_models(&s.model_catalog, agents, &brain.harness));
+    let targets = models.into_iter().flatten().map(|model| Target {
         title: labeled(Sentence::Model, &model.label),
+        id: model.id,
     });
     targets.collect()
 }
@@ -273,10 +273,7 @@ fn defaults() -> Vec<Command> {
         })
         .subtitle(NEW_CONVERSATIONS)
         .available(available)
-        .targets(move |s| {
-            let agent = s.default_brain().map(|brain| brain.harness);
-            model_targets(&runnable(s), agent.as_deref())
-        }),
+        .rows(move |s| model_targets(s, &runnable(s), s.default_brain().as_ref())),
         Command::on_target(ids::COMPUTER_SET_EFFORT, |s, effort, _| {
             let effort = Effort::new(effort);
             effort.is_some_and(|effort| s.change_defaults(&BrainChange::Effort(effort)))
@@ -335,10 +332,9 @@ fn composer() -> Vec<Command> {
         .subtitle(THIS_CONVERSATION)
         .section(Section::Page)
         .available(on_computer)
-        .targets(|s| {
+        .rows(|s| {
             let place = chosen_place(s).unwrap_or_default();
-            let agent = place.brain().map(|brain| brain.harness.as_str());
-            model_targets(&s.agents_at(&place), agent)
+            model_targets(s, &s.agents_at(&place), place.brain())
         }),
         Command::on_target(ids::CONVERSATION_SET_EFFORT, |s, effort, _| {
             let effort = Effort::new(effort);

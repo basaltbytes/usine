@@ -3,7 +3,7 @@
 
 pub mod access;
 pub mod agents;
-mod brain;
+pub(crate) mod brain;
 pub mod editor;
 pub mod history;
 pub mod instance;
