@@ -124,6 +124,30 @@ return (host, { check, callable, attempt, warn }) => {
     }
   };
 
+  // The engine throws an `Error` of its own, with the text of what a callback threw. This throws
+  // what the callback did.
+  const eachOf = (items, ...callbacks) => {
+    let failure = null;
+    const kept = callbacks.map((callback) => {
+      if (typeof callback !== "function") return callback;
+      return (item, index) => {
+        try {
+          return callback(item, index);
+        } catch (error) {
+          failure = { error };
+          // Without the value itself, because the engine would read its `stack`, and a message that
+          // the script changes later would no longer be the one in there.
+          throw new Error("A callback of ui.each failed");
+        }
+      };
+    });
+    try {
+      return engine.each(items, ...kept);
+    } catch (error) {
+      throw failure ? failure.error : error;
+    }
+  };
+
   const nodes = {
     row: container("row"),
     col: container("col"),
@@ -150,7 +174,7 @@ return (host, { check, callable, attempt, warn }) => {
       if (typeof version !== "string") callable(version, "The version of ui.each");
       const { data } = card;
       const versionOf = typeof version === "string" ? (item) => item[version] : version;
-      return engine.each(items, key, (item, index) => [versionOf(item, index), data], draw);
+      return eachOf(items, key, (item, index) => [versionOf(item, index), data], draw);
     },
     virtualList(given) {
       const fields = fieldsOf("virtualList", "ListProps", given);

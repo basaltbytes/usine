@@ -10,6 +10,7 @@ pub(super) const HOST_FILE: &str = "usine:host";
 const ENGINE_FILE: &str = "=rune-psychoscript";
 
 const TRACE: &str = "\n    at ";
+const FIRST_FRAME: &str = "    at ";
 
 /// The longest text of a toast about a script, and of an error in **Desktop plugins**. The window
 /// lays out the whole of both.
@@ -73,10 +74,7 @@ impl Thrown {
             Self::Error { text, stack } => (text, stack),
             Self::Value(text) => return cut_problem(text),
         };
-        // The message comes first in the stack, and can quote the stack of another error.
-        let trace = stack.strip_prefix(text.as_str()).unwrap_or(stack);
-        let place = trace.split_once(TRACE);
-        let place = place.and_then(|(_, trace)| place_in(trace, code));
+        let place = own_trace(text, stack).and_then(|trace| place_in(trace, code));
         let message = plain(text);
         cut_problem(&match place {
             Some((file, line)) => format!("{file}:{line}: {message}"),
@@ -119,21 +117,63 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     })
 }
 
-/// The first place of `trace` that is in the script.
-fn place_in<'a>(trace: &'a str, code: &ScriptCode) -> Option<(&'a str, u32)> {
-    let mut frames = trace.split(TRACE).filter_map(frame);
-    frames.find(|(file, _)| code.files().contains_key(*file))
+/// The frames of an `Error` that has `text` as its class and message.
+///
+/// The text comes first in the stack, and can quote the stack of another error. Once the script
+/// changed the one or the other, nothing tells the quoted frames from those of the error, so this
+/// returns `None`. A script can still leave out the text, as long as that quotes no stack.
+fn own_trace<'a>(text: &str, stack: &'a str) -> Option<&'a str> {
+    match stack.strip_prefix(text) {
+        Some(trace) => trace.strip_prefix(TRACE),
+        None if text.contains(TRACE) => None,
+        None => stack.strip_prefix(FIRST_FRAME),
+    }
 }
 
-/// The file and the line of `total (init.js:12:3)`. The lines of the source can follow the last
-/// frame.
-fn frame(frame: &str) -> Option<(&str, u32)> {
-    let frame = frame.trim().lines().next()?;
-    let frame = frame.strip_prefix("async ").unwrap_or(frame);
-    let place = frame.rsplit_once('(').map_or(frame, |(_, place)| place);
-    let (place, _column) = place.trim_end_matches(')').rsplit_once(':')?;
-    let (file, line) = place.rsplit_once(':')?;
-    Some((file, line.parse().ok()?))
+/// The first place of `trace` that is in the script.
+fn place_in<'a>(trace: &str, code: &'a ScriptCode) -> Option<(&'a str, u32)> {
+    let mut frames = trace.split(TRACE).filter_map(Frame::read);
+    frames.find_map(|frame| {
+        let files = code.files().keys().map(String::as_str);
+        // The names of the function and of the file can both have parentheses.
+        let file = files
+            .filter(|file| frame.is_in(file))
+            .max_by_key(|f| f.len());
+        Some((file?, frame.line))
+    })
+}
+
+/// One line of a trace, such as `total (init.js:12:3)`, or `init.js:12:3` outside a function.
+struct Frame<'a> {
+    /// What is before the line, such as `total (init.js`.
+    head: &'a str,
+    has_function: bool,
+    line: u32,
+}
+
+impl<'a> Frame<'a> {
+    /// The lines of the source can follow the last frame.
+    fn read(frame: &'a str) -> Option<Self> {
+        let frame = frame.trim().lines().next()?;
+        let frame = frame.strip_prefix("async ").unwrap_or(frame);
+        let place = frame.strip_suffix(')');
+        let (head, _column) = place.unwrap_or(frame).rsplit_once(':')?;
+        let (head, line) = head.rsplit_once(':')?;
+        Some(Self {
+            head,
+            has_function: place.is_some(),
+            line: line.parse().ok()?,
+        })
+    }
+
+    fn is_in(&self, file: &str) -> bool {
+        if self.has_function {
+            let function = self.head.strip_suffix(file);
+            function.is_some_and(|function| function.ends_with(" ("))
+        } else {
+            self.head == file
+        }
+    }
 }
 
 /// Splits the place from `Unexpected token (12:3)`, or from `12:3: Unexpected token`.
@@ -194,8 +234,12 @@ pub(super) fn log_line(level: LogLevel, text: &str) -> Option<String> {
 /// them.
 pub(super) fn without_own_frames(text: &str) -> String {
     let is_ours = |line: &str| {
-        let place = line.trim_start().strip_prefix("at ").and_then(frame);
-        place.is_some_and(|(file, _)| [HOST_FILE, ENGINE_FILE].contains(&file))
+        let place = line.trim_start().strip_prefix("at ").and_then(Frame::read);
+        place.is_some_and(|frame| {
+            [HOST_FILE, ENGINE_FILE]
+                .iter()
+                .any(|file| frame.is_in(file))
+        })
     };
     let lines = text.split('\n').filter(|line| !is_ours(line));
     lines.collect::<Vec<_>>().join("\n")

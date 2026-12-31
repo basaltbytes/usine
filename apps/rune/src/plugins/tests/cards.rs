@@ -2,6 +2,7 @@
 
 mod ages;
 mod budget;
+mod errors;
 mod lists;
 mod nodes;
 mod registered;
@@ -17,6 +18,20 @@ use super::versions::{compile, mount_held};
 use super::*;
 use crate::plugins::snapshots::Snapshots;
 
+/// What `builds` declares, with cards of the IDs `ids`.
+fn manifest(ids: &[&str]) -> Value {
+    let cards = ids.iter().zip(1..);
+    let cards =
+        cards.map(|(id, at)| json!({ "id": id, "title": format!("Card {id}"), "position": at }));
+    json!({
+        "id": "builds",
+        "name": "Builds",
+        "version": "0.1.0",
+        "contract": "0.2",
+        "contributes": { "slots": { "overview": cards.collect::<Vec<_>>() } },
+    })
+}
+
 /// The plugin `builds` with cards of the IDs `ids`, above the sections of the app. `slots` is the
 /// code of its handlers.
 fn draws(ids: &[&str], slots: &str) -> ScriptFiles {
@@ -24,16 +39,7 @@ fn draws(ids: &[&str], slots: &str) -> ScriptFiles {
 }
 
 fn draws_from(source: PluginSource, ids: &[&str], slots: &str) -> ScriptFiles {
-    let cards = ids.iter().zip(1..);
-    let cards =
-        cards.map(|(id, at)| json!({ "id": id, "title": format!("Card {id}"), "position": at }));
-    let manifest = json!({
-        "id": "builds",
-        "name": "Builds",
-        "version": "0.1.0",
-        "contract": "0.2",
-        "contributes": { "slots": { "overview": cards.collect::<Vec<_>>() } },
-    });
+    let manifest = manifest(ids);
     let code = format!(
         "import {{ app, commands, data, definePlugin, format }} from \"@usine/desktop\";
 import * as ui from \"@usine/desktop/ui\";
@@ -147,67 +153,6 @@ fn a_card_that_throws_shows_its_error_once() {
     apply(&mut rt, BackendEvent::DeskLoaded(three));
     assert_eq!(texts(&rt, "builds.a"), ["Card a", "Three"]);
     assert_eq!(status(&rt, "builds"), Status::On);
-}
-
-/// Catches an error card without the words of a thrown value, one that names a place in the code of
-/// the app, and one that takes a part of the script's words for a place or a note of the compiler.
-#[test]
-fn a_thrown_value_shows_the_words_of_the_script() {
-    for (draw, problem) in [
-        ("throw 'broken';", "broken"),
-        ("throw '';", "it threw an empty text"),
-        ("throw { code: 3 };", "{ code: 3 }"),
-        ("throw '12:30: Build failed';", "12:30: Build failed"),
-        ("throw 'Build failed (12:30)';", "Build failed (12:30)"),
-        (
-            "throw 'Build failed. Code must be numeric.';",
-            "Build failed. Code must be numeric.",
-        ),
-        (
-            "throw 'TypeError: broken\\n    at f (init.js:3:1)';",
-            "TypeError: broken at f (init.js:3:1)",
-        ),
-        (
-            "throw { message: 'Build failed', stack: new Error('debug').stack };",
-            "Build failed",
-        ),
-        (
-            "throw { code: 3, stack: 'Error: debug' };",
-            "{ code: 3, stack: \"Error: debug\" }",
-        ),
-        (
-            "const error = new Error('no stack'); error.stack = ''; throw error;",
-            "no stack",
-        ),
-        (
-            "throw new Error('12:30: Build failed (12:30). Code must be numeric');",
-            "init.js:3: 12:30: Build failed (12:30). Code must be numeric",
-        ),
-        (
-            "const error = new Error('broken'); error.message = 'Build 7: broken'; throw error;",
-            "init.js:3: Build 7: broken",
-        ),
-        (
-            "throw new Error('Wrapped: Error: broken\\n    at f (init.js:1:1)');",
-            "init.js:3: Wrapped: Error: broken at f (init.js:1:1)",
-        ),
-    ] {
-        let row = format!("return ui.virtualList({{ count: 1, renderRow: () => {{ {draw} }} }});");
-        for draw in [draw, &row] {
-            let slots = format!(
-                "export default definePlugin({{ slots: {{ overview: {{ a: () => {{ {draw} }} }} }} }});"
-            );
-            let (mut rt, _sent) = mount(vec![draws(&["a"], &slots)], &[]);
-            frame(&mut rt);
-            let words = format!("Builds: {problem}");
-            let shown = ["Couldn't show Card a", &words, "Reload", "Copy error"];
-            assert_eq!(texts(&rt, "builds.a"), shown, "{draw}");
-            let clipboard = rune::clipboard::memory();
-            rt.use_clipboard(&clipboard);
-            rt.click("copy-error");
-            assert_eq!(clipboard.text().expect("a copy").as_str(), words, "{draw}");
-        }
-    }
 }
 
 /// The plugin `builds` in a window whose time the test sets.
