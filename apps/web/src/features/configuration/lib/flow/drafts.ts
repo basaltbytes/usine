@@ -119,10 +119,18 @@ const applyChange = (
 };
 
 /**
- * Returns the draft of `stored` after `change`, or `null` when Save would write its read again. A
- * form that no longer reads as a loop keeps the last loop that it read as, so that the canvas and
- * the label editors stay. A draft that a save found stale stays, with its failure, until it is
- * reloaded. `streams` tells which stream a changed `trigger.on` names.
+ * Whether Save has something to write for `draft`. A draft that holds only fields that the loop's
+ * stream refuses has nothing to save, and still brings them back with their stream. A stale draft
+ * counts until it is reloaded.
+ */
+export const isUnsaved = ({ value, read, failure }: LoopDraft): boolean =>
+  failure !== null || !sameJson(value, read.value);
+
+/**
+ * Returns the draft of `stored` after `change`, or `null` when what the member entered is the read
+ * again. A form that no longer reads as a loop keeps the last loop that it read as, so that the
+ * canvas and the label editors stay. A draft that a save found stale stays, with its failure, until
+ * it is reloaded. `streams` tells which stream a changed `trigger.on` names.
  */
 export const editDraft = (
   draft: LoopDraft | undefined,
@@ -138,8 +146,9 @@ export const editDraft = (
   const entered = withGreen(changed, stream);
   const value = allowedForm(entered, stream);
   const loop = Result.getOrElse(readFlowLoop(value, streams), () => current.loop);
-  const next = { ...current, value, entered, loop, failure: stale };
-  return stale === null && sameJson(next.value, current.read.value) ? null : next;
+  return stale === null && sameJson(entered, current.read.value)
+    ? null
+    : { ...current, value, entered, loop, failure: stale };
 };
 
 /** A label name that changes to another in the loops that use it. */
@@ -170,8 +179,8 @@ export const reloadedDraft = (
 };
 
 /**
- * Returns `drafts` with label `from` named `to` in every draft. A draft that is then its read is
- * dropped.
+ * Returns `drafts` with label `from` named `to` in every draft, also in the fields that its stream
+ * refuses. A draft that is then its read is dropped.
  */
 export const renameInDrafts = (
   drafts: ReadonlyMap<LoopName, LoopDraft>,

@@ -131,7 +131,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
     project.lanes;
   const flowLoops = shown.map(({ loop }) => loop);
   const enteredLoops = flowLoops.map((loop) => {
-    const draft = drafts.drafts.get(loop.name);
+    const draft = drafts.entered.get(loop.name);
     return draft === undefined ? loop : enteredLoop(draft, streams);
   });
   // A loop with a draft stays on the canvas, so that its drawer stays open and its row shows a failed

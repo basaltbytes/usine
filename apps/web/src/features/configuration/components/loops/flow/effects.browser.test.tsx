@@ -22,6 +22,8 @@ const handOff = (triage = triageErrorsValue) =>
     { ...configuration, loops: [triageErrors, startDev], quarantinedLoops: [] },
   );
 
+const waitForCi = "Wait for CI after the agent pushes";
+
 const loopButton = (loop: string) => page.getByRole("button", { name: new RegExp(`^${loop}`) });
 
 const openDrawer = async (loop: string) => {
@@ -92,12 +94,42 @@ it("lists the effects of a plugin's loop and offers no label change", async () =
 it("offers no wait for CI on a plugin's loop with outcomes", async () => {
   await open(handOff());
   const drawer = await openDrawer("triage-errors");
-  await expect
-    .element(drawer.getByRole("checkbox", { name: "Wait for CI after the agent pushes" }))
-    .toBeDisabled();
+  await expect.element(drawer.getByRole("checkbox", { name: waitForCi })).toBeDisabled();
   await expect
     .element(drawer.getByText("A loop with outcomes can wait for CI only on pull requests."))
     .toBeVisible();
+});
+
+// Catches a CI policy beside the outcomes that an issue loop declares in `labels`, and one in a
+// project where no loop can fix a failed run: the server refuses the first and runs no fix for the
+// second.
+it.each([
+  {
+    refused: "with outcomes in its label changes",
+    labels: {
+      _tag: "Some",
+      value: { outcomes: { done: { when: "Done.", add: ["ready-to-merge"], remove: [] } } },
+    },
+    others: [loopView("usine/review-pr", "github.pr", "reviewer")],
+    reason: "A loop with outcomes can wait for CI only on pull requests.",
+  },
+  {
+    refused: "in a project without a loop on pull requests",
+    labels: { _tag: "Some", value: { onStart: { add: ["agent-in-progress"], remove: [] } } },
+    others: [],
+    reason: "Waiting for CI needs a loop on pull requests that fixes a failed run.",
+  },
+])("offers no wait for CI on an issue loop $refused", async ({ labels, others, reason }) => {
+  const value = unlabeledLoopValue("usine/start-dev", "github.issue", { labels });
+  await open(
+    store(
+      { loops: { "usine/start-dev": { value, text: "" } } },
+      { ...configuration, loops: [startDev, ...others], quarantinedLoops: [] },
+    ),
+  );
+  const drawer = await openDrawer("start-dev");
+  await expect.element(drawer.getByRole("checkbox", { name: waitForCi })).toBeDisabled();
+  await expect.element(drawer.getByText(reason)).toBeVisible();
 });
 
 /** The stored `review-pr` with a condition, and `start-dev` with what a loop on any stream needs. */
@@ -150,7 +182,7 @@ it("saves a loop that the drawer switches to a stream without labels as that str
   const drawer = await openDrawer("start-dev");
   await drawer.getByRole("button", { name: "Sentry issue", exact: true }).click();
   await expect.element(drawer.getByText("sentry.issue", { exact: true })).toBeVisible();
-  await drawer.getByRole("checkbox", { name: "Wait for CI after the agent pushes" }).click();
+  await drawer.getByRole("checkbox", { name: waitForCi }).click();
   const fixLoop = drawer.getByRole("combobox", { name: "Fix loop" });
   await expect.element(fixLoop).toHaveDisplayValue("review-pr");
   expect(fixLoop.getByRole("option").elements()).toHaveLength(1);
@@ -160,6 +192,61 @@ it("saves a loop that the drawer switches to a stream without labels as that str
     ci: { _tag: "Some", value: { fixLoop: "usine/review-pr", timeoutSeconds: 1800 } },
     labels: { _tag: "None" },
   });
+});
+
+// Catches a fix loop on issues, which the server never runs when CI fails.
+it("offers only loops on pull requests to fix CI", async () => {
+  await openSwitchable();
+  const drawer = await openDrawer("start-dev");
+  await drawer.getByRole("checkbox", { name: waitForCi }).click();
+  const options = drawer.getByRole("combobox", { name: "Fix loop" }).getByRole("option");
+  await expect.element(options).toHaveTextContent("review-pr");
+  expect(options.elements()).toHaveLength(1);
+});
+
+/**
+ * Opens the drawer of `triage-errors`, gives it a start label on issues, and returns it to its
+ * stored stream, which leaves nothing to save.
+ */
+const enterHiddenLabel = async () => {
+  await open(handOff());
+  const drawer = await openDrawer("triage-errors");
+  const toIssue = () => drawer.getByRole("button", { name: "Issue", exact: true }).click();
+  await toIssue();
+  await drawer.getByRole("button", { name: "Choose a label to start on" }).click();
+  await page.getByRole("menuitem", { name: "needs-design" }).click();
+  const chip = drawer.getByRole("button", { name: "Stop starting on needs-design" });
+  await expect.element(chip).toBeVisible();
+  await drawer.getByRole("button", { name: "Sentry issue", exact: true }).click();
+  await expect.element(chip).not.toBeInTheDocument();
+  await expect.element(page.getByText("Unsaved changes")).not.toBeInTheDocument();
+  return { drawer, toIssue };
+};
+
+// Catches a start label that is lost when the loop returns to its stored stream, where nothing is
+// left to save: the loop then runs on every issue.
+it("keeps a start label entered on another stream when the drawer returns to it", async () => {
+  const { toIssue } = await enterHiddenLabel();
+  await toIssue();
+  expect(await saveOneLoop()).toEqual({
+    ...triageErrorsValue,
+    trigger: { on: "github.issue", if: "true", label: ["needs-design"] },
+  });
+});
+
+// Catches a rename that misses a start label of a loop without a change to save.
+it("renames a start label that only another stream shows", async () => {
+  const { drawer, toIssue } = await enterHiddenLabel();
+  await userEvent.keyboard("{Escape}");
+  await page.getByRole("button", { name: "Fit the flow in view" }).click();
+  await page.getByRole("button", { name: /^needs-design/ }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("needs-plan");
+  await page.getByRole("button", { name: "Done" }).click();
+  await openDrawer("triage-errors");
+  await toIssue();
+  await expect
+    .element(drawer.getByRole("button", { name: "Stop starting on needs-plan" }))
+    .toBeVisible();
 });
 
 // Catches a look at another stream that erases which pull requests the loop runs on.

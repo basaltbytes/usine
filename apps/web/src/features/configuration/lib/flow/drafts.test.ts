@@ -2,12 +2,13 @@ import { allowed } from "@usine/core/can";
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
 import { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName } from "@usine/core/loop";
-import { ConfigurationEntityView } from "@usine/api/configuration";
+import { ConfigurationEntityView, StreamView } from "@usine/api/configuration";
 import type { Schema } from "effect";
 import { expect, it } from "vitest";
 import { entityKey } from "~/features/configuration/lib/entities";
 import {
   editDraft,
+  isUnsaved,
   reloadedDraft,
   renameInDrafts,
   type DraftChange,
@@ -15,7 +16,13 @@ import {
   type StoredLoop,
 } from "./drafts";
 import { labelEdit } from "./edits";
-import { dogfoodLoopFiles, dogfoodLoopValue, flowLoopOf, flowStreams } from "./fixture";
+import {
+  dogfoodLoopFiles,
+  dogfoodLoopValue,
+  flowLoopOf,
+  flowStreams,
+  triageErrorsValue,
+} from "./fixture";
 
 const review = "usine/review-pr";
 
@@ -66,11 +73,18 @@ const field = (path: string, value: Schema.Json | undefined): DraftChange => ({
   value,
 });
 
-const editedFrom = (from: StoredLoop, ...changes: ReadonlyArray<DraftChange>) =>
+const editedOn = (
+  streams: ReadonlyArray<StreamView>,
+  from: StoredLoop,
+  ...changes: ReadonlyArray<DraftChange>
+) =>
   changes.reduce<LoopDraft | null>(
-    (draft, change) => editDraft(draft ?? undefined, from, change, flowStreams),
+    (draft, change) => editDraft(draft ?? undefined, from, change, streams),
     null,
   );
+
+const editedFrom = (from: StoredLoop, ...changes: ReadonlyArray<DraftChange>) =>
+  editedOn(flowStreams, from, ...changes);
 
 const edited = (...changes: ReadonlyArray<DraftChange>) => editedFrom(stored, ...changes);
 
@@ -206,6 +220,45 @@ it("keeps what a stream refuses out of the save, and brings it back with the str
   expect(edited(check, field("trigger.on", "github.issue"))?.value.check).toEqual(none);
 });
 
+// Catches fields that are lost when the loop is back on its stored stream, where nothing is left to
+// save: the loop then runs on every issue, or without its check run.
+it("brings back what a stream refuses after the form was its read again", () => {
+  const plugin = storedLoop({ ...triageErrorsValue, name: review });
+  const start = { kind: "trigger", key: "label" } as const;
+  const toIssue = field("trigger.on", "github.issue");
+  const changes = [
+    toIssue,
+    { _tag: "Labels", edit: labelEdit(start, needsDesign, true) } as const,
+    field("trigger.on", "sentry.issue"),
+  ];
+  const returned = editedFrom(plugin, ...changes);
+  if (returned === null) throw new Error("The draft lost the start label");
+  expect(returned.value).toEqual(plugin.read.value);
+  expect(isUnsaved(returned)).toBe(false);
+  expect(editDraft(returned, plugin, toIssue, flowStreams)?.value.trigger).toEqual({
+    on: "github.issue",
+    if: "true",
+    label: ["needs-design"],
+  });
+  const issue = storedLoop({ ...dogfoodLoopValue("usine/start-dev"), name: review });
+  const toPr = field("trigger.on", "github.pr");
+  const check = { _tag: "Some", value: "example/check" };
+  expect(editedFrom(issue, toPr, field("check", check), toIssue, toPr)?.value.check).toEqual(check);
+});
+
+// Catches a CI policy that stays in the save on a stream of items that refuses it, and one that
+// doesn't come back.
+it("keeps the CI policy out of the save on a stream that doesn't list it", () => {
+  const streams = flowStreams.map((stream) =>
+    stream.name === "sentry.issue" ? StreamView.make({ ...stream, loopKeys: [] }) : stream,
+  );
+  const ci = { _tag: "Some", value: { fixLoop: review, timeoutSeconds: 1800 } };
+  const away = [field("ci", ci), field("trigger.on", "sentry.issue")];
+  expect(editedOn(streams, movable, ...away)?.value.ci).toEqual({ _tag: "None" });
+  const back = editedOn(streams, movable, ...away, field("trigger.on", "github.pr"));
+  expect(back?.value.ci).toEqual(ci);
+});
+
 // Catches an issue loop that can't be saved on pull requests, because its change on the pull request
 // that passed CI has no row there to take it out.
 it("leaves the pull request change of CI out on a stream of pull requests", () => {
@@ -226,7 +279,9 @@ it("declares what changes when CI passes exactly while the loop waits for CI", (
   const ci = field("ci", { _tag: "Some", value: { fixLoop: review, timeoutSeconds: 1800 } });
   const green = { value: { onGreen: { add: [], remove: [] } } };
   expect(edited(ci)?.value.labels).toMatchObject(green);
-  expect(edited(ci, field("ci", { _tag: "None" }))).toBeNull();
+  const off = edited(ci, field("ci", { _tag: "None" }));
+  expect(off?.value).toEqual(stored.read.value);
+  expect(off === null || isUnsaved(off)).toBe(false);
   const plugin = editedFrom(movable, ci, field("trigger.on", "sentry.issue"));
   expect(plugin?.value).toMatchObject({ ci: { _tag: "Some" }, labels: { _tag: "None" } });
   // A label that CI passing adds goes into the new declaration.
