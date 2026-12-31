@@ -323,8 +323,9 @@ export const needNotice = (
           .map(({ kind, description }) => (description === "" ? kind : `${kind} — ${description}`))
           .join(", "),
       }),
-    ApprovalNeed: ({ loop, repository, runId, item, approvalDecision }) => {
-      const title = item === null || item.title === "" ? null : item.title;
+    ApprovalNeed: ({ loop, repository, runId, item, source, approvalDecision }) => {
+      const name = item?.title ?? source?.label ?? null;
+      const title = name === "" ? null : name;
       return notice(
         "run.approval_needed",
         "information",
@@ -332,11 +333,11 @@ export const needNotice = (
           loop,
           repository,
           runId,
-          item: item === null ? null : item.title,
+          item: name,
           text: title ?? "-",
           ...approvalAsk(approvalDecision, title === null ? "none" : "item"),
         },
-        itemAction(item?.url),
+        itemAction(item?.url ?? (source === null ? null : Option.getOrNull(source.url)?.href)),
       );
     },
     EffectExpansionFailureNeed: ({ moment, message }) =>

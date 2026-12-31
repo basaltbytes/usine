@@ -933,6 +933,28 @@ mod tests {
             approval.item_url(),
             Some("https://github.com/acme/repo/issues/3")
         );
+        assert_eq!(approval.item_source(), None);
+    }
+
+    /// Catches an item of a plugin's stream that is lost, or taken for the plugin that a source
+    /// failure names in the same field.
+    #[test]
+    fn an_approval_has_the_item_of_a_plugins_stream() {
+        let source = |tag: &str, source: Value| {
+            NeedView::from_raw(json!({ "_tag": tag, "item": null, "source": source })).item_source()
+        };
+        let item = json!({
+            "key": r#"["sentry","acme","79"]"#, "source": "sentry", "stream": "sentry.issue",
+            "label": "CORE-M Error: write conflict", "url": "https://acme.sentry.io/issues/79/"
+        });
+        let named = source("ApprovalNeed", item).expect("item");
+        assert_eq!(named.label, "CORE-M Error: write conflict");
+        assert_eq!(
+            named.url.as_deref(),
+            Some("https://acme.sentry.io/issues/79/")
+        );
+        assert_eq!(source("ApprovalNeed", Value::Null), None);
+        assert_eq!(source("SourceFailureNeed", json!("sentry")), None);
     }
 
     #[test]

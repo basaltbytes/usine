@@ -11,10 +11,11 @@ import {
 } from "@usine/core/agent/session";
 import { DateTime, Option, Schema } from "effect";
 import { assert, it } from "@effect/vitest";
-import { PluginName, SourceFailure } from "@usine/core/plugin";
+import { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
+import { ApprovalDecision } from "@usine/core/run/approval";
 import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
 import { CapacityGroup } from "@usine/core/attempt";
 import { CapacityWait } from "@usine/engine/engine";
@@ -27,15 +28,16 @@ import {
   CycleLimit,
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
-import { ItemKey } from "@usine/core/item";
+import { ItemKey, ItemRef, sourceItemKey } from "@usine/core/item";
 import {
+  ApprovalFact,
   CycleBudgetFact,
   type GitHubAccessFact,
   NeedFact,
   PoolLimitFact,
   SourceFailureFact,
 } from "../src/operator/needs/fact.ts";
-import type { AttentionKey } from "@usine/core/attention";
+import { AttentionKey, AttentionRevision } from "@usine/core/attention";
 import {
   attentionAudiences,
   attentionKey,
@@ -374,5 +376,61 @@ it("shows one entry per capacity group and keeps it dismissed while the group re
   assert.deepStrictEqual(partition([later], [attentionKey(first)]), {
     needsYou: [],
     dismissedNeeds: [later],
+  });
+});
+
+// Catches a dismissed approval that comes back after an upgrade or a change of the loop's agent, and
+// one that stays dismissed when something else asks for the approval.
+it("keeps an approval dismissed when its item gets a name and its agent changes, until its decision changes", () => {
+  // The revision that usine saved before approvals had `source`.
+  const saved = AttentionKey.make({
+    id: "approval:run",
+    revision: AttentionRevision.make(
+      '{"_tag":"ApprovalNeed","id":"approval:run","repository":"test/project","runId":"run","approvalDecision":{"required":true,"basis":"loop","condition":null,"error":null,"askLabel":null,"labels":[]},"loop":"triage","item":null}',
+    ),
+  });
+  const alwaysAsks = ApprovalDecision.make({
+    required: true,
+    basis: "loop",
+    condition: null,
+    error: null,
+    askLabel: null,
+    labels: [],
+  });
+  const approval = ApprovalFact.make({
+    id: saved.id,
+    repository: RepositoryName.make("test/project"),
+    runId: RunId.make("run"),
+    approvalDecision: alwaysAsks,
+    loop: LoopName.make("triage"),
+    item: null,
+    source: ItemRef.make({
+      key: sourceItemKey(PluginName.make("sentry"), ["acme", "79"]),
+      source: PluginName.make("sentry"),
+      stream: StreamName.make("sentry.issue"),
+      label: "CONVEX-79 Error: write conflict",
+      url: Option.none(),
+    }),
+    brain: BrainSpec.make({
+      harness: Harness.make("claude"),
+      model: ModelId.make("claude-sonnet-5-6"),
+      effort: Effort.make("high"),
+    }),
+  });
+  assert.deepStrictEqual(partition([approval], [saved]), {
+    needsYou: [],
+    dismissedNeeds: [approval],
+  });
+  assert.deepStrictEqual(attentionAudiences(attentionKey(approval)), [
+    { _tag: "Repository", repository: approval.repository },
+  ]);
+
+  const asksForIdentity = ApprovalFact.make({
+    ...approval,
+    approvalDecision: ApprovalDecision.make({ ...alwaysAsks, basis: "identity" }),
+  });
+  assert.deepStrictEqual(partition([asksForIdentity], [saved]), {
+    needsYou: [asksForIdentity],
+    dismissedNeeds: [],
   });
 });

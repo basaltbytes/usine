@@ -3,6 +3,7 @@ import { DotsThreeIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { Option } from "effect";
 import { ItemHeading } from "~/components/item/heading";
+import { SourceItem } from "~/components/item/source";
 import { Button } from "~/components/ui/button";
 import {
   DropdownMenu,
@@ -70,7 +71,13 @@ export const NeedItem = ({
     <li className="min-w-0 px-3 py-1.5 text-sm hover:bg-muted/40">
       <div className="flex min-w-0 items-center gap-2">
         <div className="min-w-0 flex-1">
-          {subject === undefined ? (
+          {subject === undefined && row.source != null ? (
+            <TextTooltip text={row.source.label} repeats>
+              <p className="truncate rounded-sm font-medium underline-offset-4 *:outline-none has-[a:hover]:underline has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ring/70 has-[a:focus-visible]:ring-inset">
+                <SourceItem item={row.source} />
+              </p>
+            </TextTooltip>
+          ) : subject === undefined ? (
             <div className="flex min-w-0 items-center gap-1.5">
               {row.icon}
               <TextTooltip text={`${copy.title}: ${copy.detail}`}>

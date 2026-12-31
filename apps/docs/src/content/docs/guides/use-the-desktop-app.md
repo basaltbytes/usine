@@ -276,7 +276,7 @@ To open the menu, select the icon on macOS, or secondary-click it on Windows and
 - **Running**: the running runs and how long each has been running.
 - **Open usine**, **Settings…**, and **Quit usine**.
 
-Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. An entry that needs you without a known issue or pull request has the title of its notice. The time of a running run also matches the sidebar and **Overview**: `40s` during the first minute, then `22m` or `1h 4m`.
+Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. An approval without a known issue or pull request has the name that a plugin gives to its item. Any other entry that needs you without one has the title of its notice. The time of a running run also matches the sidebar and **Overview**: `40s` during the first minute, then `22m` or `1h 4m`.
 
 A long group ends with **Show all** and the number of entries, which opens **Overview**. While the app isn't connected or you're signed out, the menu shows that state instead of the groups.
 
@@ -734,9 +734,9 @@ If you see **Personal token**, attempts use the named account's GitHub token. Th
 
 Open **Overview** or select the bell in the toolbar. **Needs attention** groups entries by kind and shows the count for each group. Hover over a relative time to see the exact timestamp. If the server supplies no time for the entry or its run, **First seen** shows when the desktop app first received the entry during this session.
 
-Each entry shows the title, message, and buttons that the server supplies, the same as in the web app. An approval also shows the number and title of its issue or pull request. A button that you can't use is disabled, and its tooltip gives the reason. When nothing is waiting, the list says **Nothing needs attention**.
+Each entry shows the title, message, and buttons that the server supplies, the same as in the web app. An approval also shows the number and title of its issue or pull request, or the name that a plugin gives to its item, such as a Sentry issue. A button that you can't use is disabled, and its tooltip gives the reason. When nothing is waiting, the list says **Nothing needs attention**.
 
-Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser.
+Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue, the pull request, or the item of a plugin in your browser.
 
 Some actions, such as **Discard leftovers**, ask you to confirm before they run. If the entry disappears or stops offering the action while the confirmation is open, the confirmation closes.
 

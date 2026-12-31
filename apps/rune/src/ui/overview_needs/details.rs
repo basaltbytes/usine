@@ -11,6 +11,7 @@ use crate::state::{AppState, NeedStatus};
 use crate::theme::{ThemedOverlay, UsineTheme};
 use crate::ui::components::{item_mark_el, item_mark_width, open_external_url};
 use crate::ui::markdown::plain_markdown_el;
+use crate::ui::run::parts::run_item_ref_el;
 use crate::ui::stall::NoticeContext;
 
 fn item_url(need: &NeedView) -> Option<String> {
@@ -30,9 +31,13 @@ fn item_link(heading: El, label: String, url: String, key: String, theme: &Usine
         .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
 }
 
-/// The mark and the title of the item that an entry is about, linked to the item.
+/// The mark and the title of the item that an entry is about, linked to the item. An item that isn't
+/// on GitHub looks as it does on the page of its run.
 fn item_heading(need: &NeedView, font: TextStyle, key: String, theme: &UsineTheme) -> Option<El> {
-    let item = need.item_link()?;
+    let Some(item) = need.item_link() else {
+        let pill = run_item_ref_el(&need.item_source()?, &key, theme)?;
+        return Some(row().w_full().child(pill));
+    };
     let mark = item_mark_el(&item.kind, &item.state, item.number, None, theme);
     let space = InlineBox::new(item_mark_width(item.number) + 6.0, 16.0);
     let heading = text(item.title.clone()).font(font).wrap().w_full().inline(

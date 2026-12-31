@@ -16,18 +16,19 @@ import { currentReport } from "../../github-access/github-access.ts";
 import { accessCheckNeeds, accessNeeds } from "../github-access/projection.ts";
 import { explainedFailures, sourceFailureNeeds } from "../source-failures.ts";
 import { groupProjectViews } from "../projects.ts";
-import { readApprovalItems } from "../approval.ts";
+import { isWaitingRun, readApprovalItems, readApprovalSources } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
 import { partitionNeeds, projectAttention, poolAttentionFor } from "../attention.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { BillingPools, type PoolDescriptor } from "@usine/core/agent/pool";
 import type { LoadedInstance } from "@usine/config/instance";
+import { StreamCatalog } from "@usine/config/stream";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { type ItemKey, type ItemRef } from "@usine/core/item";
-import { itemReferenceFor, loopStream } from "../item/reference.ts";
+import { itemReferenceFor, loopStream, namedItem } from "../item/reference.ts";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import {
   RunEngine,
@@ -222,8 +223,7 @@ const withUncardedRuns = Effect.fn("Operator.uncardedRuns")(function* (
       Effect.map(describe(run), (item) =>
         UncardedRunView.make({
           runId: run.id,
-          // Without the Item's source, its label is the raw key.
-          item: item.label === item.key ? null : item,
+          item: namedItem(item),
           issues: (opened.get(run.id) ?? []).sort((a, b) => a.number - b.number),
         }),
       ),
@@ -276,6 +276,7 @@ const makeOverviewReader = Effect.gen(function* () {
       ),
   });
   const loopMatches = yield* LoopMatches;
+  const streams = yield* StreamCatalog;
   // Without plugins' operations, as in setup mode, a repair that names one gets no button.
   const plugins = yield* Effect.serviceOption(PluginOperations);
   const pluginOperations = loadedOperations(plugins);
@@ -553,9 +554,15 @@ const makeOverviewReader = Effect.gen(function* () {
         ),
       ),
     );
-    const approvalItems = yield* readApprovalItems(managedRuns, cardedItems).pipe(
+    const waitingRuns = managedRuns.filter(isWaitingRun);
+    const approvalItems = yield* readApprovalItems(waitingRuns, cardedItems).pipe(
       Effect.provideService(ItemProjectionReader, itemReader),
     );
+    const approvalSources = yield* readApprovalSources(
+      waitingRuns,
+      approvalItems,
+      describeRunItem,
+    ).pipe(Effect.provideService(StreamCatalog, streams));
     const fixRuns = yield* reader.ciFixRuns(
       managedRuns.filter(({ failureUnresolved }) => failureUnresolved).map(({ id }) => id),
     );
@@ -576,7 +583,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const inline = yield* applications.failed(failedAttemptIds);
     const refusals = EffectArray.groupBy(inline, ({ attemptId }) => attemptId);
     for (const run of managedRuns) {
-      if (run.state._tag === "Waiting") {
+      if (isWaitingRun(run)) {
         needsYou.push(
           ApprovalFact.make({
             id: `approval:${run.id}`,
@@ -586,6 +593,7 @@ const makeOverviewReader = Effect.gen(function* () {
             ...runAtWork(run),
             loop: run.loop,
             item: approvalItems.get(run.itemKey) ?? null,
+            source: approvalSources.get(run.id) ?? null,
           }),
         );
       } else if (run.failureUnresolved) {

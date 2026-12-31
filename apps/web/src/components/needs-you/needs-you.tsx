@@ -57,7 +57,8 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
   const sent = usePendingRunAction(need.runId);
   const overview = useOverview();
   const origin = need.item === null ? undefined : itemIdentity(overview, need.item).origin;
-  const subject = origin === undefined ? need.runId.slice(0, 8) : itemName(origin);
+  const subject =
+    origin === undefined ? (need.source?.label ?? need.runId.slice(0, 8)) : itemName(origin);
   const context = `${need.repository} · ${subject} · ${need.loop}`;
   usePageCommands(
     sent !== undefined || confirmingCancel || !need.can.cancel.allowed

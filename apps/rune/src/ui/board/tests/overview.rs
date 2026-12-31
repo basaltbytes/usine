@@ -117,7 +117,7 @@ fn a_run_without_a_card_shows_its_item_by_name_and_links_to_the_issue_it_opened(
     let shows = |words: &str| texts.iter().any(|text| text.contains(words));
     assert!(shows("CORE-M Error: write conflict"));
     assert!(shows("CORE-N Error: request timed out"));
-    assert!(!shows("sentry.issue:"), "the item key must stay hidden");
+    assert!(!shows(r#"["sentry""#), "the item key must stay hidden");
 
     rt.update(|_, tx| tx.scroll_to_bottom_instant("board-scroll-y"));
     assert!(rt.find("uncarded-issue-triage-quiet-162").is_none());

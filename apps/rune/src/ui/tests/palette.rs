@@ -466,6 +466,13 @@ fn the_commands_of_an_approval_name_its_item() {
         commands(&mut rt, "Undo").first(),
         Some(&format!("Undo · {stream} · {notice}"))
     );
+
+    let (mut rt, _rx) = build_scene_runtime("overview-approval-plugin-item");
+    let sentry = "CORE-M Error: write conflict · core/triage: approval needed";
+    for label in ["Approve", "Cancel run", "Dismiss"] {
+        let command = format!("{label} · {sentry}");
+        assert_eq!(commands(&mut rt, &command), [command]);
+    }
 }
 
 #[test]

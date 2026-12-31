@@ -164,8 +164,11 @@ fn group<T>(
 fn need_line(state: &AppState, need: &NeedView, subject: &Subject) -> MenuLine {
     let label = match subject {
         Subject::Item(_) => subject_label(state, need.repository().as_deref(), subject),
-        // The title of the entry says more than the name of its loop.
-        Subject::Loop { .. } => need.title(),
+        // The item of a plugin's stream, or else the title of the entry, says more than the name of
+        // its loop.
+        Subject::Loop { .. } => need
+            .item_source()
+            .map_or_else(|| need.title(), |item| item.label),
     };
     MenuLine::item(label, ids::NEED_OPEN.on(need_key(need)))
 }

@@ -222,6 +222,26 @@ fn answered(approval: &AppCommand, error: Option<&str>) -> BackendEvent {
     }
 }
 
+/// Catches an approval of a run on a plugin's item that the menu names only by its loop.
+#[test]
+fn an_approval_has_the_name_of_a_plugins_item() {
+    let mut triage = approval(79, true);
+    triage["item"] = Value::Null;
+    triage["source"] = json!({
+        "key": r#"["sentry","acme","79"]"#, "source": "sentry", "stream": "sentry.issue",
+        "label": "CORE-M Error: write conflict", "url": "https://acme.sentry.io/issues/79/",
+    });
+    let (state, _sent) = state_with([triage]);
+    assert_eq!(
+        lines(&state)[..3],
+        [
+            "# Needs attention",
+            "CORE-M Error: write conflict",
+            "Approve"
+        ]
+    );
+}
+
 /// Catches a wrong order, a heading over nothing, and actions that a full menu loses.
 #[test]
 fn approvals_come_first_each_with_its_button_and_empty_groups_leave_no_heading() {
