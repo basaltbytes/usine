@@ -237,6 +237,8 @@ export const configurationEditorResponses = async (
   // What the last form saves of the agent `developer` and of a loop wrote, which later reads return.
   let savedAgent: Schema.JsonObject = {};
   let savedLoop = storedValue("loop");
+  // The value that the last form save of a repository or a worker wrote, by kind.
+  const saved = new Map<string, Schema.JsonObject>();
   const key = { kind: "worker", identifier: "local" };
   const revision = (number: number) => ({
     number,
@@ -357,6 +359,10 @@ export const configurationEditorResponses = async (
           onNone: () => savedLoop,
           onSome: ({ value }) => value,
         });
+      if (request.method() === "PUT" && (kind === "repository" || kind === "worker"))
+        Option.map(Schema.decodeUnknownOption(FormWrite)(request.postDataJSON()), ({ value }) =>
+          saved.set(kind, value),
+        );
       await route.fulfill({
         contentType: "application/json",
         body: JSON.stringify(revision(number)),
@@ -463,19 +469,22 @@ export const configurationEditorResponses = async (
       });
       return;
     }
+    const written = saved.get(kind ?? "");
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
         key: { kind, identifier: last },
         value:
-          kind === "worker"
-            ? { ...storedValues.worker, max_concurrent_attempts: slots }
-            : kind === "agent"
-              ? { ...storedValues.agent, ...savedAgent }
-              : kind === "loop"
-                ? savedLoop
-                : storedValue(kind ?? ""),
-        text: entityText.get(kind ?? "") ?? text,
+          written !== undefined
+            ? written
+            : kind === "worker"
+              ? { ...storedValues.worker, max_concurrent_attempts: slots }
+              : kind === "agent"
+                ? { ...storedValues.agent, ...savedAgent }
+                : kind === "loop"
+                  ? savedLoop
+                  : storedValue(kind ?? ""),
+        text: written === undefined ? (entityText.get(kind ?? "") ?? text) : yamlText(written),
         number,
         can,
       }),

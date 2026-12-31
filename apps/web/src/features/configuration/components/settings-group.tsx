@@ -4,8 +4,8 @@ import { cn } from "~/lib/utils";
 export interface Setting {
   readonly key: string;
   readonly value: ReactNode;
-  /** A one-sentence description of what the value does. */
-  readonly effect: string;
+  /** A one-sentence description of what the value does, if the row needs one. */
+  readonly effect?: string;
 }
 
 type SettingsGroupProps = {
@@ -30,7 +30,9 @@ export const SettingsGroup = ({ title, settings, panel = false }: SettingsGroupP
           <dt className="font-mono text-xs leading-5 text-muted-foreground">{key}</dt>
           <dd className="flex flex-col gap-0.5 wrap-anywhere">
             <span>{value}</span>
-            <span className="text-xs text-muted-foreground">{effect}</span>
+            {effect !== undefined && (
+              <span className="text-xs text-muted-foreground">{effect}</span>
+            )}
           </dd>
         </div>
       ))}

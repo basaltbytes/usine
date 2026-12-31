@@ -17,6 +17,9 @@ import { routeTree } from "~/route-tree.gen";
 import { configurationFixture } from "~/lib/configuration/fixture";
 import { statisticsFixture } from "~/lib/desk/fixture";
 import { statisticsQuery } from "~/lib/statistics/queries";
+import { runningFixture } from "~/lib/runs/running-fixture";
+import { deskQuery } from "~/lib/desk/queries";
+import { overviewQuery } from "~/lib/overview";
 import { workersQuery } from "./queries";
 import "~/index.css";
 
@@ -69,6 +72,7 @@ const mount = async (path: string, width: number) => {
     ),
   );
   await expect.element(page.getByRole("table").last()).toBeVisible();
+  return router;
 };
 
 const table = () => page.getByRole("table").last().element();
@@ -175,4 +179,44 @@ it("compares the models of an agent by merged task and marks the configured mode
   // The reviewer's model is not one of the developer's.
   expect(models.getByText("claude-opus-4-1").elements()).toEqual([]);
   fitsWithoutScrolling(models.element());
+});
+
+it("lists the attempts that run on a worker, each opening its run, and none on an idle worker", async () => {
+  const { overview, desk } = runningFixture();
+  queryClient.setQueryData(overviewQuery().queryKey, overview);
+  queryClient.setQueryData(deskQuery().queryKey, desk);
+  const attempts = page.getByRole("region", { name: "Attempts on this worker", exact: true });
+  await mount("/configuration/workers/hz-pool", 1280);
+  await expect.element(attempts).not.toBeInTheDocument();
+  for (const width of [390, 1280]) {
+    const router = await mount("/configuration/workers/boat-pool", width);
+    await expect.element(attempts).toBeVisible();
+    // A run on an item is named by the item, and a scheduled run by its ID.
+    expect(
+      attempts
+        .getByRole("link")
+        .elements()
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([
+      "/projects/usine/runs/run-2016",
+      "/projects/usine/runs/run-2041",
+      "/projects/usine/runs/run-audit",
+      "/projects/website/runs/run-90",
+    ]);
+    await expect.element(attempts.getByRole("link", { name: /Run run-audi/u })).toBeVisible();
+    fitsWithoutScrolling(attempts.getByRole("table").element());
+    // The running mark stays level with the item's title, also when the link is a taller touch target.
+    const middle = (element: Element | null | undefined) => {
+      const { top, height } = element?.getBoundingClientRect() ?? new DOMRect(0, Number.NaN);
+      return top + height / 2;
+    };
+    const link = attempts.getByRole("link").first().element();
+    expect(
+      Math.abs(middle(link.previousElementSibling) - middle(link.firstElementChild)),
+    ).toBeLessThanOrEqual(2);
+    await attempts
+      .getByRole("link", { name: /Restart to update installs the new desktop app/u })
+      .click();
+    await expect.poll(() => router.state.location.pathname).toBe("/projects/usine/runs/run-2041");
+  }
 });

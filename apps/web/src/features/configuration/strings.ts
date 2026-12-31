@@ -1,5 +1,6 @@
 import type { SupervisorPlacementKind } from "@usine/core/agent";
 import { chooseLabel } from "~/lib/configuration/strings";
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import type { LoopApproval, LoopPermissions } from "@usine/core/loop";
 import type { UpgradeChannel } from "@usine/core/upgrade";
 import { CONTAINER_LIMITS, type ContainerLimit, type WorkerKind } from "@usine/core/worker";
@@ -406,6 +407,8 @@ export const formCopy = {
   repositories: "Repository",
   noRepositories: "All installation repositories are registered.",
   tags: "Tags (comma-separated)",
+  mergeMethod: "Merge method",
+  defaultMergeMethod: "Default",
   lanes: "Lanes",
   addLane: "Add lane",
   removeLane: "Remove lane",
@@ -459,6 +462,7 @@ export const workerFormCopy = {
   root: "Working directory",
   destination: "SSH destination",
   identity: "SSH identity file",
+  minFreeDisk: "Min free disk (GiB, optional)",
   port: "SSH port",
   image: "Container image",
   cpus: "Container CPUs",
@@ -609,6 +613,16 @@ export const hintStatusCopy = {
 /** The title, on the Settings page, of the rows that report state instead of a stored value. */
 export const settingsStatusTitle = "Status";
 
+export const gitHubIdentityCopy = {
+  title: "GitHub identity",
+  kind: { app: "App", personal: "Personal" } satisfies Record<GitHubIdentityKind, string>,
+  notLoaded: "Not loaded",
+  check: "Check",
+  checkCommand: "Check GitHub identity",
+};
+
+/** The label of the **Check** button of the upgrades, and the name of its command. */
+export const upgradeCheck = { label: "Check", command: "Check for upgrades" } as const;
 export const upgradeCancel = "Cancel pending upgrade";
 export const upgradeTarget = (version: string): string => `Requested version: ${version}`;
 export const runPreflightLabel = "Run preflight";
@@ -666,6 +680,13 @@ export const bindingCopy = {
   loadingMembers: "Loading members…",
   retryMembers: "Retry loading members",
   instanceHint: "Instance scope grants admin access. Project scope grants access to one project.",
+};
+
+export const workerAttemptsCopy = {
+  title: "Attempts on this worker",
+  item: "Item",
+  agent: "Agent",
+  elapsed: "Elapsed",
 };
 
 export const machineReuseCopy = {

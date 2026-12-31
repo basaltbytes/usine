@@ -6,6 +6,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { upgradeQuery } from "~/features/configuration/queries";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { UnassignedRepositories } from "~/features/configuration/components/repositories/unassigned";
+import { gitHubIdentityQuery } from "~/lib/github-identity";
 import { SettingsPage } from "~/features/configuration/settings.page";
 
 const Settings = () => {
@@ -25,6 +26,11 @@ const Settings = () => {
 };
 
 export const Route = createFileRoute("/configuration/settings/")({
-  loader: ({ context }) => context.queryClient.ensureQueryData(upgradeQuery()),
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.ensureQueryData(upgradeQuery()),
+      // The page works without it: its row then offers to read it again.
+      context.queryClient.prefetchQuery(gitHubIdentityQuery()),
+    ]),
   component: Settings,
 });

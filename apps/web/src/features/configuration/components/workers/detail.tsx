@@ -9,6 +9,7 @@ import type { ConfigurationView, WorkerSlotsView } from "@usine/api/configuratio
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { CheckRow } from "~/features/configuration/components/workers/check-row";
 import { PreflightFindings } from "~/features/configuration/components/workers/findings";
+import { WorkerAttempts } from "~/features/configuration/components/workers/attempts";
 import { Machines } from "~/features/configuration/components/workers/machines";
 import {
   ConfigurationPage,
@@ -94,6 +95,7 @@ export const WorkerDetail = ({ name, configuration }: WorkerDetailProps) => {
             </div>
           )}
         </DetailSection>
+        <WorkerAttempts worker={worker.name} />
         {worker.provisioner !== null && <Machines worker={worker} />}
         <DetailSection title="Preflight" aside={preflightTiming}>
           <PreflightAction worker={worker} />

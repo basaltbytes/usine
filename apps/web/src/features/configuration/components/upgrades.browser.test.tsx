@@ -208,3 +208,43 @@ it("cancels a waiting upgrade and reports a cancellation rejected after installa
     host.remove();
   }
 });
+
+it("checks for an upgrade and shows the release it found, or why the check failed", async () => {
+  const current = UpgradeView.make({ ...available, available: null, effect: null });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(upgradeQuery().queryKey, current);
+  try {
+    await commands.upgradeResponses(json(current), json(available), "check", "npm is down.");
+    flushSync(() =>
+      root.render(
+        <AccessContext.Provider value={adminAccess}>
+          <QueryClientProvider client={client}>
+            <Suspense>
+              <Upgrades />
+            </Suspense>
+          </QueryClientProvider>
+        </AccessContext.Provider>,
+      ),
+    );
+    const check = page.getByRole("button", { name: "Check for upgrades", exact: true });
+    const status = page.getByRole("status");
+    await expect.element(status).toHaveTextContent("No newer version is available.");
+    await check.click();
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent('usine refused the upgrade request: "npm is down."');
+    await expect.element(status).toHaveTextContent("No newer version is available.");
+    await commands.upgradeResponses(json(current), json(available), "check", "");
+    await check.click();
+    await expect.element(status).toHaveTextContent(`Version ${available.available} is available.`);
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Upgrade now" })).toBeVisible();
+  } finally {
+    flushSync(() => root.unmount());
+    client.clear();
+    host.remove();
+  }
+});
