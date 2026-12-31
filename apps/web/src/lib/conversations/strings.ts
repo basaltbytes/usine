@@ -39,6 +39,8 @@ export const unreadCountLabel = (unread: number) => `${unread} unread`;
 
 export const supervisorSpeaker = "Supervisor";
 export const instanceScope = "Instance";
+/** Names what a conversation is about, when it isn't a run. */
+export const anchorLabel = "Anchor";
 
 export const setupRequiredTitle = "Supervisor not set up";
 export const notReadyTitle = "Message not sent";

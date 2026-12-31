@@ -5,10 +5,10 @@ import {
   renderCore,
 } from "@usine/api/messages";
 import { allowed, type Can } from "@usine/core/can";
-import { OperationAction } from "@usine/core/display";
+import type { OperationAction } from "@usine/core/display";
 import { type Message, plainText } from "@usine/core/message";
-import { OperationName } from "@usine/core/plugin";
-import { Option, type Schema } from "effect";
+import type { Schema } from "effect";
+import { coreOperationAction } from "~/lib/display/action";
 
 /**
  * Returns the button of the core's operation `name` with `parameters`, as the server sends it: the
@@ -21,11 +21,9 @@ export const coreAction = <Name extends CoreOperationName>(
   label: CoreMessageData<Name>,
   options: { readonly can?: Can; readonly confirm?: boolean } = {},
 ): OperationAction =>
-  OperationAction.make({
-    label: plainText(renderCore(name, label).message),
-    operation: OperationName.make(name),
+  coreOperationAction(name, {
+    label,
     parameters,
-    repository: Option.none(),
     confirm: options.confirm ?? false,
     can: options.can ?? allowed,
   });

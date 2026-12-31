@@ -1,6 +1,7 @@
 // @module-tag timing
 import { coreMessage } from "@usine/api/messages";
-import { RunDetailView, RunView } from "@usine/api/run";
+import { AttemptView, RunDetailView, RunView } from "@usine/api/run";
+import { AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { refused } from "@usine/core/can";
 import { OutcomeName } from "@usine/core/loop";
 import { Schema } from "effect";
@@ -16,27 +17,42 @@ import { completedOutcome, outcomeBody } from "~/lib/display/fixture";
 import { runCan } from "~/lib/testing/run-can";
 import "~/index.css";
 
-const attemptId = "attempt-1";
-const denied = refused(
-  coreMessage("access.denied", {
-    reason: "permission",
-    permission: "operate",
-    operation: "operator.pickOutcome",
-    scope: "project",
-    project: "basaltbytes-usine",
-  }),
-);
+const latestAttempt = AttemptId.make("attempt-2");
+/** Returns the refusal of `operation` for a viewer, whose sentence names the operation. */
+const denied = (operation: "applyCiLabels" | "pickOutcome" | "retry") =>
+  refused(
+    coreMessage("access.denied", {
+      reason: "permission",
+      permission: "operate",
+      operation: `operator.${operation}`,
+      scope: "project",
+      project: "basaltbytes-usine",
+    }),
+  );
+const viewerCan = {
+  ...runCan({}),
+  applyCiLabels: denied("applyCiLabels"),
+  pickOutcome: denied("pickOutcome"),
+  retry: denied("retry"),
+};
 
 let browser: ConversationBrowser;
 let run: RunView;
 let calls: Array<{ readonly path: string; readonly payload: unknown }>;
 
-/** Returns a failed run whose failure is a report without an outcome, or an unfinished CI wait. */
+/**
+ * Returns a run that was retried once and failed again, with a report without an outcome or an
+ * unfinished CI wait. The server refuses an operation on its first attempt.
+ */
 const failedRun = (failure: "outcome" | "ci", change: Partial<RunView> = {}): RunView => {
   const { run: failed } = headerFixture("failed").detail;
   const outcome = failure === "outcome";
   return RunView.make({
     ...failed,
+    attempts: failed.attempts.flatMap((attempt) => [
+      attempt,
+      AttemptView.make({ ...attempt, id: latestAttempt, number: AttemptNumber.make(2) }),
+    ]),
     state: {
       _tag: "Failed",
       label: coreMessage("run.state.failed", { outcomePick: outcome, unfinishedCi: !outcome }),
@@ -90,7 +106,7 @@ it("picks an outcome from the run page and shows the run that it closed", async 
       {
         path: "/api/operations/usine.pick_outcome",
         payload: {
-          parameters: { runId: headerRunId, attemptId, outcome: "approved" },
+          parameters: { runId: headerRunId, attemptId: latestAttempt, outcome: "approved" },
           repository: null,
         },
       },
@@ -107,41 +123,36 @@ it("applies the CI labels of an unfinished CI wait from the run drawer", async (
     .toEqual([
       {
         path: "/api/operations/usine.apply_ci_labels",
-        payload: { parameters: { runId: headerRunId, attemptId }, repository: null },
+        payload: {
+          parameters: { runId: headerRunId, attemptId: latestAttempt },
+          repository: null,
+        },
       },
     ]);
 });
 
 // The refusal alone doesn't say that the run has labels to apply: a viewer reads it on every run.
 it.each([
-  ["outcome", ["Pick approved", "Pick changes"]],
-  ["ci", ["Apply CI labels"]],
+  ["outcome", "pickOutcome", ["Pick approved", "Pick changes"]],
+  ["ci", "applyCiLabels", ["Apply CI labels"]],
 ] as const)(
-  "shows a viewer the disabled buttons of a failed run (%s) with the reason",
-  async (failure, names) => {
-    const viewer = {
-      ...runCan({}),
-      applyCiLabels: denied,
-      pickOutcome: denied,
-      retry: denied,
-    };
-    run = failedRun(failure, { can: viewer });
+  "shows a viewer the disabled buttons of a failed run (%s) with the reason of %s",
+  async (failure, operation, names) => {
+    const { message } = denied(operation).reason;
+    run = failedRun(failure, { can: viewerCan });
     await open();
     for (const name of names) {
       await expect.element(button(name)).toBeDisabled();
-      await expect.element(button(name)).toHaveAccessibleDescription(denied.reason.message);
+      await expect.element(button(name)).toHaveAccessibleDescription(message);
     }
-    expect(page.getByText(denied.reason.message, { exact: true }).elements()).toHaveLength(
-      names.length,
-    );
+    const reasons = page.getByText(message, { exact: true });
+    expect(reasons.elements()).toHaveLength(names.length);
+    for (const reason of reasons.all()) await expect.element(reason).toBeVisible();
   },
 );
 
 it("offers a viewer neither action once the failure is resolved", async () => {
-  run = failedRun("ci", {
-    failureUnresolved: false,
-    can: { ...runCan({}), applyCiLabels: denied, pickOutcome: denied },
-  });
+  run = failedRun("ci", { failureUnresolved: false, can: viewerCan });
   await open();
   await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect.element(button("Apply CI labels")).not.toBeInTheDocument();

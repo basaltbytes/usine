@@ -1,40 +1,21 @@
-import { type CoreMessageData, type CoreOperationName, renderCore } from "@usine/api/messages";
+import { catalog } from "@usine/api/messages";
 import type { RunView } from "@usine/api/run";
-import type { Can } from "@usine/core/can";
-import { OperationAction } from "@usine/core/display";
-import { plainText } from "@usine/core/message";
-import { OperationName } from "@usine/core/plugin";
+import type { OperationAction } from "@usine/core/display";
 import { Option, Schema } from "effect";
+import { coreOperationAction } from "~/lib/display/action";
 
 type FailedRun = Pick<
   RunView,
   "id" | "state" | "attempts" | "can" | "failureUnresolved" | "pickableOutcomes"
 >;
 
-const decodeFailedLabel = Schema.decodeUnknownOption(
-  Schema.Struct({ unfinishedCi: Schema.Boolean }),
-);
+const decodeFailedLabel = Schema.decodeUnknownOption(catalog["run.state.failed"].data);
 
 /** Whether the Run's unresolved failure ended a CI wait whose CI didn't finish. */
 const endedUnfinishedCi = ({ state, failureUnresolved }: FailedRun): boolean =>
   failureUnresolved &&
   state._tag === "Failed" &&
   Option.exists(decodeFailedLabel(state.label.data), ({ unfinishedCi }) => unfinishedCi);
-
-const operation = <Name extends CoreOperationName>(
-  name: Name,
-  label: CoreMessageData<Name>,
-  parameters: Schema.JsonObject,
-  can: Can,
-): OperationAction =>
-  OperationAction.make({
-    label: plainText(renderCore(name, label).message),
-    operation: OperationName.make(name),
-    parameters,
-    repository: Option.none(),
-    confirm: false,
-    can,
-  });
 
 /**
  * Returns the buttons that keep the work of a failed Run, as its Needs attention entry has them:
@@ -48,10 +29,22 @@ export const failureOperations = (run: FailedRun): ReadonlyArray<OperationAction
   const { id: runId, can, pickableOutcomes = [] } = run;
   return [
     ...(can.applyCiLabels.allowed || endedUnfinishedCi(run)
-      ? [operation("usine.apply_ci_labels", {}, { runId, attemptId }, can.applyCiLabels)]
+      ? [
+          coreOperationAction("usine.apply_ci_labels", {
+            label: {},
+            parameters: { runId, attemptId },
+            can: can.applyCiLabels,
+            confirm: false,
+          }),
+        ]
       : []),
     ...pickableOutcomes.map((outcome) =>
-      operation("usine.pick_outcome", { outcome }, { runId, attemptId, outcome }, can.pickOutcome),
+      coreOperationAction("usine.pick_outcome", {
+        label: { outcome },
+        parameters: { runId, attemptId, outcome },
+        can: can.pickOutcome,
+        confirm: false,
+      }),
     ),
   ];
 };

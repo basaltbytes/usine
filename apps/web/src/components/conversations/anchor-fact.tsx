@@ -5,7 +5,9 @@ import type { Anchor } from "@usine/core/conversation";
 import { RunId } from "@usine/core/run";
 import { PageFact } from "~/components/page";
 import { ProjectRunIdLink, RunIdLink } from "~/components/runs/run-id-link";
+import { anchorLabel } from "~/lib/conversations/strings";
 import { runBriefQuery } from "~/lib/runs/queries";
+import { runFact } from "~/lib/runs/strings";
 
 type InstanceRunLinkProps = { readonly run: RunId };
 
@@ -29,13 +31,13 @@ type AnchorFactProps = {
 export const AnchorFact = ({ anchor: { kind, reference }, scope }: AnchorFactProps) => {
   if (kind !== "run")
     return (
-      <PageFact icon={LinkSimpleIcon} title="Anchor">
+      <PageFact icon={LinkSimpleIcon} title={anchorLabel}>
         <span className="font-mono text-xs wrap-anywhere">{kind}</span>
       </PageFact>
     );
   const run = RunId.make(reference);
   return (
-    <PageFact icon={LinkSimpleIcon} title="Run">
+    <PageFact icon={LinkSimpleIcon} title={runFact.run}>
       {scope._tag === "Project" ? (
         <ProjectRunIdLink project={scope.project} run={run} />
       ) : (
