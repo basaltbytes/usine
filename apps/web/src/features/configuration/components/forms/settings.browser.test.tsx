@@ -5,13 +5,15 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";
+import { modelCatalog } from "@usine/core/agent/model-catalog";
 import type { Schema } from "effect";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { RuleFields } from "./rule";
 import { SettingsFields } from "~/features/configuration/components/forms/settings";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
-import { suggestionsOf } from "~/lib/testing/suggestions";
+import { enterEffort } from "~/lib/testing/effort";
 import "~/index.css";
 
 const renderSettings = (
@@ -22,6 +24,7 @@ const renderSettings = (
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
+  client.setQueryData(modelCatalogQuery().queryKey, modelCatalog);
   if (rule !== undefined)
     client.setQueryData(configurationQuery().queryKey, configurationFixture());
   const Fields = rule === undefined ? SettingsFields : RuleFields;
@@ -75,22 +78,22 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
     await page.getByRole("combobox", { name: "Supervisor harness", exact: true }).click();
     await page.getByRole("option", { name: "Claude Code", exact: true }).click();
     await page
-      .getByRole("textbox", { name: "Supervisor model", exact: true })
-      .fill("claude-sonnet-5-5");
+      .getByRole("combobox", { name: "Supervisor model", exact: true })
+      .fill("claude-opus-5");
+    expect(changes.at(-1)).toMatchObject({ settings: { supervisor: { effort: "high" } } });
     const effort = page.getByRole("combobox", { name: "Supervisor effort", exact: true });
-    expect(suggestionsOf(effort.element())).toEqual(capabilitiesFixture().efforts);
-    await effort.fill("persistent");
+    await enterEffort(effort, "persistent");
     expect(changes.at(-1)).toStrictEqual({
       settings: {
         ci_poll_interval: 60,
-        supervisor: { harness: "claude", model: "claude-sonnet-5-5", effort: "persistent" },
+        supervisor: { harness: "claude", model: "claude-opus-5", effort: "persistent" },
       },
     });
 
     await supervisor.click();
     await expect.element(supervisor).not.toBeChecked();
     await expect
-      .element(page.getByRole("textbox", { name: "Supervisor model", exact: true }))
+      .element(page.getByRole("combobox", { name: "Supervisor model", exact: true }))
       .not.toBeInTheDocument();
     expect(changes.at(-1)).toStrictEqual({ settings: { ci_poll_interval: 60 } });
   } finally {

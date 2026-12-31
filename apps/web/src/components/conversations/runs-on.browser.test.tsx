@@ -110,10 +110,13 @@ it("sends a new conversation to the chosen computer with its agent, model, and e
       message: "a model of the new agent",
     })
     .toBeVisible();
-  await page.getByRole("combobox", { name: "Effort" }).click();
-  await page.getByRole("option", { name: "xhigh" }).click();
   await expect
-    .element(page.getByRole("combobox", { name: "Effort" }).getByText("xhigh"))
+    .element(page.getByRole("combobox", { name: "Effort" }), { message: "the model's default" })
+    .toHaveTextContent("Low");
+  await page.getByRole("combobox", { name: "Effort" }).click();
+  await page.getByRole("option", { name: /^Extra high/u }).click();
+  await expect
+    .element(page.getByRole("combobox", { name: "Effort" }).getByText("Extra high"))
     .toBeVisible();
   await send("What needs me?");
   await expect.poll(() => posted).toHaveLength(1);
@@ -204,17 +207,14 @@ it.each([
   await expect.poll(placesPosted).toEqual([{ _tag: "Instance" }]);
 });
 
-it("keeps an effort that the instance doesn't suggest", async () => {
+it("keeps an effort that the catalog doesn't list when the agent changes", async () => {
   browser.server.computers = [computerView];
   const place = onLaptop(ada);
-  const brain = BrainSpec.make({ ...place.brain, effort: Effort.make("ultra") });
+  const brain = BrainSpec.make({ ...place.brain, effort: Effort.make("experimental") });
   continued(ComputerPlace.make({ ...place, brain }));
   await visit();
   const effort = page.getByRole("combobox", { name: "Effort" });
-  await effort.click();
-  await expect.element(page.getByRole("option", { name: "xhigh" })).toBeVisible();
-  await page.getByRole("option", { name: "ultra" }).click();
-  await expect.element(effort.getByText("ultra")).toBeVisible();
+  await expect.element(effort.getByText("experimental")).toBeVisible();
   await page.getByRole("combobox", { name: "Agent" }).click();
   await page.getByRole("option", { name: /Claude Code/u }).click();
   await send("Go on");
@@ -222,7 +222,7 @@ it("keeps an effort that the instance doesn't suggest", async () => {
     {
       _tag: "Computer",
       computer: "laptop",
-      brain: { harness: "claude", model: "claude-opus-5-6", effort: "ultra" },
+      brain: { harness: "claude", model: "claude-opus-5-6", effort: "experimental" },
     },
   ]);
 });

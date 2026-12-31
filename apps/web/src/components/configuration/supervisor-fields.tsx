@@ -1,21 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
-import { type Ref, useId } from "react";
+import { type BrainDraft, changeBrain, suggestedModels } from "@usine/core/agent/model-catalog";
+import { type Ref, useId, useState } from "react";
 import { ChoiceSelect } from "~/components/configuration/choice-select";
+import { EffortSelect } from "~/components/configuration/effort-select";
 import { harnessChoices } from "~/components/configuration/harness-choices";
 import { InfoHint } from "~/components/info-hint";
 import { LabeledField } from "~/components/configuration/labeled-field";
 import { SuggestedInput } from "~/components/configuration/suggested-input";
-import { Input } from "~/components/ui/input";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { useModelCatalog } from "~/lib/configuration/model-catalog";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { supervisorFieldsCopy } from "~/lib/configuration/strings";
 
 /** The supervisor's brain as typed: a harness ID, a model ID, and an effort. */
-export type SupervisorDraft = {
-  readonly harness: string;
-  readonly model: string;
-  readonly effort: string;
-};
+export type SupervisorDraft = BrainDraft;
 
 type SupervisorField = keyof SupervisorDraft;
 
@@ -45,6 +43,11 @@ type SupervisorFieldsProps = {
   readonly value: SupervisorDraft;
   readonly onChange: (value: SupervisorDraft) => void;
   readonly problems: ReadonlyArray<SupervisorProblem>;
+  /**
+   * Whether `value` has no brain that a member chose. Its effort is then the default one of the
+   * chosen model, until the member sets one.
+   */
+  readonly fresh?: boolean;
   readonly disabled?: boolean;
   /**
    * `row` puts the three fields on one line under a heading that names the supervisor, with short
@@ -65,11 +68,14 @@ export const SupervisorFields = ({
   value,
   onChange,
   problems,
+  fresh = false,
   disabled,
   layout = "grid",
   harnessRef,
 }: SupervisorFieldsProps) => {
   const { data } = useQuery(capabilitiesQuery());
+  const catalog = useModelCatalog();
+  const [effortSet, setEffortSet] = useState(!fresh);
   const placement = useQuery(configurationQuery()).data?.settings.supervisorPlacement;
   const ownToolsShort =
     placement === undefined ? null : supervisorFieldsCopy.ownToolsShort[placement];
@@ -79,7 +85,7 @@ export const SupervisorFields = ({
   const errors = (field: SupervisorField) =>
     problems.filter((problem) => problem.field === field).map(({ message }) => message);
   const change = (field: SupervisorField) => (next: string) =>
-    onChange({ ...value, [field]: next });
+    onChange(changeBrain(catalog, value, { [field]: next }, effortSet));
   const ownTools = data?.harnessDetails.find(({ id }) => id === value.harness)?.ownTools ?? null;
   const row = layout === "row";
   const labels = row ? supervisorFieldsCopy.short : supervisorFieldsCopy;
@@ -119,8 +125,9 @@ export const SupervisorFields = ({
           />
         </LabeledField>
         <LabeledField id={ids.model} label={labels.model} errors={errors("model")}>
-          <Input
+          <SuggestedInput
             id={ids.model}
+            suggestions={suggestedModels(catalog, value.harness)}
             value={value.model}
             disabled={disabled}
             autoComplete="off"
@@ -131,16 +138,16 @@ export const SupervisorFields = ({
           />
         </LabeledField>
         <LabeledField id={ids.effort} label={labels.effort} errors={errors("effort")}>
-          <SuggestedInput
+          <EffortSelect
             id={ids.effort}
-            suggestions={data?.efforts ?? []}
-            value={value.effort}
+            brain={value}
             disabled={disabled}
-            autoComplete="off"
-            spellCheck={false}
             aria-invalid={errors("effort").length > 0}
             aria-describedby={`${ids.effort}-help`}
-            onChange={(event) => change("effort")(event.target.value)}
+            onChange={(next) => {
+              setEffortSet(true);
+              change("effort")(next);
+            }}
           />
         </LabeledField>
       </div>

@@ -3,6 +3,13 @@ import type { SupervisorPlacementKind } from "@usine/core/agent";
 /** The empty choice of a choice field. */
 export const chooseLabel = "Choose…";
 
+/** The control that chooses an effort. */
+export const effortSelectCopy = {
+  search: "Search or enter an effort",
+  default: "Default",
+  use: (effort: string) => `Use "${effort}"`,
+};
+
 export const supervisorFieldsCopy = {
   harness: "Supervisor harness",
   harnessHint: {

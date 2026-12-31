@@ -1,7 +1,7 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { ChoiceSelect, type LabeledOption } from "~/components/configuration/choice-select";
 import { LabeledField } from "~/components/configuration/labeled-field";
-import { SuggestedInput } from "~/components/configuration/suggested-input";
+import { SuggestedInput, type Suggestion } from "~/components/configuration/suggested-input";
 import { Input } from "~/components/ui/input";
 import { NativeSelect } from "~/components/ui/native-select";
 import { Textarea } from "~/components/ui/textarea";
@@ -22,7 +22,7 @@ export type FieldDefinition = {
   /** Choices with a label each; a choice's `leading` node, such as a mark, goes before its label. */
   readonly labeledOptions?: readonly LabeledOption[];
   /** Values to offer for a text field, which accepts any other. */
-  readonly suggestions?: readonly string[];
+  readonly suggestions?: ReadonlyArray<Suggestion>;
   readonly readOnly?: boolean;
   readonly optional?: boolean;
 };
@@ -104,11 +104,16 @@ export const FormField = ({
   );
 };
 
-type FieldsProps = FormFieldsProps & { readonly definitions: readonly FieldDefinition[] };
-export const Fields = ({ definitions, ...fields }: FieldsProps) => (
+type FieldsProps = FormFieldsProps & {
+  readonly definitions: readonly FieldDefinition[];
+  /** Fields with a control of their own, after those of `definitions`. */
+  readonly children?: ReactNode;
+};
+export const Fields = ({ definitions, children, ...fields }: FieldsProps) => (
   <div className="grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2">
     {definitions.map((definition) => (
       <FormField key={definition.path} {...fields} {...definition} />
     ))}
+    {children}
   </div>
 );

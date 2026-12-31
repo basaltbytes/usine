@@ -17,6 +17,8 @@ import { conversationStatusQuery } from "~/lib/conversations/queries";
 
 type SupervisorFormProps = {
   readonly initial: SupervisorDraft;
+  /** Whether `initial` has no brain that a member chose. */
+  readonly fresh?: boolean;
   /** Called once the saved supervisor has been read again. */
   readonly saved: () => void;
   /** Closes the form without saving, for a supervisor that is already set. */
@@ -30,7 +32,13 @@ type SupervisorFormProps = {
  * harness isn't sent. A refusal's problems show under their fields, and any other refusal shows
  * its message.
  */
-export const SupervisorForm = ({ initial, saved, cancel, harnessRef }: SupervisorFormProps) => {
+export const SupervisorForm = ({
+  initial,
+  fresh = false,
+  saved,
+  cancel,
+  harnessRef,
+}: SupervisorFormProps) => {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState(initial);
   const [unchosen, setUnchosen] = useState(false);
@@ -72,6 +80,7 @@ export const SupervisorForm = ({ initial, saved, cancel, harnessRef }: Superviso
           if (invalid !== undefined) save.reset();
         }}
         problems={problems}
+        fresh={fresh}
         disabled={save.isPending}
         layout="row"
         harnessRef={harnessRef}

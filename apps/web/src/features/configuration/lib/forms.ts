@@ -6,6 +6,8 @@ export type FormFieldsProps = {
   readonly value: Schema.JsonObject;
   readonly onChange: (value: Schema.JsonObject) => void;
   readonly problems: readonly FormProblem[];
+  /** Whether the entity is new and the member has only seen it in this form. */
+  readonly fresh?: boolean;
 };
 
 export const arrayValue = (value: Schema.Json | undefined): readonly Schema.Json[] =>

@@ -66,6 +66,8 @@ type ConfigurationEditorFormProps = {
   readonly entity: ConfigurationEntityKey;
   /** The entity to start from; its value opens in the form when the kind has one. */
   readonly initial: EditorBase;
+  /** Whether the entity doesn't exist yet, so that its form chooses defaults. */
+  readonly creating?: boolean;
   /**
    * For a form that stays on its page: Save needs a change to the draft, and the second button is
    * Discard changes, which needs one too.
@@ -96,6 +98,7 @@ export const ConfigurationEditorForm = (props: ConfigurationEditorFormProps) => 
 const EditorForm = ({
   entity,
   initial,
+  creating = false,
   requireChange = false,
   dropsDraft,
   onEdit,
@@ -106,6 +109,8 @@ const EditorForm = ({
   const client = useQueryClient();
   const [base, setBase] = useState<EditorBase>(hasForm ? initial : { ...initial, value: null });
   const [editor, setEditor] = useState<EditorDraft>(() => startDraft(base));
+  /** Whether the draft is new and its member has only seen it in the form. */
+  const [fresh, setFresh] = useState(creating);
   const [draft, setDraft] = useState<string | null>(null);
   /** The problems that stopped the last switch to the form. */
   const [switchProblems, setSwitchProblems] = useState<readonly FormProblem[]>([]);
@@ -121,6 +126,7 @@ const EditorForm = ({
   );
   const changeDraft = (next: EditorDraft) => {
     setEditor(next);
+    if (next.mode === "text") setFresh(false);
     setSwitchProblems([]);
     if (isApiError(write.error, "configuration.invalid")) write.reset();
     onEdit?.();
@@ -200,6 +206,7 @@ const EditorForm = ({
             value={editor.value}
             onChange={(value) => changeDraft({ mode: "form", value })}
             problems={[...problems, ...refused]}
+            fresh={fresh}
           />
         )}
       </fieldset>
@@ -219,6 +226,7 @@ const EditorForm = ({
               if (editor.mode === "text") setDraft(editor.text);
               else void readDraft(editor).then(({ text }) => setDraft(text), failDraft);
               setEditor(startDraft(next));
+              setFresh(false);
               setBase(next);
               setSwitchProblems([]);
               write.reset();

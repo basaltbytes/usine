@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { AgentFileView, ConfigurationView } from "@usine/api/configuration";
+import { modelCatalog } from "@usine/core/agent/model-catalog";
 import { coreMessage } from "@usine/api/messages";
 import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
@@ -9,17 +10,17 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
 import { seedViews } from "~/features/projects/views-fixture";
-import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
   capabilitiesFixture,
   configurationFixture,
   configurationJson,
 } from "~/lib/configuration/fixture";
+import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { adminAccess, adminSession } from "~/lib/testing/access";
-import { suggestionsOf } from "~/lib/testing/suggestions";
+import { enterEffort } from "~/lib/testing/effort";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -64,6 +65,7 @@ beforeEach(async () => {
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
+  queryClient.setQueryData(modelCatalogQuery().queryKey, modelCatalog);
   seedViews(
     queryClient,
     ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
@@ -126,21 +128,49 @@ it("shows the sentences above the form of the agent, and none on another agent's
   expect(page.getByText(/No connected worker/u).elements()).toEqual([]);
 });
 
+const model = () => page.getByRole("combobox", { name: "Model", exact: true });
+const effort = () => page.getByRole("combobox", { name: "Effort", exact: true });
+
 it("saves an effort that isn't suggested, and shows it in the agents list and in the form", async () => {
   await mount("/configuration/agents/developer");
-  const effort = page.getByRole("combobox", { name: "Effort", exact: true });
-  await expect.element(effort).toHaveValue("high");
-  expect(suggestionsOf(effort.element())).toEqual(capabilitiesJson.efforts);
-  await effort.fill("persistent");
+  await expect.element(effort()).toHaveTextContent("High");
+  await model().fill("claude-opus-5-6");
+  await enterEffort(effort(), "experimental");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
   expect((await commands.configurationEditorRequests())[0]?.payload).toMatchObject({
-    value: { effort: "persistent" },
+    value: { model: "claude-opus-5-6", effort: "experimental" },
   });
   await mount("/configuration/agents");
   await expect
-    .element(page.getByRole("row", { name: /developer/u }).getByText("persistent", { exact: true }))
+    .element(
+      page.getByRole("row", { name: /developer/u }).getByText("experimental", { exact: true }),
+    )
     .toBeVisible();
   await mount("/configuration/agents/developer");
-  await expect.element(effort).toHaveValue("persistent");
+  await expect.element(effort()).toHaveTextContent("experimental");
+});
+
+// Catches a new agent that keeps the default effort of the template's model.
+it("gives a new agent the default effort of its model until the member sets one", async () => {
+  await mount("/configuration/agents");
+  await page.getByRole("button", { name: "New agent" }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("beta");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await model().fill("gpt-6-astra");
+  await model().fill("gpt-6-sol");
+  await expect.element(effort()).toHaveTextContent("Medium");
+  await model().fill("gpt-6-astra");
+  await expect.element(effort()).toHaveTextContent("Low");
+  await effort().click();
+  await page.getByRole("option", { name: /^Extra high/u }).click();
+  await model().fill("gpt-6-sol");
+  await expect.element(effort()).toHaveTextContent("Extra high");
+});
+
+// Catches a form that replaces the stored effort when only the model changes.
+it("keeps the effort of a stored agent when its model changes", async () => {
+  await mount("/configuration/agents/developer");
+  await model().fill("gpt-6-astra");
+  await expect.element(effort()).toHaveTextContent("High");
 });
