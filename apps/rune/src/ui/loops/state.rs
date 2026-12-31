@@ -745,9 +745,9 @@ impl LoopsUiState {
             .current_loops()
             .map(|(_, stored_lp)| self.drafts.effective_loop(&stored_lp.id, stored_lp).clone())
             .collect();
-        // Every other loop shows in a strip below the canvas.
+        // Every other loop shows below the canvas.
         let mut canvas_loops = effective_loops.clone();
-        canvas_loops.retain(|flow| self.canvas_has(flow));
+        canvas_loops.retain(|flow| self.canvas_has(flow, config));
 
         let labels = label_row(&effective_lanes, &effective_declared, &canvas_loops);
         let open_row = self

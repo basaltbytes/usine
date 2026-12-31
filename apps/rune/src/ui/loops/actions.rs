@@ -275,7 +275,10 @@ pub fn open_loop_drawer(state: &mut AppState, loop_id: &str) {
     let outside_canvas = state
         .loops_ui
         .effective_loop_pair(loop_id)
-        .is_some_and(|(lp, _, _)| !state.loops_ui.canvas_has(&lp));
+        .is_some_and(|(lp, _, _)| {
+            let config = state.configuration.as_ref();
+            !state.loops_ui.canvas_has(&lp, config)
+        });
     state.loops_ui.open_label = None;
     state.loops_ui.selected = (!outside_canvas).then(|| Focus::Loop(loop_id.to_owned()));
     state.loops_ui.drawer_loop = Some(loop_id.to_owned());

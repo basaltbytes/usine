@@ -223,18 +223,34 @@ impl LoopsUiState {
     }
 
     /// Returns whether the canvas has a node for `flow`. A loop stays on it while the editor of one of
-    /// its rows is open there, even if its last label is removed.
-    pub(in crate::ui::loops) fn canvas_has(&self, flow: &FlowLoop) -> bool {
+    /// its rows is open there, even if its last label is removed. A quarantined loop has no node, also
+    /// while the drawer or a draft keeps its last read.
+    pub(in crate::ui::loops) fn canvas_has(
+        &self,
+        flow: &FlowLoop,
+        config: Option<&ConfigurationView>,
+    ) -> bool {
+        let quarantined = config.is_some_and(|config| {
+            let mut entries = config.quarantined_loops.iter();
+            entries.any(|entry| entry.name == flow.id)
+        });
         let edited = self.open_moment.as_ref();
-        is_on_canvas(flow)
-            || !self.open_moment_from_drawer && edited.is_some_and(|(id, _)| *id == flow.id)
+        let edited_here =
+            !self.open_moment_from_drawer && edited.is_some_and(|(id, _)| *id == flow.id);
+        !quarantined && (is_on_canvas(flow) || edited_here)
     }
 
     /// Like [`Self::canvas_has`], for a loop of the configuration. One that no read has is expected on
     /// the canvas if it runs on issues or pull requests.
-    pub(in crate::ui::loops) fn canvas_shows(&self, view: &LoopFileView) -> bool {
+    pub(in crate::ui::loops) fn canvas_shows(
+        &self,
+        view: &LoopFileView,
+        config: Option<&ConfigurationView>,
+    ) -> bool {
         match self.current_loop(&view.name) {
-            Some((_, stored)) => self.canvas_has(self.drafts.effective_loop(&view.name, stored)),
+            Some((_, stored)) => {
+                self.canvas_has(self.drafts.effective_loop(&view.name, stored), config)
+            }
             None => FlowStream::from_wire(&view.stream).is_some_and(|on| on.is_item_stream()),
         }
     }

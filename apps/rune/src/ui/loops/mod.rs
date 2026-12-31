@@ -611,7 +611,7 @@ struct StripLoop<'a> {
 }
 
 /// Returns the loops that the canvas has no node for: those of the configuration, then those that it
-/// doesn't have yet, such as a loop that was just created.
+/// doesn't have yet, such as a loop that was just created. A quarantined loop has a card instead.
 fn strip_loops<'a>(
     state: &AppState,
     scene: &'a FlowSceneData,
@@ -619,10 +619,11 @@ fn strip_loops<'a>(
     quarantined: &[&QuarantinedLoopView],
 ) -> Vec<StripLoop<'a>> {
     let ui = &state.loops_ui;
+    let config = state.configuration.as_ref();
     let known = |id: &str| {
         configured.iter().any(|lp| lp.name == id) || quarantined.iter().any(|lp| lp.name == id)
     };
-    let below = configured.iter().filter(|lp| !ui.canvas_shows(lp));
+    let below = configured.iter().filter(|lp| !ui.canvas_shows(lp, config));
     let unlisted = scene.effective_loops.iter();
     below
         .filter_map(|lp| {
@@ -635,7 +636,7 @@ fn strip_loops<'a>(
         })
         .chain(
             unlisted
-                .filter(|flow| !known(&flow.id) && !ui.canvas_has(flow))
+                .filter(|flow| !known(&flow.id) && !ui.canvas_has(flow, config))
                 .map(|flow| StripLoop {
                     id: &flow.id,
                     stream: flow.stream.clone(),

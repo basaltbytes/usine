@@ -547,7 +547,7 @@ pub(crate) fn scene_loops_list(state: &mut AppState) {
 /// An issue loop, pull request loops, a schedule loop, and an active loop on a plugin's stream.
 pub(crate) fn scene_loops_plugin(state: &mut AppState) {
     scene_loops(state);
-    add_sentry_loop(state, false, false);
+    add_sentry_loop(state, SentryExample::Active);
 }
 
 /// A loop on a plugin's stream that labels the issue that its run opened, and the issue loop that
@@ -603,7 +603,7 @@ pub(crate) fn scene_loops_flow_opened_issue(state: &mut AppState) {
         state.configuration.as_ref(),
     );
     add_start_dev_loop(state);
-    add_sentry_loop(state, false, true);
+    add_sentry_loop(state, SentryExample::LabelsOpenedIssue);
 }
 
 pub(crate) fn scene_loops_drawer_opened_issue(state: &mut AppState) {
@@ -614,7 +614,7 @@ pub(crate) fn scene_loops_drawer_opened_issue(state: &mut AppState) {
 /// A project without labels whose only loop is paused and on a plugin's stream.
 pub(crate) fn scene_loops_plugin_only(state: &mut AppState) {
     scene_loops(state);
-    add_sentry_loop(state, true, false);
+    add_sentry_loop(state, SentryExample::Paused);
     if let Some(configuration) = state.configuration.as_mut() {
         configuration
             .loops
@@ -689,9 +689,19 @@ agent: coding-agent
     add_loop(state, view, value, text);
 }
 
-/// Adds a loop on a plugin's stream. With `labels_opened_issue`, it labels the issue that its run
-/// opened with `ready-for-agent`.
-fn add_sentry_loop(state: &mut AppState, paused: bool, labels_opened_issue: bool) {
+/// The loop on a plugin's stream in a scene.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SentryExample {
+    /// It runs and changes no labels.
+    Active,
+    /// It's paused and changes no labels.
+    Paused,
+    /// It runs and adds `ready-for-agent` to the issue that its run opened.
+    LabelsOpenedIssue,
+}
+
+/// Adds the loop on a plugin's stream.
+fn add_sentry_loop(state: &mut AppState, example: SentryExample) {
     let condition = "item.level == \"error\"";
     let prompt = "Find the cause of {{ item.title }}. If it's a defect in this repository, open an issue for it.";
     let view = LoopFileView {
@@ -706,7 +716,7 @@ fn add_sentry_loop(state: &mut AppState, paused: bool, labels_opened_issue: bool
         step: "triage".to_owned(),
         agent: "coding-agent".to_owned(),
         prompt: prompt.to_owned(),
-        paused,
+        paused: example == SentryExample::Paused,
         ..LoopFileView::default()
     };
     let mut value = json!({
@@ -726,7 +736,7 @@ fn add_sentry_loop(state: &mut AppState, paused: bool, labels_opened_issue: bool
         "body": prompt
     });
     let mut effects = String::new();
-    if labels_opened_issue {
+    if example == SentryExample::LabelsOpenedIssue {
         let real = "The error is a defect in this repository, and you opened an issue for it.";
         let noise = "Nothing in this repository needs to change.";
         value["outcomes"] = json!({ "real": { "when": real }, "noise": { "when": noise } });

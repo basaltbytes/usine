@@ -27,7 +27,8 @@ fn opened_issue_loop(label: &str) -> FlowLoop {
         json!({
             "repository": { "_tag": "Some", "value": "acme/core" },
             "outcomes": { "real": { "when": "You opened an issue for the defect." } },
-            "effects": [labels_effect(&["outcome.real"], with)]
+            "effects": [labels_effect(&["outcome.real"], with)],
+            "body": "Triage {{ item.title }}."
         }),
     )
 }

@@ -144,7 +144,10 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
             .key(format!("list-loop-toggle-{}", lp.name)),
     );
 
-    if state.loops_ui.canvas_shows(lp) {
+    if state
+        .loops_ui
+        .canvas_shows(lp, state.configuration.as_ref())
+    {
         actions = actions.child(
             Button::new("Open in Flow")
                 .icon(&icons::LOOPS)

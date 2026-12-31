@@ -422,15 +422,15 @@ fn conversation_view_renders_effect_applied_tool_action_and_closing_loop_labels(
     assert!(texts.iter().any(|t| t == "Failed · alerts.post"));
     assert!(texts.iter().any(|t| t == "when the fix run took over"));
 
-    let numbers: Vec<(f32, f32)> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.path.contains("row-loop-labels-") && e.text.as_deref() == Some("#42"))
-        .map(|e| (e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0))
-        .collect();
-    let [(x, y)] = numbers[..] else {
-        panic!("expected one row with the opened issue: {numbers:?}");
-    };
+    let mut issues = rt.elements();
+    issues.retain(|e| {
+        let number = e.text.as_deref().is_some_and(|text| text.starts_with('#'));
+        number && e.path.contains("row-loop-labels-")
+    });
+    let shown: Vec<_> = issues.iter().filter_map(|e| e.text.as_deref()).collect();
+    assert_eq!(shown, ["#42"], "only the opened issue has a number");
+    let [left, top, width, height] = issues[0].rect;
+    let (x, y) = (left + width / 2.0, top + height / 2.0);
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
