@@ -22,8 +22,6 @@ export class ConfigurationCapabilitiesView extends Schema.Class<
   harnessDetails: Schema.Array(HarnessPresentation),
   /** The harnesses, in catalog order, that saving `settings.supervisor` admits. */
   supervisorHarnesses: Schema.Array(Harness),
-  /** Efforts to suggest. An agent can have any other effort, which its harness interprets. */
-  efforts: Schema.Array(Schema.String),
   pools: Schema.Array(PoolDescriptor),
   /** The entity kinds that have a form; every other kind is edited as text. */
   formKinds: Schema.Array(ConfigurationEntityKind),

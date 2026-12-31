@@ -1,0 +1,148 @@
+import { Option, Record, Schema } from "effect";
+import { Effort, Harness, ModelId } from "./brain.ts";
+import entries from "./model-catalog.json" with { type: "json" };
+
+/** A value that a `select` option suggests. */
+export const ModelOptionChoice = Schema.Struct({
+  /** The value that the harness gets. */
+  id: Schema.NonEmptyString,
+  label: Schema.NonEmptyString,
+  description: Schema.optionalKey(Schema.NonEmptyString),
+  /** Whether the harness uses this value when it gets none. */
+  default: Schema.optionalKey(Schema.Boolean),
+});
+export type ModelOptionChoice = typeof ModelOptionChoice.Type;
+
+const optionFields = {
+  id: Schema.NonEmptyString,
+  label: Schema.NonEmptyString,
+  /** What the option controls, for a client that treats that differently. */
+  role: Schema.optionalKey(Schema.Literal("reasoning")),
+};
+
+const unique = <A>(key: (item: A) => string, message: string) =>
+  Schema.makeFilter(
+    (items: ReadonlyArray<A>) => new Set(items.map(key)).size === items.length || message,
+  );
+
+/** An option with suggested values. It accepts any other text. */
+export const SelectModelOption = Schema.Struct({
+  ...optionFields,
+  kind: Schema.Literal("select"),
+  choices: Schema.NonEmptyArray(ModelOptionChoice).check(
+    unique(({ id }) => id, "Expected each choice once"),
+    Schema.makeFilter(
+      (choices) =>
+        choices.filter((choice) => choice.default === true).length <= 1 ||
+        "Expected at most one default choice",
+    ),
+  ),
+});
+export type SelectModelOption = typeof SelectModelOption.Type;
+
+/** An option that is on or off. */
+export const BooleanModelOption = Schema.Struct({
+  ...optionFields,
+  kind: Schema.Literal("boolean"),
+});
+export type BooleanModelOption = typeof BooleanModelOption.Type;
+
+export const ModelOption = Schema.Union([SelectModelOption, BooleanModelOption]);
+export type ModelOption = typeof ModelOption.Type;
+
+const ModelOptions = Schema.Array(ModelOption).check(
+  unique(({ id }) => id, "Expected each option once"),
+);
+
+/** A model that the catalog knows, and its options. */
+export const CatalogModel = Schema.Struct({
+  id: ModelId,
+  label: Schema.NonEmptyString,
+  options: ModelOptions,
+});
+export type CatalogModel = typeof CatalogModel.Type;
+
+/** The models of one harness. `options` are those of a model that `models` doesn't list. */
+export const HarnessModels = Schema.Struct({
+  options: ModelOptions,
+  models: Schema.Array(CatalogModel).check(unique(({ id }) => id, "Expected each model once")),
+});
+export type HarnessModels = typeof HarnessModels.Type;
+
+/**
+ * The models and options to suggest, by harness. A client suggests them and accepts any other text:
+ * nothing is checked against the catalog.
+ */
+export const ModelCatalog = Schema.Record(Harness, HarnessModels).annotate({
+  title: "ModelCatalog",
+});
+export type ModelCatalog = typeof ModelCatalog.Type;
+
+/** The catalog of `model-catalog.json`, which usine maintains. */
+export const modelCatalog: ModelCatalog =
+  // @effect-diagnostics-next-line schemaSync:off -- The file ships with this module, and a test decodes it.
+  /* @__PURE__ */ Schema.decodeUnknownSync(ModelCatalog)(entries);
+
+/** A harness, a model, and an effort as typed in a form, valid or not. */
+export type BrainDraft = {
+  readonly harness: string;
+  readonly model: string;
+  readonly effort: string;
+};
+
+const harnessModels = (catalog: ModelCatalog, harness: string) =>
+  Record.get<string, HarnessModels>(catalog, harness);
+
+/** Returns the models to suggest for `harness`, or none for a harness that isn't in `catalog`. */
+export const suggestedModels = (
+  catalog: ModelCatalog,
+  harness: string,
+): ReadonlyArray<CatalogModel> =>
+  Option.match(harnessModels(catalog, harness), {
+    onNone: () => [],
+    onSome: ({ models }) => models,
+  });
+
+/** Returns the efforts to suggest for a model: its own, or those of its harness if it's unlisted. */
+export const effortChoices = (
+  catalog: ModelCatalog,
+  { harness, model }: Pick<BrainDraft, "harness" | "model">,
+): ReadonlyArray<ModelOptionChoice> =>
+  Option.match(harnessModels(catalog, harness), {
+    onNone: () => [],
+    onSome: ({ models, options }) =>
+      (models.find(({ id }) => id === model.trim())?.options ?? options).flatMap((option) =>
+        option.id === "effort" && option.kind === "select" ? option.choices : [],
+      ),
+  });
+
+const OTHER_EFFORT = Effort.make("medium");
+
+/** Returns the default effort of a model, or `medium` if the catalog doesn't name one. */
+export const defaultEffort = (
+  catalog: ModelCatalog,
+  brain: Pick<BrainDraft, "harness" | "model">,
+): Effort => {
+  const choice = effortChoices(catalog, brain).find((choice) => choice.default === true);
+  return choice === undefined ? OTHER_EFFORT : Effort.make(choice.id);
+};
+
+/** Returns the label of `effort` among `choices`, or `effort` as it is if they don't list it. */
+export const effortLabel = (choices: ReadonlyArray<ModelOptionChoice>, effort: string): string =>
+  choices.find(({ id }) => id === effort)?.label ?? effort;
+
+/**
+ * Returns `brain` with `change`. Until the member sets an effort, a new brain has the default one
+ * of its model. An effort that the member set, `effortSet`, stays when the model changes.
+ */
+export const changeBrain = <Draft extends BrainDraft>(
+  catalog: ModelCatalog,
+  brain: Draft,
+  change: Partial<BrainDraft>,
+  effortSet: boolean,
+): Draft => {
+  const next = { ...brain, ...change };
+  return effortSet || change.effort !== undefined
+    ? next
+    : { ...next, effort: defaultEffort(catalog, next) };
+};

@@ -35,6 +35,7 @@ import {
 import { WorkerPreflightView } from "../configuration/view.ts";
 import { PluginPreflightView, PluginsView } from "../configuration/plugins.ts";
 import { GitHubAccessView } from "../github/access.ts";
+import { ModelCatalog } from "@usine/core/agent/model-catalog";
 import { ProjectId } from "@usine/core/project";
 import { LoopDraft, LoopCheck, LoopPreviewRequest, LoopPreview } from "../configuration/loops.ts";
 import { RepositoryLabel } from "@usine/core/label";
@@ -763,7 +764,16 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "List configuration capabilities")
         .annotate(
           OpenApi.Description,
-          "Returns supported harnesses, the harnesses that can run the supervisor, the reasoning efforts to suggest, the billing pools that the harnesses declare, the entity kinds that have a form, the streams that a loop can listen to with their settings and CEL environment, the worker kinds, and the providers that take an API key.",
+          "Returns supported harnesses, the harnesses that can run the supervisor, the billing pools that the harnesses declare, the entity kinds that have a form, the streams that a loop can listen to with their settings and CEL environment, the worker kinds, and the providers that take an API key.",
+        ),
+      HttpApiEndpoint.get("configurationModels", "/api/configuration/models", {
+        success: ModelCatalog,
+      })
+        .annotate(StaleOn, "never")
+        .annotate(OpenApi.Summary, "List the models to suggest")
+        .annotate(
+          OpenApi.Description,
+          "Returns the model catalog of this usine version, by harness: the models to suggest with the options of each, and the options of a model that the catalog doesn't list. An option has the values to suggest, with a label, a description, and the default. The catalog only suggests: an agent can have any other model and effort.",
         ),
       HttpApiEndpoint.get("configurationPlugins", "/api/configuration/plugins", {
         success: PluginsView,

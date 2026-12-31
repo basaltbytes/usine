@@ -14,7 +14,7 @@
   "processEnv": 34,
   "processEnvInEffect": 2,
   "returnEffectInGen": 7,
-  "schemaSync": 60,
+  "schemaSync": 61,
   "strictBooleanExpressions": 4,
   "strictEffectProvide": 2,
   "unstableApiUsage": 2
