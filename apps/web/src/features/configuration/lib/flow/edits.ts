@@ -243,6 +243,13 @@ export const applyEdit = (loop: FlowLoop, edit: LoopEdit): FlowLoop => {
 export const canDeclareOutcomes = (loop: FlowLoop): boolean =>
   loop.outcomes.length === 0 && (loop.kind === "pr" || (loop.labels?.onGreen ?? null) === null);
 
+/**
+ * Whether `loop` can take a CI policy on a stream that lists `ci`: outcomes and CI go together only
+ * on a pull request.
+ */
+export const canWaitForCi = (loop: FlowLoop): boolean =>
+  loop.kind === "pr" || (loop.outcomes.length === 0 && (loop.labels?.outcomes ?? []).length === 0);
+
 /** Whether removing one of `loop`'s start labels leaves a trigger that still selects items. */
 export const canRemoveStartLabel = (loop: FlowLoop): boolean =>
   loop.condition || loop.label.length > 1;

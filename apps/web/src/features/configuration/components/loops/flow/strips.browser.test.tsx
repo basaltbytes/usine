@@ -1,10 +1,9 @@
 // @module-tag timing
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { seedViews } from "~/features/projects/views-fixture";
 import { configuration, flowPage, loopView, store } from "./flow.fixture";
 
-const { mount, open } = flowPage(seedViews);
+const { mount, open } = flowPage();
 
 // Catches a loop on a plugin's stream that the canvas draws as an issue loop, or that is missing.
 it("shows a loop on a stream without labels below the canvas, with its stream and state", async () => {

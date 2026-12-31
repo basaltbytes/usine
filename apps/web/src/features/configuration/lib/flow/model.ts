@@ -45,11 +45,12 @@ export type LabelEffect = LabelChange & {
 export type FlowLoop = {
   readonly name: LoopName;
   readonly stream: StreamName;
-  /**
-   * `pr` on a stream whose items are pull requests, and `issue` on another stream of items with
-   * labels. `null` on a stream without an item to label, where a loop can't declare `labels`.
-   */
+  /** The kind of item that the loop runs on, or `null` on a stream of anything else. */
   readonly kind: ItemKind | null;
+  /** Whether the stream's events carry labels, which the trigger can start on and skip. */
+  readonly labeledEvents: boolean;
+  /** Whether a loop on the stream can declare `labels`. */
+  readonly declaresLabels: boolean;
   /** Whether the trigger has an `if` condition, so it can start on no label. */
   readonly condition: boolean;
   readonly label: Labels;
@@ -142,6 +143,17 @@ const labelEffects = (effects: ReadonlyArray<DeclaredEffect>): ReadonlyArray<Lab
   );
 
 /**
+ * Returns the kind of item on `stream`: `issue` on a stream, other than one of pull requests, whose
+ * loops can declare `labels`, because usine changes labels only on issues and pull requests. `null`
+ * for every other stream, also one whose events carry labels of their own.
+ */
+export const streamItem = ({
+  pullRequest,
+  loopKeys,
+}: Pick<StreamView, "pullRequest" | "loopKeys">): ItemKind | null =>
+  pullRequest ? "pr" : loopKeys.includes("labels") ? "issue" : null;
+
+/**
  * Reads a stored loop's form JSON, or fails with the decoding message for a value that isn't a
  * loop. A loop on a stream that `streams` doesn't list, such as one of a removed plugin, reads as a
  * loop without an item to label.
@@ -157,7 +169,9 @@ export const readFlowLoop = (
       return Result.succeed({
         name,
         stream: trigger.on,
-        kind: stream?.labels !== true ? null : stream.pullRequest ? "pr" : "issue",
+        kind: stream === undefined ? null : streamItem(stream),
+        labeledEvents: stream?.labels === true,
+        declaresLabels: stream?.loopKeys.includes("labels") === true,
         condition: trigger.if !== undefined,
         label: trigger.label ?? [],
         without: trigger.without ?? [],
@@ -324,7 +338,7 @@ const effectRow = (
  * outcome that labels the issues that the run opened has a second entry for them.
  */
 export const moments = (loop: FlowLoop): ReadonlyArray<Moment> => {
-  const { labels, kind } = loop;
+  const { labels, kind, declaresLabels } = loop;
   const green = labels?.onGreen ?? null;
   const effectsAt = (id: MomentId) =>
     loop.effects.filter(({ on, target }) =>
@@ -338,7 +352,7 @@ export const moments = (loop: FlowLoop): ReadonlyArray<Moment> => {
         add: uniqueLabels(all.flatMap(({ add }) => add)),
         remove: uniqueLabels(all.flatMap(({ remove }) => remove)),
       },
-      declared: kind === null ? null : declared,
+      declared: declaresLabels ? declared : null,
     };
   };
   const outcomeMoments = (

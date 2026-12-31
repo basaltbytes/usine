@@ -6,8 +6,8 @@ import {
   labelChoices,
   labelEdit,
 } from "~/features/configuration/lib/flow/edits";
+import { streamItem } from "~/features/configuration/lib/flow/model";
 import { fieldValue, stringValue, type FormProblem } from "~/features/configuration/lib/forms";
-import { objectValue } from "~/lib/configuration/json";
 import { flowCopy } from "~/features/configuration/strings";
 import {
   messagesAt,
@@ -33,12 +33,15 @@ export const StreamField = ({ entry, problems }: TriggerProps) => {
   const { editable, setField } = useFlow();
   const id = useId();
   const streams = useStreams().filter(({ subject }) => subject === "item");
-  const shown = (stream: StreamView) => (
-    <>
-      <ItemKindIcon kind={stream.pullRequest ? "pr" : "issue"} label={null} />
-      {streamLabel(stream)}
-    </>
-  );
+  const shown = (stream: StreamView) => {
+    const kind = streamItem(stream);
+    return (
+      <>
+        {kind !== null && <ItemKindIcon kind={kind} label={null} />}
+        {streamLabel(stream)}
+      </>
+    );
+  };
   const current = streamNamed(streams, entry.loop.stream);
   return (
     <div className="flex flex-col gap-1.5">
@@ -56,14 +59,6 @@ export const StreamField = ({ entry, problems }: TriggerProps) => {
             const next = streamNamed(streams, name);
             if (next === undefined) return;
             setField(entry.loop.name, "trigger.on", next.name);
-            // The drawer hides the fields that the new stream doesn't have, and the server refuses
-            // their values.
-            for (const key of ["check", "labels"] as const)
-              if (!next.loopKeys.includes(key) && objectValue(entry.value[key])._tag === "Some")
-                setField(entry.loop.name, key, { _tag: "None" });
-            if (!next.labels)
-              for (const key of ["label", "without"] as const)
-                setField(entry.loop.name, `trigger.${key}`, undefined);
           }}
         >
           {streams.map((stream) => (

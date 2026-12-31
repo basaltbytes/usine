@@ -895,6 +895,8 @@ export const flowCopy = {
     approvalCondition: "Approval condition (CEL)",
     waitForCi: "Wait for CI after the agent pushes",
     noWait: "Doesn't wait for CI after the agent pushes.",
+    noCiWithOutcomes: "A loop with outcomes can wait for CI only on pull requests.",
+    noFixLoop: "Waiting for CI needs a loop on pull requests that fixes a failed run.",
     fixLoop: "Fix loop",
     fixLoopHint: "Runs when CI fails on the pushed commit.",
     timeout: "Timeout, minutes",

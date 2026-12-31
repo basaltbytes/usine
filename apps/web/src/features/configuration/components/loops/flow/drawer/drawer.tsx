@@ -4,6 +4,7 @@ import {
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
+import type { LoopName } from "@usine/core/loop";
 import { useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { TextTooltip } from "~/components/text-tooltip";
@@ -130,7 +131,7 @@ type LoopDrawerProps = {
   readonly entry: ShownLoop;
   readonly roster: ReadonlyArray<FlowAgent>;
   /** The project's loops, by name, that can fix CI. */
-  readonly loops: ReadonlyArray<string>;
+  readonly fixLoops: ReadonlyArray<LoopName>;
   readonly failure: DraftFailure | undefined;
   readonly pause: PauseLoop | null;
   /** The canvas, for the writing sheet. */
@@ -146,7 +147,7 @@ type LoopDrawerProps = {
 export const LoopDrawer = ({
   entry,
   roster,
-  loops,
+  fixLoops,
   failure,
   pause,
   pane,
@@ -234,7 +235,7 @@ export const LoopDrawer = ({
         )}
         <Section title={copy.sections.triggers}>
           <StreamField entry={entry} problems={problems} />
-          {entry.loop.kind !== null && <TriggerLabels entry={entry} />}
+          {entry.loop.labeledEvents && <TriggerLabels entry={entry} />}
           <ConditionField entry={entry} problems={problems} />
         </Section>
         <Section title={copy.sections.task}>
@@ -263,7 +264,7 @@ export const LoopDrawer = ({
           <LabelChanges entry={entry} problems={problems} />
         </Section>
         <Section title={copy.sections.more}>
-          <SettingsFields entry={entry} loops={loops} problems={problems} />
+          <SettingsFields entry={entry} fixLoops={fixLoops} problems={problems} />
         </Section>
       </aside>
     </>

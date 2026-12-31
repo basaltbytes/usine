@@ -25,7 +25,7 @@ export const ItemKindIcon = ({ kind, label, className }: ItemKindIconProps) => {
 
 type RunsOnProps = { readonly loop: FlowLoop; readonly className?: string };
 
-/** The kind of item that a loop runs on, or its stream's name when it has no item to label. */
+/** The kind of item that a loop runs on, or its stream's name on a stream of anything else. */
 export const RunsOn = ({ loop, className }: RunsOnProps) =>
   loop.kind === null ? (
     <span className={cn("shrink-0 font-mono text-xs text-muted-foreground", className)}>

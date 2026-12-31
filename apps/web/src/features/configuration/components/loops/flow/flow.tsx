@@ -10,7 +10,7 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { ListEmpty } from "~/features/configuration/components/list-empty";
 import { ConfigurationPage } from "~/features/configuration/components/section";
 import { useLoopDrafts } from "~/features/configuration/hooks/loop-drafts";
-import type { StoredLoop } from "~/features/configuration/lib/flow/drafts";
+import { enteredLoop, type StoredLoop } from "~/features/configuration/lib/flow/drafts";
 import { entityKey } from "~/features/configuration/lib/entities";
 import {
   labelRow,
@@ -31,7 +31,7 @@ import { entityQuery } from "~/features/configuration/queries";
 import { flowCopy } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
 import { rejectionMessage } from "~/lib/api";
-import { changesLabels, useStreams } from "~/lib/configuration/capabilities";
+import { useStreams } from "~/lib/configuration/capabilities";
 import { LoopsViewSwitch } from "~/features/configuration/components/loops/view-switch";
 import { LeaveGuard } from "~/features/configuration/components/leave-guard";
 import type { PauseLoop } from "~/features/configuration/components/loops/list";
@@ -130,6 +130,10 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
       : Option.getOrUndefined(readLanes(projectRead.data.value))) ??
     project.lanes;
   const flowLoops = shown.map(({ loop }) => loop);
+  const enteredLoops = flowLoops.map((loop) => {
+    const draft = drafts.drafts.get(loop.name);
+    return draft === undefined ? loop : enteredLoop(draft, streams);
+  });
   // A loop with a draft stays on the canvas, so that its drawer stays open and its row shows a failed
   // save, also after an edit that takes its last label out.
   const drawn = shown.filter(({ loop, changed }) => changed || drawsLabels(loop));
@@ -162,7 +166,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
             drafts.editLabel(storedLabels, from, fields);
             // A new name changes every loop of the project that uses the label, as drafts.
             if (from !== null && from !== fields.name)
-              for (const name of usageLoops(labelUsage(from, flowLoops))) {
+              for (const name of usageLoops(labelUsage(from, enteredLoops))) {
                 const loop = stored.find((entry) => entry.loop.name === name);
                 if (loop !== undefined)
                   drafts.edit(loop, {
@@ -250,9 +254,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
                 }}
                 reload={drafts.reload}
                 roster={configuration.agents.map(({ name }) => agent(name))}
-                projectLoops={inProject
-                  .filter(({ stream }) => changesLabels(streams, stream))
-                  .map(({ name }) => name)}
+                fixLoops={flowLoops.filter(({ kind }) => kind === "pr").map(({ name }) => name)}
                 pause={pause}
               />
             </ReactFlowProvider>

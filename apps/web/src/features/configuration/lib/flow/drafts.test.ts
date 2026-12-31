@@ -15,20 +15,35 @@ import {
   type StoredLoop,
 } from "./drafts";
 import { labelEdit } from "./edits";
-import { dogfoodFlowLoop, dogfoodLoopFiles, dogfoodLoopValue, flowStreams } from "./fixture";
+import { dogfoodLoopFiles, dogfoodLoopValue, flowLoopOf, flowStreams } from "./fixture";
 
 const review = "usine/review-pr";
 
-const stored: StoredLoop = {
+const storedLoop = (value: Schema.JsonObject): StoredLoop => ({
   read: ConfigurationEntityView.make({
     key: entityKey("loop", review),
-    value: dogfoodLoopValue(review),
+    value,
     text: dogfoodLoopFiles[review],
     number: ConfigurationRevisionNumber.make(7),
     can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
   }),
-  loop: dogfoodFlowLoop(review),
+  loop: flowLoopOf(value),
+});
+
+const stored = storedLoop(dogfoodLoopValue(review));
+
+/** `review-pr` with the condition and the repository that a loop on Sentry issues must have. */
+const movableValue: Schema.JsonObject = {
+  ...dogfoodLoopValue(review),
+  trigger: {
+    on: "github.pr",
+    if: "true",
+    label: ["ready-for-review"],
+    without: ["review-passed", "ready-to-merge"],
+  },
+  repository: { _tag: "Some", value: "basaltbytes/usine" },
 };
+const movable = storedLoop(movableValue);
 
 const findings = {
   kind: "moment",
@@ -51,11 +66,13 @@ const field = (path: string, value: Schema.Json | undefined): DraftChange => ({
   value,
 });
 
-const edited = (...changes: ReadonlyArray<DraftChange>) =>
+const editedFrom = (from: StoredLoop, ...changes: ReadonlyArray<DraftChange>) =>
   changes.reduce<LoopDraft | null>(
-    (draft, change) => editDraft(draft ?? undefined, stored, change, flowStreams),
+    (draft, change) => editDraft(draft ?? undefined, from, change, flowStreams),
     null,
   );
+
+const edited = (...changes: ReadonlyArray<DraftChange>) => editedFrom(stored, ...changes);
 
 const stale = (draft: LoopDraft | null): LoopDraft | undefined =>
   draft === null
@@ -163,4 +180,57 @@ it("renames a label in every loop draft, and drops a draft that is then its read
     stored.loop.name,
   );
   expect(kept?.value).toEqual(edited(addToFindings)?.value);
+});
+
+// Catches a stream switched away and back that loses the trigger labels or the label changes, which
+// makes the loop run on every pull request.
+it("keeps what a stream refuses out of the save, and brings it back with the stream", () => {
+  const none = { _tag: "None" };
+  const away = [field("maxCycles", 5), field("trigger.on", "sentry.issue")];
+  const back = field("trigger.on", "github.pr");
+  const switched = editedFrom(movable, ...away);
+  expect(switched?.value).toMatchObject({ labels: none, maxCycles: 5 });
+  expect(switched?.value.trigger).toEqual({ on: "sentry.issue", if: "true" });
+  expect(switched?.loop).toMatchObject({ label: [], without: [], labels: null });
+  expect(editedFrom(movable, ...away, back)?.value).toEqual({ ...movableValue, maxCycles: 5 });
+  // A label renamed in the meantime comes back with its new name.
+  const rename = { from: label("ready-for-review"), to: label("review-me") };
+  const renamed = editedFrom(
+    movable,
+    ...away,
+    { _tag: "Labels", edit: { _tag: "RenameLabel", ...rename } },
+    back,
+  );
+  expect(renamed?.value.trigger).toMatchObject({ label: ["review-me"] });
+  const check = field("check", { _tag: "Some", value: "usine/review" });
+  expect(edited(check, field("trigger.on", "github.issue"))?.value.check).toEqual(none);
+});
+
+// Catches an issue loop that can't be saved on pull requests, because its change on the pull request
+// that passed CI has no row there to take it out.
+it("leaves the pull request change of CI out on a stream of pull requests", () => {
+  const issue = storedLoop({ ...dogfoodLoopValue("usine/start-dev"), name: review });
+  const moved = editedFrom(issue, field("trigger.on", "github.pr"));
+  expect(moved?.value.labels).toEqual({
+    _tag: "Some",
+    value: {
+      onStart: { add: ["agent-in-progress"], remove: ["ready-for-agent"] },
+      onGreen: { add: [], remove: ["agent-in-progress"] },
+    },
+  });
+});
+
+// Catches a CI policy without the `labels.onGreen` that the server requires with it, one that stays
+// after the policy, and one on a stream that refuses `labels`.
+it("declares what changes when CI passes exactly while the loop waits for CI", () => {
+  const ci = field("ci", { _tag: "Some", value: { fixLoop: review, timeoutSeconds: 1800 } });
+  const green = { value: { onGreen: { add: [], remove: [] } } };
+  expect(edited(ci)?.value.labels).toMatchObject(green);
+  expect(edited(ci, field("ci", { _tag: "None" }))).toBeNull();
+  const plugin = editedFrom(movable, ci, field("trigger.on", "sentry.issue"));
+  expect(plugin?.value).toMatchObject({ ci: { _tag: "Some" }, labels: { _tag: "None" } });
+  // A label that CI passing adds goes into the new declaration.
+  const slot = { kind: "moment", moment: { kind: "green" }, key: "add" } as const;
+  const added = edited(ci, { _tag: "Labels", edit: labelEdit(slot, needsDesign, true) });
+  expect(added?.value.labels).toMatchObject({ value: { onGreen: { add: ["needs-design"] } } });
 });

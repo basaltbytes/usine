@@ -56,13 +56,6 @@ export const streamNamed = (
   name: string | undefined,
 ): StreamView | undefined => streams.find((stream) => stream.name === name);
 
-/**
- * Whether the items of the stream named `name` have labels, so that a loop on it can declare `labels`.
- * `false` for a stream that `streams` doesn't list, such as one of a removed plugin.
- */
-export const changesLabels = (streams: ReadonlyArray<StreamView>, name: string): boolean =>
-  streamNamed(streams, name)?.labels === true;
-
 /** Returns the stream named `name`, or `undefined` until the streams load or for an unlisted one. */
 export const useStream = (name: string | undefined): StreamView | undefined =>
   streamNamed(useStreams(), name);

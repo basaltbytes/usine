@@ -1,5 +1,4 @@
 // @module-tag timing
-import { seedViews } from "~/features/projects/views-fixture";
 import { adminGrants } from "~/lib/testing/access";
 import { Schema } from "effect";
 import { expect, it, vi } from "vitest";
@@ -9,7 +8,7 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import { entityQuery } from "~/features/configuration/queries";
 import { configuration, flowPage, maintainer, store, viewer } from "./flow.fixture";
 
-const { client, mount } = flowPage(seedViews);
+const { client, mount } = flowPage();
 
 it("shows the Flow view and the loop form with the essential pages, without the link to the agent page", async () => {
   await mount(store(), adminGrants, 1440, "essential");
@@ -643,7 +642,7 @@ const openDrawer = async (loop: string) => {
   return drawer;
 };
 
-it("drops the check run of a loop that the drawer switches to issues", async () => {
+it("hides the check run of a loop while the drawer has it on issues", async () => {
   await mount();
   const drawer = await openDrawer("review-pr");
   const check = drawer.getByRole("textbox", { name: "Check run" });
@@ -651,7 +650,7 @@ it("drops the check run of a loop that the drawer switches to issues", async () 
   await drawer.getByRole("button", { name: "Issue", exact: true }).click();
   await expect.element(check).not.toBeInTheDocument();
   await drawer.getByRole("button", { name: "Pull request", exact: true }).click();
-  await expect.element(check).toHaveValue("");
+  await expect.element(check).toHaveValue("usine/walkthrough");
 });
 
 it("edits each section of the drawer and saves every field it changed", async () => {

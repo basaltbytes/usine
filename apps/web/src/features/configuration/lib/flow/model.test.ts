@@ -8,6 +8,7 @@ import {
   dogfoodLoopNames,
   dogfoodLoopValue,
   flowLoopOf,
+  ticketLoopValue,
   triageErrorsValue,
   unlabeledLoopValue,
 } from "./fixture";
@@ -46,11 +47,11 @@ it("reads a loop's kind from its stream, and none on a stream without an item to
     kind: "issue",
   });
   expect(dogfoodFlowLoop("usine/review-pr")).toMatchObject({ stream: "github.pr", kind: "pr" });
-  const value = dogfoodLoopValue("usine/start-dev");
-  const scheduled = { ...value, trigger: { on: "schedule", if: "true", cron: "0 9 * * *" } };
-  expect(flowLoopOf(scheduled).kind).toBeNull();
+  expect(flowLoopOf(unlabeledLoopValue("usine/audit", "schedule")).kind).toBeNull();
+  // Its events carry labels, but it has no issue or pull request.
+  expect(flowLoopOf(ticketLoopValue).kind).toBeNull();
   // A stream that the server doesn't list, such as one of a removed plugin.
-  expect(Result.getOrThrow(readFlowLoop(value, [])).kind).toBeNull();
+  expect(Result.getOrThrow(readFlowLoop(dogfoodLoopValue("usine/start-dev"), [])).kind).toBeNull();
 });
 
 /** Returns the ends of the lines of a loop on `on` with `effects`, without the loop's name. */
@@ -87,8 +88,6 @@ it("draws a line for each label that an effect adds at a moment with a row, and 
         { on: ["blocked"], with: { add: ["stuck"] } },
         { on: ["outcome.real"], with: { add: ["triaged"] } },
         { on: ["outcome.real"], with: { target: "opened_issue", add: ["ready"] } },
-        { on: ["ci_green"], with: { add: ["done"] } },
-        { on: ["ci_green"], with: { target: "pull_request", add: ["review"] } },
         { on: ["succeeded", "failed", "canceled", "handed_off"], with: { add: ["closed"] } },
         { on: ["outcome"], with: { add: ["any-outcome"] } },
       ],
@@ -98,10 +97,25 @@ it("draws a line for each label that an effect adds at a moment with a row, and 
     ["start", "triage"],
     ["outcome:real", "triaged"],
     ["opened-issue:real", "ready"],
-    ["green", "done"],
-    ["green-pr", "review"],
     ["question", "triage"],
     ["blocked", "stuck"],
+  ]);
+  // Outcomes and a CI policy exclude each other on an issue loop.
+  expect(
+    effectLines(
+      "github.issue",
+      [
+        { on: ["ci_green"], with: { add: ["done"] } },
+        { on: ["ci_green"], with: { target: "pull_request", add: ["review"] } },
+      ],
+      {
+        ci: { _tag: "Some", value: { fixLoop: "usine/act-on-findings", timeoutSeconds: 1800 } },
+        labels: { _tag: "Some", value: { onGreen: { add: [], remove: [] } } },
+      },
+    ),
+  ).toEqual([
+    ["green", "done"],
+    ["green-pr", "review"],
   ]);
 });
 
@@ -121,7 +135,13 @@ it("draws one line for a label that a loop's labels and its effect both add", ()
 it.each([
   ["a schedule loop without labels", unlabeledLoopValue("usine/audit", "schedule"), false],
   ["an issue loop without labels", unlabeledLoopValue("usine/all", "github.issue"), false],
-  ["an issue loop with a trigger label", dogfoodLoopValue("usine/start-dev"), true],
+  [
+    "an issue loop with a trigger label and no label change",
+    unlabeledLoopValue("usine/all", "github.issue", {
+      trigger: { on: "github.issue", label: ["triage"] },
+    }),
+    true,
+  ],
   [
     "an issue loop that only labels at start",
     unlabeledLoopValue("usine/all", "github.issue", {
@@ -138,9 +158,18 @@ it.each([
     true,
   ],
   [
+    "a loop with an effect that only removes a label, at a moment without a row",
+    unlabeledLoopValue("usine/all", "github.issue", {
+      effects: [{ use: "github.labels", on: ["failed"], with: { remove: ["broken"] } }],
+    }),
+    true,
+  ],
+  [
     "a loop with an effect of another kind",
     unlabeledLoopValue("usine/all", "sentry.issue", {
-      effects: [{ use: "webhook.post", on: ["failed"], with: { endpoint: "ops", add: ["x"] } }],
+      effects: [
+        { use: "webhook.post", on: ["failed"], with: { endpoint: "ops", body: { add: ["x"] } } },
+      ],
     }),
     false,
   ],

@@ -175,7 +175,7 @@ type LabelChangesProps = {
 
 /**
  * The label changes of a loop: its `labels` in four parts that are always there (start, outcomes,
- * CI, stops), then its `github.labels` effects. A loop without an item to label has only effects.
+ * CI, stops), then its `github.labels` effects. A loop that can't declare `labels` has only effects.
  */
 export const LabelChanges = ({ entry, problems }: LabelChangesProps) => {
   const { editable } = useFlow();
@@ -183,11 +183,11 @@ export const LabelChanges = ({ entry, problems }: LabelChangesProps) => {
   const [declaring, setDeclaring] = useState(false);
   const loop = entry.loop;
   const effects = loop.effects.length > 0 && <LabelEffects loop={loop} />;
-  if (loop.kind === null || (loop.labels === null && !declaring))
+  if (!loop.declaresLabels || (loop.labels === null && !declaring))
     return (
       <div className="flex flex-col items-start gap-2 text-sm">
         {effects || <p className="text-muted-foreground">{copy.noLabels}</p>}
-        {editable && loop.kind !== null && (
+        {editable && loop.declaresLabels && (
           <Button variant="outline" size="sm" onClick={() => setDeclaring(true)}>
             {copy.declareLabels}
           </Button>

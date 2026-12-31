@@ -187,7 +187,11 @@ it("renames a label in a loop's start and skip labels and in every change, once"
 // Catches a rename that leaves the old name in an effect, and one that writes a `remove` list that
 // the effect doesn't have: the server refuses even an empty one on an opened issue.
 it("renames a label in the loop's github.labels effects and keeps the rest of each effect", () => {
-  const webhook = { use: "webhook.post", on: ["failed"], with: { add: ["ready-for-agent"] } };
+  const webhook = {
+    use: "webhook.post",
+    on: ["failed"],
+    with: { endpoint: "ops", body: { add: ["ready-for-agent"] } },
+  };
   const value = {
     ...triageErrorsValue,
     effects: [
@@ -197,7 +201,11 @@ it("renames a label in the loop's github.labels effects and keeps the rest of ea
         on: ["outcome.real"],
         with: { target: "opened_issue", add: ["Ready-For-Agent", "bug"] },
       },
-      { use: "github.labels", on: ["failed"], with: { remove: ["ready-for-agent"] } },
+      {
+        use: "github.labels",
+        on: ["outcome.noise"],
+        with: { target: "opened_issue", add: ["ready-for-agent"] },
+      },
     ],
   };
   const renamed = applyEdit(flowLoopOf(value), {
@@ -214,7 +222,11 @@ it("renames a label in the loop's github.labels effects and keeps the rest of ea
         on: ["outcome.real"],
         with: { target: "opened_issue", add: ["agent-ready", "bug"] },
       },
-      { use: "github.labels", on: ["failed"], with: { remove: ["agent-ready"] } },
+      {
+        use: "github.labels",
+        on: ["outcome.noise"],
+        with: { target: "opened_issue", add: ["agent-ready"] },
+      },
     ],
   });
 });

@@ -48,8 +48,8 @@ type FlowWorkspaceProps = {
   readonly reload: (loop: LoopName) => void;
   /** The roster's agents, for the drawer's agent choice. */
   readonly roster: ReadonlyArray<FlowAgent>;
-  /** The project's loops, by name, for the drawer's fix loop. */
-  readonly projectLoops: ReadonlyArray<string>;
+  /** The project's loops, by name, that can fix CI. */
+  readonly fixLoops: ReadonlyArray<LoopName>;
   readonly pause: PauseLoop | null;
 };
 
@@ -68,7 +68,7 @@ export const FlowWorkspace = ({
   setField,
   reload,
   roster,
-  projectLoops,
+  fixLoops,
   pause,
 }: FlowWorkspaceProps) => {
   const [selected, setSelected] = useState<Focus | null>(null);
@@ -212,7 +212,7 @@ export const FlowWorkspace = ({
             key={panel.loop.name}
             entry={panel}
             roster={roster}
-            loops={projectLoops}
+            fixLoops={fixLoops}
             failure={failures.get(panel.loop.name)}
             pause={pause}
             pane={pane}

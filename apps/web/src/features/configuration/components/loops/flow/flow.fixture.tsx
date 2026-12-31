@@ -29,6 +29,7 @@ import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
+import { seedShell } from "~/lib/testing/shell";
 import { routeTree } from "~/route-tree.gen";
 import type { EntityWrite, LoopFlowStore } from "./browser-fixture";
 import "~/index.css";
@@ -53,7 +54,7 @@ const agents = {
 
 export const loopView = (
   name: string,
-  stream: "github.issue" | "github.pr" | "schedule" | "sentry.issue",
+  stream: "github.issue" | "github.pr" | "schedule" | "sentry.issue" | "ticket.opened",
   agent: string,
 ) => ({
   name,
@@ -169,9 +170,9 @@ const capabilities = () =>
 
 /**
  * Gives each test of the file a page of its own. `open` renders the Loops page of a store, and
- * `mount` also waits for the canvas. `seedViews` puts the overview in the views that the page reads.
+ * `mount` also waits for the canvas.
  */
-export const flowPage = (seedViews: (client: QueryClient, overview: ReadyOverview) => void) => {
+export const flowPage = () => {
   let host: HTMLDivElement;
   let root: Root;
   let client: QueryClient;
@@ -208,7 +209,7 @@ export const flowPage = (seedViews: (client: QueryClient, overview: ReadyOvervie
     });
     const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages });
     client.setQueryData(capabilitiesQuery().queryKey, capabilities());
-    seedViews(client, overview);
+    seedShell(client, overview);
     client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
     const configuration = Schema.decodeUnknownSync(ConfigurationView)(
       JSON.parse(flowStore.configuration),

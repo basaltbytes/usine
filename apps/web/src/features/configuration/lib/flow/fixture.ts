@@ -8,8 +8,8 @@ import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { readFlowLoop, type FlowLoop } from "./model";
 
 /**
- * The streams that the server serves: those of the bundled `github` and `schedule` plugins, and one
- * of a plugin whose items have no labels.
+ * The streams that the server serves: those of the bundled `github` and `schedule` plugins, one of a
+ * plugin whose items have no labels, and one of a plugin whose events have labels but no item.
  */
 export const flowStreams: ReadonlyArray<StreamView> = [
   ...capabilitiesFixture().streams,
@@ -25,6 +25,19 @@ export const flowStreams: ReadonlyArray<StreamView> = [
     pullRequest: false,
     backfill: false,
     loopKeys: ["ci"],
+  }),
+  StreamView.make({
+    name: StreamName.make("ticket.opened"),
+    label: "ticket",
+    settingFields: [],
+    environment: Environment.make({ types: [], variables: [] }),
+    condition: "required",
+    subject: "none",
+    repository: "source",
+    labels: true,
+    pullRequest: false,
+    backfill: false,
+    loopKeys: [],
   }),
 ];
 
@@ -298,6 +311,18 @@ const dogfoodLoopValues = {
 /** Returns the stored form JSON of the dogfood loop `name`. */
 export const dogfoodLoopValue = (name: DogfoodLoop): Schema.JsonObject => dogfoodLoopValues[name];
 
+/** Returns the fields that a loop on stream `on` must set beside a condition. */
+const requiredFields = (on: string): Schema.JsonObject => {
+  switch (on) {
+    case "schedule":
+      return { trigger: { on, if: "true", cron: "0 6 * * 1", tz: "UTC" } };
+    case "sentry.issue":
+      return { repository: { _tag: "Some", value: "basaltbytes/usine" } };
+    default:
+      return {};
+  }
+};
+
 /** Returns the form JSON of a loop on stream `on` that declares no `labels`, with `fields`. */
 export const unlabeledLoopValue = (
   name: string,
@@ -309,7 +334,13 @@ export const unlabeledLoopValue = (
   trigger: { on, if: "true" },
   ci: { _tag: "None" },
   labels: { _tag: "None" },
+  ...requiredFields(on),
   ...fields,
+});
+
+/** A loop on tickets, which starts on a label that they carry and has no item to label. */
+export const ticketLoopValue = unlabeledLoopValue("usine/answer-ticket", "ticket.opened", {
+  trigger: { on: "ticket.opened", if: "true", label: ["needs-design"] },
 });
 
 /** A loop on a plugin's stream that hands the issue that its run opens to `start-dev`. */
