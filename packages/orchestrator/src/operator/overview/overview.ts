@@ -583,7 +583,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const inline = yield* applications.failed(failedAttemptIds);
     const refusals = EffectArray.groupBy(inline, ({ attemptId }) => attemptId);
     for (const run of managedRuns) {
-      if (run.state._tag === "Waiting") {
+      if (isWaitingRun(run)) {
         needsYou.push(
           ApprovalFact.make({
             id: `approval:${run.id}`,

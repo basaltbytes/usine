@@ -944,7 +944,7 @@ mod tests {
             NeedView::from_raw(json!({ "_tag": tag, "item": null, "source": source })).item_source()
         };
         let item = json!({
-            "key": "sentry:79", "source": "sentry", "stream": "sentry.issue",
+            "key": r#"["sentry","acme","79"]"#, "source": "sentry", "stream": "sentry.issue",
             "label": "CORE-M Error: write conflict", "url": "https://acme.sentry.io/issues/79/"
         });
         let named = source("ApprovalNeed", item).expect("item");

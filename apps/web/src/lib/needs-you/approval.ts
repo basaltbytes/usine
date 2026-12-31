@@ -1,7 +1,7 @@
 import { runCan } from "~/lib/testing/run-can";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentName } from "@usine/core/agent";
-import { rawItemRef, ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
+import { rawItemRef, ItemKey, ItemRef, PullRequestNumber, sourceItemKey } from "@usine/core/item";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
 import { runState } from "~/lib/testing/run-state";
@@ -70,23 +70,23 @@ export const running = RunView.make({
   can: runCan({ approve: false }, waiting.can),
 });
 
-/** The approval of run `id`, which is about the item of `about` at `url`. */
+/** The approval of run `id` on the item of `ask` at `url`, with the sentence `reason`. */
 const approvalNeed = (
   id: RunId,
-  about: Pick<ApprovalNeed, "item"> & Partial<Pick<ApprovalNeed, "source">>,
+  ask: Pick<ApprovalNeed, "item" | "source" | "approvalDecision">,
   url: string,
+  reason: string,
 ) =>
   ApprovalNeed.make({
     id: `approval-${id}`,
     repository,
     runId: id,
-    approvalDecision,
     loop,
-    ...about,
+    ...ask,
     ...completion(`approval-${id}`, {
       severity: "information",
       title: `${loop}: approval needed`,
-      message: approvalReason,
+      message: reason,
       operations: [coreAction("usine.approve", { runId: id }, {})],
       actions: [["Open item", url]],
     }),
@@ -103,18 +103,38 @@ export const approvalOf = (id: RunId, number: number, title: string) => {
     url,
     state: "issue-open",
   });
-  return approvalNeed(id, { item }, url);
+  return approvalNeed(id, { item, source: null, approvalDecision }, url, approvalReason);
 };
 
-/** The approval of run `id` on Sentry issue `number`, which Sentry's plugin names `label`. */
+/** What asks for the approval of a run on a Sentry issue. */
+export const sentryApprovalReason = "Always asks";
+
+/**
+ * The approval of run `id` on Sentry issue `number`, which Sentry's plugin names `label`. The loop
+ * asks for it, because Sentry's items have no label history that a condition could read.
+ */
 export const sentryApprovalOf = (id: RunId, number: number, label: string) => {
   const url = `https://acme.sentry.io/issues/${number}/`;
+  const sentry = PluginName.make("sentry");
   const source = ItemRef.make({
-    key: ItemKey.make(`sentry:acme:${number}`),
-    source: PluginName.make("sentry"),
+    key: sourceItemKey(sentry, ["acme", String(number)]),
+    source: sentry,
     stream: StreamName.make("sentry.issue"),
     label,
     url: Option.some(new URL(url)),
   });
-  return approvalNeed(id, { item: null, source }, url);
+  const alwaysAsks = ApprovalDecision.make({
+    required: true,
+    basis: "loop",
+    condition: null,
+    error: null,
+    askLabel: null,
+    labels: [],
+  });
+  return approvalNeed(
+    id,
+    { item: null, source, approvalDecision: alwaysAsks },
+    url,
+    sentryApprovalReason,
+  );
 };

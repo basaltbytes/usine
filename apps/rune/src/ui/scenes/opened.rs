@@ -13,9 +13,9 @@ const OPENED: u64 = 162;
 
 pub(super) fn sentry_issue(id: &str, label: &str) -> ItemRef {
     ItemRef {
-        key: format!("sentry.issue:acme/core:{id}"),
+        key: format!(r#"["sentry","acme","{id}"]"#),
         source: "sentry".to_owned(),
-        stream: "issue".to_owned(),
+        stream: "sentry.issue".to_owned(),
         label: label.to_owned(),
         url: Some(format!("https://acme.sentry.io/issues/{id}/")),
     }

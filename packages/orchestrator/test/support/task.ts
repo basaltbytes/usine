@@ -90,16 +90,18 @@ export const instance = Effect.gen(function* () {
 });
 
 export const at = (iso: string) => DateTime.makeUnsafe(iso);
-export const pullUrl = (number: number) => `https://github.com/${repository}/pull/${number}`;
+export const pullUrl = (number: number, owner: RepositoryName = repository) =>
+  `https://github.com/${owner}/pull/${number}`;
 
 export const issue = (
   number: number,
   title: string,
   closingPullRequests: ReadonlyArray<number> = [],
+  owner: RepositoryName = repository,
 ) =>
   ItemProjection.make({
-    itemKey: gitHubItemKey(repository, number),
-    repository: Option.some(repository),
+    itemKey: gitHubItemKey(owner, number),
+    repository: Option.some(owner),
     source: PluginName.make("github"),
     stream: StreamName.make("github.issue"),
     ordinal: GitHubItemNumber.make(number),
@@ -108,7 +110,7 @@ export const issue = (
       number,
       title,
       body: "",
-      url: `https://github.com/${repository}/issues/${number}`,
+      url: `https://github.com/${owner}/issues/${number}`,
       state: "OPEN",
       stateReason: null,
       createdAt: "2026-10-01T10:00:00Z",
@@ -126,7 +128,7 @@ export const issue = (
           number: pr,
           state: "OPEN",
           isDraft: false,
-          url: pullUrl(pr),
+          url: pullUrl(pr, owner),
         })),
       },
     },

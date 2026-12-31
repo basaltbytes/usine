@@ -8,7 +8,6 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { ApprovalDecision } from "@usine/core/run/approval";
 import * as RunState from "@usine/core/run/state";
-import { ItemProjection } from "@usine/engine/item-projection";
 import { RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import { gitHubItemKey } from "@usine/github/item";
 import { GitHubPolling } from "@usine/github/polling";
@@ -74,11 +73,7 @@ const alwaysAsks = ApprovalDecision.make({
 });
 
 /** An issue of a repository without a board, which a Run in `repository` works on. */
-const elsewhere = ItemProjection.make({
-  ...issue(163, "Retry the write"),
-  itemKey: gitHubItemKey(otherRepository, 163),
-  repository: Option.some(otherRepository),
-});
+const elsewhere = issue(163, "Retry the write", [], otherRepository);
 
 const runs = [
   waiting("triage-79", "triage", sentryKey("79")),
@@ -139,6 +134,8 @@ const approvalOf = (needs: Effect.Success<ReturnType<typeof approvals>>, id: str
   return need;
 };
 
+const issueUrl = (owner: RepositoryName, number: number) =>
+  `https://github.com/${owner}/issues/${number}`;
 const sentryUrl = (id: string) => `https://basaltbytes.sentry.io/issues/${id}/`;
 
 describe("The approval of a waiting Run", () => {
@@ -153,21 +150,22 @@ describe("The approval of a waiting Run", () => {
         [...needs].map(([id, { item, source }]) => [
           id,
           item?.title ?? null,
+          item?.url ?? null,
           source && [source.label, Option.getOrNull(source.url)?.href],
         ]),
         [
-          ["triage-79", null, ["CONVEX-79 Error: write conflict", sentryUrl("79")]],
-          ["triage-80", null, ["CONVEX-80 Error: write conflict", sentryUrl("80")]],
-          ["on-board", "Fix the write conflict", null],
-          ["off-board", "Retry the write", null],
-          ["nightly", null, null],
+          ["triage-79", null, null, ["CONVEX-79 Error: write conflict", sentryUrl("79")]],
+          ["triage-80", null, null, ["CONVEX-80 Error: write conflict", sentryUrl("80")]],
+          ["on-board", "Fix the write conflict", issueUrl(repository, 162), null],
+          ["off-board", "Retry the write", issueUrl(otherRepository, 163), null],
+          ["nightly", null, null, null],
         ],
       );
 
       // The notice, which the desktop notification shows, links both kinds of item alike. It names
       // the item only when no saved decision says why the Run waits.
       assert.deepStrictEqual(
-        ["triage-79", "triage-80", "on-board"].map((id) => {
+        ["triage-79", "triage-80", "on-board", "off-board"].map((id) => {
           const { message, actions } = approvalOf(needs, id).notice;
           return [
             message,
@@ -179,10 +177,8 @@ describe("The approval of a waiting Run", () => {
         [
           ["CONVEX-79 Error: write conflict", [["Open item", sentryUrl("79")]]],
           ["Always asks", [["Open item", sentryUrl("80")]]],
-          [
-            "Fix the write conflict",
-            [["Open item", `https://github.com/${repository}/issues/162`]],
-          ],
+          ["Fix the write conflict", [["Open item", issueUrl(repository, 162)]]],
+          ["Retry the write", [["Open item", issueUrl(otherRepository, 163)]]],
         ],
       );
     }),

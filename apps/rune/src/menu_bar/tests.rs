@@ -228,7 +228,7 @@ fn an_approval_has_the_name_of_a_plugins_item() {
     let mut triage = approval(79, true);
     triage["item"] = Value::Null;
     triage["source"] = json!({
-        "key": "sentry:79", "source": "sentry", "stream": "sentry.issue",
+        "key": r#"["sentry","acme","79"]"#, "source": "sentry", "stream": "sentry.issue",
         "label": "CORE-M Error: write conflict", "url": "https://acme.sentry.io/issues/79/",
     });
     let (state, _sent) = state_with([triage]);

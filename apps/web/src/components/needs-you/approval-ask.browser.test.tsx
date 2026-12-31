@@ -10,10 +10,10 @@ import { CommandPalette } from "~/components/command-palette/palette";
 import { PageCommandsProvider } from "~/components/command-palette/context";
 import {
   approvalOf,
-  approvalReason,
   loop,
   repository,
   sentryApprovalOf,
+  sentryApprovalReason,
 } from "~/lib/needs-you/approval";
 import { AccessContext } from "~/lib/permissions";
 import { adminAccess } from "~/lib/testing/access";
@@ -60,7 +60,7 @@ it("names and links the item of a plugin's stream where an approval shows its Gi
     // The loop is on the line below the item, so the entry doesn't lose it.
     await expect
       .element(entry)
-      .toHaveTextContent(`${label}Approve${loop} · ${repository} · ${approvalReason}`);
+      .toHaveTextContent(`${label}Approve${loop} · ${repository} · ${sentryApprovalReason}`);
     await expect
       .element(entry.getByRole("button", { name: `Actions for ${label}`, exact: true }))
       .toBeVisible();

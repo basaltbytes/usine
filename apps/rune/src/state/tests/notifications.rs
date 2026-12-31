@@ -193,7 +193,10 @@ fn a_failed_approval_is_posted_only_out_of_focus_and_its_click_opens_the_entry()
     let on_plugin_item = json!({
         "_tag": "ApprovalNeed", "id": "need-4", "runId": "run-4", "repository": "acme/core",
         "loop": "core/triage", "item": null,
-        "source": { "key": "sentry:79", "label": "CORE-M Error: write conflict" },
+        "source": {
+            "key": r#"["sentry","acme","79"]"#, "source": "sentry", "stream": "sentry.issue",
+            "label": "CORE-M Error: write conflict", "url": "https://acme.sentry.io/issues/79/",
+        },
         "can": { "approve": { "allowed": true } },
     });
     let overview = state.overview.as_mut().expect("overview");

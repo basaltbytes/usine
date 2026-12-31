@@ -28,7 +28,7 @@ import {
   CycleLimit,
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
-import { ItemKey, ItemRef } from "@usine/core/item";
+import { ItemKey, ItemRef, sourceItemKey } from "@usine/core/item";
 import {
   ApprovalFact,
   CycleBudgetFact,
@@ -405,7 +405,7 @@ it("keeps an approval dismissed when its item gets a name and its agent changes,
     loop: LoopName.make("triage"),
     item: null,
     source: ItemRef.make({
-      key: ItemKey.make("sentry:79"),
+      key: sourceItemKey(PluginName.make("sentry"), ["acme", "79"]),
       source: PluginName.make("sentry"),
       stream: StreamName.make("sentry.issue"),
       label: "CONVEX-79 Error: write conflict",
