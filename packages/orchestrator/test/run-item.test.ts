@@ -6,6 +6,8 @@ import { type ItemKey, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
+import { AgentFailure } from "@usine/core/attempt/failure";
+import { AttemptFailed } from "@usine/core/attempt/outcome";
 import { ApprovalDecision } from "@usine/core/run/approval";
 import * as RunState from "@usine/core/run/state";
 import { RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
@@ -26,6 +28,7 @@ import { sentryItem, sentryKey, sentrySource, sentryStream } from "./support/sen
 import { type AttachedSource, attachedSourcesLayer } from "./support/sources.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import {
+  attempt,
   instance,
   issue,
   repository,
@@ -83,8 +86,8 @@ const runs = [
   waiting("nightly", "nightly", sourceItemKey(schedulePlugin.name, [repository])),
 ];
 
-/** Reads the approvals of `runs`, by Run, while the sources of `attached` run. */
-const approvals = (attached: ReadonlyArray<AttachedSource>) =>
+/** Reads the overview and the desk of `runs` while the sources of `attached` run. */
+const observe = (attached: ReadonlyArray<AttachedSource>, runs: ReadonlyArray<RunSnapshot>) =>
   Effect.gen(function* () {
     const loaded = LoadedInstance.make({
       ...(yield* instance),
@@ -113,26 +116,72 @@ const approvals = (attached: ReadonlyArray<AttachedSource>) =>
       Layer.updateService(RunReader, (reader) => ({
         ...reader,
         list: () => Effect.succeed(runs.map(summarizeRun)),
+        closed: () => Effect.succeed([]),
+        sightings: () => Effect.succeed([]),
       })),
       Layer.provide(attachedSourcesLayer([gitHubPlugin, schedulePlugin, sentryPlugin], attached)),
       Layer.provide(taskReads(requested, [], undefined, runs, undefined, items)),
       Layer.provide(noStepOutputs),
       Layer.provide(fixedInstanceLayer(loaded)),
     );
-    const { needsYou } = yield* Effect.flatMap(
-      OperatorObservation,
-      (operator) => operator.overview,
-    ).pipe(Effect.provide(layer));
-    return new Map(
-      needsYou.flatMap((need) => (need._tag === "ApprovalNeed" ? [[need.runId, need]] : [])),
-    );
+    return yield* Effect.gen(function* () {
+      const operator = yield* OperatorObservation;
+      return { overview: yield* operator.overview, desk: yield* operator.desk };
+    }).pipe(Effect.provide(layer));
   });
+
+/** Every plugin's source, as while the server runs them. */
+const allSources = Effect.gen(function* () {
+  return [
+    { plugin: gitHubPlugin, source: yield* gitHubSource },
+    { plugin: sentryPlugin, source: yield* sentrySource },
+    { plugin: schedulePlugin, source: yield* scheduleSource },
+  ];
+});
+
+/** Reads the approvals of `runs`, by Run, while the sources of `attached` run. */
+const approvals = (attached: ReadonlyArray<AttachedSource>) =>
+  Effect.map(
+    observe(attached, runs),
+    ({ overview: { needsYou } }) =>
+      new Map(
+        needsYou.flatMap((need) => (need._tag === "ApprovalNeed" ? [[need.runId, need]] : [])),
+      ),
+  );
 
 const approvalOf = (needs: Effect.Success<ReturnType<typeof approvals>>, id: string) => {
   const need = needs.get(RunId.make(id));
   assert(need !== undefined, id);
   return need;
 };
+
+/** Run `id` of `loop` on `itemKey`, whose only Attempt runs, or failed. */
+const attempted = (
+  id: string,
+  loop: string,
+  itemKey: ItemKey,
+  state: RunState.Running | RunState.Failed,
+) => {
+  const opened = "2026-12-30T09:00:00.000Z";
+  const outcome =
+    state._tag === "Running"
+      ? Option.none()
+      : Option.some(AttemptFailed.make({ failure: AgentFailure.make({ message: "Stopped" }) }));
+  return RunSnapshot.make({
+    ...summary(id, 1, loop, state, opened, (runId) => [
+      attempt(runId, 1, opened, outcome, Option.as(outcome, "2026-12-30T09:10:00.000Z")),
+    ]),
+    itemKey,
+  });
+};
+
+/** The Runs of two Sentry issues, two GitHub items, and a schedule in `state`. */
+const attemptedRuns = (state: RunState.Running | RunState.Failed) => [
+  attempted("triage-79", "triage", sentryKey("79"), state),
+  attempted("triage-80", "triage", sentryKey("80"), state),
+  attempted("on-board", "implement", gitHubItemKey(repository, 162), state),
+  attempted("nightly", "nightly", sourceItemKey(schedulePlugin.name, [repository]), state),
+];
 
 const issueUrl = (owner: RepositoryName, number: number) =>
   `https://github.com/${owner}/issues/${number}`;
@@ -141,11 +190,8 @@ const sentryUrl = (id: string) => `https://basaltbytes.sentry.io/issues/${id}/`;
 describe("The approval of a waiting Run", () => {
   it.effect("names the item of a plugin's stream, and no item for a schedule Run", () =>
     Effect.gen(function* () {
-      const needs = yield* approvals([
-        { plugin: gitHubPlugin, source: yield* gitHubSource },
-        { plugin: sentryPlugin, source: yield* sentrySource },
-        { plugin: schedulePlugin, source: yield* scheduleSource },
-      ]);
+      const attached = yield* allSources;
+      const needs = yield* approvals(attached);
       assert.deepStrictEqual(
         [...needs].map(([id, { item, source }]) => [
           id,
@@ -190,6 +236,55 @@ describe("The approval of a waiting Run", () => {
       const triage = approvalOf(needs, "triage-79");
       assert.isNull(triage.item);
       assert.isNull(triage.source);
+    }),
+  );
+});
+
+// Catches two Runs on Sentry issues that the lists of running work can't tell apart.
+describe("A Run on the item of a plugin's stream", () => {
+  it.effect("has the item's name while its Attempt runs, and a schedule Run has none", () =>
+    Effect.gen(function* () {
+      const running = attemptedRuns(RunState.Running.make());
+      const attached = yield* allSources;
+      const { desk } = yield* observe(attached, running);
+      assert.sameDeepMembers(
+        desk.running.map(({ run, item, source }) => [
+          run.id,
+          item?.title ?? null,
+          source && [source.label, Option.getOrNull(source.url)?.href],
+        ]),
+        [
+          ["triage-79", null, ["CONVEX-79 Error: write conflict", sentryUrl("79")]],
+          ["triage-80", null, ["CONVEX-80 Error: write conflict", sentryUrl("80")]],
+          ["on-board", "Fix the write conflict", null],
+          ["nightly", null, null],
+        ],
+      );
+
+      const stopped = yield* observe([], running);
+      assert.deepStrictEqual(
+        stopped.desk.running.map(({ source }) => source),
+        [null, null, null, null],
+      );
+    }),
+  );
+
+  it.effect("has the item's name in the entry of its failure", () =>
+    Effect.gen(function* () {
+      const failed = attemptedRuns(RunState.Failed.make());
+      const attached = yield* allSources;
+      const { overview } = yield* observe(attached, failed);
+      assert.sameDeepMembers(
+        overview.needsYou.flatMap((need) =>
+          need._tag === "RunFailureNeed" ? [[need.runId, need.source?.label ?? null]] : [],
+        ),
+        [
+          ["triage-79", "CONVEX-79 Error: write conflict"],
+          ["triage-80", "CONVEX-80 Error: write conflict"],
+          ["on-board", null],
+          ["nightly", null],
+        ],
+      );
     }),
   );
 });

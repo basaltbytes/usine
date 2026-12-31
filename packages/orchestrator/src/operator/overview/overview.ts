@@ -16,7 +16,7 @@ import { currentReport } from "../../github-access/github-access.ts";
 import { accessCheckNeeds, accessNeeds } from "../github-access/projection.ts";
 import { explainedFailures, sourceFailureNeeds } from "../source-failures.ts";
 import { groupProjectViews } from "../projects.ts";
-import { isWaitingRun, readApprovalItems, readApprovalSources } from "../approval.ts";
+import { isWaitingRun, readApprovalItems } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
 import { partitionNeeds, projectAttention, poolAttentionFor } from "../attention.ts";
@@ -28,7 +28,13 @@ import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { type ItemKey, type ItemRef } from "@usine/core/item";
-import { itemReferenceFor, loopStream, namedItem } from "../item/reference.ts";
+import {
+  itemReferenceFor,
+  namedItem,
+  nameRunItem,
+  readRunSources,
+  runItemReferenceFor,
+} from "../item/reference.ts";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import {
   RunEngine,
@@ -246,6 +252,7 @@ const makeOverviewReader = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
   const describeItem = yield* itemReferenceFor;
+  const describeItemOfRun = yield* runItemReferenceFor;
   const pullRequestProgress = yield* pullRequestProgressFor;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const tokens = yield* GitHubTokenRecord;
@@ -339,8 +346,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const runWorkers = declaredWorkers(instance.config.workers);
     const viewOf = (summary: RunSummary) =>
       runSummaryView(summary, paused, runWorkers, waits, engineWaits);
-    const describeRunItem = ({ itemKey, loop }: RunSummaryView) =>
-      describeItem(itemReader, itemKey, loopStream(instance, loop));
+    const describeRunItem = describeItemOfRun(itemReader, instance);
     const views = snapshots.map(viewOf);
     const runsByRepository = new Map<string, Array<(typeof views)[number]>>();
     for (const view of views) {
@@ -558,11 +564,15 @@ const makeOverviewReader = Effect.gen(function* () {
     const approvalItems = yield* readApprovalItems(waitingRuns, cardedItems).pipe(
       Effect.provideService(ItemProjectionReader, itemReader),
     );
-    const approvalSources = yield* readApprovalSources(
-      waitingRuns,
-      approvalItems,
-      describeRunItem,
-    ).pipe(Effect.provideService(StreamCatalog, streams));
+    const approvalSources = yield* readRunSources(waitingRuns, approvalItems, describeRunItem).pipe(
+      Effect.provideService(StreamCatalog, streams),
+    );
+    // The items that the boards already read for their runs without a card.
+    const uncardedItems = new Map(
+      projects.flatMap(({ uncardedRuns }) =>
+        uncardedRuns.map(({ runId, item }) => [runId, item] as const),
+      ),
+    );
     const fixRuns = yield* reader.ciFixRuns(
       managedRuns.filter(({ failureUnresolved }) => failureUnresolved).map(({ id }) => id),
     );
@@ -614,11 +624,18 @@ const makeOverviewReader = Effect.gen(function* () {
           );
           continue;
         }
+        const uncarded = uncardedItems.get(run.id) ?? null;
         const failed = {
           id: `run-failure:${run.id}:${attempt.id}`,
           repository: run.repository,
           runId: run.id,
           loop: run.loop,
+          source:
+            uncarded === null
+              ? null
+              : yield* nameRunItem(run.id, uncarded).pipe(
+                  Effect.provideService(StreamCatalog, streams),
+                ),
           failure: attempt.outcome.failure,
           outOfMemory: attempt.outOfMemory,
           ...attemptAtWork(attempt),

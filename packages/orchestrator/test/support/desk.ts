@@ -706,7 +706,8 @@ export const deskLayer = (
         noMergeRecords,
         memoryActivityLog(),
         Layer.succeed(ItemProjectionReader)({
-          get: () => Effect.die("the desk reads no single Item"),
+          get: (key) =>
+            Effect.succeed(Option.fromUndefinedOr(items.find(({ itemKey }) => itemKey === key))),
           list: () => Effect.succeed(items),
           target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.die("the desk reads no unsettled items"),
