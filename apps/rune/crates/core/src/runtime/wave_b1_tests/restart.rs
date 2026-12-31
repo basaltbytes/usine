@@ -51,20 +51,19 @@ pub(super) struct ClockedApp {
 }
 
 impl ClockedApp {
-    /// Launches the app with a connection to each of `origins`, signed in with its `token`. The
-    /// first connection is the active one.
+    /// Launches the app with the connections of `configure_signed_in`.
     pub(super) fn launch(origins: &[&str]) -> Self {
-        let mut config = PersistedConfig::default();
-        let connections: Vec<_> = origins
-            .iter()
-            .map(|origin| config.upsert_remote_connection((*origin).to_owned(), None))
-            .collect();
-        config.set_active_connection(&connections[0]);
-        let (mut cfg, sink, items, tmp) = configure(&config, LaunchOptions::default(), None);
-        for (index, (id, origin)) in connections.iter().zip(origins).enumerate() {
-            let item = token_item(origin, &token(index));
-            items.set(&format!("connection:{id}"), &item).unwrap();
-        }
+        Self::launch_with(origins, LaunchOptions::default())
+    }
+
+    pub(super) fn launch_with(origins: &[&str], options: LaunchOptions) -> Self {
+        let SignedIn {
+            mut cfg,
+            sink,
+            items,
+            connections,
+            tmp,
+        } = configure_signed_in(origins, options);
         let store = Arc::new(RecordingStore {
             items,
             reads: Mutex::default(),
@@ -96,6 +95,12 @@ impl ClockedApp {
         for _ in 0..50 {
             tokio::task::yield_now().await;
         }
+    }
+
+    /// Returns the item of the saved token of connection `index`.
+    pub(super) fn saved_item(&self, index: usize) -> Option<String> {
+        let key = format!("connection:{}", self.connections[index]);
+        self.store.items.get(&key).unwrap()
     }
 
     /// Returns how many times the app read the saved token of the first connection.
@@ -139,6 +144,39 @@ impl ClockedApp {
                 return attempts;
             }
         }
+    }
+}
+
+/// What an app with saved connections starts from.
+pub(super) struct SignedIn {
+    pub(super) cfg: ActorStartConfig,
+    pub(super) sink: Arc<EventRecorder>,
+    items: Arc<MemorySecretStore>,
+    /// The saved connections, in the order of the origins.
+    pub(super) connections: Vec<String>,
+    pub(super) tmp: TempDir,
+}
+
+/// Saves a connection to each of `origins`, signed in with its `token`. The first connection is the
+/// active one.
+pub(super) fn configure_signed_in(origins: &[&str], options: LaunchOptions) -> SignedIn {
+    let mut config = PersistedConfig::default();
+    let connections: Vec<_> = origins
+        .iter()
+        .map(|origin| config.upsert_remote_connection((*origin).to_owned(), None))
+        .collect();
+    config.set_active_connection(&connections[0]);
+    let (cfg, sink, items, tmp) = configure(&config, options, None);
+    for (index, (id, origin)) in connections.iter().zip(origins).enumerate() {
+        let item = token_item(origin, &token(index));
+        items.set(&format!("connection:{id}"), &item).unwrap();
+    }
+    SignedIn {
+        cfg,
+        sink,
+        items,
+        connections,
+        tmp,
     }
 }
 

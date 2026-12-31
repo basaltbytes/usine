@@ -196,6 +196,16 @@ impl RuntimeActor {
     }
 }
 
+/// What a poll of an upgrade found.
+enum Poll {
+    /// The instance runs another release.
+    Restarted,
+    Progress(UpgradeProgressView),
+    /// The instance refused the sign-in of the flow.
+    Refused(ApiError),
+    Unanswered(ApiError),
+}
+
 /// The requests of a flow, which run outside the actor and report their steps to it.
 struct UpgradeRequests {
     client: Arc<UsineClient>,
@@ -245,9 +255,9 @@ impl UpgradeRequests {
         let mut retrying = false;
         let mut shown = None;
         loop {
-            match self.progress().await {
-                Ok(None) => return self.report(UpgradeStep::CheckAgain),
-                Ok(Some(progress)) => {
+            match self.poll().await {
+                Poll::Restarted => return self.report(UpgradeStep::CheckAgain),
+                Poll::Progress(progress) => {
                     answered = Instant::now();
                     retrying = false;
                     let phase = match progress.phase.as_deref() {
@@ -275,21 +285,15 @@ impl UpgradeRequests {
                         shown = Some(running);
                     }
                 }
-                Err(
-                    err @ ApiError::Http {
-                        status: 401 | 403, ..
-                    },
-                ) => {
-                    return self.report(refusal(&err));
-                }
-                Err(err) if answered.elapsed() >= PERIOD => {
+                Poll::Refused(err) => return self.report(refusal(&err)),
+                Poll::Unanswered(err) if answered.elapsed() >= PERIOD => {
                     warn!(release = %self.release, error = %err, "The instance doesn't come back from its upgrade");
                     return self.report(UpgradeStep::CheckAgain);
                 }
-                Err(err) if retrying => {
+                Poll::Unanswered(err) if retrying => {
                     debug!(release = %self.release, error = %err, "The instance that upgrades still doesn't answer");
                 }
-                Err(err) => {
+                Poll::Unanswered(err) => {
                     retrying = true;
                     info!(
                         release = %self.release, error = %err,
@@ -302,15 +306,25 @@ impl UpgradeRequests {
         }
     }
 
-    /// Reads the progress of the upgrade, or `None` once the instance runs another release.
-    async fn progress(&self) -> Result<Option<UpgradeProgressView>, ApiError> {
+    async fn poll(&self) -> Poll {
         let progress = self.client.upgrade_progress().await;
         // The instance can restart between the two reads. Read last, its release tells that the
         // progress isn't from the new one, which is idle.
-        if self.client.versions().await?.release != self.release {
-            return Ok(None);
+        match self.client.versions().await {
+            Ok(versions) if versions.release != self.release => return Poll::Restarted,
+            Ok(_) => {}
+            // This read is public, so not even a 401 is about the sign-in.
+            Err(err) => return Poll::Unanswered(err),
         }
-        progress.map(Some)
+        match progress {
+            Ok(progress) => Poll::Progress(progress),
+            Err(
+                err @ ApiError::Http {
+                    status: 401 | 403, ..
+                },
+            ) => Poll::Refused(err),
+            Err(err) => Poll::Unanswered(err),
+        }
     }
 
     /// An instance that is back on its release after a failed upgrade tells no message.

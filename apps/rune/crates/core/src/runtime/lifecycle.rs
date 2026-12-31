@@ -427,7 +427,7 @@ impl RuntimeActor {
                 client: client_ver,
                 ..
             }) => {
-                self.handle_version_mismatch(server, client_ver);
+                self.handle_version_mismatch(server, client_ver, Some(&client));
                 BootOutcome::Failed
             }
             Err(ApiError::Http { status: 401, .. }) => {

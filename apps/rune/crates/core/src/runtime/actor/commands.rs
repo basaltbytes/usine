@@ -1,7 +1,7 @@
 use super::*;
 
 impl RuntimeActor {
-    pub(super) async fn handle_command(
+    pub(in crate::runtime) async fn handle_command(
         &mut self,
         cmd: AppCommand,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,

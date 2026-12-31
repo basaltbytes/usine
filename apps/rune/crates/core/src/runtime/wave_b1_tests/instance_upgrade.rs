@@ -2,14 +2,14 @@
 
 use tokio::sync::mpsc;
 
-use super::reconnect::{Reconnect, launch};
-use super::restart::{ClockedApp, token};
+use super::reconnect::launch;
+use super::restart::{ClockedApp, configure_signed_in, token};
 use super::*;
 use crate::api::client::UsineClient;
 use crate::commands::{InstanceUpgrade, UpgradePhase};
 use crate::config::PersistedConfig;
 use crate::runtime::actor::RuntimeActor;
-use crate::runtime::actor::tests::test_actor;
+use crate::runtime::actor::tests::test_actor_at;
 use crate::runtime::browser_auth::{BrowserAuthExchangeOutcome, BrowserAuthExchangedEvent};
 use crate::runtime::fetch::InternalEvent;
 use crate::runtime::instance_upgrade::UpgradeStep;
@@ -22,6 +22,8 @@ const EFFECT: &str = "2 attempts stop their current command and resume.";
 /// A fake instance that refuses another version as a real one does, and upgrades when a test says.
 struct Instance {
     remote: Arc<Mutex<RemoteServerState>>,
+    /// The answer to `GET /api/versions` when it isn't the one of the release that runs.
+    versions: Arc<Mutex<Option<(u16, Value)>>>,
     /// The answer to `GET /api/upgrade`.
     status: Arc<Mutex<(u16, Value)>>,
     /// The answer to `POST /api/upgrade`, and the status that follows it unless that is `null`.
@@ -53,6 +55,8 @@ impl Instance {
         let status = Arc::new(Mutex::new((200, upgrade_view("idle", None))));
         let request = Arc::new(Mutex::new((200, json!({ "ok": true }), installing())));
         let (served, answer, accept) = (remote.clone(), status.clone(), request.clone());
+        let versions = Arc::new(Mutex::new(None));
+        let named_versions = versions.clone();
         let (origin, received) = spawn_mock_server(move |req| {
             let release = served.lock().unwrap().versions["release"].clone();
             let named = req.headers.get("x-usine-api-version");
@@ -67,6 +71,13 @@ impl Instance {
                 );
             }
             match (req.method.as_str(), req.target.as_str()) {
+                ("GET", "/api/versions") => {
+                    let other: Option<(u16, Value)> = named_versions.lock().unwrap().clone();
+                    match other {
+                        Some((code, body)) => MockReply::json(code, body),
+                        None => handle_remote_request(&served, req),
+                    }
+                }
                 ("GET", "/api/upgrade") => {
                     let (code, body) = answer.lock().unwrap().clone();
                     // The instance restarted on the release that this answer names.
@@ -88,6 +99,7 @@ impl Instance {
         .await;
         Self {
             remote,
+            versions,
             status,
             request,
             origin,
@@ -97,6 +109,10 @@ impl Instance {
 
     fn answer_read(&self, code: u16, body: Value) {
         *self.status.lock().unwrap() = (code, body);
+    }
+
+    fn answer_versions(&self, answer: Option<(u16, Value)>) {
+        *self.versions.lock().unwrap() = answer;
     }
 
     fn run_release(&self, release: &str) {
@@ -163,6 +179,17 @@ impl ClockedApp {
         self.advance(2).await;
         self.next_upgrade(seen).await
     }
+}
+
+/// Returns the states after the events before `from`.
+fn upgrades(sink: &EventRecorder, from: usize) -> Vec<InstanceUpgrade> {
+    let events = sink.snapshot().into_iter().skip(from);
+    events
+        .filter_map(|event| match event {
+            BackendEvent::InstanceUpgradeChanged(state) => Some(state),
+            _ => None,
+        })
+        .collect()
 }
 
 fn confirmation() -> InstanceUpgrade {
@@ -393,6 +420,47 @@ async fn an_upgrade_without_an_answer_is_followed_until_the_instance_refuses() {
     }
 }
 
+/// Catches an app that forgets the sign-in, or blames the role of the member, because a proxy
+/// refused the read of the versions, which carries no sign-in.
+#[tokio::test(start_paused = true)]
+async fn a_refused_read_of_the_versions_keeps_the_sign_in() {
+    for code in [401, 403] {
+        let instance = Instance::start().await;
+        let app = ClockedApp::launch(&[&instance.origin]);
+        assert_eq!(app.confirmed().await, running());
+        let saved = app.saved_item(0);
+        assert!(saved.is_some());
+        let upgrading = app.sink.len();
+        instance.answer_versions(Some((code, error("proxy.refused", "No"))));
+        app.advance(2).await;
+        let_requests_arrive().await;
+        assert_eq!(upgrades(&app.sink, upgrading), []);
+        assert_eq!(app.saved_item(0), saved);
+
+        // The app still follows the upgrade.
+        instance.answer_versions(None);
+        instance.run_release(CURRENT);
+        app.advance(2).await;
+        app.wait_for_phase(upgrading, ServerPhase::Ready).await;
+    }
+}
+
+/// Catches an instance that the app can't upgrade because a rollback came between the check of its
+/// version and the one of the session.
+#[tokio::test(start_paused = true)]
+async fn an_instance_that_the_session_check_finds_too_old_can_be_upgraded() {
+    let instance = Instance::start().await;
+    let mut newer = instance.remote.lock().unwrap().versions.clone();
+    newer["release"] = json!(CURRENT);
+    newer["api"] = json!(CURRENT);
+    instance.answer_versions(Some((200, newer)));
+    let app = ClockedApp::launch(&[&instance.origin]);
+    assert_eq!(app.next_upgrade(0).await, InstanceUpgrade::Available);
+    let asked = app.after(AppCommand::ReadInstanceUpgrade).await;
+    assert_eq!(asked, confirmation());
+    assert_eq!(instance.upgraders(), [format!("Bearer {}", token(0))]);
+}
+
 /// Catches a failure for an upgrade that succeeded, when the instance restarts between the reads of
 /// a poll.
 #[tokio::test(start_paused = true)]
@@ -455,21 +523,39 @@ async fn an_upgrade_goes_to_the_selected_instance_with_its_own_sign_in() {
     assert!(first.upgrade_calls().is_empty());
 }
 
-/// Writes a command-line token to `folder`, and launches the app with it for `origin`.
-fn launch_with_cli_token(
-    folder: &TempDir,
-    config: PersistedConfig,
-    origin: &str,
-    saved: Option<&str>,
-) -> Reconnect {
+/// Writes a command-line token to `folder`, and returns the options to launch the app with it for
+/// `origin`.
+fn cli_token(folder: &TempDir, origin: &str) -> LaunchOptions {
     let token_file = folder.path().join("token");
     std::fs::write(&token_file, "cli").unwrap();
-    let options = LaunchOptions {
+    LaunchOptions {
         origin: Some(origin.to_owned()),
         token_file: Some(token_file),
         ..LaunchOptions::default()
-    };
-    launch(config, options, saved)
+    }
+}
+
+/// Catches a command-line token that leads the upgrade, or the refusal of its sign-in, to the
+/// active connection of the file instead of the one that the command line names.
+#[tokio::test(start_paused = true)]
+async fn a_command_line_token_keeps_the_upgrade_on_its_own_connection() {
+    let active = Instance::start().await;
+    let named = Instance::start_for(&token(1)).await;
+    let refusal = error("auth.unauthenticated", "Sign in");
+    *named.request.lock().unwrap() = (401, refusal, Value::Null);
+    let folder = TempDir::new().unwrap();
+    let options = cli_token(&folder, &named.origin);
+    let app = ClockedApp::launch_with(&[&active.origin, &named.origin], options);
+    let kept = app.saved_item(0);
+    assert!(kept.is_some());
+
+    assert_eq!(app.confirmed().await, InstanceUpgrade::NoSignIn);
+    let own = format!("Bearer {}", token(1));
+    assert_eq!(named.upgraders(), [own.clone(), own]);
+    assert!(active.upgrade_calls().is_empty());
+    let_requests_arrive().await;
+    assert_eq!(app.saved_item(0), kept);
+    assert_eq!(app.saved_item(1), None);
 }
 
 async fn next_offer(sink: &EventRecorder, from: usize) -> InstanceUpgrade {
@@ -491,7 +577,7 @@ async fn a_refusal_forgets_only_the_saved_sign_in_that_the_upgrade_used() {
         let mut config = PersistedConfig::default();
         let id = config.upsert_remote_connection(instance.origin.clone(), None);
         let folder = TempDir::new().unwrap();
-        let app = launch_with_cli_token(&folder, config, &instance.origin, Some("saved"));
+        let app = launch(config, cli_token(&folder, &instance.origin), Some("saved"));
         let offer = next_offer(&app.sink, 0).await;
         assert_eq!(offer, InstanceUpgrade::Available);
 
@@ -526,7 +612,7 @@ async fn a_command_line_token_offers_no_upgrade() {
     let instance = Instance::start_for("cli").await;
     let folder = TempDir::new().unwrap();
     let config = PersistedConfig::default();
-    let app = launch_with_cli_token(&folder, config, &instance.origin, None);
+    let app = launch(config, cli_token(&folder, &instance.origin), None);
     let offer = next_offer(&app.sink, 0).await;
     assert_eq!(offer, InstanceUpgrade::NoSignIn);
     assert!(app.handle.send(AppCommand::ReadInstanceUpgrade));
@@ -535,125 +621,143 @@ async fn a_command_line_token_offers_no_upgrade() {
     assert!(instance.upgrade_calls().is_empty());
 }
 
-/// An actor on an app of release `CURRENT`, whose events a test hands to it.
+/// The actor of an app of release `CURRENT`, whose commands and events a test hands to it.
 struct Actor {
     actor: RuntimeActor,
     sink: Arc<EventRecorder>,
+    /// The saved connections, in the order of the origins.
+    connections: Vec<String>,
     _steps: mpsc::UnboundedReceiver<InternalEvent>,
+    _tmp: TempDir,
 }
 
 impl Actor {
-    fn new() -> Self {
-        let sink = Arc::new(EventRecorder::new());
-        let (mut actor, steps) = test_actor(sink.clone());
+    /// Saves a connection to each of `origins`, signed in with its `token`. None is selected.
+    fn new(origins: &[&str]) -> Self {
+        let saved = configure_signed_in(origins, LaunchOptions::default());
+        let paths = saved.cfg.paths_override.unwrap();
+        let (mut actor, steps) = test_actor_at(paths, saved.sink.clone());
+        actor.secret_store = saved.cfg.secret_store;
         actor.client_version = CURRENT.to_owned();
         Self {
             actor,
-            sink,
+            sink: saved.sink,
+            connections: saved.connections,
             _steps: steps,
+            _tmp: saved.tmp,
         }
     }
 
-    /// Handles `event` of the running generation, and returns the state that it leads to.
-    async fn handle(
-        &mut self,
-        event: impl FnOnce(u64) -> InternalEvent,
-    ) -> Option<InstanceUpgrade> {
+    /// Connects to connection `index`, and returns the state that this leads to.
+    async fn select(&mut self, index: usize) -> Option<InstanceUpgrade> {
         let seen = self.sink.len();
-        let event = event(self.actor.current_gen());
+        let id = self.connections[index].clone();
+        let (_commands, mut received) = mpsc::unbounded_channel();
+        let command = AppCommand::SelectConnection { id };
+        assert!(self.actor.handle_command(command, &mut received).await);
+        self.last_upgrade(seen)
+    }
+
+    /// Handles `event`, and returns the state that it leads to.
+    async fn handle(&mut self, event: InternalEvent) -> Option<InstanceUpgrade> {
+        let seen = self.sink.len();
         let (_commands, mut received) = mpsc::unbounded_channel();
         assert!(self.actor.handle_internal(event, &mut received).await);
-        let events = self.sink.snapshot().into_iter().skip(seen);
-        events
-            .filter_map(|event| match event {
-                BackendEvent::InstanceUpgradeChanged(state) => Some(state),
-                _ => None,
-            })
-            .next_back()
+        self.last_upgrade(seen)
     }
 
-    /// Tells the app, which `client` connects, that its instance is too old.
-    async fn mismatch(&mut self, client: UsineClient) -> Option<InstanceUpgrade> {
-        self.actor.client = Some(Arc::new(client));
-        self.handle(|generation| InternalEvent::VersionMismatch {
-            generation,
-            server: BEHIND.to_owned(),
-            client: CURRENT.to_owned(),
-        })
-        .await
+    fn last_upgrade(&self, from: usize) -> Option<InstanceUpgrade> {
+        upgrades(&self.sink, from).pop()
     }
 }
-
-const FIRST: &str = "http://127.0.0.1:4190";
-const SECOND: &str = "http://127.0.0.1:4191";
 
 /// Catches an answer of one instance that shows on the screen of the next one.
 #[tokio::test]
 async fn a_late_answer_does_not_change_the_upgrade_of_another_instance() {
-    let mut app = Actor::new();
-    let available = Some(InstanceUpgrade::Available);
-    let first = UsineClient::new_remote(FIRST, "first").unwrap();
-    assert_eq!(app.mismatch(first).await, available);
-    let generation = app.actor.current_gen();
-    let second = UsineClient::new_remote(SECOND, "second").unwrap();
-    assert_eq!(app.mismatch(second).await, available);
+    let first = Instance::start().await;
+    let second = Instance::start_for(&token(1)).await;
+    let mut app = Actor::new(&[&first.origin, &second.origin]);
+    assert_eq!(app.select(0).await, Some(InstanceUpgrade::Available));
+    let left = app.actor.current_gen();
+    assert_eq!(app.select(1).await, Some(InstanceUpgrade::Available));
 
     let not_admin = |generation| InternalEvent::InstanceUpgradeStep {
         generation,
         step: UpgradeStep::Show(InstanceUpgrade::NotAdmin),
     };
-    assert_eq!(app.handle(|_| not_admin(generation)).await, None);
-    let own = app.handle(not_admin).await;
+    assert_eq!(app.handle(not_admin(left)).await, None);
+    let own = app.handle(not_admin(app.actor.current_gen())).await;
     assert_eq!(own, Some(InstanceUpgrade::NotAdmin));
 }
 
 /// Catches an upgrade through the server that the app itself starts and stops.
 #[tokio::test]
 async fn a_local_instance_offers_no_upgrade() {
-    let local = UsineClient::new(FIRST, "admin").unwrap();
-    let offer = Actor::new().mismatch(local).await;
-    assert_eq!(offer, Some(InstanceUpgrade::NoSignIn));
+    let folder = TempDir::new().unwrap();
+    let paths = temp_paths(&folder);
+    let sink = Arc::new(EventRecorder::new());
+    let (mut actor, _steps) = test_actor_at(paths, sink.clone());
+    actor.client_version = CURRENT.to_owned();
+    let local = UsineClient::new("http://127.0.0.1:4190", "admin").unwrap();
+    actor.client = Some(Arc::new(local));
+    let mismatch = InternalEvent::VersionMismatch {
+        generation: actor.current_gen(),
+        server: BEHIND.to_owned(),
+        client: CURRENT.to_owned(),
+    };
+    let (_commands, mut received) = mpsc::unbounded_channel();
+    assert!(actor.handle_internal(mismatch, &mut received).await);
+    assert_eq!(next_offer(&sink, 0).await, InstanceUpgrade::NoSignIn);
 }
 
 /// Catches an upgrade of the connected instance when a sign-in to another one finds that one too
 /// old.
 #[tokio::test]
 async fn a_sign_in_to_an_older_instance_does_not_offer_to_upgrade_the_connected_one() {
-    let mut app = Actor::new();
-    let connected = UsineClient::new_remote(FIRST, "first").unwrap();
-    app.actor.client = Some(Arc::new(connected));
-    let seq = app.actor.browser_auth_seq;
-    let offer = app
-        .handle(|generation| InternalEvent::BrowserAuthExchanged {
-            generation,
-            seq,
-            exchanged: Box::new(BrowserAuthExchangedEvent {
-                connection_id: "second".to_owned(),
-                saved_connection: true,
-                origin: SECOND.to_owned(),
-                device_token_name: "App".to_owned(),
-                outcome: BrowserAuthExchangeOutcome::VersionMismatch {
-                    server: BEHIND.to_owned(),
-                    client: CURRENT.to_owned(),
-                },
-            }),
-        })
-        .await;
+    let connected = Instance::start().await;
+    connected.run_release(CURRENT);
+    let older = Instance::start_for(&token(1)).await;
+    let mut app = Actor::new(&[&connected.origin, &older.origin]);
+    assert_eq!(app.select(0).await, None);
+    assert!(app.actor.client.is_some());
+
+    let exchanged = InternalEvent::BrowserAuthExchanged {
+        generation: app.actor.current_gen(),
+        seq: app.actor.browser_auth_seq,
+        exchanged: Box::new(BrowserAuthExchangedEvent {
+            connection_id: app.connections[1].clone(),
+            saved_connection: true,
+            origin: older.origin.clone(),
+            device_token_name: "App".to_owned(),
+            outcome: BrowserAuthExchangeOutcome::VersionMismatch {
+                server: BEHIND.to_owned(),
+                client: CURRENT.to_owned(),
+            },
+        }),
+    };
+    let offer = app.handle(exchanged).await;
     assert_eq!(offer, Some(InstanceUpgrade::NoSignIn));
 }
 
-/// Catches a screen without buttons that stays when the instance doesn't come back.
+/// Catches a screen without buttons that stays when the instance doesn't come back, and one that
+/// goes away because of an earlier outage that ended.
 #[tokio::test(start_paused = true)]
 async fn an_instance_that_stays_away_is_checked_again() {
     let instance = Instance::start().await;
     let app = ClockedApp::launch(&[&instance.origin]);
     assert_eq!(app.confirmed().await, running());
-    instance.answer_read(502, json!({}));
     let away = app.sink.len();
+    for (seconds, code, body) in [
+        (200, 502, json!({})),
+        (2, 200, installing()),
+        (102, 502, json!({})),
+    ] {
+        instance.answer_read(code, body);
+        app.advance(seconds).await;
+        let_requests_arrive().await;
+        assert!(!checked_again(&app, away));
+    }
     app.advance(200).await;
-    let_requests_arrive().await;
-    assert!(!checked_again(&app, away));
-    app.advance(100).await;
     app.sink
         .wait_for(away, |event| is_check(event).then_some(()))
         .await;
@@ -693,4 +797,21 @@ async fn removing_the_connection_ends_the_upgrade() {
     app.advance(2).await;
     let_requests_arrive().await;
     assert_eq!(instance.received.lock().unwrap().len(), calls);
+}
+
+/// Catches an upgrade that a confirmation still starts after the operator signed out.
+#[tokio::test(start_paused = true)]
+async fn signing_out_ends_the_upgrade() {
+    let instance = Instance::start().await;
+    let app = ClockedApp::launch(&[&instance.origin]);
+    assert_eq!(app.next_upgrade(0).await, InstanceUpgrade::Available);
+    let asked = app.after(AppCommand::ReadInstanceUpgrade).await;
+    assert_eq!(asked, confirmation());
+    let sign_out = AppCommand::SignOut {
+        revoke_remote: false,
+    };
+    assert_eq!(app.after(sign_out).await, InstanceUpgrade::NoSignIn);
+    app.commands.send(AppCommand::UpgradeInstance).unwrap();
+    let_requests_arrive().await;
+    assert_eq!(instance.requests(), 0);
 }
