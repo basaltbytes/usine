@@ -271,6 +271,17 @@ fn setup_app_state(state: &mut AppState, waker: Waker) {
     state.desktop_plugins.attach(waker, blocked_file);
 }
 
+/// Has the app hear what happens to its window.
+fn with_window_events(app: App<AppState>) -> App<AppState> {
+    app.on_visibility(|state, visible, _| state.on_window_visibility(visible))
+        .on_close_request(AppState::on_close_request)
+        .on_quit_request_with_reason(AppState::on_quit_request)
+        .on_focus(AppState::on_window_focus)
+        .on_key_up_capture(ui::on_key_up)
+        .on_frame_drawn(ui::on_frame_drawn)
+        .on_rest(AppState::on_rest)
+}
+
 fn main() -> ExitCode {
     init_tracing();
 
@@ -391,7 +402,7 @@ fn main() -> ExitCode {
     let no_plugins = options.no_plugins;
     let explicit_cli_target = options.origin.is_some() || options.instance_dir.is_some();
     let color_scheme = initial_state.color_scheme();
-    app.init(move || {
+    with_window_events(app.init(move || {
         let mut state = initial_state;
         state.explicit_cli_target = explicit_cli_target;
         if no_plugins {
@@ -402,12 +413,7 @@ fn main() -> ExitCode {
             state.server.url = Some(origin);
         }
         state
-    })
-    .on_visibility(|state, visible, _| state.on_window_visibility(visible))
-    .on_close_request(AppState::on_close_request)
-    .on_quit_request_with_reason(AppState::on_quit_request)
-    .on_focus(AppState::on_window_focus)
-    .on_key_up_capture(ui::on_key_up)
+    }))
     // Rune picks the target of a press when the press arrives. The view that a key asked for is
     // there by then, also when no frame was drawn in between.
     .keyboard_dispatch(KeyboardDispatch::Immediate)
@@ -421,8 +427,6 @@ fn main() -> ExitCode {
     .font_smoothing(FontSmoothing::Off)
     .standard_menus()
     .recover_panics(true)
-    .on_frame_drawn(ui::on_frame_drawn)
-    .on_rest(AppState::on_rest)
     .on_ready(move |window| {
         if started.replace(true) {
             return;
@@ -475,11 +479,12 @@ mod tests {
     use usine_rune_core::keychain::MemorySecretStore;
     use usine_rune_core::runtime::start_isolated_runtime;
 
-    use rune::{App, AppSpec, Env, QuitReason};
+    use rune::{App, AppSpec, Env, QuitReason, Tx};
 
     use super::{
-        DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, clamp_initial_window_size,
+        AppState, DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, clamp_initial_window_size,
         init_empty_state, is_headless_cli_arg, stop_server_at_exit, store_active_runtime, ui,
+        with_window_events,
     };
 
     /// Reports the port of the server once it is ready.
@@ -577,6 +582,19 @@ mod tests {
             TcpStream::connect(("127.0.0.1", port)).is_err(),
             "{ending:?}: the server still runs"
         );
+    }
+
+    /// Catches an app that never frees what its scripts left behind, because its window doesn't
+    /// tell it that it rests.
+    #[test]
+    fn a_window_at_rest_tells_the_app() {
+        let spec = AppSpec::new("usine", DEFAULT_WINDOW_SIZE, init_empty_state, ui::view);
+        let app = with_window_events(App::new(spec));
+        let told = app.on_rest.expect("a callback");
+        assert!(std::ptr::fn_addr_eq(
+            told,
+            AppState::on_rest as fn(&mut AppState, &mut Tx) -> bool
+        ));
     }
 
     #[test]

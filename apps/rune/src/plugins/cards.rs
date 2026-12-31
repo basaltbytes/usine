@@ -11,7 +11,7 @@ use rune_psychoscript::{Data, ErrorKind, ScriptError};
 
 use super::api::Ages;
 use super::draw::Basis;
-use super::engine::{Engine, TIME_LIMIT};
+use super::engine::Engine;
 use super::faults::{Limit, describe};
 use super::register::AddedCard;
 use super::{HostedScript, ScriptState};
@@ -35,6 +35,8 @@ struct Card {
     /// How often it did because the data was other data.
     data: i64,
     outcome: Outcome,
+    /// Whether the user hides it.
+    is_hidden: bool,
 }
 
 #[derive(Clone)]
@@ -45,11 +47,11 @@ enum Outcome {
 }
 
 impl Cards {
-    /// Why one of the cards doesn't show.
+    /// Why one of the cards that the user has on the page doesn't show.
     pub fn problem(&self) -> Option<String> {
-        self.held
-            .borrow()
-            .values()
+        let held = self.held.borrow();
+        held.values()
+            .filter(|card| !card.is_hidden)
             .find_map(|card| match &card.outcome {
                 Outcome::Failed(problem) => Some(problem.clone()),
                 Outcome::Drawn | Outcome::Nothing => None,
@@ -82,7 +84,7 @@ impl Engine {
                 (held.draws + 1, held.data + i64::from(is_other))
             }
         };
-        if is_stale && self.time_drawn() > TIME_LIMIT {
+        if is_stale && !self.shared().has_time() {
             // The next frame stops the script.
             self.wake();
             return Some(Err(stopped(Limit::Time)));
@@ -115,18 +117,12 @@ impl Engine {
             self.script
                 .try_render_fn::<AppState>(theme.kit.dark, draw, &args)
         };
-        // Two cards that both use `ui.each` would otherwise have the same keys, and one would show
-        // the rows of the other.
-        let drawn = self.watched(|| self.script.with_event_tag(card.number, render));
+        // The memo of its body keeps the items of a card from those of the others. A card that takes
+        // the ID of another one has the same memo, and would show the items of that one.
+        let render = || self.script.with_event_tag(card.number, render);
+        let drawn = self.watched(|| shared.while_drawing(render));
         let reading = shared.end_reading();
 
-        let mut basis = Basis::new(self.version(), theme.id(), reading, shared);
-        let mut held = self.cards.held.borrow_mut();
-        match held.get(&card.number) {
-            // Nodes that the script kept don't tell again what they read.
-            Some(earlier) if earlier.data == data => basis.include(&earlier.basis),
-            _ => shared.forget_rows(card.number),
-        }
         let drawn = match self.check() {
             Ok(()) => drawn.map_err(|error| describe(&error, self.code())),
             Err(limit) => Err(stopped(limit)),
@@ -140,14 +136,25 @@ impl Engine {
                 (rune::el(), Outcome::Failed(problem))
             }
         };
-        if self.cards.news.get() || shared.has_news() {
+        if self.cards.news.get() || shared.has_news() || !shared.has_time() {
             self.wake();
+        }
+        let mut basis = Basis::new(self.version(), theme.id(), reading, shared);
+        let mut held = self.cards.held.borrow_mut();
+        match held.get(&card.number) {
+            // Nodes that the script kept don't tell again what they read. Without a node, the card
+            // follows only what this draw read.
+            Some(earlier) if earlier.data == data && matches!(outcome, Outcome::Drawn) => {
+                basis.include(&earlier.basis);
+            }
+            _ => shared.forget_rows(card.number),
         }
         let now = Card {
             basis,
             draws,
             data,
             outcome,
+            is_hidden: false,
         };
         held.insert(card.number, now);
         body
@@ -162,9 +169,13 @@ impl Engine {
         })
     }
 
+    /// Whether a draw has to build every node again. After a draw without a node, nothing says any
+    /// longer what the nodes before it read.
     fn has_other_data(&self, held: &Card, number: u64, theme: &Provided<UsineTheme>) -> bool {
         let shared = self.shared();
-        held.basis.has_other_data(theme.id(), shared) || shared.has_old_rows(number)
+        !matches!(held.outcome, Outcome::Drawn)
+            || held.basis.has_other_data(theme.id(), shared)
+            || shared.has_old_rows(number)
     }
 
     /// Takes in what the last frame did after the draws. Returns whether something on screen can
@@ -229,14 +240,11 @@ impl AppState {
         cards.into_iter().map(|(card, _)| card).collect()
     }
 
-    /// Forgets the cards that `id` no longer has or that the user hides. Returns whether something
-    /// on screen can differ.
+    /// Forgets the cards that `id` no longer has. Returns whether something on screen can differ.
     pub(super) fn check_cards(&mut self, id: &str) -> bool {
-        let listed = self.desktop_plugins.cards_of(id);
-        let listed = listed.into_iter();
-        let listed: Vec<u64> = listed
-            .filter(|(_, full)| self.slots.overview.lists(full))
-            .map(|(card, _)| card.number)
+        let cards = self.desktop_plugins.cards_of(id).into_iter();
+        let is_hidden: BTreeMap<u64, bool> = cards
+            .map(|(card, full)| (card.number, !self.slots.overview.lists(&full)))
             .collect();
         let shown = self.cards_on_screen(id);
         let script = self.desktop_plugins.get(id);
@@ -245,7 +253,12 @@ impl AppState {
         };
         let engine = &running.engine;
         let mut held = engine.cards.held.borrow_mut();
-        held.retain(|number, _| listed.contains(number));
+        // The window can still hold the nodes of a card that the user hides, so the next draw needs
+        // another number than the last one.
+        held.retain(|number, _| is_hidden.contains_key(number));
+        for (number, card) in held.iter_mut() {
+            card.is_hidden = is_hidden[number];
+        }
         // The view has yet to draw the others, for a reason that has it built anyway.
         let drawn = |card: &&AddedCard| held.contains_key(&card.number);
         let drawn: Vec<&AddedCard> = shown.iter().filter(drawn).collect();

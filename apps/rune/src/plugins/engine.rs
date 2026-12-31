@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rune::{Provided, Tx, Waker};
 use rune_psychoscript::{
-    Compiled, Data, ErrorKind, JsError, Script, ScriptError, ScriptOptions, Sources, Val,
+    Compiled, Data, ErrorKind, JsError, LogLevel, Script, ScriptError, ScriptOptions, Sources, Val,
 };
 use usine_rune_core::plugins::ScriptCode;
 
@@ -20,13 +20,15 @@ use super::imports::Reach;
 use super::log::ScriptLog;
 use super::nodes::{Look, host_nodes};
 use super::snapshots::{Snapshots, View};
+use super::thrown::note_places;
 use super::trial::try_script;
 use super::version::{Accepted, UnknownFields};
 use super::watchdog::{Entered, Watchdog};
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 
-/// The time that a script can use in one go, and that its calls in one frame share.
+/// The time that a script can use in one go, that its calls in one frame share, and that its cards
+/// do.
 pub(super) const TIME_LIMIT: Duration = Duration::from_millis(100);
 const MEMORY_LIMIT: usize = 32 << 20;
 /// The weights of the app's text styles.
@@ -157,7 +159,7 @@ fn compile(code: &ScriptCode, reach: Reach) -> Outcome {
     let mut sources = Sources::new();
     for path in reach.paths() {
         if let Some(text) = code.files().get(path) {
-            sources.insert(path, text.as_str());
+            sources.insert(path, note_places(path, text));
         }
     }
     let sources = sources.entry(code.entry());
@@ -201,8 +203,6 @@ pub(super) struct Engine {
     watchdog: Option<Rc<Watchdog>>,
     waker: Option<Waker>,
     pub(super) cards: Cards,
-    /// How long the script ran since it started, except to draw cards since the last frame.
-    elsewhere: Cell<Duration>,
 }
 
 /// What `init.js` registered.
@@ -274,10 +274,13 @@ impl Engine {
                 let (id, watchdog) = (id.to_owned(), kit.watchdog.clone());
                 let (shared, waker) = (Rc::clone(&shared), kit.waker.clone());
                 move |_, read| {
-                    let entered = enter(watchdog.as_deref(), &id);
-                    read();
-                    drop(entered);
-                    if let Some(waker) = waker.as_ref().filter(|_| shared.has_news()) {
+                    if shared.has_time() {
+                        let entered = enter(watchdog.as_deref(), &id);
+                        shared.while_drawing(read);
+                        drop(entered);
+                    }
+                    let news = shared.has_news() || !shared.has_time();
+                    if let Some(waker) = waker.as_ref().filter(|_| news) {
                         waker();
                     }
                 }
@@ -290,6 +293,10 @@ impl Engine {
                 let shared = Rc::clone(&shared);
                 move |level, text| {
                     if !speaks.get() {
+                        return;
+                    }
+                    let is_ours = !shared.prints.get();
+                    if is_ours && level == LogLevel::Error && shared.fail_open_row(text) {
                         return;
                     }
                     let mut log = log.borrow_mut();
@@ -332,7 +339,6 @@ impl Engine {
             watchdog: kit.watchdog.clone(),
             waker: kit.waker.clone(),
             cards: Cards::default(),
-            elsewhere: Cell::default(),
         };
         let listed = if engine.shared.changed.take() {
             let listed = engine.listed();
@@ -340,7 +346,6 @@ impl Engine {
         } else {
             Listed::default()
         };
-        engine.end_frame();
         Ok((engine, listed))
     }
 
@@ -360,15 +365,6 @@ impl Engine {
     /// How long the script ran since it started.
     pub fn time_used(&self) -> Duration {
         self.script.metrics().vm_time
-    }
-
-    /// How long the script drew cards and their rows since [`Self::end_frame`].
-    pub fn time_drawn(&self) -> Duration {
-        self.time_used().saturating_sub(self.elsewhere.get())
-    }
-
-    pub fn end_frame(&self) {
-        self.elsewhere.set(self.time_used());
     }
 
     pub fn collect_garbage(&self) {
@@ -420,24 +416,15 @@ impl Engine {
     /// off the callbacks that are left. The caller ends a script that takes too long, with
     /// [`PluginHost::call_in_frame`](super::PluginHost::call_in_frame).
     pub fn poll(&self, now: f64, tx: &mut Tx) -> Result<bool, Limit> {
-        let ran = self.enter(|| self.script.poll(now, tx));
+        let ran = self.watched(|| self.script.poll(now, tx));
         self.check()?;
         Ok(ran)
     }
 
     /// Runs `press`, which calls the script for a press on one of its controls.
     pub fn press(&self, press: impl FnOnce()) -> Result<(), Limit> {
-        self.enter(press);
+        self.watched(press);
         self.check()
-    }
-
-    /// Makes a call into the script that draws no card.
-    fn enter<T>(&self, call: impl FnOnce() -> T) -> T {
-        let before = self.time_used();
-        let result = self.watched(call);
-        let took = self.time_used().saturating_sub(before);
-        self.elsewhere.set(self.elsewhere.get() + took);
-        result
     }
 
     /// Makes a call that the watchdog knows as one into this script.
@@ -458,7 +445,7 @@ impl Engine {
         call: &rune_psychoscript::JsFn,
         args: &[Data],
     ) -> Result<Result<Data, ScriptError>, Limit> {
-        let result = self.enter(|| self.script.eval_fn(call, args));
+        let result = self.watched(|| self.script.eval_fn(call, args));
         self.check()?;
         Ok(result)
     }
@@ -469,7 +456,7 @@ impl Engine {
         args: &[Data],
         tx: &mut Tx,
     ) -> Result<(), Limit> {
-        let result = self.enter(|| self.script.spawn_fn(call, args, Some(tx)));
+        let result = self.watched(|| self.script.spawn_fn(call, args, Some(tx)));
         match result.map_err(|error| Limit::of(error.kind)) {
             Err(Some(limit)) => Err(limit),
             _ => self.check(),

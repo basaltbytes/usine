@@ -280,6 +280,32 @@ mod tests {
         );
     }
 
+    /// Catches a card that `config.json` can't name, and one that takes the place of another.
+    #[test]
+    fn the_id_of_a_card_is_short_and_its_own() {
+        let card = r#"{ "id": "runs", "title": "CI builds" }"#;
+        let overview = "contributes.slots.overview";
+        let long = "a-name-that-has-too-many-letters";
+        for (cards, expected) in [
+            (
+                card.replace("runs", "Runs"),
+                format!(
+                    "{overview}[0].id must be lowercase letters, digits, and hyphens, and start with a letter"
+                ),
+            ),
+            (
+                card.replace("runs", long),
+                format!("{overview}[0].id is too long: builds.{long}"),
+            ),
+            (
+                format!("{card}, {card}"),
+                format!("{overview}[1].id is used twice: runs"),
+            ),
+        ] {
+            assert_eq!(problem(card, &cards), expected);
+        }
+    }
+
     /// Catches a manifest of a later version of usine that this one refuses, and a misspelled
     /// field that nobody hears about.
     #[test]

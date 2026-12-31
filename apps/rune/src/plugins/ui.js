@@ -8,6 +8,22 @@ return (host, { check, callable, attempt, warn }) => {
   // The app builds the rows on screen after the draw, so nothing notes what a row reads.
   let inRow = false;
 
+  // The last value that the script threw and that isn't an error. See `thrown.rs`.
+  let lastThrown = null;
+  const noteThrown = (value) => {
+    if (!(value instanceof Error)) lastThrown = { value, stack: new Error("thrown").stack };
+    return value;
+  };
+  // Turns such a value into an error with its place.
+  const errorOf = (thrown) => {
+    if (thrown instanceof Error) return thrown;
+    const words = host.shown(thrown);
+    const isKnown = lastThrown !== null && Object.is(lastThrown.value, thrown);
+    const error = new Error(words);
+    error.stack = isKnown ? words + lastThrown.stack.slice("Error: thrown".length) : words;
+    return error;
+  };
+
   const warned = new Set();
   const warnOnce = (text) => {
     if (warned.has(text)) return;
@@ -72,11 +88,15 @@ return (host, { check, callable, attempt, warn }) => {
     return children;
   };
 
-  const container = (node) => (first, second) => {
-    const [given, children] = Array.isArray(first) ? [null, first] : [first, second];
+  const boxFieldsOf = (node, given) => {
     const fields = fieldsOf(node, "BoxProps", given);
     // The engine leaves a container out of the order of Tab.
     if (fields.onPress) fields.focusable = true;
+    return fields;
+  };
+  const container = (node) => (first, second) => {
+    const [given, children] = Array.isArray(first) ? [null, first] : [first, second];
+    const fields = boxFieldsOf(node, given);
     return engine[node](fields, childrenOf(node, fields, children));
   };
   // `lead` is what the node shows: its text, or the name of its icon.
@@ -86,15 +106,20 @@ return (host, { check, callable, attempt, warn }) => {
   };
 
   const SCROLLS = ["h", "maxH", "grow"];
-  const during = (owner, call) => {
+  const notAsync = (name, result) => {
+    if (result instanceof Promise) throw new TypeError(`${name} can't be async`);
+    return result;
+  };
+  const during = (owner, name, call) => {
+    if (!host.hasTime()) return null;
     const before = { card, inRow };
     card = owner;
     inRow = true;
     host.row(owner.number);
     try {
-      return call();
+      return notAsync(name, call());
     } catch (error) {
-      host.rowFailed(owner.number, error);
+      host.rowFailed(owner.number, errorOf(error));
       return null;
     } finally {
       ({ card, inRow } = before);
@@ -106,7 +131,7 @@ return (host, { check, callable, attempt, warn }) => {
     row: container("row"),
     col: container("col"),
     box: container("box"),
-    spacer: (given) => engine.spacer(fieldsOf("spacer", "BoxProps", given)),
+    spacer: (given) => engine.spacer(boxFieldsOf("spacer", given)),
     text(content, given) {
       const fields = fieldsOf("text", "TextProps", given);
       return engine.text(words("text", content), styleOf(fields), fields);
@@ -140,10 +165,10 @@ return (host, { check, callable, attempt, warn }) => {
       // The versions of the rows would have no effect beside one that changes with each draw.
       const own = version ?? (rowVersions ? 0 : owner.draws);
       fields.version = [own, owner.data];
-      fields.renderRow = (index) => during(owner, () => renderRow(index));
+      fields.renderRow = (index) => during(owner, "renderRow", () => renderRow(index));
       if (rowKey) {
         callable(rowKey, "rowKey of ui.virtualList");
-        fields.rowKey = (index) => during(owner, () => rowKey(index));
+        fields.rowKey = (index) => during(owner, "rowKey", () => rowKey(index));
       }
       return engine.virtualList(fields);
     },
@@ -160,14 +185,15 @@ return (host, { check, callable, attempt, warn }) => {
 
   return {
     nodes: Object.freeze(nodes),
+    noteThrown,
     draws: () => card !== null,
     drawsRow: () => inRow,
     draw(owner, call) {
       card = owner;
       try {
-        const drawn = call();
-        if (drawn instanceof Promise) throw new TypeError("draw can't be async");
-        return drawn;
+        return notAsync("draw", call());
+      } catch (error) {
+        throw errorOf(error);
       } finally {
         card = null;
       }

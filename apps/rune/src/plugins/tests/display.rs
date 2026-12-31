@@ -128,7 +128,7 @@ fn assert_shows(rt: &mut Runtime<AppState>, id: &str, keys: &str, other: Option<
 }
 
 /// Draws frames as a window does, until none is due. Returns how long the window can sleep.
-fn rest(rt: &mut Runtime<AppState>) -> Option<Duration> {
+pub(super) fn rest(rt: &mut Runtime<AppState>) -> Option<Duration> {
     for _ in 0..600 {
         let moves = rt.frame(FRAME);
         let sleep = rt.next_wake();

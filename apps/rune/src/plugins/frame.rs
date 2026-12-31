@@ -9,7 +9,7 @@ use rune::{Tx, WakeKey};
 use rune_psychoscript::{Data, LogLevel};
 
 use super::draw::{Basis, Decoded, Drawn, decode};
-use super::engine::{Cause, Compiler, Engine, TIME_LIMIT};
+use super::engine::{Cause, Compiler, Engine};
 use super::faults::{Limit, describe};
 use super::snapshots::View;
 use super::version::UnknownFields;
@@ -109,13 +109,12 @@ impl AppState {
             return false;
         };
         let engine = &running.engine;
-        let took = engine.time_drawn();
-        engine.end_frame();
+        let had_time = engine.shared().end_frame();
         let (changed, thrown) = engine.settle_cards();
         for error in thrown {
             script.note(LogLevel::Error, &error);
         }
-        if took > TIME_LIMIT {
+        if !had_time {
             self.stop_script(id, Limit::Time, tx);
             return true;
         }

@@ -8,17 +8,21 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use rune::Chord;
+use rune::time::{Instant, now};
 use rune_psychoscript::{Completer, Data, Host, HostCtx, JsError, JsFn, JsResult, JsVal, Val};
 use serde_json::Value;
 use usine_rune_core::config::is_id_like;
 use usine_rune_core::plugins::contract::{self, SlotUse};
 use usine_rune_core::plugins::{ScriptId, is_script_id, one_line};
 
+use super::engine::TIME_LIMIT;
 use super::faults::HOST_FILE;
 use super::nodes::{self, Look};
 use super::snapshots::{Snapshots, View};
+use super::thrown::NOTES_THROWN;
 use super::version::UnknownFields;
 use crate::commands::CommandCall;
 use crate::state::{duration_label_web, group_digits, relative_time_at};
@@ -94,8 +98,18 @@ pub(super) struct Reading {
 struct Rows {
     /// The card whose row the script builds now.
     of: Cell<Option<u64>>,
+    /// The card whose row the app takes from the script, also once the script has returned it.
+    open: Cell<Option<u64>>,
     ages: RefCell<BTreeMap<u64, Ages>>,
     failures: RefCell<BTreeMap<u64, String>>,
+}
+
+/// How long the script drew its cards and their rows since the last frame.
+#[derive(Default)]
+struct Drawing {
+    before: Cell<Duration>,
+    /// When the call began that draws now.
+    since: Cell<Option<Instant>>,
 }
 
 /// A copy of a view in the script's own memory.
@@ -121,6 +135,7 @@ pub(super) struct Shared {
     listeners: [RefCell<Vec<u32>>; View::ALL.len()],
     reading: RefCell<Option<Reading>>,
     rows: Rows,
+    drawing: Drawing,
     pub look: Look,
     copies: RefCell<[Option<Copy>; View::ALL.len()]>,
     calls: RefCell<Option<Calls>>,
@@ -149,6 +164,7 @@ impl Shared {
             listeners: Default::default(),
             reading: RefCell::default(),
             rows: Rows::default(),
+            drawing: Drawing::default(),
             look,
             copies: RefCell::default(),
             calls: RefCell::default(),
@@ -180,6 +196,33 @@ impl Shared {
 
     pub fn take_failures(&self) -> Vec<Failure> {
         self.failures.take()
+    }
+
+    /// Makes a call that draws a card or a row, and counts its time.
+    pub fn while_drawing<T>(&self, call: impl FnOnce() -> T) -> T {
+        self.drawing.since.set(Some(now()));
+        let result = call();
+        self.drawing.before.set(self.time_drawn());
+        self.drawing.since.set(None);
+        self.rows.open.set(None);
+        result
+    }
+
+    fn time_drawn(&self) -> Duration {
+        let since = self.drawing.since.get();
+        self.drawing.before.get() + since.map_or(Duration::ZERO, |since| since.elapsed())
+    }
+
+    /// Whether the cards can still draw in this frame. The next one stops a script without time.
+    pub fn has_time(&self) -> bool {
+        self.time_drawn() <= TIME_LIMIT
+    }
+
+    /// Gives the cards the time of a new frame. Returns whether that of the last one was enough.
+    pub fn end_frame(&self) -> bool {
+        let had_time = self.has_time();
+        self.drawing.before.take();
+        had_time
     }
 
     /// Notes what the script reads until [`Self::end_reading`].
@@ -224,6 +267,16 @@ impl Shared {
     /// The cards whose rows threw, with the first error of each.
     pub fn take_row_failures(&self) -> BTreeMap<u64, String> {
         self.rows.failures.take()
+    }
+
+    /// Notes why the engine can't show the row that it takes now. Returns whether there is one.
+    pub fn fail_open_row(&self, problem: &str) -> bool {
+        let Some(card) = self.rows.open.get() else {
+            return false;
+        };
+        let mut failures = self.rows.failures.borrow_mut();
+        failures.entry(card).or_insert_with(|| problem.to_owned());
+        true
     }
 
     fn note_age(&self, time: String, age: String) {
@@ -297,6 +350,8 @@ pub(super) fn install(
     ctx.obj_set_str(functions, "engineNodes", engine_nodes);
     let is_strict = Val::bool(unknown == UnknownFields::Refuse);
     ctx.obj_set_str(functions, "isStrict", is_strict);
+    let notes_thrown = ctx.new_str(NOTES_THROWN);
+    ctx.obj_set_str(functions, "notesThrown", notes_thrown);
     let shapes = nodes::shapes().map(|shape| {
         let fields = shape.fields.iter().map(|field| Value::from(field.name));
         (shape.name.to_owned(), fields.collect())
@@ -431,9 +486,16 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     });
     let of = Rc::clone(shared);
     let row = ctx.new_local_fn("row", move |_, args| {
-        of.rows.of.set(args.get(0).as_u32().map(u64::from));
+        let card = args.get(0).as_u32().map(u64::from);
+        of.rows.of.set(card);
+        // A list can also ask for the key of a row while the card itself draws.
+        if card.is_some() && of.reading.borrow().is_none() {
+            of.rows.open.set(card);
+        }
         Ok(Val::UNDEFINED)
     });
+    let timed = Rc::clone(shared);
+    let has_time = ctx.new_local_fn("hasTime", move |_, _| Ok(Val::bool(timed.has_time())));
     let failures = Rc::clone(shared);
     let row_failed = ctx.new_local_fn("rowFailed", move |ctx, args| {
         if let Some(card) = args.get(0).as_u32() {
@@ -471,6 +533,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         ("view", view),
         ("relativeTime", relative),
         ("row", row),
+        ("hasTime", has_time),
         ("rowFailed", row_failed),
         ("duration", duration),
         ("number", number),

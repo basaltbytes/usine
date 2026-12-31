@@ -1,13 +1,19 @@
 //! The cards that scripts draw on Overview.
 
+mod ages;
+mod budget;
+mod lists;
+mod nodes;
+mod registered;
+
 use std::cell::Cell;
 use std::rc::Rc;
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use rune::ElementInfo;
 
+use super::versions::{compile, mount_held};
 use super::*;
-use crate::plugins::engine::{Cause, Job};
 use crate::plugins::snapshots::Snapshots;
 
 /// The plugin `builds` with cards of the IDs `ids`, above the sections of the app. `slots` is the
@@ -59,40 +65,6 @@ fn top_of(rt: &Runtime<AppState>, section: &str) -> f32 {
     section.unwrap_or_else(|| panic!("no {place}")).rect[1]
 }
 
-/// Catches a card that shows the rows of another one of its script, because the engine gives the
-/// lists of both the same keys.
-#[test]
-fn two_cards_with_the_same_items_show_their_own_rows() {
-    let slots = r#"const list = (name) => () =>
-  ui.col(ui.each([1, 2], (n) => n, (n) => n, (n) => ui.text(`${name} ${n}`)));
-export default definePlugin({ slots: { overview: { a: list("First"), b: list("Second") } } });"#;
-    let (rt, _sent) = mount(vec![draws(&["a", "b"], slots)], &[]);
-    assert_eq!(texts(&rt, "builds.a"), ["Card a", "First 1", "First 2"]);
-    assert_eq!(texts(&rt, "builds.b"), ["Card b", "Second 1", "Second 2"]);
-}
-
-/// Catches a list whose rows stay as they were when the data changes, because the engine keeps them
-/// until the script runs.
-#[test]
-fn new_data_reaches_the_rows_of_a_list() {
-    let slots = r#"export default definePlugin({ slots: { overview: { a: () => {
-  const runs = data.overview()?.recentRuns ?? [];
-  const failed = runs.filter((run) => run.state === "failed").length;
-  return ui.col([
-    ui.virtualList({ count: 1, renderRow: () => ui.text(`${failed} in a list`) }),
-    ui.virtualList({ count: 1, version: "same", renderRow: () => ui.text(`${failed} by version`) }),
-    ...ui.each([1], (n) => n, () => "same", () => ui.text(`${failed} in each`)),
-  ]);
-} } } });"#;
-    let (mut rt, _sent) = mount(vec![draws(&["a"], slots)], &[]);
-    for failed in [2, 3] {
-        let desk = desk(&rt, failed);
-        apply(&mut rt, BackendEvent::DeskLoaded(desk));
-        let expected = ["in a list", "by version", "in each"].map(|of| format!("{failed} {of}"));
-        assert_eq!(texts(&rt, "builds.a")[1..], expected);
-    }
-}
-
 /// Catches a hover that runs the script, and one that does nothing at all.
 #[test]
 fn moving_the_pointer_over_a_card_makes_no_call_into_the_script() {
@@ -120,42 +92,9 @@ fn moving_the_pointer_over_a_card_makes_no_call_into_the_script() {
     assert_eq!(calls(&rt, "builds"), before);
 }
 
-/// Catches a list that builds every row, and one that a script has to give a height.
-#[test]
-fn a_list_builds_only_the_rows_on_screen() {
-    let slots = r#"let built = 0;
-export default definePlugin({ slots: { overview: {
-  a: () => ui.virtualList({ count: 1000, estimatedRowHeight: 24, renderRow: (at) => {
-    console.log("built");
-    return ui.box({ h: 24 }, [ui.text(`Row ${at}`)]);
-  } }),
-  b: () => ui.virtualList({ h: 96, count: 1000, estimatedRowHeight: 24, renderRow: (at) =>
-    ui.box({ h: 24 }, [ui.text(`Row ${at}`)]) }),
-} } });"#;
-    let (mut rt, _sent) = mount(vec![draws(&["a", "b"], slots)], &[]);
-    let rows = texts(&rt, "builds.a");
-    assert_eq!(rows[..3], ["Card a", "Row 0", "Row 1"]);
-    assert!((20..120).contains(&rows.len()), "{} rows", rows.len());
-    let built = log(&rt, "builds").len();
-    assert!(built < 200, "{built} rows");
-
-    let page = rt.elements().into_iter();
-    let page = page.filter(|e| e.key.as_deref() == Some("overview-scroll"));
-    let [x, y, w, h] = page.map(|e| e.rect).next().expect("the page");
-    for _ in 0..24 {
-        rt.wheel(x + w / 2.0, y + h / 2.0, -200.0);
-        rt.frame(FRAME);
-    }
-    let rows = texts(&rt, "builds.a");
-    assert!(
-        !rows.contains(&"Row 0".to_owned()),
-        "the page doesn't move the list"
-    );
-    assert!((10..120).contains(&rows.len()), "{} rows", rows.len());
-}
-
 /// Catches a card that takes the page with it, one that runs again in every frame, one that never
-/// does, and an error that doesn't say where it is.
+/// does, an error that doesn't say where it is, and one whose buttons do nothing or reload another
+/// script.
 #[test]
 fn a_card_that_throws_shows_its_error_once() {
     let slots = r#"export default definePlugin({ slots: { overview: {
@@ -167,7 +106,7 @@ fn a_card_that_throws_shows_its_error_once() {
   },
   b: () => ui.text("Fine"),
 } } });"#;
-    let (mut rt, _sent) = mount(vec![draws(&["a", "b"], slots)], &[]);
+    let (mut rt, mut sent) = mount(vec![draws(&["a", "b"], slots)], &[]);
     let drawn = |rt: &Runtime<AppState>| {
         let lines = log(rt, "builds").into_iter();
         lines.filter(|line| line == "draws").count()
@@ -196,11 +135,94 @@ fn a_card_that_throws_shows_its_error_once() {
     rt.use_clipboard(&clipboard);
     rt.click("copy-error");
     assert_eq!(clipboard.text().expect("a copy").as_str(), shown[1]);
+    rt.click("reload");
+    let loads = std::iter::from_fn(|| sent.try_recv().ok()).filter_map(|command| match command {
+        AppCommand::LoadDesktopPlugins { id } => Some(id),
+        _ => None,
+    });
+    assert_eq!(loads.collect::<Vec<_>>(), [Some("builds".to_owned())]);
 
     let three = desk(&rt, 3);
     apply(&mut rt, BackendEvent::DeskLoaded(three));
     assert_eq!(texts(&rt, "builds.a"), ["Card a", "Three"]);
     assert_eq!(status(&rt, "builds"), Status::On);
+}
+
+/// Catches the error of a thrown value that isn't an `Error` and so has no stack, without the place
+/// where the script threw it.
+#[test]
+fn a_thrown_value_says_where_it_was_thrown() {
+    for (draw, problem) in [
+        ("\nthrow \"broken\";", "init.js:4: broken"),
+        ("\nreturn fails();", "init.js:4: from a function"),
+        (
+            "return ui.virtualList({ count: 1, renderRow: () => {\n\nthrow \"row broken\"; } });",
+            "init.js:5: row broken",
+        ),
+    ] {
+        let slots = format!(
+            "export default definePlugin({{ slots: {{ overview: {{ a: () => {{ {draw}
+}} }} }} }});"
+        );
+        let slots = match draw.contains("fails") {
+            true => slots.replacen(
+                "export",
+                "\nfunction fails() { throw \"from a function\"; }\nexport",
+                1,
+            ),
+            false => slots,
+        };
+        let (mut rt, _sent) = mount(vec![draws(&["a"], &slots)], &[]);
+        frame(&mut rt);
+        let words = format!("Builds: {problem}");
+        assert_eq!(texts(&rt, "builds.a")[1], words);
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        rt.click("copy-error");
+        assert_eq!(clipboard.text().expect("a copy").as_str(), words);
+    }
+}
+
+/// Catches a card that fails again for data that only an earlier draw read, or for an age in a row
+/// of that one.
+#[test]
+fn a_failed_card_waits_only_for_what_its_own_draw_read() {
+    let slots = r#"let fails = false;
+export default definePlugin({ slots: { overview: { a: () => {
+  console.log("draws");
+  if (fails) missing();
+  const { length } = data.overview()?.recentRuns ?? [];
+  return ui.col([
+    ui.button(`${length} runs`, { key: "fail", onPress: () => { fails = true; } }),
+    ui.virtualList({ count: 1, renderRow: () => ui.text(format.relativeTime(START)) }),
+  ]);
+} } } });"#;
+    let start = Utc::now();
+    let slots = slots.replace("START", &format!("{:?}", start.to_rfc3339()));
+    let now = Rc::new(Cell::new(start));
+    let clock = Rc::clone(&now);
+    let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        state.desk_loaded = true;
+        let mut snapshots = Snapshots::default();
+        snapshots.clock = Rc::new(move || clock.get());
+        state.desktop_plugins.snapshots = Rc::new(snapshots);
+        state.take_plugin_files(all(vec![draws(&["a"], &slots)], &[]));
+    });
+    let one = desk(&rt, 1);
+    apply(&mut rt, BackendEvent::DeskLoaded(one));
+    assert_eq!(texts(&rt, "builds.a"), ["Card a", "1 runs", "just now"]);
+
+    rt.state.desktop_plugins.clear_log("builds");
+    rt.click("fail");
+    frame(&mut rt);
+    assert_eq!(texts(&rt, "builds.a")[0], "Couldn't show Card a");
+    let failed = log(&rt, "builds");
+    assert_eq!(failed[0], "draws");
+    let three = desk(&rt, 3);
+    apply(&mut rt, BackendEvent::DeskLoaded(three));
+    now.set(start + chrono::Duration::minutes(5));
+    frame(&mut rt);
+    assert_eq!(log(&rt, "builds"), failed);
 }
 
 /// Catches a card with nothing to show that leaves its heading or a gap, and one that stays away.
@@ -277,6 +299,7 @@ export default definePlugin({ slots: { overview: { a: () => ui.row([
   ui.iconButton("play", { key: "play", label: "Start", onPress }),
   ui.link("Open", { key: "open", href: "https://example.com" }),
   ui.box({ key: "box", label: "Box", onPress }, [ui.icon("check")]),
+  ui.spacer({ key: "spacer", label: "Spacer", onPress }),
 ]) } } });"#;
     let (mut rt, _sent) = mount(vec![draws(&["a"], slots)], &[]);
     let mut reached = Vec::new();
@@ -296,79 +319,12 @@ export default definePlugin({ slots: { overview: { a: () => ui.row([
         ("button", "Start"),
         ("link", "Open"),
         ("button", "Box"),
+        ("button", "Spacer"),
     ];
     assert_eq!(
         reached,
         expected.map(|(role, name)| (role, name.to_owned()))
     );
-}
-
-/// Catches a card that shows an old age, in its text or in a row that the engine keeps.
-#[test]
-fn the_ages_in_a_card_and_its_rows_go_on() {
-    let start = Utc::now();
-    let slots = format!(
-        r#"let presses = 0;
-const age = () => format.relativeTime("{}");
-export default definePlugin({{ slots: {{ overview: {{ a: () => ui.col([
-  ui.button(`Press ${{presses}}`, {{ key: "press", onPress: () => {{ presses += 1; }} }}),
-  ...ui.each([1], (n) => n, (n) => n, () => ui.text(`Each ${{age()}}`)),
-  ui.virtualList({{ count: 1, version: 1, renderRow: () => ui.text(`Row ${{age()}}`) }}),
-]) }} }} }});"#,
-        start.to_rfc3339()
-    );
-    let now = Rc::new(Cell::new(start));
-    let clock: Rc<Cell<DateTime<Utc>>> = Rc::clone(&now);
-    let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
-        let mut snapshots = Snapshots::default();
-        snapshots.clock = Rc::new(move || clock.get());
-        state.desktop_plugins.snapshots = Rc::new(snapshots);
-        state.take_plugin_files(all(vec![draws(&["a"], &slots)], &[]));
-    });
-    frame(&mut rt);
-    for minutes in 0..3 {
-        now.set(start + chrono::Duration::seconds(60 * minutes + 1));
-        frame(&mut rt);
-        let age = match minutes {
-            0 => "just now".to_owned(),
-            minutes => format!("{minutes}m ago"),
-        };
-        let expected = [format!("Each {age}"), format!("Row {age}")];
-        assert_eq!(texts(&rt, "builds.a")[2..], expected);
-        // The engine keeps the nodes of the lists, which then don't tell again what they read.
-        rt.click("press");
-        frame(&mut rt);
-    }
-}
-
-/// Catches a row that shows the engine's error or none, and one that reads what the card doesn't
-/// follow.
-#[test]
-fn a_row_that_fails_shows_the_error_of_the_card() {
-    let slots = r#"const list = (row) => () => ui.virtualList({ count: 3, renderRow: row });
-export default definePlugin({ slots: { overview: {
-  a: list((at) => (at === 1 ? missing : ui.text("Row"))),
-  b: list(() => ui.text(String(data.projects()?.length))),
-  c: list(() => ui.text(app.route().page)),
-} } });"#;
-    let (mut rt, _sent) = mount(vec![draws(&["a", "b", "c"], slots)], &[]);
-    frame(&mut rt);
-    assert_eq!(
-        texts(&rt, "builds.a")[1],
-        "Builds: init.js:5: missing is not defined"
-    );
-    for card in ["builds.b", "builds.c"] {
-        let shown = texts(&rt, card);
-        assert!(
-            shown[1].ends_with(": Read data before the list"),
-            "{shown:?}"
-        );
-    }
-    let before = calls(&rt, "builds");
-    for _ in 0..5 {
-        frame(&mut rt);
-    }
-    assert_eq!(calls(&rt, "builds"), before);
 }
 
 /// Catches a mistake in a card whose message doesn't say what to do.
@@ -488,48 +444,9 @@ export default {{ slots: {{ overview: {{ a: () => node(\"#ff0000\") }} }} }};"
     }
 }
 
-/// Catches a card that shows late, in another place than its script says, or against the layout of
-/// the user, one that stays when its script removes it, and one that shows the rows of the card
-/// whose ID it takes.
+/// Catches a card that vanishes with a script that doesn't start or that a limit ends.
 #[test]
-fn init_js_adds_replaces_and_removes_a_card() {
-    let init = r#"import { addCommand, addEntry } from "@usine/desktop/init";
-import * as ui from "@usine/desktop/ui";
-const add = (name) => addEntry("overview", { id: "a", title: name, position: 1, draw: () =>
-  ui.col(ui.each([1], (n) => n, (n) => n, () => ui.text(`Row of ${name}`))) });
-const adds = [() => add("Second"), () => remove()];
-let remove = add("First");
-addCommand({ id: "next", title: "Next", key: "mod+shift+u", run: () => {
-  const next = adds.shift()();
-  if (next) remove = next;
-} });"#;
-    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
-    assert_eq!(texts(&rt, "user.a"), ["First", "Row of First"]);
-    assert!(top_of(&rt, "plugin-card-user.a") < top_of(&rt, "section-running"));
-
-    press(&mut rt, 'U');
-    assert_eq!(texts(&rt, "user.a"), ["Second", "Row of Second"]);
-
-    configure(
-        &mut rt,
-        json!({}),
-        json!({ "overview": ["running", "user.a"] }),
-    );
-    assert!(top_of(&rt, "plugin-card-user.a") > top_of(&rt, "section-running"));
-    configure(&mut rt, json!({}), json!({ "overview": ["running"] }));
-    wait(&mut rt, 1.0);
-    assert!(inside(&rt, "user.a").is_empty());
-    configure(&mut rt, json!({}), json!({}));
-
-    press(&mut rt, 'U');
-    wait(&mut rt, 1.0);
-    assert!(inside(&rt, "user.a").is_empty());
-}
-
-/// Catches a card that is away until its script has started, and one that vanishes with a script
-/// that doesn't start or that a limit ends.
-#[test]
-fn a_card_shows_that_its_script_starts_and_why_it_stopped() {
+fn a_card_shows_why_its_script_stopped() {
     let slots = r#"export default definePlugin({ slots: { overview: { a: () => {
   if (data.overview()?.recentRuns.length === 3) for (;;) {}
   return ui.text("Drawn");
@@ -565,24 +482,23 @@ fn a_card_shows_that_its_script_starts_and_why_it_stopped() {
     );
     save(&mut rt, fixed);
     assert_eq!(texts(&rt, "builds.a"), ["Card a", "Fixed"]);
+}
 
-    // The app compiles beside the window, which draws until then.
-    rt.update(|state, _| {
-        let host = &mut state.desktop_plugins;
-        let script = host.get_mut("builds").expect("script");
-        script.state = ScriptState::Starting;
-        script.next = script.last.clone().map(|version| Job {
-            id: 0,
-            version,
-            cause: Cause::Again,
-            ready: None,
-        });
-    });
-    rt.state.is_scene_fixture = false;
+/// Catches a page that waits for its scripts, and a card that is away until its script draws it.
+#[test]
+fn a_card_shows_its_title_while_its_script_starts() {
+    let slots = "export default { slots: { overview: { a: () => ui.text('Ready') } } };";
+    let ((mut rt, _sent), held) = mount_held(vec![draws(&["a"], slots)]);
+    for _ in 0..3 {
+        frame(&mut rt);
+        assert_eq!(texts(&rt, "builds.a"), ["Card a"]);
+        let mut keys = inside(&rt, "builds.a").into_iter().filter_map(|e| e.key);
+        assert!(keys.any(|key| key == "loading-skeleton-lines"));
+    }
+    compile(&held);
     frame(&mut rt);
-    assert_eq!(texts(&rt, "builds.a"), ["Card a"]);
-    let keys = inside(&rt, "builds.a").into_iter().filter_map(|e| e.key);
-    assert!(keys.into_iter().any(|key| key == "loading-skeleton-lines"));
+    frame(&mut rt);
+    assert_eq!(texts(&rt, "builds.a"), ["Card a", "Ready"]);
 }
 
 /// Catches a card that keeps the colors of the theme before.
