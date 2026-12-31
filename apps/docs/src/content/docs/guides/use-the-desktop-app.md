@@ -929,7 +929,14 @@ One app can connect to local and remote instances on different releases, includi
 
 For API 0.x, the app and instance compare fingerprints of the API and message catalog. An older instance without a fingerprint requires the exact same release of the app. Update both the app and the instance to use fingerprint matching.
 
-If the app and instance use incompatible APIs, the app shows **App update required**, **Instance upgrade required**, or **Version mismatch** with both release versions highlighted by which side is behind. Select **Check for updates…**, **Switch to Stable…**, or **Switch to Pre-release…** when the app should update, or [upgrade the instance](/guides/upgrade-an-instance/) and select **Check again** when the instance is behind. For example, on an instance that tracks **Pre-release**, run `usine upgrade --channel next` in the instance folder. You can also select **Switch connection…** to use another instance.
+If the app and instance use incompatible APIs, the app shows **App update required**, **Instance upgrade required**, or **Version mismatch** with both release versions highlighted by which side is behind. Select **Check for updates…**, **Switch to Stable…**, or **Switch to Pre-release…** when the app should update, or upgrade the instance when it's behind. You can also select **Switch connection…** to use another instance.
+
+When the instance is behind and the app has a saved sign-in for it, an admin can upgrade it from the **Instance upgrade required** screen:
+
+1. Select **Upgrade instance**. The app reads the available version and what the upgrade does to the running attempts, and changes nothing yet.
+2. Select **Upgrade now**. The screen shows the progress, and the app connects when the instance is back on a compatible version. If the instance is then newer than the app, the screen shows **App update required**.
+
+Without a saved sign-in, or when the instance has no newer release on its channel, the screen shows the command to run in the instance folder, such as `usine upgrade --channel next` on an instance that runs a **Pre-release** build. After you [upgrade the instance](/guides/upgrade-an-instance/) this way, select **Check again**.
 
 From API v1 onward, a matching API major version connects normally unless the instance requires a newer minimum client revision. An instance one API major version behind connects with a compatibility warning banner at the top of the workspace. A wider version gap blocks the connection with **App update required** (with an **Updates…** button) or **Instance upgrade required**.
 
