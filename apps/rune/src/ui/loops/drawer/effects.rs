@@ -60,6 +60,13 @@ fn effect_row(
         .gap(6.0)
         .flex_wrap()
         .center_y();
+    if !effect.changes_labels() {
+        changes = changes.child(
+            text("No label changes")
+                .font(theme.kit.ty.small)
+                .color(theme.detail_ink),
+        );
+    }
     for add in &effect.change.add {
         changes = changes.child(label_token_el(add, Some("+ "), false, labels, theme));
     }

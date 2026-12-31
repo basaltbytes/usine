@@ -23,10 +23,16 @@ pub struct LabelEffect {
     /// The moments as declared, such as `ci_green` or `outcome.passed`.
     pub on: Vec<String>,
     pub target: EffectTarget,
+    /// The declared labels, which can be none.
     pub change: LabelChange,
 }
 
 impl LabelEffect {
+    /// Returns `true` when this effect adds or removes at least one label.
+    pub fn changes_labels(&self) -> bool {
+        !self.change.is_empty()
+    }
+
     /// Returns the stream of the items whose labels this effect of `flow` changes.
     pub fn item_stream(&self, flow: &FlowLoop) -> FlowStream {
         match self.target {
@@ -57,7 +63,7 @@ impl LabelEffect {
     }
 }
 
-/// Returns the `github.labels` effects of `flow` that add or remove a label.
+/// Returns every `github.labels` effect that `flow` declares, also one without labels.
 pub fn label_effects(flow: &FlowLoop) -> Vec<LabelEffect> {
     let entries = flow.raw.get("effects").and_then(Value::as_array);
     entries
@@ -76,9 +82,6 @@ fn read_label_effect(entry: &Value) -> Option<LabelEffect> {
         add: strings(with.get("add")),
         remove: strings(with.get("remove")),
     };
-    if change.is_empty() {
-        return None;
-    }
     let target = match with.get("target").and_then(Value::as_str) {
         Some("pull_request") => EffectTarget::PullRequest,
         Some("opened_issue") => EffectTarget::OpenedIssue,
@@ -103,7 +106,7 @@ fn strings(value: Option<&Value>) -> Vec<String> {
 pub fn is_on_canvas(flow: &FlowLoop) -> bool {
     !flow.label.is_empty()
         || moments(flow).iter().any(Moment::changes_labels)
-        || !label_effects(flow).is_empty()
+        || label_effects(flow).iter().any(LabelEffect::changes_labels)
 }
 
 /// One row of a loop's node on the canvas.

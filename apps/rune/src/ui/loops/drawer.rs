@@ -37,7 +37,7 @@ use triggers::{field_problems, problems_list_el, triggers_section};
 
 /// The index of the "Label changes" section, which holds the form that adds an outcome.
 const LABELS: usize = 2;
-/// The index of the "Label effects" section, below "Label changes".
+/// The index of the `github.labels` section, below "Label changes".
 const EFFECTS: usize = 4;
 
 fn has_labels_section(state: &AppState, flow: &FlowLoop) -> bool {
@@ -234,7 +234,7 @@ pub fn loop_drawer(
                 }))
                 .children(effects_section(&flow, &scene.labels, theme).map(|effects| {
                     let open = state.loops_ui.drawer_sections_open[EFFECTS];
-                    drawer_section(EFFECTS, "Label effects", open, effects, theme)
+                    drawer_section(EFFECTS, "github.labels", open, effects, theme)
                 }))
                 .child(drawer_section(3, "More settings", s3, settings, theme));
         }

@@ -1,17 +1,25 @@
 //! Which loops Flow has on its canvas and below it, the labels that effects set, and the empty state.
 
-use rune::Runtime;
+use rune::{Key, KeyEvent, Runtime};
+use rune_kit::headless::select_option_key;
 use serde_json::{Value, json};
-use usine_rune_core::api::types::QuarantinedLoopView;
-use usine_rune_core::flow::{EdgeKind, Focus, MomentRef};
+use usine_rune_core::api::types::{
+    ConfigurationEntityKey, ConfigurationEntityView, LoopFileView, QuarantinedLoopView,
+};
+use usine_rune_core::commands::BackendEvent;
+use usine_rune_core::flow::{EdgeKind, Focus, new_loop_template};
 
-use super::read_only::{refresh, shows_text};
+use super::drawer::click_in_drawer;
+use super::read_only::{apply, refresh, shows_text};
 use super::{build_loops_runtime, click_key};
 use crate::state::AppState;
-use crate::ui::loops::nodes::row_anchor_key;
-use crate::ui::loops::state::open_moment_popover;
+use crate::ui::loops::{LoopsViewMode, open_loop_drawer};
 
 const SENTRY: &str = "loop-strip-core/triage-errors";
+const TRIAGE: &str = "core/triage-errors";
+const IMPLEMENT: &str = "core/implement";
+/// The issue loop of `loops-flow-opened-issue`.
+const START_DEV: &str = "core/start-dev";
 
 fn shows_in(rt: &Runtime<AppState>, key: &str, expected: &str) -> bool {
     // A path has the `/` of a key encoded.
@@ -86,8 +94,27 @@ fn edit_field(rt: &mut Runtime<AppState>, id: &str, path: &str, value: Option<Va
     refresh(rt);
 }
 
-fn label_effect(on: &str, target: &str) -> Value {
-    json!([{ "use": "github.labels", "on": [on], "with": { "target": target, "add": ["ready"] } }])
+fn label_effect(on: &str, with: Value) -> Value {
+    json!({ "use": "github.labels", "on": [on], "with": with })
+}
+
+/// Takes every label change from an issue loop, and the CI policy that needs one of them.
+fn clear_label_changes(rt: &mut Runtime<AppState>, id: &str) {
+    for key in ["ci", "labels"] {
+        edit_field(rt, id, key, Some(json!({ "_tag": "None" })));
+    }
+}
+
+/// Returns whether the canvas has a node for the loop, and whether a strip below it has the loop.
+fn places(rt: &Runtime<AppState>, id: &str) -> (bool, bool) {
+    (
+        rt.find(&format!("flow-loop-node-{id}")).is_some(),
+        rt.find(&format!("loop-strip-{id}")).is_some(),
+    )
+}
+
+fn opacity(rt: &Runtime<AppState>, id: &str) -> f32 {
+    rt.state.loops_ui.live_hover.loop_opacity(id).get()
 }
 
 /// Catches a loop that is in neither place, or in both, when it gets its first label or loses its
@@ -95,22 +122,18 @@ fn label_effect(on: &str, target: &str) -> Value {
 #[test]
 fn a_loop_is_on_the_canvas_only_while_it_has_a_label() {
     let (mut rt, _rx) = build_loops_runtime("loops-plugin");
-    let places = |rt: &Runtime<AppState>, id: &str| {
-        (
-            rt.find(&format!("flow-loop-node-{id}")).is_some(),
-            rt.find(&format!("loop-strip-{id}")).is_some(),
-        )
-    };
-    let issue = "core/implement";
-    edit_field(&mut rt, issue, "trigger.label", None);
-    assert_eq!(places(&rt, issue), (true, false), "it still changes labels");
-    edit_field(&mut rt, issue, "labels", Some(json!({ "_tag": "None" })));
-    assert_eq!(places(&rt, issue), (false, true));
+    edit_field(&mut rt, IMPLEMENT, "trigger.label", None);
+    assert_eq!(places(&rt, IMPLEMENT), (true, false), "it changes labels");
+    clear_label_changes(&mut rt, IMPLEMENT);
+    assert_eq!(places(&rt, IMPLEMENT), (false, true));
     assert!(shows_in(&rt, "loop-strip-core/implement", "Issue"));
 
-    for id in ["core/triage-errors", "core/nightly-audit"] {
+    for id in [TRIAGE, "core/nightly-audit"] {
         assert_eq!(places(&rt, id), (false, true));
-        let effects = label_effect("outcome.real", "opened_issue");
+        let outcomes = json!({ "real": { "when": "You opened an issue for the defect." } });
+        edit_field(&mut rt, id, "outcomes", Some(outcomes));
+        let with = json!({ "target": "opened_issue", "add": ["ready"] });
+        let effects = json!([label_effect("outcome.real", with)]);
         edit_field(&mut rt, id, "effects", Some(effects));
         assert_eq!(places(&rt, id), (true, false));
     }
@@ -131,12 +154,18 @@ fn an_opened_issue_leads_from_the_plugin_loop_to_the_issue_loop() {
         .iter()
         .map(|edge| (edge.kind, edge.loop_id.as_str(), edge.label_name.as_str()))
         .collect();
-    assert_eq!(edges.len(), 2, "{edges:?}");
-    assert!(edges.contains(&(EdgeKind::Adds, "core/triage-errors", "ready")));
-    assert!(edges.contains(&(EdgeKind::Start, "core/implement", "ready")));
+    assert_eq!(edges.len(), 3, "{edges:?}");
+    let [ready, working] = ["ready-for-agent", "agent-in-progress"];
+    for edge in [
+        (EdgeKind::Adds, TRIAGE, ready),
+        (EdgeKind::Start, START_DEV, ready),
+        (EdgeKind::Adds, START_DEV, working),
+    ] {
+        assert!(edges.contains(&edge), "{edge:?}");
+    }
 
     let node = "flow-loop-node-core/triage-errors";
-    for expected in ["sentry.issue", "real", "Opened issue", "+ ready"] {
+    for expected in ["sentry.issue", "real", "Opened issue", "+ ready-for-agent"] {
         assert!(shows_in(&rt, node, expected), "{expected}");
     }
 }
@@ -153,58 +182,195 @@ fn a_row_of_an_effect_opens_no_editor() {
 /// stream whose items have no labels.
 #[test]
 fn the_drawer_lists_the_effects_of_a_plugin_loop() {
-    let (mut rt, _rx) = build_loops_runtime("loops-drawer-opened-issue");
+    let (rt, _rx) = build_loops_runtime("loops-drawer-opened-issue");
     let effect = "drawer-effect-0-outcome.real";
-    for expected in ["real", "Opened issue", "+ ready"] {
+    for expected in ["real", "Opened issue", "+ ready-for-agent"] {
         assert!(shows_in(&rt, effect, expected), "{expected}");
     }
+    assert!(shows_text(&rt, "github.labels"));
     assert!(!shows_text(&rt, "Label changes"));
     assert!(rt.find("drawer-declare-labels-btn").is_none());
+}
 
-    let id = "core/triage-errors";
-    let effects = label_effect("succeeded", "item");
-    edit_field(&mut rt, id, "effects", Some(effects));
-    let effect = "drawer-effect-0-succeeded";
-    for expected in ["succeeded", "sentry.issue", "+ ready"] {
-        assert!(shows_in(&rt, effect, expected), "{expected}");
+/// Catches an effect that the drawer leaves out because the canvas has no row for it, and a removal
+/// that the drawer or the canvas leaves out.
+#[test]
+fn the_drawer_lists_each_effect_that_the_loop_declares() {
+    let (mut rt, _rx) = build_loops_runtime("loops-flow-opened-issue");
+    let label = "agent-in-progress";
+    let effects = json!([
+        label_effect("succeeded", json!({ "add": ["ready-for-agent"] })),
+        label_effect("start", json!({ "add": [], "remove": [] })),
+        label_effect("question", json!({ "remove": [label] })),
+    ]);
+    edit_field(&mut rt, START_DEV, "effects", Some(effects));
+    let removal = "− agent-in-progress";
+    assert!(shows_in(&rt, "flow-row-core/start-dev-question", removal));
+
+    open_loop_drawer(&mut rt.state, START_DEV);
+    refresh(&mut rt);
+    for (effect, shown) in [
+        ("0-succeeded", ["succeeded", "Issue", "+ ready-for-agent"]),
+        ("1-start", ["At start", "Issue", "No label changes"]),
+        ("2-question", ["Question", "Issue", removal]),
+    ] {
+        for expected in shown {
+            let row = format!("drawer-effect-{effect}");
+            assert!(shows_in(&rt, &row, expected), "{effect}: {expected}");
+        }
     }
 }
 
-/// Catches a label editor that doesn't open for a loop below the canvas, so that it can't get its
-/// first label, and one that closes with the last label of a loop on the canvas.
+/// Catches a label editor that moves or closes when its loop gets its first label or loses its last
+/// one, and an open editor that takes another loop to the canvas.
 #[test]
-fn the_label_editor_works_while_the_loop_changes_place() {
-    let (mut rt, _rx) = build_loops_runtime("loops-plugin");
-    let id = "core/implement";
-    edit_field(&mut rt, id, "trigger.label", None);
-    edit_field(&mut rt, id, "labels", Some(json!({ "_tag": "None" })));
-    let row = format!("drawer-row-{id}-start");
-    open_moment_popover(&mut rt.state, id.to_owned(), MomentRef::Start, row, true);
-    refresh(&mut rt);
-    assert!(rt.find("change-add-pick-ready").is_some());
-    assert!(rt.find("flow-loop-node-core/implement").is_none());
+fn the_label_editor_stays_open_while_the_loop_changes_place() {
+    let (mut rt, _rx) = build_loops_runtime("loops-flow-opened-issue");
+    edit_field(&mut rt, TRIAGE, "effects", None);
+    edit_field(&mut rt, START_DEV, "trigger.label", None);
+    clear_label_changes(&mut rt, START_DEV);
+    let editor = |rt: &Runtime<AppState>| rt.presented("change-editor-body").map(|(rect, _)| rect);
+    let escape = |rt: &mut Runtime<AppState>| {
+        rt.key(KeyEvent::from(Key::Escape));
+        refresh(rt);
+    };
+    let below = (false, true);
+    let on_canvas = (true, false);
 
-    rt.state.loops_ui.open_moment = None;
-    let row = row_anchor_key(id, "start");
-    open_moment_popover(&mut rt.state, id.to_owned(), MomentRef::Start, row, false);
+    click_key(&mut rt, "loop-strip-core/start-dev");
     refresh(&mut rt);
-    assert!(rt.find("flow-loop-node-core/implement").is_some());
-    assert!(rt.find("loop-strip-core/implement").is_none());
+    click_in_drawer(&mut rt, "drawer-declare-labels-btn");
+    click_in_drawer(&mut rt, "drawer-row-core/start-dev-start");
+    let opened = editor(&rt).expect("the editor beside the drawer");
+    assert_eq!(places(&rt, START_DEV), below);
+    click_key(&mut rt, "change-add-pick-ready-for-agent");
+    refresh(&mut rt);
+    assert_eq!(places(&rt, START_DEV), on_canvas);
+    let moved = editor(&rt).expect("the editor after the first label");
+    assert_eq!(moved[0], opened[0]);
+    escape(&mut rt);
+    assert_eq!(editor(&rt), None);
+    click_key(&mut rt, "drawer-close-btn");
+    refresh(&mut rt);
+
+    let row = "flow-row-core/start-dev-start";
+    click_key(&mut rt, row);
+    refresh(&mut rt);
+    let right_of_row = |rt: &Runtime<AppState>| {
+        let ([x, _, width, _], _) = rt.presented(row).expect("the edited row");
+        editor(rt).is_some_and(|editor| editor[0] >= x + width)
+    };
+    assert!(right_of_row(&rt));
+    click_key(&mut rt, "change-add-rm-ready-for-agent");
+    refresh(&mut rt);
+    assert!(right_of_row(&rt));
+    assert_eq!(places(&rt, START_DEV), on_canvas);
+    assert_eq!(places(&rt, TRIAGE), below);
+    escape(&mut rt);
+    assert_eq!(places(&rt, START_DEV), below);
 }
 
 /// Catches a canvas that stays dimmed because the selected loop left it.
 #[test]
 fn a_selected_loop_that_leaves_the_canvas_dims_nothing() {
     let (mut rt, _rx) = build_loops_runtime("loops-plugin");
-    let id = "core/implement";
-    rt.state.loops_ui.selected = Some(Focus::Loop(id.to_owned()));
+    rt.state.loops_ui.selected = Some(Focus::Loop(IMPLEMENT.to_owned()));
     refresh(&mut rt);
-    let opacity = |rt: &Runtime<AppState>| {
-        let hover = &rt.state.loops_ui.live_hover;
-        hover.loop_opacity("core/fix-ci").get()
+    assert!(opacity(&rt, "core/fix-ci") < 0.5);
+    edit_field(&mut rt, IMPLEMENT, "trigger.label", None);
+    clear_label_changes(&mut rt, IMPLEMENT);
+    assert_eq!(opacity(&rt, "core/fix-ci"), 1.0);
+}
+
+/// Catches a created loop that is nowhere until the configuration has it, or twice after that, and a
+/// canvas that stays dimmed for the loop that was selected before.
+#[test]
+fn a_created_loop_without_labels_is_below_the_canvas_at_once() {
+    let (mut rt, _rx) = build_loops_runtime("loops");
+    rt.state.loops_ui.selected = Some(Focus::Loop(IMPLEMENT.to_owned()));
+    refresh(&mut rt);
+    let id = "core/demo";
+    let created = BackendEvent::LoopCreated {
+        project: "core".into(),
+        name: id.into(),
+        entity: ConfigurationEntityView {
+            key: ConfigurationEntityKey::new("loop", id),
+            value: new_loop_template("core", "demo", "coding-agent"),
+            text: String::new(),
+            number: 13,
+            quarantine: None,
+            can: None,
+        },
     };
-    assert!(opacity(&rt) < 0.5);
-    edit_field(&mut rt, id, "trigger.label", None);
-    edit_field(&mut rt, id, "labels", Some(json!({ "_tag": "None" })));
-    assert_eq!(opacity(&rt), 1.0);
+    apply(&mut rt, created);
+    let ui = &rt.state.loops_ui;
+    assert_eq!(ui.drawer_loop.as_deref(), Some(id));
+    assert_eq!(ui.selected, None);
+    assert_eq!(opacity(&rt, "core/fix-ci"), 1.0);
+    assert_eq!(places(&rt, id), (false, true));
+
+    let configuration = rt.state.configuration.as_mut().expect("configuration");
+    configuration.loops.push(LoopFileView {
+        name: id.to_owned(),
+        stream: "issue".to_owned(),
+        paused: true,
+        ..LoopFileView::default()
+    });
+    refresh(&mut rt);
+    let elements = rt.elements();
+    let chips = elements
+        .iter()
+        .filter(|e| e.key.as_deref() == Some("loop-strip-core/demo"));
+    assert_eq!(chips.count(), 1);
+}
+
+/// Catches a list without the way to a plugin loop on the canvas, and a drawer that opens for one
+/// without selecting its node.
+#[test]
+fn the_list_and_the_drawer_select_a_plugin_loop_on_the_canvas() {
+    let open_in_flow = "list-loop-flow-core/triage-errors";
+    let (mut rt, _rx) = build_loops_runtime("loops-plugin");
+    rt.state.loops_ui.view_mode = LoopsViewMode::List;
+    refresh(&mut rt);
+    assert!(rt.find("list-loop-flow-core/implement").is_some());
+    assert!(rt.find(open_in_flow).is_none());
+
+    let triage = Some(Focus::Loop(TRIAGE.to_owned()));
+    for control in [open_in_flow, "list-loop-edit-core/triage-errors"] {
+        let (mut rt, _rx) = build_loops_runtime("loops-flow-opened-issue");
+        rt.state.loops_ui.view_mode = LoopsViewMode::List;
+        refresh(&mut rt);
+        click_key(&mut rt, control);
+        refresh(&mut rt);
+        assert_eq!(rt.state.loops_ui.selected, triage, "{control}");
+        assert_eq!(opacity(&rt, TRIAGE), 1.0, "{control}");
+        assert!(rt.find("flow-loop-node-core/triage-errors").is_some());
+    }
+}
+
+/// Catches a loop that can't fix a pull request among the fix loops, and as the one that a new CI
+/// policy starts with.
+#[test]
+fn only_issue_and_pull_request_loops_can_fix_ci() {
+    let (mut rt, _rx) = build_loops_runtime("loops-plugin");
+    open_loop_drawer(&mut rt.state, IMPLEMENT);
+    refresh(&mut rt);
+    click_in_drawer(&mut rt, "drawer-ci-fix-select-trigger");
+    let offers = |id: &str| {
+        rt.find(&select_option_key("drawer-ci-fix-select", id))
+            .is_some()
+    };
+    for id in [IMPLEMENT, "core/review", "core/fix-ci"] {
+        assert!(offers(id), "{id}");
+    }
+    for id in [TRIAGE, "core/nightly-audit"] {
+        assert!(!offers(id), "{id}");
+    }
+
+    let (mut rt, _rx) = build_loops_runtime("loops-plugin");
+    open_loop_drawer(&mut rt.state, TRIAGE);
+    refresh(&mut rt);
+    click_in_drawer(&mut rt, "drawer-ci-switch");
+    let draft = &rt.state.loops_ui.drafts.loops[TRIAGE];
+    assert_eq!(draft.value["ci"]["value"]["fixLoop"], "core/fix-ci");
 }

@@ -583,7 +583,7 @@ mod tests {
                     key: "lbl-succeeded",
                     at: "2026-12-09T01:00:08Z",
                     moment: "succeeded",
-                    opened_issue: Some(42),
+                    opened_issue: None,
                     added: &done_label,
                     removed: &[],
                     repository: "acme/repo",
@@ -665,14 +665,13 @@ mod tests {
             "expected ToolAction failure message; got: {texts:?}"
         );
         for phrase in [
-            "#42",
             "when the run succeeded",
             "when CI passed",
             "when the fix run took over",
         ] {
             assert!(
                 texts.iter().any(|t| t == phrase),
-                "expected label change text `{phrase}`; got: {texts:?}"
+                "expected closing moment phrase `{phrase}`; got: {texts:?}"
             );
         }
     }

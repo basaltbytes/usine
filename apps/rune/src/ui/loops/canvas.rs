@@ -49,11 +49,7 @@ pub fn view(
         &scene.labels,
         &scene.canvas_loops,
         &scene.layout.edges,
-        // A selected loop that left the canvas would dim everything on it.
-        ui.selected.as_ref().filter(|focus| match focus {
-            Focus::Loop(id) => scene.canvas_loops.iter().any(|flow| flow.id == *id),
-            _ => true,
-        }),
+        ui.selected.as_ref(),
     );
 
     let world = build_world(state, scene, theme);

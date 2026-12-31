@@ -316,6 +316,18 @@ fn hash_and_row_fingerprint_invalidate_on_live_effect_and_tool_state_transitions
 #[test]
 fn conversation_view_renders_effect_applied_tool_action_and_closing_loop_labels() {
     let detail = sample_detail();
+    let outcome_labels = |id: i64, target: &str| GitHubChangeView::LoopLabelsChanged {
+        at: format!("2026-12-09T01:00:{id}Z"),
+        moment: "outcome".to_owned(),
+        application_id: Some(id),
+        target: Some(target.to_owned()),
+        added: vec![LabelView {
+            name: "ready".to_owned(),
+            color: None,
+            description: None,
+        }],
+        removed: Vec::new(),
+    };
     let changes = RunGitHubChangesView {
         attempts: vec![AttemptGitHubChangesView {
             attempt_id: "att-1".to_owned(),
@@ -350,6 +362,9 @@ fn conversation_view_renders_effect_applied_tool_action_and_closing_loop_labels(
                     }],
                     removed: Vec::new(),
                 },
+                // The server gives the number of an issue that the run opened.
+                outcome_labels(45, "42"),
+                outcome_labels(46, "acme/repo#7"),
             ],
         }],
     };
@@ -406,6 +421,25 @@ fn conversation_view_renders_effect_applied_tool_action_and_closing_loop_labels(
     );
     assert!(texts.iter().any(|t| t == "Failed · alerts.post"));
     assert!(texts.iter().any(|t| t == "when the fix run took over"));
+
+    let numbers: Vec<(f32, f32)> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.path.contains("row-loop-labels-") && e.text.as_deref() == Some("#42"))
+        .map(|e| (e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0))
+        .collect();
+    let [(x, y)] = numbers[..] else {
+        panic!("expected one row with the opened issue: {numbers:?}");
+    };
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    let repository = &sample_detail().run.repository;
+    assert_eq!(
+        rt.take_url_requests(),
+        [format!("https://github.com/{repository}/issues/42")]
+    );
 }
 
 /// Catches the header of an attempt that stays as it was built first while the attempt goes on.

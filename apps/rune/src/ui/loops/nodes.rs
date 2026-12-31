@@ -5,8 +5,8 @@ use usine_rune_core::api::types::{
     AgentConfigSummary, ConfigProblem, ConfigurationCapabilitiesView,
 };
 use usine_rune_core::flow::{
-    FLOW_SIZES, FlowLabel, FlowLoop, FlowRow, FlowStream, Focus, LabelNote, Moment, MomentRef,
-    ProblemPlace, canonical_label_name, label_effects, node_rows, other_start_labels,
+    FLOW_SIZES, FlowLabel, FlowLoop, FlowRow, FlowStream, Focus, LabelEffect, LabelNote, Moment,
+    MomentRef, ProblemPlace, canonical_label_name, label_effects, node_rows, other_start_labels,
     problem_place, same_label,
 };
 
@@ -408,7 +408,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
 
     if visible_rows.is_empty() {
         // An effect at a moment without a row, such as `succeeded`, still changes labels.
-        let changes = !label_effects(flow).is_empty();
+        let changes = label_effects(flow).iter().any(LabelEffect::changes_labels);
         rows_col = rows_col.child(
             row()
                 .w_full()

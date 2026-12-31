@@ -665,9 +665,7 @@ impl LoopsUiState {
         if !self.is_yaml_dirty()
             && let Some((_, created)) = self.stored_loops.get(name)
         {
-            if is_on_canvas(created) {
-                self.selected = Some(Focus::Loop(name.to_owned()));
-            }
+            self.selected = is_on_canvas(created).then(|| Focus::Loop(name.to_owned()));
             self.drawer_loop = Some(name.to_owned());
             self.drawer_mode = DrawerEditorMode::Form;
             self.open_moment = None;
