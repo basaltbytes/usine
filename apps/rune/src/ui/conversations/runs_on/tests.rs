@@ -256,7 +256,7 @@ fn the_list_says_why_it_refuses_a_long_effort() {
     };
     let longest = "é".repeat(64);
     click(&mut rt, "conv-effort");
-    rt.paste(&format!("{longest}é"));
+    rt.paste(format!("{longest}é"));
     frame(&mut rt);
     assert!(shown(&rt));
     assert!(rt.find("conv-effort-option-typed").is_none());

@@ -73,7 +73,7 @@ describe("ModelCatalog", () => {
     [
       "an effort that no agent can have",
       { options: [effort([low, { id: "a".repeat(65), label: "Long" }])], models: [] },
-      '["choices"][1]["id"]',
+      'Expected an effort that an agent can have\n  at ["codex"]["options"][0]["choices"][1]["id"]',
     ],
   ])("refuses %s", (_, codex, reason) => {
     const decoded = decodeModelCatalog({ codex });
