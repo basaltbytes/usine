@@ -13,7 +13,7 @@ import {
   StalledItemView,
   SuppressedForOperatorView,
 } from "@usine/api/desk";
-import { BoardTaskView, boardTaskRuns } from "@usine/api/board";
+import { BoardTaskView, TaskOpeningView, boardTaskRuns } from "@usine/api/board";
 import { RunSummaryView } from "@usine/api/run";
 import { Option } from "effect";
 import { assert, describe, it } from "vitest";
@@ -326,6 +326,20 @@ describe("Tasks list model", () => {
       openings: [],
     });
     assert.deepStrictEqual(totalsOf([source, ...opened]), once);
+    // Another Run on the same source Item is a Run of its own.
+    const [first, second] = opened;
+    assert(first !== undefined && second !== undefined);
+    const again = BoardTaskView.make({
+      ...second,
+      openings: [TaskOpeningView.make({ ...opening, runId: RunId.make("triage-again") })],
+    });
+    assert.deepStrictEqual(totalsOf([first, again]), {
+      ...once,
+      runs: 2,
+      durationMillis: 2 * once.durationMillis,
+      tokens: 3_000,
+      usd: 1.5,
+    });
   });
 
   it("explains a queued Run with the stall that names it, not an older stall on another Item", () => {

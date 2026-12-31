@@ -5,7 +5,7 @@ use crate::commands::{OpensPage, ids, task_target};
 use crate::ui::components::read::DetailPrefetch;
 use std::collections::HashMap;
 
-use rune::{Cursor, El, Tx, col, el, row, text};
+use rune::{Cursor, El, Tx, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{
     BoardItemLink, ItemRef, ProjectView, RunSummaryView, UncardedRunView,
@@ -15,7 +15,7 @@ use crate::state::{AppState, RowItem, RunList};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     HasRowMenu, item_mark_el, keep_scroll, lit_row, section_heading, standard_card, status_badge,
-    with_shortcut_help,
+    table_content, with_shortcut_help,
 };
 
 /// A run whose item has no card on the board.
@@ -67,6 +67,7 @@ fn item_cell(
         .min_w(140.0)
         .gap(8.0)
         .center_y()
+        .flex_wrap()
         .child(name.font(theme.kit.ty.ui).shrink().min_w(0.0).truncate())
         .children(uncarded.issues.iter().map(|issue| {
             let command = task_target(project_id, &run.repository, issue.number);
@@ -134,7 +135,7 @@ pub fn view(
         )
         .child(el().w(28.0).shrink_by(0.0));
 
-    let mut rows_col = col().w_full().min_w(680.0).child(table_head);
+    let mut rows_col = table_content([180.0, 140.0, 140.0, 148.0, 28.0]).child(table_head);
 
     for (idx, uncarded) in runs.iter().enumerate() {
         let run = uncarded.run;
@@ -212,7 +213,7 @@ pub fn view(
         .clip_soft(0.0)
         .child(header)
         .child(keep_scroll(
-            col()
+            row()
                 .key("uncarded-x-scroll")
                 .w_full()
                 .scroll_x()

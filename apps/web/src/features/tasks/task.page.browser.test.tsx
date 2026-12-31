@@ -1,9 +1,11 @@
 // @module-tag timing
 import { LaneName } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
-import { PullRequestNumber } from "@usine/core/item";
+import { ItemRef, PullRequestNumber, sourceItemKey } from "@usine/core/item";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
-import { BoardTaskView, BoardView } from "@usine/api/board";
+import { BoardTaskView, BoardView, TaskOpeningView } from "@usine/api/board";
+import { RunSummaryView } from "@usine/api/run";
 import { refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import { TaskItemView, TaskPullRequestState, TaskRunLaneView, TaskView } from "@usine/api/task";
@@ -12,10 +14,17 @@ import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { tooltipText } from "~/lib/testing/tooltip";
+import { taskUsageOf } from "~/lib/projects/fixture";
 import { taskQuery } from "~/lib/tasks/queries";
 import { overviewQuery } from "~/lib/overview";
 import { navigationView, taskPageView } from "~/lib/testing/views";
-import { fullTask, namesakeTask, taskOverview, taskRepository } from "~/lib/tasks/fixture";
+import {
+  fullTask,
+  namesakeTask,
+  quietTask,
+  taskOverview,
+  taskRepository,
+} from "~/lib/tasks/fixture";
 import {
   app,
   attemptId,
@@ -187,6 +196,33 @@ it("lists every Run newest first in the History, each opening its Run with why i
   await stepOf("start-dev").getByRole("button", { name: "Open the start-dev run" }).click();
   await expect.poll(() => app.router.state.location.search).toMatchObject({ run: "run-dev" });
   expect(app.router.state.location.pathname).toBe("/projects/basaltbytes-usine/tasks/40");
+});
+
+it("names the item of the Run that opened the Task's issue in the History, without a pull request", async () => {
+  const opener = fullTask().runs.find(({ id }) => id === "run-review");
+  if (opener === undefined) throw new Error("The task fixture has no review Run");
+  const item = ItemRef.make({
+    key: sourceItemKey(PluginName.make("sentry"), ["basaltbytes", "7909215722"]),
+    source: PluginName.make("sentry"),
+    stream: StreamName.make("sentry.issue"),
+    label: "CORE-M Error: write conflict",
+    url: Option.some(new URL("https://basaltbytes.sentry.io/issues/7909215722/")),
+  });
+  fake.tasks.set(
+    "12",
+    TaskView.make({
+      ...quietTask(),
+      runs: [RunSummaryView.make({ ...opener, itemKey: item.key })],
+      runsTotal: 1,
+      openings: [TaskOpeningView.make({ runId: opener.id, item, usage: taskUsageOf([opener]) })],
+    }),
+  );
+  await mount(12);
+  const step = stepOf("review-pr");
+  await expect
+    .element(step.getByRole("link", { name: "CORE-M Error: write conflict", exact: true }))
+    .toHaveAttribute("href", "https://basaltbytes.sentry.io/issues/7909215722/");
+  expect(step.getByRole("link").elements()).toHaveLength(1);
 });
 
 it("offers only the actions that apply to each Run, and never a disabled button", async () => {

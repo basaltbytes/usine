@@ -128,3 +128,51 @@ fn a_run_without_a_card_shows_its_item_by_name_and_links_to_the_issue_it_opened(
     );
     assert!(rt.state.run_drawer.is_none());
 }
+
+/// Catches links that cross the state badge, push it out of the card, or leave no room for the
+/// item's name.
+#[test]
+fn the_links_of_a_run_that_opened_many_issues_stay_clear_of_its_state() {
+    let (mut rt, _rx) = build_scene("board-opened-by-run", (1360.0, 960.0));
+    let project = rt.state.projects.get_mut("core").expect("the project");
+    let uncarded = project.uncarded_runs.as_mut().expect("the uncarded runs");
+    let issue = uncarded[0].issues[0].clone();
+    uncarded[0].issues = (162..170)
+        .map(|number| BoardItemLink {
+            item_key: format!("acme/core#{number}"),
+            number,
+            ..issue.clone()
+        })
+        .collect();
+    rt.invalidate();
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+
+    let elements = rt.elements();
+    let in_row = |words: &str| {
+        elements
+            .iter()
+            .find(|el| {
+                el.path.contains("uncarded-run-row-triage-opened")
+                    && el.text.as_deref() == Some(words)
+            })
+            .unwrap_or_else(|| panic!("the row shows no {words}"))
+            .rect
+    };
+    let state = in_row("Succeeded");
+    let name = in_row("CORE-M Error: write conflict");
+    assert!(name[2] > 150.0, "the name needs room: {name:?}");
+    let card = crate::ui::tests_design::keyed(&elements, "board-uncarded-runs").rect;
+    assert!(
+        state[0] + state[2] <= card[0] + card[2],
+        "the state at {state:?} is outside the card at {card:?}"
+    );
+    for number in 162..170 {
+        let key = format!("uncarded-issue-triage-opened-{number}");
+        let link = crate::ui::tests_design::keyed(&elements, &key).rect;
+        assert!(
+            link[0] + link[2] <= state[0],
+            "#{number} at {link:?} crosses the state at {state:?}"
+        );
+    }
+}

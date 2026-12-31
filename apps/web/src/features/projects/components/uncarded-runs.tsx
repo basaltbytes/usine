@@ -49,11 +49,11 @@ export const UncardedRuns = ({ project, runs, openRun }: UncardedRunsProps) => (
               <TableCell variant="label">{run.loop}</TableCell>
               <TableCell>{run.agent}</TableCell>
               <TableCell className="max-w-96">
-                <span className="flex items-baseline gap-2">
+                <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                   {item === null ? (
                     <span className="text-muted-foreground">None</span>
                   ) : (
-                    <span className="truncate">{item.label}</span>
+                    <span className="max-w-full truncate">{item.label}</span>
                   )}
                   {issues.map((issue) => (
                     <Link
