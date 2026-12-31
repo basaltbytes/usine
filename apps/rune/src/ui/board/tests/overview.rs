@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::scenes::sample_run_summary;
 use usine_rune_core::api::types::{BoardProjectionError, UncardedRunView};
 
 #[test]
@@ -213,19 +214,6 @@ fn offered_on_opened_issue(
     keys
 }
 
-/// Returns a run whose attempt failed if `state` is `Failed`.
-fn run_in(state: &str, id: &str, item_key: &str, loop_name: &str) -> RunSummaryView {
-    let mut run = make_run(id, item_key, loop_name, state);
-    run.attempts[0].outcome = (state == "Failed").then(|| AttemptOutcomeView::Failed {
-        failure: FailureView::AgentFailure {
-            message: "CI failed".to_owned(),
-        },
-        report: None,
-        outcome: None,
-    });
-    run
-}
-
 /// Catches a card that retries or cancels the run on another item that opened its issue. A retry can
 /// open a second issue.
 #[test]
@@ -234,7 +222,11 @@ fn a_card_offers_no_action_on_the_run_that_opened_its_issue() {
     let mut offered = |state: &str| {
         offered_on_opened_issue(&mut rt, |card| {
             let opener = card.run.as_ref().expect("the opening run");
-            card.run = Some(run_in(state, &opener.id, &opener.item_key, "core/triage"));
+            card.run = Some(RunSummaryView {
+                item_key: opener.item_key.clone(),
+                pull_request_url: None,
+                ..sample_run_summary(&opener.id, &opener.loop_name, state)
+            });
         })
     };
 
@@ -251,13 +243,14 @@ fn a_card_shows_the_failure_of_an_opened_issues_own_run_until_the_issue_closes()
     let mut offered = |state: &str| {
         offered_on_opened_issue(&mut rt, |card| {
             assert_eq!(card.openings[0].run_id, "triage-opened");
-            card.run = Some(run_in(
-                "Failed",
-                "run-162",
-                "acme/core#162",
-                "core/implement",
-            ));
+            card.run = Some(RunSummaryView {
+                item_key: card.item_key.clone(),
+                pull_request_url: None,
+                ..sample_run_summary("run-162", "core/implement", "Failed")
+            });
             card.run_count = 2;
+            card.attempt_count = 2;
+            card.needs_you = state == "issue-open";
             card.state = state.to_owned();
             card.items[0].state = state.to_owned();
         })
