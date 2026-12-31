@@ -467,7 +467,7 @@ export const child = ChildSession.make({
 });
 export const outbound = (
   sequence: number,
-  at: string,
+  at: DateTime.Utc,
   payload: AttemptChannel.OutboundPayload,
   attemptId = AttemptId.make("running-8-attempt"),
 ) =>
@@ -479,10 +479,10 @@ export const outbound = (
       version: AttemptChannel.PROTOCOL_VERSION,
       attemptId,
       sequence: AttemptChannel.Sequence.make(sequence),
-      sentAt: time(at),
+      sentAt: at,
       payload,
     }),
-    receivedAt: time(at),
+    receivedAt: at,
   });
 const retrying = (retries: number) =>
   AttemptChannel.SessionEvent.make({
@@ -495,22 +495,22 @@ const retrying = (retries: number) =>
 const transcript = [
   outbound(
     1,
-    "11:50:00",
+    time("11:50:00"),
     AttemptChannel.SessionEvent.make({
       event: TextOutput.make({ session: parent, text: "Tests" }),
     }),
   ),
   outbound(
     2,
-    "11:55:00",
+    time("11:55:00"),
     AttemptChannel.WorkerUnresponsive.make({
       worker: WorkerName.make("local"),
       lastAnsweredAt: time("11:54:00"),
       reason: "No answer within 45 seconds",
     }),
   ),
-  outbound(3, "11:56:00", retrying(1)),
-  outbound(4, "11:57:00", retrying(2)),
+  outbound(3, time("11:56:00"), retrying(1)),
+  outbound(4, time("11:57:00"), retrying(2)),
 ];
 
 /** What one session of an Attempt reported. */
@@ -527,7 +527,7 @@ export const sessionReports = (attemptId: AttemptId, sessions: ReadonlyArray<Ses
   sessions.map(({ tokens, usd, pool = "claudePlan" }, index) =>
     outbound(
       index + 1,
-      "11:30:00",
+      time("11:30:00"),
       AttemptChannel.SessionEvent.make({
         event: SessionTokensUpdated.make({
           session: ParentSession.make({

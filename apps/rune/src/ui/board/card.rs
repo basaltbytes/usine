@@ -46,9 +46,11 @@ pub(crate) fn is_open_run_state(state: &str) -> bool {
     )
 }
 
-/// Returns whether the operator must resolve `run`'s failure: unresolved and not on a settled item.
+/// Returns whether the operator must resolve `run`'s failure: unresolved, and on an item of the task
+/// that isn't settled.
 pub(crate) fn failure_needs_you(item: &BoardTaskView, run: &RunSummaryView) -> bool {
     (run.failure_unresolved || run.can.resolve_failure.allowed)
+        && item.is_item_run(run)
         && !item
             .items
             .iter()

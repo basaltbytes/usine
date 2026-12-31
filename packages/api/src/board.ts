@@ -121,7 +121,9 @@ export class BoardTaskView extends Schema.Class<
   loopStates: Schema.Array(Schema.Struct({ loop: LoopName, state: RunStateView })),
   /**
    * The newest Run that needs the operator, else the open Run, else the newest Run, or null if
-   * there are no Runs. A Run of `openings` is here only if the Task's Items have no Run. A failed Run on a closed or merged Item doesn't need the operator.
+   * there are no Runs. A Run of `openings` is here only if the Task's Items have no Run, and
+   * it never needs the operator here. A failed Run on a closed or merged Item doesn't need the
+   * operator.
    */
   run: Schema.NullOr(RunSummaryView),
   /** Whether a run or cycle-budget ask on the task needs operator attention. */
@@ -151,6 +153,16 @@ export const boardTaskRuns = (
   [...task.runContext, ...(task.run === null ? [] : [task.run])].sort(
     (a, b) => a.openedAt.localeCompare(b.openedAt) || a.id.localeCompare(b.id),
   );
+
+/**
+ * Returns whether `run` worked on one of the task's items. It didn't if it opened one of the task's
+ * issues from an item outside the task: the need for a decision on that run belongs to the task of
+ * the run's own item.
+ */
+export const isTaskItemRun = (
+  task: { readonly items: ReadonlyArray<Pick<BoardItemLink, "itemKey">> },
+  run: Pick<RunSummaryView, "itemKey">,
+): boolean => task.items.some(({ itemKey }) => itemKey === run.itemKey);
 
 const BoardLaneViewFields = {
   id: BoardLaneId,

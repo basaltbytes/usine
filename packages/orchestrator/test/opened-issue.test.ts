@@ -1,16 +1,30 @@
 import { assert, describe, it } from "@effect/vitest";
+import { AgentFailure } from "@usine/core/attempt/failure";
+import { Attempt, type AttemptId } from "@usine/core/attempt";
+import * as AttemptChannel from "@usine/core/attempt/channel";
+import {
+  AttemptAwaitingCi,
+  AttemptCanceled,
+  AttemptFailed,
+  AttemptHandedOff,
+} from "@usine/core/attempt/outcome";
+import { CiHandoff } from "@usine/core/ci";
 import { SessionTokensUpdated, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { sourceItemKey } from "@usine/core/item";
+import { LoopName } from "@usine/core/loop";
 import { PluginName, StreamName } from "@usine/core/plugin";
-import { RunId } from "@usine/core/run";
+import { CommitSha } from "@usine/core/repository";
+import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
-import { StepResult } from "@usine/core/step/result";
+import { PullRequest, StepResult } from "@usine/core/step/result";
+import { UnconfirmedStop, UnconfirmedStops } from "@usine/engine/engine";
 import {
   ItemContentHash,
   ItemProjection,
   ItemProjectionReader,
 } from "@usine/engine/item-projection";
 import { BoardRunHistory, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
+import { WorkerName } from "@usine/core/worker";
 import { GitHubItemNumber } from "@usine/github/item";
 import { SecretId } from "@usine/plugin/host";
 import { Sources } from "@usine/plugin/source";
@@ -21,6 +35,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { TriggerSources } from "../src/plugins/supervisor.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
+import { outbound } from "./support/desk.ts";
 import { parent, sessionEntry } from "./support/operator.ts";
 import { sentryIssue as sentryResponse } from "./support/sentry.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
@@ -30,6 +45,7 @@ import {
   issue,
   openedIssue,
   pullRequest,
+  pullUrl,
   repository,
   succeeded,
   summary,
@@ -146,11 +162,86 @@ const ownRun = (id: string, item: number, day: string, issues: ReadonlyArray<num
     ),
   );
 
+/** A Run on issue `item` whose CI failed after it opened pull request `pr` and `issues`. */
+const failedRun = (
+  id: string,
+  item: number,
+  day: string,
+  pr: number,
+  issues: ReadonlyArray<number> = [],
+) =>
+  summary(
+    id,
+    item,
+    "implement",
+    RunState.Failed.make(),
+    `${day}T09:00:00.000Z`,
+    (runId) => [
+      attempt(
+        runId,
+        1,
+        `${day}T09:00:00.000Z`,
+        Option.some(AttemptFailed.make({ failure: AgentFailure.make({ message: "CI failed" }) })),
+        Option.some(`${day}T09:05:00.000Z`),
+      ),
+    ],
+    Option.some(
+      StepResult.make({
+        message: "Opened a pull request.",
+        facts: [
+          PullRequest.make({
+            number: pr,
+            base: Option.none(),
+            url: new URL(pullUrl(pr)),
+            head: Option.none(),
+          }),
+          ...issues.map((number) => openedIssue(number, `Issue ${number}`)),
+        ],
+      }),
+    ),
+  );
+
+const closed = (item: ItemProjection) =>
+  ItemProjection.make({
+    ...item,
+    payload: {
+      ...Object(item.payload),
+      state: "CLOSED",
+      stateReason: "COMPLETED",
+      closedAt: "2026-12-31T12:00:00Z",
+    },
+  });
+
+/** The notice that the worker of `attemptId` left three probes unanswered. */
+const unanswered = (attemptId: AttemptId) => {
+  const at = DateTime.makeUnsafe("2026-12-31T10:05:00.000Z");
+  return outbound(
+    2,
+    at,
+    AttemptChannel.WorkerUnresponsive.make({
+      worker: WorkerName.make("local"),
+      lastAnsweredAt: at,
+      reason: "SSH timed out",
+      unansweredProbes: 3,
+    }),
+    attemptId,
+  );
+};
+
+/** What the engine knows about Attempts besides the stored Runs. */
+interface AttemptReports {
+  /** The Attempts whose worker left three probes unanswered. */
+  readonly silent?: ReadonlyArray<AttemptId>;
+  /** The Attempts whose stop isn't confirmed. */
+  readonly stops?: ReadonlyArray<UnconfirmedStop>;
+}
+
 /** Reads the operator's views of `runs` and `items`. Each Attempt used 5,000 tokens for $0.75. */
 const reads = <A, E>(
   runs: ReadonlyArray<RunSnapshot>,
   items: ReadonlyArray<ItemProjection>,
   read: (operator: OperatorObservation["Service"]) => Effect.Effect<A, E>,
+  { silent = [], stops = [] }: AttemptReports = {},
 ) =>
   Effect.gen(function* () {
     const loaded = yield* instance;
@@ -167,19 +258,26 @@ const reads = <A, E>(
               items: history.items.filter(({ itemKey }) => keys.includes(itemKey)),
             }),
           ),
-        transcript: ({ attemptId }) =>
-          Effect.succeed([
-            sessionEntry(
-              attemptId,
-              1,
-              SessionTokensUpdated.make({
-                session: parent,
-                totalTokens: TokenCount.make(5_000),
-                costUsd: Option.some(UsdAmount.make(0.75)),
-              }),
-            ),
-          ]),
+        transcript: (query) =>
+          Effect.succeed(
+            query._tag === "TranscriptWorkerQuery"
+              ? silent.includes(query.attemptId)
+                ? [unanswered(query.attemptId)]
+                : []
+              : [
+                  sessionEntry(
+                    query.attemptId,
+                    1,
+                    SessionTokensUpdated.make({
+                      session: parent,
+                      totalTokens: TokenCount.make(5_000),
+                      costUsd: Option.some(UsdAmount.make(0.75)),
+                    }),
+                  ),
+                ],
+          ),
       })),
+      Layer.updateService(UnconfirmedStops, () => ({ list: Effect.succeed(stops) })),
       Layer.updateService(ItemProjectionReader, (reader) => ({
         ...reader,
         list: () =>
@@ -379,6 +477,332 @@ describe("An issue that a Run opened", () => {
         assert.strictEqual(task.usage.tokens, 15_000);
         assert.strictEqual(task.usage.cost?.usd, 2.25);
       }),
+  );
+});
+
+describe("A failure of the Run that opened an issue", () => {
+  /** Issue #10 with the pull request of its failed Run, which also opened `followUp`. */
+  const itemsWith = (followUp: ItemProjection) => [
+    issue(10, "Import the orders"),
+    pullRequest(11, "Import the orders", { merged: false, mergeable: "MERGEABLE" }),
+    followUp,
+  ];
+  const opener = failedRun("on-10", 10, "2026-12-30", 11, [162]);
+  const followUp = issue(162, "Follow up");
+
+  /** Reads both cards, and whether the page of #162 says that it needs the operator. */
+  const readCards = (
+    runs: ReadonlyArray<RunSnapshot>,
+    items: ReadonlyArray<ItemProjection>,
+    reports?: AttemptReports,
+  ) =>
+    reads(
+      runs,
+      items,
+      (operator) =>
+        Effect.gen(function* () {
+          const { projects, needsYou } = yield* operator.overview;
+          const tasks = projects.flatMap(({ board }) => board.lanes.flatMap(({ items }) => items));
+          const cardOf = (number: number) =>
+            tasks.find(({ items }) => items.some((item) => item.number === number));
+          const source = cardOf(10);
+          const opened = cardOf(162);
+          assert(source !== undefined && opened !== undefined);
+          const page = yield* operator.task(repository, GitHubItemNumber.make(162));
+          return { needsYou, source, opened, page };
+        }),
+      reports,
+    );
+
+  /** The task of #162 with pull request #170, beside #10. */
+  const withPullRequest = (first: ItemProjection = issue(162, "Follow up", [170])) => [
+    ...itemsWith(first),
+    pullRequest(170, "Follow up", { merged: false, mergeable: "MERGEABLE" }),
+  ];
+
+  /** `run` in the open state `state`, with a second Attempt that has `outcome`. */
+  const retried = (run: RunSnapshot, state: RunState.RunState, outcome: Attempt["outcome"]) =>
+    RunSnapshot.make({
+      ...run,
+      run: Run.make({ ...run.run, state }),
+      attempts: [
+        ...run.attempts,
+        attempt(
+          run.run.id,
+          2,
+          "2026-12-31T10:00:00.000Z",
+          outcome,
+          Option.map(outcome, () => "2026-12-31T10:30:00.000Z"),
+        ),
+      ],
+    });
+  const retriedOpener = retried(opener, RunState.Running.make(), Option.none());
+
+  for (const [state, item] of [
+    ["open", followUp],
+    ["closed", closed(followUp)],
+  ] as const) {
+    // Catches a failure on #10 that marks #162, which closing #162 doesn't clear.
+    it.effect(`marks the task of the Run's own Item, not the ${state} issue that it opened`, () =>
+      Effect.gen(function* () {
+        const { needsYou, source, opened, page } = yield* readCards(
+          [opener, ownRun("on-162", 162, "2026-12-31")],
+          itemsWith(item),
+        );
+        assert.strictEqual(opened.state, state === "open" ? "issue-open" : "issue-closed");
+        assert.isFalse(opened.needsYou);
+        assert.isFalse(page.needsYou);
+        assert.strictEqual(opened.run?.id, "on-162");
+        assert.deepStrictEqual(
+          opened.runContext.map(({ id }) => id),
+          [],
+        );
+        // The Run stays in the history and the counts of #162.
+        assert.strictEqual(opened.runCount, 2);
+        assert.deepStrictEqual(
+          page.runs.map(({ id }) => id),
+          ["on-162", "on-10"],
+        );
+        assert.isTrue(source.needsYou);
+        assert.strictEqual(source.run?.id, "on-10");
+        assert.deepStrictEqual(
+          needsYou.map(({ _tag }) => _tag),
+          ["RunFailureNeed"],
+        );
+      }),
+    );
+
+    // Catches a mark that comes from the opening Run as the card's only Run.
+    it.effect(`leaves the ${state} issue unmarked when the opening Run is its only Run`, () =>
+      Effect.gen(function* () {
+        const { source, opened, page } = yield* readCards([opener], itemsWith(item));
+        assert.strictEqual(opened.run?.id, "on-10");
+        assert.isFalse(opened.needsYou);
+        assert.isFalse(page.needsYou);
+        assert.isTrue(source.needsYou);
+      }),
+    );
+  }
+
+  // Catches a card that shows the failure of #10 because the opening Run is the task's newest.
+  it.effect("stays off the card of a task whose newest Run opened its second issue", () =>
+    Effect.gen(function* () {
+      const { opened } = yield* readCards(
+        [ownRun("on-162", 162, "2026-12-29"), failedRun("on-10", 10, "2026-12-30", 11, [163])],
+        [
+          issue(10, "Import the orders"),
+          pullRequest(11, "Import the orders", { merged: false, mergeable: "MERGEABLE" }),
+          pullRequest(170, "Follow up", { merged: false, mergeable: "MERGEABLE" }),
+          issue(162, "First", [170]),
+          issue(163, "Second", [170]),
+        ],
+      );
+      assert.isFalse(opened.needsYou);
+      assert.deepStrictEqual(
+        opened.openings.map(({ runId }) => runId),
+        [RunId.make("on-10")],
+      );
+      assert.strictEqual(opened.run?.id, "on-162");
+      assert.deepStrictEqual(
+        opened.runContext.map(({ id }) => id),
+        [],
+      );
+    }),
+  );
+
+  // Catches a rule that leaves out every need of a task that a Run opened.
+  it.effect("doesn't hide a failure of a Run on the opened issue", () =>
+    Effect.gen(function* () {
+      const { opened, page } = yield* readCards(
+        [opener, failedRun("on-162", 162, "2026-12-31", 170)],
+        itemsWith(followUp),
+      );
+      assert.isTrue(opened.needsYou);
+      assert.isTrue(page.needsYou);
+      assert.strictEqual(opened.run?.id, "on-162");
+    }),
+  );
+
+  // Catches a worker need on #10 that marks #162, because its Attempts name the opening Run.
+  it.effect("marks only the Run's own Item when the worker of its retry stops answering", () =>
+    Effect.gen(function* () {
+      const { needsYou, source, opened, page } = yield* readCards(
+        [retriedOpener, ownRun("on-162", 162, "2026-12-31")],
+        itemsWith(followUp),
+        { silent: retriedOpener.attempts.slice(-1).map(({ id }) => id) },
+      );
+      assert.deepStrictEqual(
+        needsYou.map(({ _tag }) => _tag),
+        ["UnresponsiveWorkerNeed"],
+      );
+      assert.isTrue(source.needsYou);
+      assert.isFalse(opened.needsYou);
+      assert.isFalse(page.needsYou);
+    }),
+  );
+
+  // Catches a task that counts only the Runs on its first Item as its own.
+  it.effect("doesn't hide a failure of a Run on the pull request linked to the opened issue", () =>
+    Effect.gen(function* () {
+      const { opened, page } = yield* readCards(
+        [ownRun("on-162", 162, "2026-12-29"), opener, failedRun("on-170", 170, "2026-12-31", 170)],
+        withPullRequest(),
+      );
+      assert.isTrue(opened.needsYou);
+      assert.isTrue(page.needsYou);
+      assert.strictEqual(opened.run?.id, "on-170");
+    }),
+  );
+
+  // Catches a card that drops an open opening Run, so that its task no longer reads as in flight.
+  for (const [title, running] of [
+    ["runs again", retriedOpener],
+    [
+      "waits for CI",
+      retried(
+        opener,
+        RunState.AwaitingCi.make({
+          handoff: CiHandoff.make({
+            pullRequest: GitHubItemNumber.make(11),
+            head: CommitSha.make("a".repeat(40)),
+            fixLoop: LoopName.make("fix-ci"),
+            timeoutSeconds: 1800,
+            onGreen: [],
+            loopLabels: "recorded",
+          }),
+        }),
+        Option.some(AttemptAwaitingCi.make()),
+      ),
+    ],
+  ] as const)
+    it.effect(`keeps the opening Run on the card while it ${title}`, () =>
+      Effect.gen(function* () {
+        const { opened } = yield* readCards(
+          [running, ownRun("on-162", 162, "2026-12-31")],
+          itemsWith(followUp),
+        );
+        assert.strictEqual(opened.run?.id, "on-162");
+        assert.deepStrictEqual(
+          opened.runContext.map(({ id, state }) => [id, state._tag]),
+          [["on-10", running.run.state._tag]],
+        );
+      }),
+    );
+
+  const stopped = summary(
+    "stopped-162",
+    162,
+    "implement",
+    RunState.cancelByOperator(RunState.Running.make()),
+    "2026-12-28T09:00:00.000Z",
+    (runId) => [
+      attempt(
+        runId,
+        1,
+        "2026-12-28T09:00:00.000Z",
+        Option.some(AttemptCanceled.make()),
+        Option.some("2026-12-28T09:05:00.000Z"),
+      ),
+    ],
+  );
+  // The opening Run on #10 is newer than each Run here, and its failure is never in the context.
+  for (const { title, runs, items, stops, run, context, needsYou } of [
+    {
+      // Catches a latest Run taken from all Runs, or from the Runs on the first Item only.
+      title: "keeps the latest Run on the task's Items beside an older failure",
+      runs: [failedRun("failed-162", 162, "2026-12-28", 170), ownRun("on-170", 170, "2026-12-29")],
+      items: withPullRequest(),
+      run: "failed-162",
+      context: ["on-170"],
+      needsYou: true,
+    },
+    {
+      // Catches a card that loses its mark because the Run with the need isn't on it.
+      title: "keeps an older Run on the task's Items whose stop isn't confirmed",
+      runs: [stopped, ownRun("on-170", 170, "2026-12-29")],
+      items: withPullRequest(),
+      stops: stopped.attempts.map(({ id, runId, worker }) =>
+        UnconfirmedStop.make({
+          attemptId: id,
+          runId,
+          loop: stopped.run.loop,
+          itemKey: stopped.itemKey,
+          worker,
+          reason: "cancel",
+        }),
+      ),
+      run: "on-170",
+      context: ["stopped-162"],
+      needsYou: true,
+    },
+    {
+      // Catches a card that shows only the newest of its unresolved failures.
+      title: "keeps the older of two failures on the task's Items",
+      runs: [
+        failedRun("failed-162", 162, "2026-12-28", 170),
+        failedRun("failed-170", 170, "2026-12-29", 170),
+      ],
+      items: withPullRequest(),
+      run: "failed-170",
+      context: ["failed-162"],
+      needsYou: true,
+    },
+    {
+      // Catches a failure that stays on the card after its issue closes.
+      title: "leaves out an older failure on a closed issue of the task",
+      runs: [failedRun("failed-162", 162, "2026-12-28", 170), ownRun("on-170", 170, "2026-12-29")],
+      items: withPullRequest(closed(issue(162, "Follow up", [170]))),
+      run: "on-170",
+      context: [],
+      needsYou: false,
+    },
+  ])
+    it.effect(title, () =>
+      Effect.gen(function* () {
+        const { opened } = yield* readCards([...runs, opener], items, { stops: stops ?? [] });
+        assert.deepStrictEqual(
+          opened.openings.map(({ runId }) => runId),
+          [opener.run.id],
+        );
+        assert.strictEqual(opened.run?.id, run);
+        assert.deepStrictEqual(
+          opened.runContext.map(({ id }) => id),
+          context.map((id) => RunId.make(id)),
+        );
+        assert.strictEqual(opened.needsYou, needsYou);
+      }),
+    );
+
+  // Catches a card that can't show which Run its CI fix continues, because both opened its issues.
+  it.effect("keeps the closed opening Run that handed off to the card's Run", () =>
+    Effect.gen(function* () {
+      const fix = ownRun("fix-11", 11, "2026-12-31", [163]);
+      const source = ownRun("on-10", 10, "2026-12-30", [162]);
+      const handedOff = RunSnapshot.make({
+        ...source,
+        run: Run.make({
+          ...source.run,
+          state: RunState.HandedOff.make({
+            reason: "CI failed: ci.",
+            head: CommitSha.make("a".repeat(40)),
+            fixLoop: fix.run.loop,
+            fixRunId: fix.run.id,
+          }),
+        }),
+        attempts: source.attempts.map((attempt) =>
+          Attempt.make({ ...attempt, outcome: Option.some(AttemptHandedOff.make()) }),
+        ),
+      });
+      const { opened } = yield* readCards(
+        [handedOff, fix],
+        [...withPullRequest(), issue(163, "Second", [170])],
+      );
+      assert.strictEqual(opened.run?.id, "fix-11");
+      assert.deepStrictEqual(
+        opened.runContext.map(({ id }) => id),
+        [RunId.make("on-10")],
+      );
+    }),
   );
 });
 

@@ -43,6 +43,7 @@ import {
   boardOverviewReviewing,
   boardStalled,
   changeTasks,
+  openedIssueOverview,
 } from "~/lib/projects/fixture";
 import { memoryRouter } from "~/lib/testing/memory-router";
 import { TextTooltipProvider } from "~/components/text-tooltip";
@@ -660,6 +661,20 @@ it("keeps board links available while hiding the moves and runs that the server 
   await expect
     .element(menu.getByRole("menuitem", { name: "Run history", exact: true }))
     .toBeVisible();
+});
+
+// Catches a menu that acts on the Run on another Item that opened the card's issue.
+it("opens the Run that opened the issue from the card menu, and offers no action on it", async () => {
+  for (const [state, link] of [
+    ["Failed", "Run history"],
+    ["Running", "Open run"],
+    ["Succeeded", "Run history"],
+  ] as const) {
+    flushSync(() => seedViews(queryClient, openedIssueOverview({ state })));
+    await actions(162).click();
+    expect((await menuContents()).items, state).toEqual(["Open #162 on GitHub", link]);
+    await userEvent.keyboard("{Escape}");
+  }
 });
 
 it("loads older runs only when Run history opens and opens the selected run", async () => {
