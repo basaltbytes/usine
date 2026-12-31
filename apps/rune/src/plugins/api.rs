@@ -19,11 +19,10 @@ use usine_rune_core::plugins::contract::{self, SlotUse};
 use usine_rune_core::plugins::{ScriptId, is_script_id, one_line};
 
 use super::engine::TIME_LIMIT;
-use super::faults::{HOST_FILE, has_place};
+use super::faults::HOST_FILE;
 use super::nodes::{self, Look};
 use super::snapshots::{Snapshots, View};
-use super::thrown::Names;
-use super::version::{Accepted, UnknownFields};
+use super::version::UnknownFields;
 use crate::commands::CommandCall;
 use crate::state::{duration_label_web, group_digits, relative_time_at};
 
@@ -392,22 +391,15 @@ fn frozen(ctx: &mut HostCtx<'_>, value: &Value) -> Val {
 pub(super) fn install(
     host: &mut Host<'_>,
     shared: &Rc<Shared>,
-    version: &Rc<Accepted>,
-    names: &Names,
+    is_users: bool,
+    unknown: UnknownFields,
 ) -> JsResult<()> {
-    let functions = functions(host, shared, version)?;
+    let functions = functions(host, shared, is_users)?;
     let engine_nodes = host.get_module("@rune/ui").unwrap_or(Val::UNDEFINED);
     let ctx = host.ctx();
     ctx.obj_set_str(functions, "engineNodes", engine_nodes);
-    let is_strict = Val::bool(version.unknown_fields() == UnknownFields::Refuse);
+    let is_strict = Val::bool(unknown == UnknownFields::Refuse);
     ctx.obj_set_str(functions, "isStrict", is_strict);
-    for (name, global) in [
-        ("notesThrown", &names.thrown),
-        ("notesCaught", &names.caught),
-    ] {
-        let global = ctx.new_str(global);
-        ctx.obj_set_str(functions, name, global);
-    }
     let shapes = nodes::shapes().map(|shape| {
         let fields = shape.fields.iter().map(|field| Value::from(field.name));
         (shape.name.to_owned(), fields.collect())
@@ -461,7 +453,7 @@ fn fields(ctx: &HostCtx<'_>, object: Val, name: &str) -> Vec<(String, Val)> {
     fields
 }
 
-fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, version: &Rc<Accepted>) -> JsResult<Val> {
+fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResult<Val> {
     let queue = Rc::clone(shared);
     let run = host.async_function("run", move |ctx, args, done| {
         let argument = |at: usize| args.get(at).and_then(|value| ctx.as_str(*value));
@@ -473,7 +465,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, version: &Rc<Accepted>) -
     let ctx = host.ctx();
     let object = ctx.new_object(16);
     ctx.obj_set_str(object, "run", run);
-    ctx.obj_set_str(object, "isUsers", Val::bool(version.declared().is_none()));
+    ctx.obj_set_str(object, "isUsers", Val::bool(is_users));
 
     let queue = Rc::clone(shared);
     let toast = ctx.new_local_fn("toast", move |ctx, args| {
@@ -509,11 +501,6 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, version: &Rc<Accepted>) -
     let shown = ctx.new_local_fn("shown", |ctx, args| {
         let shown = ctx.format_val(args.get(0));
         Ok(ctx.new_str(&shown))
-    });
-    let version = Rc::clone(version);
-    let has_place = ctx.new_local_fn("hasPlace", move |ctx, args| {
-        let stack = text(ctx, args.get(0));
-        Ok(Val::bool(has_place(&stack, version.code())))
     });
     let added = Rc::clone(shared);
     let listens = ctx.new_local_fn("listens", move |ctx, args| {
@@ -601,7 +588,6 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, version: &Rc<Accepted>) -
         ("changed", changed),
         ("prints", prints),
         ("shown", shown),
-        ("hasPlace", has_place),
         ("listens", listens),
         ("ignores", ignores),
         ("view", view),

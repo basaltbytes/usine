@@ -16,7 +16,6 @@ use self::lists::turn_wheel_over;
 use super::versions::{compile, mount_held};
 use super::*;
 use crate::plugins::snapshots::Snapshots;
-use crate::plugins::thrown::Names;
 
 /// The plugin `builds` with cards of the IDs `ids`, above the sections of the app. `slots` is the
 /// code of its handlers.
@@ -150,149 +149,34 @@ fn a_card_that_throws_shows_its_error_once() {
     assert_eq!(status(&rt, "builds"), Status::On);
 }
 
-/// Catches the error of a thrown value that has no stack, without the place where the script threw
-/// it, with the place of another one, or with the code of the app in place of its words.
+/// Catches an error card without the words of a thrown value that has no place in the script, and
+/// one that names a place in the code of the app.
 #[test]
-fn a_thrown_value_says_where_it_was_thrown() {
+fn a_thrown_value_without_a_place_shows_its_text() {
     for (draw, problem) in [
-        ("\nthrow \"broken\";", "init.js:5: broken"),
-        ("\nthrow'broken';", "init.js:5: broken"),
-        ("\nreturn fails();", "init.js:3: from a function"),
+        ("throw 'broken';", "broken"),
+        ("throw '';", "it threw an empty text"),
+        ("throw { code: 3 };", "{ code: 3 }"),
         (
-            "return ui.virtualList({ count: 1, renderRow: () => {\n\nthrow \"row broken\"; } });",
-            "init.js:6: row broken",
-        ),
-        // The class has the name of an error and no stack.
-        (
-            "class BuildError {}\nthrow new BuildError();",
-            "init.js:5: {}",
-        ),
-        (
-            "class TypeError {}\nthrow new TypeError();",
-            "init.js:5: {}",
-        ),
-        ("\nthrow '';", "init.js:5: it threw an empty text"),
-        // Another value, or an equal one, is thrown and caught while the first is on its way.
-        (
-            "try {\nthrow 'broken'; } finally {\ntry { throw 'other'; } catch {} }",
-            "init.js:5: broken",
-        ),
-        (
-            "try {\nthrow 'broken'; } finally {\ntry { throw 'broken'; } catch (e) {} }",
-            "init.js:5: broken",
-        ),
-        // The same without a name for what is caught, and more often than the app keeps places.
-        (
-            "const issue = {}; try {\nthrow issue; } finally {\ntry { throw issue; } catch ({ message }) {} }",
-            "init.js:5: {}",
-        ),
-        (
-            "try {\nthrow 'broken'; } finally { for (let at = 0; at < 200; at += 1) {\ntry { throw 'other'; } catch ([first]) {} } }",
-            "init.js:5: broken",
-        ),
-        // The script throws what it caught again, or another value in its place.
-        (
-            "try {\nthrow 'broken'; } catch (e) {\nthrow e; }",
-            "init.js:6: broken",
-        ),
-        (
-            "try {\nthrow 'broken'; } finally {\nthrow 'other'; }",
-            "init.js:6: other",
-        ),
-        ("\nthrow new Error('an error');", "init.js:5: an error"),
-        // An error whose stack names no place, or that of its making.
-        (
-            "const error = new Error('no stack'); error.stack = '';\nthrow error;",
-            "init.js:5: no stack",
-        ),
-        (
-            "const error = new Error('made before');\nthrow error;",
-            "init.js:4: made before",
+            "const error = new Error('no stack'); error.stack = ''; throw error;",
+            "no stack",
         ),
     ] {
-        let slots = format!(
-            "function fails() {{ throw \"from a function\"; }}
-export default definePlugin({{ slots: {{ overview: {{ a: () => {{ {draw}
-}} }} }} }});"
-        );
-        let (mut rt, _sent) = mount(vec![draws(&["a"], &slots)], &[]);
-        frame(&mut rt);
-        let words = format!("Builds: {problem}");
-        assert_eq!(texts(&rt, "builds.a")[1], words, "{draw}");
-        let clipboard = rune::clipboard::memory();
-        rt.use_clipboard(&clipboard);
-        rt.click("copy-error");
-        assert_eq!(clipboard.text().expect("a copy").as_str(), words, "{draw}");
-    }
-}
-
-/// Catches code that does something else in the app than in another engine, because the app adds
-/// calls to each `throw` and `catch`.
-#[test]
-fn a_script_catches_what_it_threw() {
-    let init = r#"const caught = (run) => {
-  try { run(); } catch (error) { console.log(String(error)); }
-};
-caught(() => { throw'text' });
-caught(() => { throw"text", `other` });
-caught(() => { throw('in brackets') });
-caught(() => { throw{ toString: () => "object" } });
-caught(() => { throw[1, 2] });
-caught(() => { throw/a+/ });
-caught(() => { throw-1 });
-caught(() => { throw new Error("error") });
-caught(() => { throw (() => { try { throw 1 } catch { return "inner" } })() });
-try { throw { message: "taken apart" } } catch ({ message }) { console.log(message) }
-try { throw 1 } catch { console.log("no name") } finally { console.log("finally") }
-const name = "outside";
-try { throw {} } catch ({ message = name }) { const name = "inside"; console.log(message, name) }
-try { throw [1, [2]] } catch ([, [last]]) { var kept = last } console.log(kept)
-const thrown = {};
-caught(() => { try { throw thrown } catch (e) { if (e === thrown) throw"the same" } });"#;
-    let (rt, _sent) = mount(vec![user_script(init)], &[]);
-    let expected = [
-        "text",
-        "other",
-        "in brackets",
-        "object",
-        "1,2",
-        "/a+/",
-        "-1",
-        "Error: error",
-        "inner",
-        "taken apart",
-        "no name",
-        "finally",
-        "outside inside",
-        "2",
-        "the same",
-    ];
-    assert_eq!(log(&rt, "user"), expected);
-}
-
-/// Catches a name that the app adds to a script and that the script has itself, which then stands
-/// for something else.
-#[test]
-fn a_script_can_have_the_names_that_the_app_adds() {
-    let own = |[thrown, caught, value]: [&str; 3]| {
-        format!(
-            "const {thrown} = 'thrown', {caught} = 'caught', {value} = 'value';
-try {{ throw 1 }} catch {{ console.log({thrown}, {caught}, {value}) }}
-try {{ throw 2 }} catch (error) {{ console.log(error, {value}) }}
-try {{ throw {{ a: 3 }} }} catch ({{ a }}) {{ console.log(a, {value}) }}"
-        )
-    };
-    let plain = own(["__usineThrown", "__usineCaught", "__usineValue"]);
-    let Names {
-        thrown,
-        caught,
-        value,
-    } = Names::new([plain.as_str()].into_iter());
-    let added = own([&thrown, &caught, &value]);
-    for init in [plain, added] {
-        let (rt, _sent) = mount(vec![user_script(&init)], &[]);
-        let expected = ["thrown caught value", "2 value", "3 value"];
-        assert_eq!(log(&rt, "user"), expected, "{init}");
+        let row = format!("return ui.virtualList({{ count: 1, renderRow: () => {{ {draw} }} }});");
+        for draw in [draw, &row] {
+            let slots = format!(
+                "export default definePlugin({{ slots: {{ overview: {{ a: () => {{ {draw} }} }} }} }});"
+            );
+            let (mut rt, _sent) = mount(vec![draws(&["a"], &slots)], &[]);
+            frame(&mut rt);
+            let words = format!("Builds: {problem}");
+            let shown = ["Couldn't show Card a", &words, "Reload", "Copy error"];
+            assert_eq!(texts(&rt, "builds.a"), shown, "{draw}");
+            let clipboard = rune::clipboard::memory();
+            rt.use_clipboard(&clipboard);
+            rt.click("copy-error");
+            assert_eq!(clipboard.text().expect("a copy").as_str(), words, "{draw}");
+        }
     }
 }
 
@@ -365,7 +249,7 @@ fn a_failed_row_goes_when_what_it_read_changes() {
   const {{ length }} = data.overview()?.recentRuns ?? [];
   return ui.virtualList({{ count: 1, renderRow: () => {{
     const age = format.relativeTime({:?});
-    if (length === 1 || age !== "just now") throw `${{length}} runs, ${{age}}`;
+    if (length === 1 || age !== "just now") throw new Error(`${{length}} runs, ${{age}}`);
     return ui.text(`${{length}} runs`);
   }} }});
 }} }} }} }});"#,
@@ -405,7 +289,7 @@ export default definePlugin({{ slots: {{ overview: {{ a: () => {{
       const list = ui.virtualList({{ h: 96, count: 100, estimatedRowHeight: 24, scrollToIndex: made,
         rowKey: (at) => {{ console.log("key"); return at; }},
         renderRow: (at) => {{
-          if (count === 1 && age === "just now" && at >= 30) throw "missing";
+          if (count === 1 && age === "just now" && at >= 30) throw new Error("missing");
           return ui.box({{ h: 24 }}, [ui.text(`${{count}} runs, ${{age}}, row ${{at}}`)]);
         }} }});
       console.log("reads");

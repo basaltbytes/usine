@@ -92,12 +92,6 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     })
 }
 
-/// Whether [`describe`] finds a place in the script in the trace of `stack`.
-pub(super) fn has_place(stack: &str, code: &ScriptCode) -> bool {
-    let mut frames = stack.split(TRACE).skip(1).filter_map(frame);
-    frames.any(|(file, _)| code.files().contains_key(file))
-}
-
 /// The file and the line of `total (init.js:12:3)`. The lines of the source can follow the last
 /// frame.
 fn frame(frame: &str) -> Option<(&str, u32)> {

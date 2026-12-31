@@ -796,11 +796,9 @@ fn init_ts_runs_and_imports_from_lib_but_not_from_outside() {
         r#"import { addEntry } from "@usine/desktop/init";
 import type { StatusItem } from "@usine/desktop";
 import { words } from "./lib/words";
-addEntry("status_bar", { id: "runs", show: (): StatusItem => ({ text: words(3) }) });
-try { throw { reason: "typed" }; } catch ({ reason }: any) { console.log(reason as string); }"#,
+addEntry("status_bar", { id: "runs", show: (): StatusItem => ({ text: words(3) }) });"#,
     );
     assert_eq!(entry(&rt, "user.runs").as_deref(), Some("3 runs"));
-    assert_eq!(log(&rt, "user"), ["typed"]);
 
     let rt = mount_files(r#"import config from "../config.json"; console.log(config);"#);
     let words = problem(&rt, "user").expect("problem");

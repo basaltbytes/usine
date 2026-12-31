@@ -20,7 +20,6 @@ mod requests;
 mod snapshots;
 #[cfg(test)]
 mod tests;
-mod thrown;
 pub mod trial;
 mod version;
 mod watchdog;

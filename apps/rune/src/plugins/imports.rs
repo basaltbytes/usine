@@ -61,17 +61,9 @@ impl Reach {
     }
 }
 
-/// How the engine parses a script.
-pub(super) fn parse_options() -> ParseOptions {
-    ParseOptions {
-        allow_return_outside_function: true,
-        ..ParseOptions::default()
-    }
-}
-
-/// The language of the file `path`.
-pub(super) fn source_type(path: &str) -> SourceType {
-    if path.ends_with(".tsx") {
+/// What the file `path` imports while it runs, as it writes that.
+fn specifiers(path: &str, text: &str) -> Vec<String> {
+    let source_type = if path.ends_with(".tsx") {
         SourceType::tsx()
     } else if path.ends_with(".jsx") {
         SourceType::unambiguous().with_jsx(true)
@@ -79,15 +71,15 @@ pub(super) fn source_type(path: &str) -> SourceType {
         SourceType::ts()
     } else {
         SourceType::unambiguous()
-    }
-}
-
-/// What the file `path` imports while it runs, as it writes that.
-fn specifiers(path: &str, text: &str) -> Vec<String> {
+    };
     let allocator = Allocator::default();
+    let options = ParseOptions {
+        allow_return_outside_function: true,
+        ..ParseOptions::default()
+    };
     // The compiler names what is wrong with a file.
-    let parsed = Parser::new(&allocator, text, source_type(path))
-        .with_options(parse_options())
+    let parsed = Parser::new(&allocator, text, source_type)
+        .with_options(options)
         .parse();
     let program = allocator.alloc(parsed.program);
     let mut imports = Imports {

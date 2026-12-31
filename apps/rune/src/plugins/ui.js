@@ -10,36 +10,9 @@ return (host, { check, callable, attempt, warn }) => {
   // The card with the draw that made the list whose row the app took last.
   let opened = null;
 
-  // The values that the script threw since the card or the row began and hasn't caught, with their
-  // places. There can be several, because a `finally` can throw and catch others while one is on its
-  // way. See `thrown.rs`.
-  const thrown = [];
-  const MOST_THROWN = 100;
-  const lastOf = (value) => thrown.findLastIndex((noted) => Object.is(noted.value, value));
-  const noteThrown = (value) => {
-    if (card) {
-      if (thrown.length >= MOST_THROWN) thrown.shift();
-      thrown.push({ value, stack: new Error("thrown").stack });
-    }
-    return value;
-  };
-  const noteCaught = (value) => {
-    const at = lastOf(value);
-    // The later ones ended before this one was caught.
-    if (at >= 0) thrown.length = at;
-  };
-  // Turns a value whose stack names no place in the script into an error with its place.
-  const errorOf = (value) => {
-    const isError = value instanceof Error;
-    if (isError && host.hasPlace(value.stack)) return value;
-    const at = lastOf(value);
-    if (isError && at < 0) return value;
-    const shown = host.shown(value);
-    const words = shown.trim() === "" ? "it threw an empty text" : shown;
-    const error = new Error(words);
-    error.stack = at < 0 ? words : words + thrown[at].stack.slice("Error: thrown".length);
-    return error;
-  };
+  // Without its words, the error card of a thrown empty text would say nothing.
+  const errorOf = (value) =>
+    typeof value === "string" && value.trim() === "" ? "it threw an empty text" : value;
 
   const warned = new Set();
   const warnOnce = (text) => {
@@ -141,11 +114,9 @@ return (host, { check, callable, attempt, warn }) => {
       return notAsync(name, call());
     } catch (error) {
       host.rowFailed(owner.number, errorOf(error));
-      noteCaught(error);
       return null;
     } finally {
       ({ card, inRow } = before);
-      if (!card) thrown.length = 0;
       host.row(inRow ? card.number : null);
     }
   };
@@ -208,8 +179,6 @@ return (host, { check, callable, attempt, warn }) => {
 
   return {
     nodes: Object.freeze(nodes),
-    noteThrown,
-    noteCaught,
     draws: () => card !== null,
     drawsRow: () => inRow,
     // Notes what the draw reads, because the rows of its lists can hold that.
@@ -227,7 +196,6 @@ return (host, { check, callable, attempt, warn }) => {
         card = null;
         // The draw can have read more since a list asked for the key of a row.
         opened = null;
-        thrown.length = 0;
       }
     },
   };
