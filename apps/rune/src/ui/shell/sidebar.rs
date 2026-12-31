@@ -4,6 +4,7 @@ mod account;
 mod conversations;
 mod entries;
 mod instance;
+pub(crate) mod plugin_section;
 mod projects;
 mod row;
 pub(crate) mod running;
@@ -108,7 +109,10 @@ pub(crate) fn has_group(state: &AppState, key: &str) -> bool {
     match key {
         RUNNING | CONVERSATIONS => shows(state, key),
         instance::AGENTS | instance::WORKERS => lists_groups(state),
-        _ => projects::folded_by(key).is_some_and(|project| lists_project(state, project)),
+        _ => match projects::folded_by(key) {
+            Some(project) => lists_project(state, project),
+            None => shows(state, key) && state.has_script_section(key),
+        },
     }
 }
 
@@ -117,7 +121,8 @@ pub(crate) fn lists_groups(state: &AppState) -> bool {
     shows(state, "instance") && instance::lists_groups(state)
 }
 
-fn shows(state: &AppState, entry: &str) -> bool {
+/// Whether the sidebar lists the entry `entry` of its slot.
+pub(crate) fn shows(state: &AppState, entry: &str) -> bool {
     state.can_read_overview() && state.slots.sidebar.shows(entry, state)
 }
 

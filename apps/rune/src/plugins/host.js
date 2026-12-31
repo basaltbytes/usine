@@ -132,7 +132,14 @@ return (host) => {
   // What the script registered, by ID.
   const commands = new Map();
   const entries = new Map();
+  const sections = new Map();
   const cards = new Map();
+  // The places of the window that take entries, and the words of their errors.
+  const slots = {
+    status_bar: { added: entries, one: "entry", many: "status bar entries", handler: "show" },
+    sidebar: { added: sections, one: "section", many: "sidebar sections", handler: "show" },
+    overview: { added: cards, one: "card", many: "cards", handler: "draw" },
+  };
   // The chords in the order of the calls. A later one goes before an earlier one.
   const keys = [];
   // Runs code of the script for a command or a control. `title` names it in the toast about an error.
@@ -262,24 +269,17 @@ return (host) => {
       check("slot", slot);
       const { id, position, title } = entry ?? {};
       check("id", id);
-      const isCard = slot === "overview";
-      if (isCard) {
-        if (typeof title !== "string" || title.trim() === "") {
-          throw new TypeError(`The card ${id} needs a title`);
-        }
-        callable(entry.draw, `draw of the card ${id}`);
-      } else {
-        callable(entry.show, `show of the entry ${id}`);
+      const { added, one, many, handler } = slots[slot];
+      if (slot !== "status_bar" && (typeof title !== "string" || title.trim() === "")) {
+        throw new TypeError(`The ${one} ${id} needs a title`);
       }
+      callable(entry[handler], `${handler} of the ${one} ${id}`);
       if (position !== undefined && position !== null) check("position", position);
-      const [added, what] = isCard ? [cards, "cards"] : [entries, "status bar entries"];
-      if (!added.has(id) && isFull(added.size, MOST_ENTRIES, what)) return () => {};
-      const own = { id, position: position ?? null };
-      if (isCard) {
+      if (!added.has(id) && isFull(added.size, MOST_ENTRIES, many)) return () => {};
+      const own = { id, title, position: position ?? null, [handler]: () => entry[handler]() };
+      if (slot === "overview") {
         lastCard += 1;
-        Object.assign(own, { title, number: lastCard, draw: () => entry.draw() });
-      } else {
-        own.show = () => entry.show();
+        own.number = lastCard;
       }
       added.set(id, own);
       host.changed();
@@ -338,6 +338,9 @@ return (host) => {
     pair("entry", declared.status_bar, plugin.slots?.status_bar, (id, show) =>
       entries.set(id, { show }),
     );
+    pair("section", declared.sidebar, plugin.slots?.sidebar, (id, show) =>
+      sections.set(id, { show }),
+    );
     pair("card", declared.overview, plugin.slots?.overview, (id, draw) => cards.set(id, { draw }));
   };
 
@@ -372,6 +375,7 @@ return (host) => {
     listed: () => ({
       commands: [...commands.values()].map(({ id, title }) => ({ id, title })),
       entries: [...entries.values()].map(({ id, position }) => ({ id, position })),
+      sections: [...sections.values()].map(({ id, title, position }) => ({ id, title, position })),
       cards: [...cards.values()].map(({ id, title, position, number }) => ({
         id,
         title,
@@ -382,7 +386,7 @@ return (host) => {
     }),
     // The title comes from the app, because the handler can change or remove its own command.
     run: (id, title) => attempt(id, title, () => commands.get(id)?.run()),
-    show: (id) => entries.get(id)?.show(),
+    show: (slot, id) => slots[slot].added.get(id)?.show(),
     // `draws` changes with each draw, and `data` with one that has other data. The engine comes
     // first with a value that the contract doesn't have.
     draw: (_engine, id, title, number, draws, data) =>

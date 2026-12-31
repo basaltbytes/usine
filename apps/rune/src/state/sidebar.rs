@@ -1,6 +1,6 @@
 //! Sidebar fold state, the conversations it opens on the page, and the configuration it lists.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
@@ -16,13 +16,15 @@ pub const CONVERSATIONS: &str = "conversations";
 const CONVERSATIONS_SHOWN: usize = 5;
 /// Conversations that each press of "Show more" adds.
 const CONVERSATIONS_ADDED: usize = 20;
+/// Items that the section of a script lists before its "Show more" row, and that each press adds.
+const ITEMS_SHOWN: usize = 50;
 
 /// Sections and groups are open unless their key is folded.
 #[derive(Default)]
 pub struct SidebarUiState {
     pub(super) folded: BTreeSet<String>,
-    /// Conversations added by "Show more".
-    pub(super) added: usize,
+    /// Rows added by "Show more", under the fold key of their section.
+    pub(super) added: BTreeMap<String, usize>,
     pub account_menu_open: bool,
     /// The pointer opened the closed sidebar from its button and has not left the button.
     pub toggle_holds_peek: bool,
@@ -60,9 +62,7 @@ impl AppState {
             self.sidebar_ui.folded.insert(key.to_owned())
         };
         if changed {
-            if key == CONVERSATIONS {
-                self.sidebar_ui.added = 0;
-            }
+            self.sidebar_ui.added.remove(key);
             self.send(AppCommand::SetSidebarFolded {
                 key: key.to_owned(),
                 folded: !open,
@@ -100,11 +100,28 @@ impl AppState {
 
     /// Returns how many of the latest conversations the sidebar lists.
     pub fn sidebar_conversations_shown(&self) -> usize {
-        CONVERSATIONS_SHOWN + self.sidebar_ui.added
+        CONVERSATIONS_SHOWN + self.sidebar_rows_added(CONVERSATIONS)
     }
 
     pub fn show_more_sidebar_conversations(&mut self) {
-        self.sidebar_ui.added += CONVERSATIONS_ADDED;
+        self.add_sidebar_rows(CONVERSATIONS, CONVERSATIONS_ADDED);
+    }
+
+    /// Returns how many items the sidebar lists of the section of a script with the full ID `section`.
+    pub(crate) fn sidebar_items_shown(&self, section: &str) -> usize {
+        ITEMS_SHOWN + self.sidebar_rows_added(section)
+    }
+
+    pub(crate) fn show_more_sidebar_items(&mut self, section: &str) {
+        self.add_sidebar_rows(section, ITEMS_SHOWN);
+    }
+
+    fn sidebar_rows_added(&self, key: &str) -> usize {
+        self.sidebar_ui.added.get(key).copied().unwrap_or_default()
+    }
+
+    fn add_sidebar_rows(&mut self, key: &str, rows: usize) {
+        *self.sidebar_ui.added.entry(key.to_owned()).or_default() += rows;
     }
 
     /// Returns the conversation shown by the Conversations page, or `None` when the page shows

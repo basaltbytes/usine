@@ -1,10 +1,13 @@
 //! What a script's status bar entries show, and when an entry has to be drawn again.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use rune::Icon;
 use rune_psychoscript::Data;
 use usine_rune_core::plugins::{contract, one_line};
 
 use super::api::{Ages, Origin, Reading, Shared, read_call};
+use super::engine::Running;
 use super::snapshots::View;
 use crate::commands::{CommandCall, ids};
 use crate::slots::{InNarrowBar, Mark, StatusItem, Tone};
@@ -12,18 +15,127 @@ use crate::state::AppState;
 use crate::theme::icons;
 
 /// The longest text of an item. The bar has room for a few words of each entry.
-const MAX_TEXT: usize = 60;
-const MAX_WORDS: usize = 200;
+pub(super) const MAX_TEXT: usize = 60;
+pub(super) const MAX_WORDS: usize = 200;
+pub(super) const NOT_AN_ITEM: &str = "show must return an object or null";
+
+/// What the entries of a slot show, when a script returns it as plain data and the app draws it.
+pub(super) trait Shows: Sized {
+    /// The slot, as the contract calls it.
+    const SLOT: &'static str;
+
+    /// Reads what a handler returned. The error names the field that is wrong.
+    fn decode(data: &Data) -> Result<Decoded<Self>, String>;
+
+    /// What the entries of the slot showed last, by the script's own IDs.
+    fn drawn(running: &mut Running) -> &mut Vec<(String, Drawn<Self>)>;
+
+    fn presses(&mut self) -> impl Iterator<Item = &mut Press>;
+}
 
 /// What an entry showed last, and what that was made from.
-pub(super) struct Drawn {
+pub(super) struct Drawn<T> {
     /// What to show, or why the script can't say.
-    pub item: Result<Option<StatusItem>, String>,
-    /// See [`Decoded::press`].
-    pub press: Option<Result<CommandCall, String>>,
-    /// Why a press on the item does nothing, when the script can't run its command.
-    pub refused: Option<String>,
+    pub item: Result<Option<T>, String>,
+    /// Why presses on it do nothing, as far as the log says it.
+    pub refusals: BTreeSet<String>,
     pub basis: Basis,
+}
+
+/// An item that a handler returned, and what the log says about it.
+#[derive(Debug)]
+pub(super) struct Decoded<T> {
+    /// `None` shows nothing.
+    pub item: Option<T>,
+    /// The fields that the contract doesn't have.
+    pub unknown: Vec<String>,
+    /// What the script can do better, although the item shows.
+    pub warnings: Vec<String>,
+}
+
+/// What a press on an item runs.
+#[derive(Debug)]
+pub(super) struct Press {
+    /// The error says why the app doesn't read the ID.
+    pub call: Result<CommandCall, String>,
+    /// Why a press does nothing, when the script can't run the command.
+    pub refused: Option<String>,
+}
+
+impl Press {
+    /// Reads the fields `command` and `target`. The app reads the whole ID, because a shorter one can
+    /// be another command.
+    pub fn read(fields: &Fields<'_>) -> Result<Option<Self>, String> {
+        let Some(command) = fields.get("command") else {
+            return Ok(None);
+        };
+        let command = command
+            .as_str()
+            .ok_or("command must be the ID of a command")?;
+        let target = fields
+            .get("target")
+            .map(|target| target.as_str().ok_or("target must be text"))
+            .transpose()?;
+        Ok(Some(Self {
+            call: read_call(command, target.map(str::to_owned)),
+            refused: None,
+        }))
+    }
+
+    /// The command, unless the script can't run it.
+    pub fn allowed(&self) -> Option<&CommandCall> {
+        let call = self.call.as_ref().ok();
+        call.filter(|_| self.refused.is_none())
+    }
+}
+
+/// The fields of an object that a script returned. One that is `null` counts as left out.
+pub(super) struct Fields<'a>(pub &'a BTreeMap<String, Data>);
+
+impl<'a> Fields<'a> {
+    pub fn get(&self, name: &str) -> Option<&'a Data> {
+        self.0.get(name).filter(|value| **value != Data::Nil)
+    }
+
+    /// One line, cut after `longest` characters.
+    pub fn text(&self, name: &str, longest: usize) -> Result<Option<String>, String> {
+        match self.get(name) {
+            None => Ok(None),
+            Some(Data::String(text)) => Ok(Some(one_line(text, longest))),
+            Some(_) => Err(format!("{name} must be text")),
+        }
+    }
+
+    /// Like [`Self::text`], for a text that the item can't show without.
+    pub fn words(&self, name: &str, longest: usize) -> Result<String, String> {
+        let words = self.text(name, longest)?;
+        let words = words.ok_or_else(|| format!("{name} is missing"))?;
+        if words.is_empty() {
+            return Err(format!("{name} is empty"));
+        }
+        Ok(words)
+    }
+
+    pub fn icon(&self) -> Result<Option<&'static Icon>, String> {
+        let name = self.text("icon", MAX_TEXT)?;
+        name.map(|name| icon(&name).ok_or_else(|| format!("there is no icon \"{name}\"")))
+            .transpose()
+    }
+
+    /// Those that the shape `name` of the contract doesn't have.
+    pub fn unknown_to(&self, name: &str) -> impl Iterator<Item = &'a String> + use<'a> {
+        let shape = contract::shape(name);
+        let fields = self.0.keys();
+        fields.filter(move |field| !shape.is_some_and(|shape| shape.has(field)))
+    }
+}
+
+/// What a status bar entry shows.
+#[derive(Debug)]
+pub(super) struct Status {
+    /// Has no press, because the script may not be able to run it.
+    pub item: StatusItem,
+    pub press: Option<Press>,
 }
 
 /// What a script drew an entry from.
@@ -85,14 +197,13 @@ impl AppState {
     /// What the entry showed when the script last drew it. This enters no script.
     pub(super) fn script_item(&self, id: &str, entry: &str) -> Option<StatusItem> {
         let script = self.desktop_plugins.get(id)?;
-        let mut drawn = script.running()?.drawn.iter();
+        let mut drawn = script.running()?.status.iter();
         let (_, drawn) = drawn.find(|(drawn, _)| drawn == entry)?;
         match &drawn.item {
-            Ok(item) => {
-                let mut item = item.clone()?;
-                if drawn.refused.is_none() {
-                    item.press = drawn.press.clone().and_then(Result::ok);
-                }
+            Ok(status) => {
+                let status = status.as_ref()?;
+                let mut item = status.item.clone();
+                item.press = status.press.as_ref().and_then(Press::allowed).cloned();
                 Some(item.in_narrow_bar(InNarrowBar::GivesWay))
             }
             Err(problem) => Some(
@@ -107,84 +218,75 @@ impl AppState {
     }
 }
 
-/// An item that a handler returned, and the fields that the contract doesn't have.
-#[derive(Debug, Default)]
-pub(super) struct Decoded {
-    pub item: Option<StatusItem>,
-    /// The command of the item, or why the app doesn't read its ID. `item` leaves it out.
-    pub press: Option<Result<CommandCall, String>>,
-    pub unknown: Vec<String>,
+impl Shows for Status {
+    const SLOT: &'static str = "status_bar";
+
+    fn decode(data: &Data) -> Result<Decoded<Self>, String> {
+        let fields = match data {
+            Data::Nil => return Ok(Decoded::nothing()),
+            Data::Map(fields) => Fields(fields),
+            _ => return Err(NOT_AN_ITEM.to_owned()),
+        };
+        let words = fields.words("text", MAX_TEXT)?;
+        let tone = match fields.text("tone", MAX_TEXT)? {
+            Some(name) => tone(&name).ok_or_else(|| format!("there is no tone \"{name}\""))?,
+            None => Tone::Neutral,
+        };
+        let text = |name: &str, longest: usize| {
+            let text = fields.text(name, longest)?;
+            Ok::<_, String>(text.filter(|text| !text.is_empty()))
+        };
+        let mut item = StatusItem::new(words).tone(tone);
+        item.detail = text("detail", MAX_TEXT)?;
+        item.label = text("label", MAX_WORDS)?;
+        item.tooltip = text("tooltip", MAX_WORDS)?;
+        let has_dot = |dot: &Data| dot.as_bool() != Some(false);
+        item.mark = if let Some(icon) = fields.icon()? {
+            Some(Mark::Icon(icon))
+        } else if fields.get("dot").is_some_and(has_dot) {
+            Some(Mark::Dot(tone))
+        } else {
+            fields.get("meter").map(meter).transpose()?
+        };
+        let press = Press::read(&fields)?;
+        Ok(Decoded {
+            unknown: fields.unknown_to("StatusItem").cloned().collect(),
+            item: Some(Self { item, press }),
+            warnings: Vec::new(),
+        })
+    }
+
+    fn drawn(running: &mut Running) -> &mut Vec<(String, Drawn<Self>)> {
+        &mut running.status
+    }
+
+    fn presses(&mut self) -> impl Iterator<Item = &mut Press> {
+        self.press.iter_mut()
+    }
 }
 
-/// Reads what a handler returned. The error names the field that is wrong.
-pub(super) fn decode(data: &Data) -> Result<Decoded, String> {
-    let fields = match data {
-        Data::Nil => return Ok(Decoded::default()),
-        Data::Map(fields) => fields,
-        _ => return Err("show must return an object or null".to_owned()),
-    };
-    let get = |name: &str| fields.get(name).filter(|value| **value != Data::Nil);
-    let text = |name: &str, longest: usize| match get(name) {
-        None => Ok(None),
-        Some(Data::String(text)) => Ok(Some(one_line(text, longest))),
-        Some(_) => Err(format!("{name} must be text")),
-    };
-
-    let words = text("text", MAX_TEXT)?.ok_or("text is missing")?;
-    if words.is_empty() {
-        return Err("text is empty".to_owned());
+impl<T> Decoded<T> {
+    pub fn nothing() -> Self {
+        Self {
+            item: None,
+            unknown: Vec::new(),
+            warnings: Vec::new(),
+        }
     }
-    let tone = match text("tone", MAX_TEXT)? {
-        Some(name) => tone(&name).ok_or_else(|| format!("there is no tone \"{name}\""))?,
-        None => Tone::Neutral,
-    };
-    let mut item = StatusItem::new(words).tone(tone);
-    item.detail = text("detail", MAX_TEXT)?.filter(|text| !text.is_empty());
-    item.label = text("label", MAX_WORDS)?.filter(|text| !text.is_empty());
-    item.tooltip = text("tooltip", MAX_WORDS)?.filter(|text| !text.is_empty());
-    item.mark = if let Some(name) = text("icon", MAX_TEXT)? {
-        let icon = icon(&name).ok_or_else(|| format!("there is no icon \"{name}\""))?;
-        Some(Mark::Icon(icon))
-    } else if get("dot").is_some_and(|dot| dot.as_bool() != Some(false)) {
-        Some(Mark::Dot(tone))
-    } else {
-        get("meter").map(meter).transpose()?
-    };
-    // The whole ID, because a shorter one can be another command.
-    let mut press = None;
-    if let Some(command) = get("command") {
-        let command = command
-            .as_str()
-            .ok_or("command must be the ID of a command")?;
-        let target = get("target")
-            .map(|target| target.as_str().ok_or("target must be text"))
-            .transpose()?;
-        press = Some(read_call(command, target.map(str::to_owned)));
-    }
-
-    let shape = contract::shape("StatusItem");
-    let unknown = fields
-        .keys()
-        .filter(|name| !shape.is_some_and(|shape| shape.has(name)));
-    Ok(Decoded {
-        unknown: unknown.cloned().collect(),
-        item: Some(item),
-        press,
-    })
 }
 
 fn meter(data: &Data) -> Result<Mark, String> {
     let units = |name: &str| {
-        let units = data
-            .get(name)
-            .as_i64()
-            .and_then(|units| u64::try_from(units).ok());
-        units.ok_or_else(|| format!("meter.{name} must be a whole number"))
+        whole_number(data.get(name)).ok_or_else(|| format!("meter.{name} must be a whole number"))
     };
     Ok(Mark::Meter {
         used: units("used")?,
         capacity: units("capacity")?,
     })
+}
+
+pub(super) fn whole_number(data: &Data) -> Option<u64> {
+    data.as_i64().and_then(|number| u64::try_from(number).ok())
 }
 
 pub(super) fn tone(name: &str) -> Option<Tone> {
@@ -277,14 +379,15 @@ mod tests {
             ("command", Data::from("task.open:core#12")),
             ("colour", Data::from("red")),
         ]);
-        let decoded = decode(&full).expect("an item");
-        let item = decoded.item.expect("an item");
+        let decoded = Status::decode(&full).expect("an item");
+        let Status { item, press } = decoded.item.expect("an item");
         assert!(item.text.starts_with("two lines word") && item.text.ends_with('…'));
         assert!(matches!(item.mark, Some(Mark::Dot(Tone::Bad))));
-        assert_eq!(decoded.press, Some(Ok(ids::TASK_OPEN.on("core#12"))));
+        let press = press.expect("a command");
+        assert_eq!(press.call, Ok(ids::TASK_OPEN.on("core#12")));
         assert_eq!(decoded.unknown, ["colour"]);
 
-        assert!(decode(&Data::Nil).expect("nothing").item.is_none());
+        assert!(Status::decode(&Data::Nil).expect("nothing").item.is_none());
         let text = ("text", Data::from("a"));
         for (data, expected) in [
             (Data::from("a"), "show must return an object or null"),
@@ -300,7 +403,7 @@ mod tests {
                 "meter.used must be a whole number",
             ),
         ] {
-            assert_eq!(decode(&data).expect_err(expected), expected);
+            assert_eq!(Status::decode(&data).expect_err(expected), expected);
         }
     }
 }

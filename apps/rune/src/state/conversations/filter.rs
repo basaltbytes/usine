@@ -8,7 +8,7 @@ use usine_rune_core::commands::AppCommand;
 
 use super::ConversationPanelView;
 use crate::commands::ids;
-use crate::state::AppState;
+use crate::state::{AppState, CONVERSATIONS};
 
 /// Which scope the lists show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -281,7 +281,7 @@ impl AppState {
     /// Goes back to the top of the lists, whose rows are others now.
     fn restart_conversation_lists(&mut self) {
         self.conversation_ui.pending.read_while_filtered.clear();
-        self.sidebar_ui.added = 0;
+        self.sidebar_ui.added.remove(CONVERSATIONS);
         self.conversation_ui.inbox_focused_index = None;
     }
 

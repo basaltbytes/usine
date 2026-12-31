@@ -242,7 +242,8 @@ impl AppState {
             listed,
             unbound: Vec::new(),
             unlisted: None,
-            drawn: Vec::new(),
+            status: Vec::new(),
+            sections: Vec::new(),
             told: View::ALL.map(|view| kit.snapshots.revision(view)),
         }));
         let wanted = std::mem::take(&mut script.wanted);

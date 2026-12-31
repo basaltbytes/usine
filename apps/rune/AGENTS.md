@@ -77,7 +77,7 @@ rm -rf "$SMOKE_DIR"
 - An idle frame enters no script, and neither does a hover. `Engine::calls_made` tells a test how many calls there were.
 - Read each command ID that a script gives with `read_call` in `api.rs`, which limits its length. `CommandCall::from` doesn't.
 - A command that only opens or arranges something needs `Command::open_to_plugins`. Without it, plugins can't run the command.
-- A new slot needs a row in `slots` of `contract.json`.
+- A new slot needs a row in `slots` of `contract.json`. If its entries are plain data that the app draws, such as a sidebar section, implement `Shows` in `draw.rs` for what they show.
 - `RUNE-PIN:` marks a workaround for the pinned engine. Check these comments when you bump the pin.
 
 ## Pin hygiene

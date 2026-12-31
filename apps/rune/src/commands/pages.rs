@@ -73,6 +73,23 @@ pub(crate) fn page_call(route: &Route) -> CommandCall {
     }
 }
 
+/// Whether `call` opens the page on screen, in whatever form it names that page.
+pub(crate) fn opens_shown_page(state: &AppState, call: &CommandCall) -> bool {
+    let target = call.target.as_deref().unwrap_or_default();
+    if call.id == ids::TAB_OPEN {
+        return opens_shown_page(state, &target.into());
+    }
+    // The project in the target of a run can be left out, or be another one than that of its page.
+    if [ids::RUN_OPEN, ids::RUN_OPEN_PAGE].contains(&call.id) {
+        let run = run_and_project(state, target).1;
+        return matches!(&state.route, Route::RunDetail { run_id, .. } if *run_id == run);
+    }
+    let conversation = state.page_conversation();
+    let conversation = conversation.map(|id| ids::CONVERSATION_OPEN.on(id));
+    let mut shown = [page_call(&state.route)].into_iter().chain(conversation);
+    shown.any(|page| page == *call)
+}
+
 fn destination(
     id: CommandId,
     title: &'static str,

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use rune::Chord;
-use usine_rune_core::plugins::contract::{CardDeclaration, EntryDeclaration};
+use usine_rune_core::plugins::contract::{CardDeclaration, EntryDeclaration, SectionDeclaration};
 use usine_rune_core::plugins::{
     PluginSource, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
 };
@@ -34,6 +34,7 @@ pub(crate) struct DeclaredCommand {
 pub(crate) struct Declared<'a> {
     pub commands: &'a [DeclaredCommand],
     pub entries: &'a [EntryDeclaration],
+    pub sections: &'a [SectionDeclaration],
     pub cards: &'a [CardDeclaration],
 }
 
@@ -101,6 +102,7 @@ impl Accepted {
         Some(Declared {
             commands: &self.commands,
             entries: &slots.status_bar,
+            sections: &slots.sidebar,
             cards: &slots.overview,
         })
     }

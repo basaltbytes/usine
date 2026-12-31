@@ -30,8 +30,8 @@ pub use keymap::SkippedBinding;
 pub(crate) use keymap::{StoppedBindings, is_plain, json_type};
 pub use keys::KeyContext;
 pub(crate) use pages::{
-    binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
-    run_target, task_route, task_target,
+    binding_target, history_target, opens_shown_page, page_call, repository_target, rule_target,
+    run_page_target, run_target, task_route, task_target,
 };
 pub(crate) use tabs::tab_target;
 
