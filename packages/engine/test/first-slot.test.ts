@@ -7,7 +7,7 @@ import { CredentialHolders, RunEngine, Submission } from "../src/engine/engine.t
 import { LoopControl } from "../src/loop-control/loop-control.ts";
 import { StepExecutor } from "../src/step-executor.ts";
 import { type Failures, flakyEngineLayer } from "./flaky-database.ts";
-import { engineLayer, submission, withInstance } from "./support.ts";
+import { engineLayer, progressTimeout, submission, withInstance } from "./support.ts";
 import {
   awaitOpen,
   behindGateway,
@@ -346,15 +346,21 @@ describe("the first Run with a Worker slot in a capacity group", () => {
     withInstance((directory) =>
       Effect.gen(function* () {
         const failures: Failures = { left: 0 };
+        const queued = yield* Deferred.make<void>();
         const freeing = yield* Deferred.make<void>();
         const freed = yield* Deferred.make<void>();
         const provider = yield* scriptedProvider(minutes(1));
         // The store fails from the first Run's slot until that Run gives the slot back. The second
-        // Run is in the worker queue meanwhile, so it reads nothing.
+        // Run is in the worker queue before that, so it reads nothing meanwhile.
         const executor = gatedSlots(provider.executor, (item, count, reserve) => {
           if (count !== 1) return reserve;
-          if (item === "item-2") return Effect.andThen(Deferred.await(freeing), reserve);
-          return reserve.pipe(
+          if (item === "item-2")
+            return Deferred.succeed(queued, undefined).pipe(
+              Effect.andThen(Deferred.await(freeing)),
+              Effect.andThen(reserve),
+            );
+          return Deferred.await(queued).pipe(
+            Effect.andThen(reserve),
             Effect.map((lease) => {
               failures.left = Number.POSITIVE_INFINITY;
               return {
@@ -378,10 +384,11 @@ describe("the first Run with a Worker slot in a capacity group", () => {
           yield* settle(engine, [first, second]);
 
           yield* TestClock.adjust(Duration.minutes(5));
-          // The first Run's fiber fails once its store retries are used up.
-          yield* TestClock.adjust("100 millis").pipe(
-            Effect.andThen(Deferred.isDone(freeing)),
-            Effect.repeat({ until: (done) => done, times: 200 }),
+          // The first Run's fiber fails once its store retries are used up. Its reads take real time,
+          // so no number of clock steps is enough, and the store fails for this test until then.
+          yield* Effect.raceFirst(
+            Deferred.await(freeing).pipe(Effect.timeout(progressTimeout), TestClock.withLive),
+            Effect.forever(TestClock.adjust("100 millis")),
           );
           yield* settle(engine, [second], (state) => state === "Succeeded");
           const starts = yield* Ref.get(provider.starts);
