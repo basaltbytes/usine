@@ -1,15 +1,20 @@
 // @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ApprovalNeed } from "@usine/api/needs";
-import { ItemKey, ItemRef } from "@usine/core/item";
-import { PluginName, StreamName } from "@usine/core/plugin";
+import { ReadyNavigationView } from "@usine/api/overview";
 import { RunId } from "@usine/core/run";
-import { Option } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { approvalOf, approvalReason, loop, repository } from "~/lib/needs-you/approval";
+import { CommandPalette } from "~/components/command-palette/palette";
+import { PageCommandsProvider } from "~/components/command-palette/context";
+import {
+  approvalOf,
+  approvalReason,
+  loop,
+  repository,
+  sentryApprovalOf,
+} from "~/lib/needs-you/approval";
 import { AccessContext } from "~/lib/permissions";
 import { adminAccess } from "~/lib/testing/access";
 import { WithRouter } from "~/lib/testing/memory-router";
@@ -21,19 +26,7 @@ it("names and links the item of a plugin's stream where an approval shows its Gi
   const label = "CORE-M Error: write conflict";
   const url = "https://acme.sentry.io/issues/79/";
   const onIssue = approvalOf(RunId.make("issue-run"), 12, "Wait for the operator");
-  const onSentryIssue = ApprovalNeed.make({
-    ...onIssue,
-    id: "approval:sentry-run",
-    runId: RunId.make("sentry-run"),
-    item: null,
-    source: ItemRef.make({
-      key: ItemKey.make("sentry:acme:79"),
-      source: PluginName.make("sentry"),
-      stream: StreamName.make("sentry.issue"),
-      label,
-      url: Option.some(new URL(url)),
-    }),
-  });
+  const onSentryIssue = sentryApprovalOf(RunId.make("sentry-run"), 79, label);
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -43,7 +36,17 @@ it("names and links the item of a plugin's stream where an approval shows its Gi
       <AccessContext.Provider value={adminAccess}>
         <QueryClientProvider client={client}>
           <WithRouter>
-            <NeedsYou needs={[onSentryIssue, onIssue]} />
+            <PageCommandsProvider>
+              <CommandPalette
+                overview={ReadyNavigationView.make({
+                  identities: [],
+                  projects: [],
+                  loops: [],
+                  webPages: "all",
+                })}
+              />
+              <NeedsYou needs={[onSentryIssue, onIssue]} />
+            </PageCommandsProvider>
           </WithRouter>
         </QueryClientProvider>
       </AccessContext.Provider>,
@@ -61,6 +64,13 @@ it("names and links the item of a plugin's stream where an approval shows its Gi
     await expect
       .element(entry.getByRole("button", { name: `Actions for ${label}`, exact: true }))
       .toBeVisible();
+
+    await page.getByRole("button", { name: "Open commands" }).click();
+    const palette = page.getByRole("dialog", { name: "Commands", exact: true });
+    for (const command of ["Approve", "Cancel run"]) {
+      const name = `${command} · ${repository} · ${label} · ${loop}`;
+      await expect.element(palette.getByRole("option", { name, exact: true })).toBeVisible();
+    }
   } finally {
     flushSync(() => root.unmount());
     client.clear();

@@ -1,7 +1,8 @@
 import { runCan } from "~/lib/testing/run-can";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentName } from "@usine/core/agent";
-import { rawItemRef, ItemKey, PullRequestNumber } from "@usine/core/item";
+import { rawItemRef, ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
 import { runState } from "~/lib/testing/run-state";
 import { LoopName } from "@usine/core/loop";
@@ -10,6 +11,7 @@ import { ApprovalDecision, ApprovalLabel } from "@usine/core/run/approval";
 import { RunView } from "@usine/api/run";
 import { BoardItemLink } from "@usine/api/board";
 import { ApprovalNeed } from "@usine/api/needs";
+import { Option } from "effect";
 import { coreAction } from "~/lib/display/fixture";
 import { completion } from "./fixture";
 
@@ -67,26 +69,52 @@ export const running = RunView.make({
   state: runState("Running"),
   can: runCan({ approve: false }, waiting.can),
 });
-export const approvalOf = (id: RunId, number: number, title: string) =>
+
+/** The approval of run `id`, which is about the item of `about` at `url`. */
+const approvalNeed = (
+  id: RunId,
+  about: Pick<ApprovalNeed, "item"> & Partial<Pick<ApprovalNeed, "source">>,
+  url: string,
+) =>
   ApprovalNeed.make({
     id: `approval-${id}`,
     repository,
     runId: id,
     approvalDecision,
     loop,
-    item: BoardItemLink.make({
-      itemKey: ItemKey.make(`github:approval/project:${number}`),
-      kind: "issue",
-      number: PullRequestNumber.make(number),
-      title,
-      url: `https://github.com/approval/project/issues/${number}`,
-      state: "issue-open",
-    }),
+    ...about,
     ...completion(`approval-${id}`, {
       severity: "information",
       title: `${loop}: approval needed`,
       message: approvalReason,
       operations: [coreAction("usine.approve", { runId: id }, {})],
-      actions: [["Open item", `https://github.com/approval/project/issues/${number}`]],
+      actions: [["Open item", url]],
     }),
   });
+
+/** The approval of run `id` on issue `number`. */
+export const approvalOf = (id: RunId, number: number, title: string) => {
+  const url = `https://github.com/approval/project/issues/${number}`;
+  const item = BoardItemLink.make({
+    itemKey: ItemKey.make(`github:approval/project:${number}`),
+    kind: "issue",
+    number: PullRequestNumber.make(number),
+    title,
+    url,
+    state: "issue-open",
+  });
+  return approvalNeed(id, { item }, url);
+};
+
+/** The approval of run `id` on Sentry issue `number`, which Sentry's plugin names `label`. */
+export const sentryApprovalOf = (id: RunId, number: number, label: string) => {
+  const url = `https://acme.sentry.io/issues/${number}/`;
+  const source = ItemRef.make({
+    key: ItemKey.make(`sentry:acme:${number}`),
+    source: PluginName.make("sentry"),
+    stream: StreamName.make("sentry.issue"),
+    label,
+    url: Option.some(new URL(url)),
+  });
+  return approvalNeed(id, { item: null, source }, url);
+};
