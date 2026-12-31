@@ -5,8 +5,10 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
-use rune::{El, Provided};
+use rune::{El, Provided, col};
 use rune_psychoscript::{Data, ErrorKind, ScriptError};
 
 use super::api::Ages;
@@ -94,7 +96,9 @@ impl Engine {
         }
         let version = (self.calls.draw.vm_id(), card.number, draws);
         let body = rune::memo::memo(format!("{key}-body"), version, || {
-            self.draw(card, draws, data, theme)
+            // The memo replaces the key of what it holds, and a scroll names a list by its key.
+            let drawn = self.draw(card, key, draws, data, theme);
+            col().w_full().child(drawn)
         });
         let held = self.cards.held.borrow();
         match &held.get(&card.number)?.outcome {
@@ -104,7 +108,15 @@ impl Engine {
         }
     }
 
-    fn draw(&self, card: &AddedCard, draws: i64, data: i64, theme: &Provided<UsineTheme>) -> El {
+    /// `key` differs from the keys of all other cards on the page.
+    fn draw(
+        &self,
+        card: &AddedCard,
+        key: &str,
+        draws: i64,
+        data: i64,
+        theme: &Provided<UsineTheme>,
+    ) -> El {
         let args = [
             Data::from(card.id.as_str()),
             Data::from(card.title.as_str()),
@@ -116,9 +128,14 @@ impl Engine {
         let shared = self.shared();
         shared.start_reading();
         let draw = &self.calls.draw;
+        // A list without a key gets one from the name of the render, so each card has its own name.
+        // `render_fn` keeps the nodes of a version, and each draw has to enter the script.
+        let mut version = DefaultHasher::new();
+        (draw.vm_id(), draws).hash(&mut version);
         let render = || {
+            let dark = theme.kit.dark;
             self.script
-                .try_render_fn::<AppState>(theme.kit.dark, draw, &args)
+                .render_fn::<AppState>(key, version.finish(), dark, draw, &args)
         };
         // The memo of its body keeps the items of a card from those of the others. A card that takes
         // the ID of another one has the same memo, and would show the items of that one.
