@@ -1,5 +1,7 @@
 //! Rows, section headers, and labels of the sidebar tree.
 
+use std::borrow::Cow;
+
 use rune::{Anim, Chord, Color, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::commands::{CommandCall, OpensPage, ids};
@@ -204,6 +206,30 @@ impl TreeRow {
         on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
     ) -> El {
         let k = &theme.kit;
+        let (selected, lit) = (self.selected, self.lit);
+        let line = self
+            .build_inert(key, theme)
+            .hover_motion(Anim::INSTANT, Anim::INSTANT)
+            .focusable(true)
+            // Rune draws no ring of its own inside a list, whose edge would clip one around the row.
+            .focus_ring(2.0, -2.0, k.c.border_focus)
+            .focus_selected(selected);
+        // Shows what a trailing control keeps for the pointer or the keyboard.
+        let line = k.interactive(line).hover_group();
+        let line = if selected {
+            // It is lit already, and more light would leave its details too weak.
+            line.fill(k.c.pressed).hover(Color::TRANSPARENT)
+        } else if lit {
+            line.fill(k.c.hover)
+        } else {
+            line
+        };
+        line.on_press(on_press)
+    }
+
+    /// Builds a row that a press does nothing on.
+    pub(super) fn build_inert(self, key: String, theme: &UsineTheme) -> El {
+        let k = &theme.kit;
         let (ink, glyph_ink, font) = if self.selected {
             (theme.colors.text, theme.colors.text, k.ty.ui_medium)
         } else if self.quiet {
@@ -231,12 +257,7 @@ impl TreeRow {
             .pr(PADDING_X)
             .gap(CHEVRON_GAP)
             .center_y()
-            .radius(k.radius.md)
-            .hover_motion(Anim::INSTANT, Anim::INSTANT)
-            .focusable(true)
-            // Rune draws no ring of its own inside a list, whose edge would clip one around the row.
-            .focus_ring(2.0, -2.0, k.c.border_focus)
-            .focus_selected(self.selected);
+            .radius(k.radius.md);
         if let Some(description) = self.description {
             line = line.description(description);
         }
@@ -276,14 +297,6 @@ impl TreeRow {
                 }
             }
         };
-        // Shows what a trailing control keeps for the pointer or the keyboard.
-        line = k.interactive(line).hover_group();
-        if self.selected {
-            // It is lit already, and more light would leave its details too weak.
-            line = line.fill(k.c.pressed).hover(Color::TRANSPARENT);
-        } else if self.lit {
-            line = line.fill(k.c.hover);
-        }
         line.children(chevron)
             .child(
                 row()
@@ -317,7 +330,6 @@ impl TreeRow {
                         }
                     })),
             )
-            .on_press(on_press)
             .role("listitem")
     }
 }
@@ -471,13 +483,16 @@ fn section_group(key: &str, title: &str, theme: &UsineTheme) -> El {
 }
 
 fn section_title(title: &str, lead: El, theme: &UsineTheme) -> El {
-    row().gap(3.0).center_y().child(lead).child(
-        text(title)
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.text_muted)
-            .group_color(theme.colors.text)
-            .a11y_hidden(),
-    )
+    let title = text(title)
+        .font(theme.kit.ty.small_medium)
+        .color(theme.colors.text_muted)
+        .group_color(theme.colors.text)
+        .truncate()
+        .shrink()
+        .min_w(0.0)
+        .a11y_hidden();
+    let line = row().gap(3.0).center_y().shrink().min_w(0.0);
+    line.child(lead).child(title)
 }
 
 /// A section that doesn't fold: a faint label at the sidebar's left edge that separates its rows
@@ -507,18 +522,22 @@ pub(super) fn labelled_section(
 
 /// A foldable section of the sidebar.
 pub(super) struct Section {
-    key: &'static str,
-    title: &'static str,
+    key: Cow<'static, str>,
+    title: Cow<'static, str>,
     count: Option<usize>,
     actions: Vec<El>,
     unread: bool,
 }
 
 impl Section {
-    pub(super) fn new(key: &'static str, title: &'static str) -> Self {
+    /// `key` is the fold key of the section.
+    pub(super) fn new(
+        key: impl Into<Cow<'static, str>>,
+        title: impl Into<Cow<'static, str>>,
+    ) -> Self {
         Self {
-            key,
-            title,
+            key: key.into(),
+            title: title.into(),
             count: None,
             actions: Vec::new(),
             unread: false,
@@ -557,7 +576,7 @@ impl Section {
         rows: impl FnOnce() -> Vec<El>,
     ) -> El {
         let key = self.key;
-        let open = state.sidebar_open(key);
+        let open = state.sidebar_open(&key);
         let unread = self.unread && !open;
         let description = if unread {
             "Unread".to_owned()
@@ -566,7 +585,7 @@ impl Section {
         };
         let header = row()
             .key("section-header")
-            .label(self.title)
+            .label(self.title.as_ref())
             .description(description)
             .w_full()
             .h(ROW_HEIGHT)
@@ -576,7 +595,7 @@ impl Section {
             .radius(theme.kit.radius.sm)
             .hover_group()
             .hover_motion(Anim::INSTANT, Anim::INSTANT)
-            .child(section_title(self.title, chevron(open, theme), theme))
+            .child(section_title(&self.title, chevron(open, theme), theme))
             .children(
                 self.count
                     .map(|n| detail(text(n.to_string()), theme.detail_ink, theme)),
@@ -584,15 +603,18 @@ impl Section {
             .children(unread.then(|| unread_dot(theme)))
             .child(el().grow(1.0))
             .children(self.actions)
-            .on_press(move |s: &mut AppState, tx: &mut Tx| set_open(s, key, !open, tx))
+            .on_press({
+                let key = key.clone();
+                move |s: &mut AppState, tx: &mut Tx| set_open(s, &key, !open, tx)
+            })
             .role("button")
             .focusable(true)
             .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
             .press_on_return()
             .expanded(open);
-        let header = fold_keys(header, key.to_owned(), open);
+        let header = fold_keys(header, key.clone().into_owned(), open);
 
-        let section = section_group(key, self.title, theme).child(header);
+        let section = section_group(&key, &self.title, theme).child(header);
         if open {
             section.children(rows())
         } else {
