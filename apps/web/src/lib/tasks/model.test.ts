@@ -1,6 +1,8 @@
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
+import { ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { RunId } from "@usine/core/run";
 import {
   AwaitingPollView,
@@ -12,16 +14,24 @@ import {
   StalledItemView,
   SuppressedForOperatorView,
 } from "@usine/api/desk";
-import { BoardTaskView, boardTaskRuns } from "@usine/api/board";
+import { BoardTaskView, TaskOpeningView, boardTaskRuns } from "@usine/api/board";
 import { RunSummaryView } from "@usine/api/run";
 import { Option } from "effect";
 import { assert, describe, it } from "vitest";
-import { attemptsDuration, type TaskRow, taskCounts, taskRows } from "~/lib/tasks/model";
+import {
+  attemptsDuration,
+  type TaskRow,
+  taskCounts,
+  taskRows,
+  taskTotals,
+} from "~/lib/tasks/model";
 import {
   boardOverview,
   boardOverviewResolved,
   boardStalled,
   changeTasks,
+  openedIssueOverview,
+  taskUsageOf,
 } from "~/lib/projects/fixture";
 import { fullTask } from "~/lib/tasks/fixture";
 import { runState } from "~/lib/testing/run-state";
@@ -277,6 +287,87 @@ describe("Tasks list model", () => {
     assert(idle?._tag === "Idle");
     assert.strictEqual(idle.stall.loop, LoopName.make("audit"));
     assert.strictEqual(taskCounts(settled), "3 in flight, 1 done");
+  });
+
+  it("counts a Run that opened several issues once in the totals", () => {
+    const card = taskOf(162, openedIssueOverview());
+    const opened = [162, 163].map((number) => {
+      const itemKey = ItemKey.make(`board-test/repo:${number}`);
+      return BoardTaskView.make({
+        ...card,
+        itemKey,
+        number: PullRequestNumber.make(number),
+        items: card.items.map((item) => ({ ...item, itemKey })),
+      });
+    });
+    const now = Date.now();
+    const totalsOf = (tasks: ReadonlyArray<BoardTaskView>) =>
+      taskTotals(
+        taskRows(
+          lanes().map((lane, index) => ({ ...lane, items: index === 0 ? tasks : [] })),
+          [],
+        ),
+        now,
+      );
+    const once = {
+      runs: 1,
+      durationMillis: card.usage.durationMillis,
+      unmeasured: 0,
+      tokens: 1_500,
+      unpriced: false,
+      usd: 0.75,
+    };
+    assert.deepStrictEqual(totalsOf(opened.slice(0, 1)), once);
+    assert.deepStrictEqual(totalsOf(opened), once);
+    // Another Run on the same source Item is a Run of its own.
+    const [first, second] = opened;
+    const [opening] = card.openings;
+    assert(first?.run && second?.run && opening);
+    const triageAgain = RunSummaryView.make({ ...second.run, id: RunId.make("triage-again") });
+    const again = BoardTaskView.make({
+      ...second,
+      ...cardRuns([triageAgain], triageAgain),
+      openings: [TaskOpeningView.make({ ...opening, runId: triageAgain.id })],
+    });
+    assert.deepStrictEqual(totalsOf([first, again]), {
+      ...once,
+      runs: 2,
+      durationMillis: 2 * once.durationMillis,
+      tokens: 3_000,
+      usd: 1.5,
+    });
+
+    // The plan Run on #9 opened #162. #9 has a listed Task, whose current Item is its pull request
+    // #31, and that Task counts the Run too.
+    const redesign = taskOf(31);
+    const [plan] = boardTaskRuns(redesign);
+    const [source] = redesign.items;
+    assert(plan && source);
+    assert.strictEqual(plan.itemKey, source.itemKey);
+    assert.notStrictEqual(redesign.itemKey, source.itemKey);
+    const usage = taskUsageOf([plan], card.usage.pools);
+    const planned = BoardTaskView.make({
+      ...first,
+      ...cardRuns([plan], plan),
+      usage,
+      openings: [
+        TaskOpeningView.make({
+          runId: plan.id,
+          item: ItemRef.make({
+            key: source.itemKey,
+            source: PluginName.make("github"),
+            stream: StreamName.make("github.issue"),
+            label: `${redesign.repository}#${source.number}`,
+            url: Option.some(new URL(source.url)),
+          }),
+          usage,
+        }),
+      ],
+    });
+    const listed = totalsOf([redesign, planned]);
+    assert.deepStrictEqual(listed, totalsOf([redesign]));
+    assert.strictEqual(listed.runs, 2);
+    assert.strictEqual(listed.usd, 2.4);
   });
 
   it("explains a queued Run with the stall that names it, not an older stall on another Item", () => {

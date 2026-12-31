@@ -506,7 +506,7 @@ export const testLayer = (
     transcript: readTranscript,
   });
   const reader = Layer.succeed(RunReader)({
-    issueOrigin: () => Effect.succeedNone,
+    openingRuns: () => Effect.succeed(new Map()),
     runForEvent: () => Effect.die("unused"),
     ciFixRuns: () => Effect.succeed(ciFixRuns),
     latestPoolRateLimits: Effect.sync(() => [

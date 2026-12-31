@@ -567,7 +567,7 @@ export const deskLayer = (
 ) => {
   const all = [...runs, ...stopped.runs];
   const reader = Layer.succeed(RunReader)({
-    issueOrigin: () => Effect.succeedNone,
+    openingRuns: () => Effect.succeed(new Map()),
     runForEvent: () => Effect.die("unused"),
     ciFixRuns: () => Effect.succeed(new Map()),
     latestPoolRateLimits: Effect.succeed([]),

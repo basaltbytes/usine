@@ -350,7 +350,7 @@ pub fn run_item_ref_el(item: &ItemRef, key: &str, theme: &UsineTheme) -> Option<
         pill = pill.lead(
             text(src)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
+                .color(theme.control_ink(theme.colors.text_muted)),
         );
     }
     let Some(href) = item.url.clone().filter(|u| !u.trim().is_empty()) else {

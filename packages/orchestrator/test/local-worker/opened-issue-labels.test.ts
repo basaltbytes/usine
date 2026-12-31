@@ -7,7 +7,7 @@ import { LoopFile } from "@usine/config/loop";
 import type { Attempt } from "@usine/core/attempt";
 import { DeclaredEffect, EffectName } from "@usine/core/effect";
 import { Event } from "@usine/core/event";
-import { ItemKey } from "@usine/core/item";
+import { IssueNumber, ItemKey } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName } from "@usine/core/loop";
@@ -220,11 +220,11 @@ it.live(
       ({ snapshot, writes }) =>
         Effect.gen(function* () {
           assert.deepStrictEqual(writes, ["acme/demo#7 +ready-for-agent"]);
-          const origin = yield* (yield* RunReader).issueOrigin(repository, 7);
-          assert.deepStrictEqual(
-            origin,
-            Option.some({ runId: snapshot.run.id, itemKey: sentryItem }),
-          );
+          const issue = IssueNumber.make(7);
+          const opening = yield* (yield* RunReader).openingRuns(repository, [issue]);
+          const opener = opening.get(issue);
+          assert.strictEqual(opener?.run.id, snapshot.run.id);
+          assert.strictEqual(opener?.itemKey, sentryItem);
           const shown = yield* shownChanges(snapshot);
           assert.deepStrictEqual(shown, [
             { target: "7", added: [GitHubLabelName.make("ready-for-agent")] },

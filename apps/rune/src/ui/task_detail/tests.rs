@@ -16,7 +16,8 @@ use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
     Can, ChangedFileView, FileChangesScope, FileChangesView, FilePatchView, ItemRef, MergeCan,
     Message, PullRequestMergeCheckView, TaskAttemptChangesView, TaskIssueLinkView, TaskMergeView,
-    TaskOpenedByView, TaskOutputView, TaskRunLaneView, VerifiedIssueView,
+    TaskOpenedByView, TaskOpeningView, TaskOutputView, TaskRunLaneView, UsageSummary,
+    VerifiedIssueView,
 };
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, FileComparison, MergeOrigin, ReadError, TaskKey,
@@ -1256,6 +1257,39 @@ fn multi_pr_files_selection_survives_background_sse_refresh_and_tab_reclick() {
         Some(20),
         "clicking Files when previously selected PR vanished must fall back to remaining PR #20"
     );
+}
+
+/// Catches a history that lists the run that opened the task without the item it came from.
+#[test]
+fn the_history_names_the_item_that_the_opening_run_came_from() {
+    let (mut rt, _rx) = build_task_runtime();
+    if let Some(task) = rt.state.active_task.as_mut().and_then(|a| a.task.as_mut()) {
+        task.openings = vec![TaskOpeningView {
+            run_id: "run-142".to_owned(),
+            item: ItemRef {
+                key: "sentry.issue:7909215722".to_owned(),
+                label: "CORE-M Error: write conflict".to_owned(),
+                ..ItemRef::default()
+            },
+            usage: UsageSummary::default(),
+        }];
+    }
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+
+    let named: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter(|el| el.text.as_deref() == Some("CORE-M Error: write conflict"))
+        .map(|el| el.path)
+        .collect();
+    assert_eq!(
+        named.len(),
+        1,
+        "only the opening run has the item: {named:?}"
+    );
+    assert!(named[0].contains("task-step-source-run-142"));
 }
 
 #[test]

@@ -191,6 +191,8 @@ The run detail includes `item` with an opaque key, source, stream, label, and nu
 
 The `issues` array lists issues the agent opened and reported. Each entry includes the GitHub number, URL, title, and creation time. The issue's task page returns `openedBy` with the run ID and source item, or `null` when usine has no recorded origin.
 
+A run that opened an issue is a run of that issue's task: `runs` and `runsTotal` include it. The `openings` array of the task lists each such run that worked on an item outside the task, with its ID, that source item, and its part of the usage. `comments` and `attemptChanges` cover only runs on the task's own items.
+
 ## Item text
 
 `GET /api/projects/:owner/:repository/items/:item` returns paginated body, comments, reviews, and review-thread comments for a board item (up to 20 KB per page; pass `next.entry` and `next.offset` for subsequent pages). Returns HTTP 404 (`usine.item_not_found`) if the item is not on its project's board.
@@ -469,7 +471,7 @@ The `views` group serves the pages of the web UI, one read per page, under `/api
 - `GET /api/views/attention`: the `needsYou` and `dismissedNeeds` entries.
 - `GET /api/views/overview`: every project with its cards, its open runs and latest 50 closed runs, and its declared labels.
 - `GET /api/views/projects/:project`: one project, with the same fields as a project of the overview view.
-- `GET /api/views/projects/:project/board`: the board with each lane's `totalItems`, and the `cardedItemKeys` of every card. A lane of settled items (merged or closed) comes without its cards; read them with `GET /api/projects/:project/lanes/:lane/items?offset=0`.
+- `GET /api/views/projects/:project/board`: the board with each lane's `totalItems`, and `uncardedRuns`: the runs whose item has no card, each with that item, or `null` if its source gives it no name, and the issues that it opened. A lane of settled items (merged or closed) comes without its cards; read them with `GET /api/projects/:project/lanes/:lane/items?offset=0`.
 - `GET /api/views/tasks/:owner/:repository/:item`: the task page: the first 25 runs, `runsTotal`, the identities of every run in `commentRuns`, `runLanes`, comments, `attemptChanges`, and outputs.
 - `GET /api/views/tasks/:owner/:repository/:item/history`: the task with every run.
 - `GET /api/views/runs/:runId`: the complete run detail with transcript pages: `after` reads the entries after a sequence, and `attempt` with `before` reads the entries of an attempt before a sequence.

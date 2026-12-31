@@ -6,7 +6,7 @@ use std::rc::Rc;
 use serde_json::from_value;
 use usine_rune_core::api::types::{
     AuthInfoView, BoardLaneView, BoardTaskView, Can, HandedOffView, PermissionScope, ProjectView,
-    PullRequestMergeCheckView, RunSummaryView, SupervisorRuleView,
+    PullRequestMergeCheckView, RunSummaryView, SupervisorRuleView, UncardedRunView,
 };
 
 use super::scripts::chord;
@@ -93,6 +93,14 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
             ("uncarded-run-row-run-audit", "run.open:run-audit"),
             ("uncarded-open-run-run-audit", "run.open:run-audit"),
         ],
+    ),
+    (
+        "board-opened-by-run",
+        as_is,
+        &[(
+            "uncarded-issue-triage-opened-162",
+            "task.open:core/acme/core#162",
+        )],
     ),
     // Without another lane to move to, a card has a press of its own in place of the drag.
     (
@@ -646,6 +654,11 @@ fn hands_off_and_runs_without_a_card(state: &mut AppState) {
             id: "run-audit".to_owned(),
             item_key: "schedule:core/audit".to_owned(),
             ..run
+        }]);
+        project.uncarded_runs = Some(vec![UncardedRunView {
+            run_id: "run-audit".to_owned(),
+            item: None,
+            issues: Vec::new(),
         }]);
     }
 }

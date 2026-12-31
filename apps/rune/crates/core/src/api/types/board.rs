@@ -1,6 +1,7 @@
 //! Project, Kanban board, task detail, GitHub item, and pull-request merge DTOs.
 
 mod merge;
+mod opening;
 mod task;
 
 use super::{BoardTaskCan, ProjectCan, RunStateView, RunSummaryView};
@@ -13,6 +14,7 @@ pub use merge::{
     ChangedFileView, FileChangesScope, FileChangesView, FilePatchView, MergeRefusalView,
     PullRequestMergeCheckView, PullRequestMergedView,
 };
+pub use opening::{TaskOpeningView, UncardedRunView};
 pub use task::{
     ItemEntryCursor, ItemEntryView, ItemView, TaskAttemptChangesView, TaskCommentRunRef,
     TaskCommentView, TaskDetailView, TaskIssueLinkView, TaskItemView, TaskLaneRef, TaskMergeView,
@@ -67,6 +69,9 @@ pub struct ProjectView {
     pub status: String,
     #[serde(default)]
     pub runs: Option<Vec<RunSummaryView>>,
+    /// The runs whose item has no card, or `None` in a read without a board.
+    #[serde(default)]
+    pub uncarded_runs: Option<Vec<UncardedRunView>>,
     #[serde(default)]
     pub board: BoardView,
     #[serde(default)]
@@ -118,7 +123,7 @@ impl ProjectView {
     }
 
     /// Merges lightweight `/api/views/navigation` project metadata and runs into `self` while
-    /// preserving richer cached board lanes, failures, carded keys, and label colors.
+    /// preserving richer cached board lanes, failures, runs without a card, and label colors.
     pub fn merge_shell(&mut self, shell: &Self) {
         self.id = shell.id.clone();
         self.name = shell.name.clone();
@@ -127,6 +132,9 @@ impl ProjectView {
         self.status = shell.status.clone();
         if shell.runs.is_some() {
             self.runs = shell.runs.clone();
+        }
+        if shell.uncarded_runs.is_some() {
+            self.uncarded_runs = shell.uncarded_runs.clone();
         }
         let incoming_has_cards = shell
             .board
@@ -180,8 +188,6 @@ pub enum BoardLaneSource {
 pub struct BoardView {
     #[serde(default)]
     pub lanes: Vec<BoardLaneView>,
-    #[serde(default)]
-    pub carded_item_keys: Option<Vec<String>>,
     #[serde(default)]
     pub failures: Vec<BoardProjectionError>,
 }
@@ -430,6 +436,9 @@ pub struct BoardTaskView {
     #[serde(default)]
     pub loop_states: Vec<LoopStateEntry>,
     pub run: Option<RunSummaryView>,
+    /// The runs that opened the task's issues. The task's runs and usage include them.
+    #[serde(default)]
+    pub openings: Vec<TaskOpeningView>,
     #[serde(default)]
     pub needs_you: bool,
     #[serde(default)]
@@ -552,6 +561,7 @@ mod tests {
             run_context: Vec::new(),
             loop_states: Vec::new(),
             run: None,
+            openings: Vec::new(),
             needs_you: false,
             conflicting: false,
             loops: Vec::new(),

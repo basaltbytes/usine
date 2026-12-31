@@ -162,6 +162,32 @@ describe("Task view", () => {
       assert.deepStrictEqual(task.openedBy?.item.url, Option.none());
     }),
   );
+  it.effect("keeps what an opening Run did on its own Item out of the issue's history", () =>
+    Effect.gen(function* () {
+      const results = ({ task }: Effect.Success<ReturnType<typeof readTask>>) => {
+        const of = <A extends { readonly runId: RunId }>(entries: ReadonlyArray<A> = []) =>
+          entries.filter(({ runId }) => runId === "run-plan").length;
+        return {
+          pullRequest: task.runs.find(({ id }) => id === "run-plan")?.pullRequestUrl,
+          comments: of(task.comments),
+          pushes: of(task.attemptChanges),
+        };
+      };
+      const opened = yield* readTask(50);
+      assert.deepStrictEqual(results(opened), { pullRequest: null, comments: 0, pushes: 0 });
+      // PR #41 also closes #39, so the Run's own Item, #40, isn't the first Item of its task.
+      const linked = [...items, issue(39, "Slow reader", [41])];
+      const own = yield* readTask(40, repository, [], undefined, linked);
+      assert.deepStrictEqual(
+        own.task.items.map(({ number }) => number),
+        [39, 40, 41, 42],
+      );
+      assert.deepStrictEqual(results(own), { pullRequest: pullUrl(41), comments: 1, pushes: 1 });
+      // The pages after the first come from the summary read.
+      const { task: paged } = yield* readTaskSummary(50);
+      assert.deepStrictEqual(paged.runs, opened.task.runs);
+    }),
+  );
   it.effect("names the lane each Run was triggered from, as stored or by its Event's labels", () =>
     Effect.gen(function* () {
       const { task } = yield* readTask(40);

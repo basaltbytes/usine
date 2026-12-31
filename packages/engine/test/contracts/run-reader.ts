@@ -215,11 +215,6 @@ export const runReaderContract = (adapter: PersistenceAdapter) => {
             const [history] = board.items;
             assert(history !== undefined);
             assert.deepStrictEqual(history.issues, [opened]);
-            const origin = yield* reader.issueOrigin(RepositoryName.make("BasaltBytes/Usine"), 7);
-            assert.deepStrictEqual(
-              origin,
-              Option.some({ runId: RunId.make("history-0"), itemKey: lifecycleSubmission.itemKey }),
-            );
             assert.strictEqual(history.runCount, 5);
             assert.strictEqual(history.attemptCount, 5);
             assert.strictEqual(history.durationMillis, 8000);
@@ -247,6 +242,90 @@ export const runReaderContract = (adapter: PersistenceAdapter) => {
             assert.deepStrictEqual((yield* reader.board([], [])).items, []);
           }),
         ),
+    );
+
+    it.effect("returns the opening Run of only the requested issues of one repository", () =>
+      withPersistence(
+        adapter,
+        Effect.gen(function* () {
+          const store = yield* RunStore;
+          const reader = yield* RunReader;
+          const usine = lifecycleSubmission.repository;
+          const other = RepositoryName.make("other/repo");
+          const open = Effect.fn(function* (
+            name: string,
+            repository: RepositoryName,
+            number: number,
+          ) {
+            const id = RunId.make(name);
+            yield* store.recordAndClaim(
+              Submission.make({
+                ...lifecycleSubmission,
+                repository,
+                event: Event.make({
+                  ...lifecycleSubmission.event,
+                  id: EventId.make(name),
+                  dedupKey: DedupKey.make(name),
+                }),
+                itemKey: ItemKey.make(`${name}-item`),
+              }),
+              id,
+            );
+            const started = yield* store.beginAttempt(
+              id,
+              WorkerName.make("local"),
+              "local",
+              Option.none(),
+            );
+            assert(started._tag === "AttemptStarted");
+            const issue = Issue.make({
+              number: IssueNumber.make(number),
+              title: "Follow up",
+              url: new URL(`https://github.com/${repository}/issues/${number}`),
+              at: DateTime.makeUnsafe(0),
+            });
+            yield* store.finishAttempt(
+              started.execution.attempt,
+              Result.succeed(StepResult.make({ message: "Done", facts: [issue] })),
+              "UnlessUnmatched",
+              noGreenLabels,
+            );
+          });
+          yield* open("opens-7", usine, 7);
+          yield* open("opens-9", usine, 9);
+          yield* open("opens-other-7", other, 7);
+          const opening = (repository: RepositoryName, numbers: ReadonlyArray<number>) =>
+            Effect.map(
+              reader.openingRuns(
+                repository,
+                numbers.map((number) => IssueNumber.make(number)),
+              ),
+              (runs) =>
+                [...runs].map(([issue, { run, itemKey, attempts }]) => [
+                  issue,
+                  run.id,
+                  itemKey,
+                  attempts.length,
+                ]),
+            );
+          const requested = yield* opening(usine, [7, 8]);
+          const inOtherCase = yield* opening(RepositoryName.make("BasaltBytes/Usine"), [7]);
+          const elsewhere = yield* opening(other, [7, 9]);
+          const unopened = yield* opening(usine, [8]);
+          const none = yield* opening(usine, []);
+          const both = yield* opening(usine, [7, 9]);
+          assert.deepStrictEqual(requested, [[7, "opens-7", "opens-7-item", 1]]);
+          assert.deepStrictEqual(inOtherCase, requested);
+          assert.deepStrictEqual(elsewhere, [[7, "opens-other-7", "opens-other-7-item", 1]]);
+          assert.deepStrictEqual(unopened, []);
+          assert.deepStrictEqual(none, []);
+          // Each issue has its own Run when one read finds several.
+          assert.sameDeepMembers(both, [
+            [7, "opens-7", "opens-7-item", 1],
+            [9, "opens-9", "opens-9-item", 1],
+          ]);
+        }),
+      ),
     );
   });
 };

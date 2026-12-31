@@ -30,6 +30,7 @@ import { type RunSummaryView } from "@usine/api/run";
 import type { RunUsageView } from "@usine/api/run";
 import { payloadLabels } from "../item-labels.ts";
 import { projectedItem, type ProjectedItem } from "./items.ts";
+import type { IssueOpenings } from "./openings.ts";
 import { taskCards } from "./tasks.ts";
 import type { StreamName } from "@usine/core/plugin";
 import { kindStream } from "@usine/github/items";
@@ -194,7 +195,8 @@ export const payloadLane = Effect.fn("Board.payloadLane")(function* (
 /**
  * Groups the repository's stored Items into Task cards and the cards into lanes. A card with a
  * running Run goes to the label lane that its current Item's labels match. If none matches, the
- * card stays in the lane its Run's trigger matched, read from `runEvents`.
+ * card stays in the lane its Run's trigger matched, read from `runEvents`. Each card also counts the
+ * Runs of `openings` that opened its issues.
  */
 export const projectBoard = Effect.fn("Board.project")(
   (
@@ -209,6 +211,7 @@ export const projectBoard = Effect.fn("Board.project")(
     runEvents: ReadonlyMap<RunId, Event> = new Map(),
     attentionRuns: ReadonlySet<RunId> = new Set(),
     itemHistory: ReadonlyMap<ItemKey, ItemRunHistory> = new Map(),
+    openings: IssueOpenings = new Map(),
   ): Effect.Effect<BoardView> =>
     Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ repository: repository.name });
@@ -245,6 +248,7 @@ export const projectBoard = Effect.fn("Board.project")(
         pools,
         attentionRuns,
         itemHistory,
+        openings,
       );
       yield* Effect.logDebug("Projected Task cards from linked Items", {
         repository: repository.name,

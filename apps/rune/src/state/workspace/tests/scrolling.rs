@@ -1,7 +1,7 @@
 //! The positions of a page that leaves the screen and returns.
 
 use usine_rune_core::api::types::{
-    ConfigurationEntityKey, ConfigurationEntityView, TranscriptEventView,
+    ConfigurationEntityKey, ConfigurationEntityView, TranscriptEventView, UncardedRunView,
 };
 
 use super::*;
@@ -62,6 +62,11 @@ fn on_board(state: &mut AppState) {
     let mut run = crate::ui::scenes::sample_run_summary("run-7", "core/implement", "Running");
     run.item_key = "acme/core#7".to_owned();
     let project = state.projects.get_mut("core").expect("core");
+    project.uncarded_runs = Some(vec![UncardedRunView {
+        run_id: run.id.clone(),
+        item: None,
+        issues: Vec::new(),
+    }]);
     project.runs.get_or_insert_default().push(run);
 }
 

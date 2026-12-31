@@ -10,7 +10,7 @@ use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use std::collections::HashMap;
 use usine_rune_core::api::types::{
-    ProjectView, RunSummaryView, TaskItemView, TaskRunLaneView, TaskView,
+    ItemRef, ProjectView, RunSummaryView, TaskItemView, TaskRunLaneView, TaskView,
 };
 use usine_rune_core::commands::AppCommand;
 
@@ -132,6 +132,11 @@ pub fn view(
         .iter()
         .map(|i| (i.item_key.as_str(), i))
         .collect();
+    let sources: HashMap<&str, &ItemRef> = task
+        .openings
+        .iter()
+        .map(|opening| (opening.run_id.as_str(), &opening.item))
+        .collect();
     let multi_item = task.items.len() > 1;
     let now = state
         .deterministic_now_ms
@@ -149,6 +154,7 @@ pub fn view(
                 item: multi_item
                     .then(|| items_by_key.get(run.item_key.as_str()).copied())
                     .flatten(),
+                source: sources.get(run.id.as_str()).copied(),
                 project_id,
                 now,
                 theme,
@@ -171,6 +177,7 @@ pub fn view(
                     item: multi_item
                         .then(|| items_by_key.get(run.item_key.as_str()).copied())
                         .flatten(),
+                    source: sources.get(run.id.as_str()).copied(),
                     project_id,
                     now,
                     theme,
@@ -331,6 +338,8 @@ struct StepParams<'a> {
     task_state: &'a TaskState,
     run: &'a RunSummaryView,
     item: Option<&'a TaskItemView>,
+    /// The item outside the task that the run worked on when it opened the task's issue.
+    source: Option<&'a ItemRef>,
     project_id: &'a str,
     now: DateTime<Utc>,
     theme: &'a UsineTheme,

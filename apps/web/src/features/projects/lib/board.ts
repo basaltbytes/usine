@@ -7,7 +7,7 @@ import {
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { isSettledItemState } from "@usine/core/project";
-import type { BoardLaneView } from "@usine/api/board";
+import type { BoardLaneView, UncardedRunView } from "@usine/api/board";
 import type { ProjectBoardView } from "@usine/api/overview";
 import type { RunSummaryView } from "@usine/api/run";
 import { type BoardMoveProgress } from "~/hooks/projects/moves";
@@ -113,8 +113,19 @@ export const applyMove = (
 /** Whether the board read counts `lane` instead of listing its cards, which a column reads in pages. */
 export const isCountedLane = (lane: BoardLaneView): boolean => lane.items.length < lane.totalItems;
 
-/** Returns the Runs whose Item has no card, such as schedule Runs and Runs on quarantined Items. */
-export const runsWithoutCard = (project: ProjectBoardView): ReadonlyArray<RunSummaryView> => {
-  const carded = new Set(project.board.cardedItemKeys);
-  return project.runs.filter(({ itemKey }) => !carded.has(itemKey));
+/** One of the project's Runs whose Item has no card, with its name and the issues the Run opened. */
+export interface UncardedRun extends Pick<UncardedRunView, "item" | "issues"> {
+  readonly run: RunSummaryView;
+}
+
+/** Returns the Runs that the server lists without a card, such as schedule Runs. */
+export const runsWithoutCard = ({
+  runs,
+  uncardedRuns,
+}: Pick<ProjectBoardView, "runs" | "uncardedRuns">): ReadonlyArray<UncardedRun> => {
+  const byId = new Map(runs.map((run) => [run.id, run]));
+  return uncardedRuns.flatMap(({ runId, item, issues }) => {
+    const run = byId.get(runId);
+    return run === undefined ? [] : [{ run, item, issues }];
+  });
 };

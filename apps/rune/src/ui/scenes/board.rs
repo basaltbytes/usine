@@ -68,6 +68,7 @@ fn build_task_card(seed: TaskCardSeed<'_>) -> BoardTaskView {
             item_key: format!("acme/core#{}", seed.num),
             ..sample_run_summary(&format!("run-{}", seed.num), "core/implement", st)
         }),
+        openings: Vec::new(),
         needs_you: seed.needs_you,
         conflicting: false,
         loops: vec!["core/implement".to_owned()],
@@ -96,6 +97,28 @@ fn build_task_card(seed: TaskCardSeed<'_>) -> BoardTaskView {
             }),
         },
         can: None,
+    }
+}
+
+/// Builds the card of an issue whose only run is `opening`, the run that opened it.
+pub(super) fn opened_task_card(num: u64, title: &str, opening: &RunSummaryView) -> BoardTaskView {
+    BoardTaskView {
+        run: Some(opening.clone()),
+        run_count: 1,
+        attempt_count: 1,
+        loops: Vec::new(),
+        ..build_task_card(TaskCardSeed {
+            num,
+            title,
+            labels: &["ready"],
+            pr_num: None,
+            run_state: None,
+            loop_states: &[(opening.loop_name.as_str(), opening.state.as_str())],
+            needs_you: false,
+            duration_ms: 300_000,
+            tokens: 1_500,
+            cost_usd: 0.75,
+        })
     }
 }
 
@@ -246,9 +269,9 @@ pub(super) fn sample_project() -> ProjectView {
         repository: "acme/core".to_owned(),
         status: "active".to_owned(),
         runs: None,
+        uncarded_runs: None,
         board: BoardView {
             lanes,
-            carded_item_keys: None,
             failures: Vec::new(),
         },
         labels: Some(vec![

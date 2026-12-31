@@ -111,6 +111,7 @@ pub(crate) fn scene_task(state: &mut AppState) {
             }],
             merges: Vec::new(),
             opened_by: None,
+            openings: Vec::new(),
             issues: Vec::new(),
         },
         Some(ItemView {

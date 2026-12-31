@@ -19,6 +19,7 @@ import {
   BoardTaskView,
   BoardView,
   ReadOnlyBoardLaneView,
+  UncardedRunView,
 } from "@usine/api/board";
 import { NeedsSetupOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
@@ -27,7 +28,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { deskQuery } from "~/lib/desk/queries";
 import { routeTree } from "~/route-tree.gen";
-import { boardOverview } from "~/lib/projects/fixture";
+import { boardOverview, openedIssueOverview } from "~/lib/projects/fixture";
 import { ChangeNotice } from "@usine/api/changes";
 import { invalidateChanges } from "~/lib/changes";
 import "~/index.css";
@@ -114,12 +115,12 @@ afterEach(() => {
   host.remove();
 });
 
-const mountBoard = async (width: number) => {
+const mountBoard = async (width: number, path = "/projects/basaltbytes/usine") => {
   await page.viewport(width, 800);
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({ initialEntries: ["/projects/basaltbytes/usine"] }),
+    history: createMemoryHistory({ initialEntries: [path] }),
     context: { queryClient },
   });
   await router.load();
@@ -133,6 +134,7 @@ const mountBoard = async (width: number) => {
     ),
   );
   await expect.element(page.getByText("Backlog", { exact: true })).toBeVisible();
+  return router;
 };
 
 const lane = (name: string) => page.getByLabelText(`${name} lane`).element();
@@ -343,3 +345,90 @@ it("loads every Done card as the virtual lane scrolls", async () => {
     respond = originalFetch;
   }
 });
+
+/** Returns `openedIssueOverview` with its Runs without a card replaced by the result of `change`. */
+const withUncardedRuns = (
+  change: (runs: ReadonlyArray<UncardedRunView>) => ReadonlyArray<UncardedRunView>,
+) => {
+  const overview = openedIssueOverview();
+  return ReadyOverview.make({
+    ...overview,
+    projects: overview.projects.map((project) =>
+      ProjectView.make({ ...project, uncardedRuns: change(project.uncardedRuns) }),
+    ),
+  });
+};
+const uncardedRows = () => page.getByRole("table").getByRole("row");
+
+it("opens the run of each row without a card, and the task of the issue that a run opened", async () => {
+  seedViews(queryClient, openedIssueOverview());
+  const router = await mountBoard(1440, "/projects/board-test-repo");
+  const opened = uncardedRows().filter({ hasText: "MANYWALLS-CONVEX-M Error: write conflict" });
+  const quiet = uncardedRows().filter({ hasText: "MANYWALLS-CONVEX-N Error: request timed out" });
+  expect(quiet.getByRole("link").elements()).toHaveLength(0);
+  const openRun = () => router.state.location.search.run;
+  for (const [row, run] of [
+    [opened, "triage-opened"],
+    [quiet, "triage-quiet"],
+  ] as const) {
+    await row.getByRole("cell", { name: "triage", exact: true }).click();
+    await expect.poll(openRun).toBe(run);
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(openRun).toBeUndefined();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  }
+
+  await opened.getByRole("link", { name: "Issue #162, open" }).click();
+  await expect
+    .poll(() => router.state.location.pathname)
+    .toBe("/projects/board-test-repo/tasks/162");
+  expect(router.state.location.search.repository).toBe("board-test/repo");
+  expect(openRun()).toBeUndefined();
+});
+
+it("shows None for a run whose item has no name", async () => {
+  seedViews(
+    queryClient,
+    withUncardedRuns((runs) => runs.map((run) => UncardedRunView.make({ ...run, item: null }))),
+  );
+  await mountBoard(1440, "/projects/board-test-repo");
+  await expect
+    .element(uncardedRows().getByRole("cell", { name: "None", exact: true }))
+    .toBeVisible();
+  await expect.element(page.getByRole("table")).not.toMatchTextContent("790921572");
+});
+
+it.each([1, 12])(
+  "keeps the item's name and %s issue links clear of the state on a phone",
+  async (count) => {
+    seedViews(
+      queryClient,
+      withUncardedRuns((runs) =>
+        runs.map(({ issues, ...run }) =>
+          UncardedRunView.make({
+            ...run,
+            issues: issues.flatMap((issue) =>
+              Array.from({ length: count }, (_, index) =>
+                BoardItemLink.make({
+                  ...issue,
+                  itemKey: ItemKey.make(`${issue.itemKey}/${index}`),
+                  number: PullRequestNumber.make(issue.number + index),
+                }),
+              ),
+            ),
+          }),
+        ),
+      ),
+    );
+    await mountBoard(390, "/projects/board-test-repo");
+    const row = uncardedRows().filter({ hasText: "MANYWALLS-CONVEX-M Error: write conflict" });
+    const links = row.getByRole("link").elements();
+    expect(links).toHaveLength(count);
+    const name = row.getByText("MANYWALLS-CONVEX-M Error: write conflict").element();
+    expect(name.getBoundingClientRect().width).toBeGreaterThan(200);
+    const state = row.getByRole("cell", { name: "Succeeded" }).element().getBoundingClientRect();
+    for (const link of links)
+      expect(link.getBoundingClientRect().right).toBeLessThanOrEqual(state.left);
+  },
+);

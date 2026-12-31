@@ -38,7 +38,7 @@ export const navigationView = (overview: FactoryOverview): NavigationView => {
       board.lanes.flatMap(({ items }) => items.map((item) => TaskIdentityView.make(item))),
     ),
     projects: overview.projects.map((project) =>
-      NavigationProjectView.make(Struct.omit(project, ["board", "labels"])),
+      NavigationProjectView.make(Struct.omit(project, ["board", "labels", "uncardedRuns"])),
     ),
     webPages: overview.webPages,
   };
@@ -75,9 +75,6 @@ export const projectBoardView = (
     ...project,
     board: PagedBoardView.make({
       failures: project.board.failures,
-      cardedItemKeys: project.board.lanes.flatMap(({ items }) =>
-        items.flatMap(({ items }) => items.map(({ itemKey }) => itemKey)),
-      ),
       lanes: project.board.lanes.map((lane) =>
         counted && historyLane(lane) ? countedLane(lane) : lane,
       ),

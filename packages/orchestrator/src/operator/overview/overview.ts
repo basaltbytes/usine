@@ -26,8 +26,8 @@ import type { LoadedInstance } from "@usine/config/instance";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
-import { type ItemKey } from "@usine/core/item";
-import { itemReferenceFor } from "../item/reference.ts";
+import { type ItemKey, type ItemRef } from "@usine/core/item";
+import { itemReferenceFor, loopStream } from "../item/reference.ts";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import {
   RunEngine,
@@ -40,6 +40,7 @@ import { LoopControl } from "@usine/engine/loop-control";
 import {
   type ProjectionRevision,
   RunReader,
+  type RunSummary,
   type RunUsageSource,
   type ItemRunHistory,
 } from "@usine/engine/run-reader";
@@ -57,6 +58,12 @@ import {
 import { readBoardItems } from "../../board/selection.ts";
 import { settledItemState } from "../../board/items.ts";
 import { projectBoard } from "../../board/projection.ts";
+import {
+  type IssueOpenings,
+  readOpenings,
+  taskOpenings,
+  taskOpeningViews,
+} from "../../board/openings.ts";
 import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
 import { labelPreflightFindings } from "../label-findings.ts";
@@ -83,10 +90,12 @@ import {
 } from "../needs/fact.ts";
 import { pullRequestProgressFor } from "../needs/progress.ts";
 import {
+  type BoardItemLink,
   BoardTaskView,
   BoardView,
   LabelView,
   ReadOnlyBoardLaneView,
+  UncardedRunView,
   WritableBoardLaneView,
 } from "@usine/api/board";
 import { LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
@@ -127,6 +136,7 @@ interface BoardUsage {
   readonly runs: ReadonlyMap<RunId, RunUsageView>;
   readonly working: ReadonlyArray<RunUsageSource>;
   readonly history: ReadonlyArray<ItemRunHistory>;
+  readonly openings: IssueOpenings;
 }
 
 interface CachedOverview {
@@ -145,6 +155,7 @@ const withRunUsage = (
   changed: ReadonlySet<RunId>,
   usage: ReadonlyMap<RunId, RunUsageView>,
   history: ReadonlyArray<ItemRunHistory>,
+  openings: IssueOpenings,
   pools: ReadonlyArray<PoolDescriptor>,
 ): ReadyOverview => {
   const byItem = new Map(history.map((item) => [item.itemKey, item]));
@@ -157,11 +168,22 @@ const withRunUsage = (
           ...project.board,
           lanes: project.board.lanes.map((lane) => {
             const items = lane.items.map((task) => {
-              const items = task.items.flatMap(({ itemKey }) => byItem.get(itemKey) ?? []);
+              const opened = taskOpenings(
+                task.items.map(({ itemKey }) => itemKey),
+                openings,
+              );
+              const items = [
+                ...task.items.flatMap(({ itemKey }) => byItem.get(itemKey) ?? []),
+                ...opened.map(({ history }) => history),
+              ];
               return items.some(({ usageSources }) =>
                 usageSources.some(({ run }) => changed.has(run.id)),
               )
-                ? BoardTaskView.make({ ...task, usage: taskHistoryUsage(pools, items, usage) })
+                ? BoardTaskView.make({
+                    ...task,
+                    usage: taskHistoryUsage(pools, items, usage),
+                    openings: taskOpeningViews(opened, pools, usage),
+                  })
                 : task;
             });
             return lane._tag === "WritableBoardLane"
@@ -173,6 +195,48 @@ const withRunUsage = (
     ),
   });
 };
+
+/**
+ * Returns `project` with the Runs whose Item has no card on its Board, each with the Item that
+ * `describe` names and the carded issues that it opened, from `openings`.
+ */
+const withUncardedRuns = Effect.fn("Operator.uncardedRuns")(function* (
+  project: ProjectView,
+  openings: IssueOpenings,
+  describe: (run: RunSummaryView) => Effect.Effect<ItemRef, RunStoreError>,
+) {
+  yield* Effect.annotateCurrentSpan({ project: project.id ?? project.repository });
+  const carded = new Map(
+    project.board.lanes.flatMap(({ items }) =>
+      items.flatMap((task) => task.items.map((item) => [item.itemKey, item] as const)),
+    ),
+  );
+  const opened = new Map<RunId, Array<BoardItemLink>>();
+  for (const [issue, { run }] of openings) {
+    const link = carded.get(issue);
+    if (link !== undefined) opened.set(run.id, [...(opened.get(run.id) ?? []), link]);
+  }
+  const uncardedRuns = yield* Effect.forEach(
+    project.runs.filter(({ itemKey }) => !carded.has(itemKey)),
+    (run) =>
+      Effect.map(describe(run), (item) =>
+        UncardedRunView.make({
+          runId: run.id,
+          // Without the Item's source, its label is the raw key.
+          item: item.label === item.key ? null : item,
+          issues: (opened.get(run.id) ?? []).sort((a, b) => a.number - b.number),
+        }),
+      ),
+    { concurrency: 4 },
+  );
+  yield* Effect.logDebug("Listed the Project's Runs without a card", {
+    project: project.id ?? project.repository,
+    runs: uncardedRuns.length,
+    unnamed: uncardedRuns.filter(({ item }) => item === null).length,
+    openedIssues: uncardedRuns.filter(({ issues }) => issues.length > 0).length,
+  });
+  return ProjectView.make({ ...project, uncardedRuns });
+});
 
 const makeOverviewReader = Effect.gen(function* () {
   const acknowledgements = yield* AttentionAcknowledgements;
@@ -272,9 +336,11 @@ const makeOverviewReader = Effect.gen(function* () {
     );
     const paused = new Set(states.filter((state) => state.paused).map((state) => state.loop));
     const runWorkers = declaredWorkers(instance.config.workers);
-    const views = snapshots.map((snapshot) =>
-      runSummaryView(snapshot, paused, runWorkers, waits, engineWaits),
-    );
+    const viewOf = (summary: RunSummary) =>
+      runSummaryView(summary, paused, runWorkers, waits, engineWaits);
+    const describeRunItem = ({ itemKey, loop }: RunSummaryView) =>
+      describeItem(itemReader, itemKey, loopStream(instance, loop));
+    const views = snapshots.map(viewOf);
     const runsByRepository = new Map<string, Array<(typeof views)[number]>>();
     for (const view of views) {
       const projectRuns = runsByRepository.get(view.repository) ?? [];
@@ -293,13 +359,14 @@ const makeOverviewReader = Effect.gen(function* () {
             [readBoardItems(itemReader, name, snapshots), repositoryLabels.get(name)] as const,
             { concurrency: "unbounded" },
           );
-          const [history, matches] = yield* Effect.all(
+          const [history, matches, openings] = yield* Effect.all(
             [
               reader.board(
                 boardItems.map(({ itemKey }) => itemKey),
                 unconfirmedStops.map(({ runId }) => runId),
               ),
               loopMatches.matching(instance, repository, boardItems),
+              readOpenings(reader, name, boardItems, viewOf, describeRunItem),
             ] as const,
             { concurrency: "unbounded" },
           );
@@ -309,7 +376,7 @@ const makeOverviewReader = Effect.gen(function* () {
           }
           const merged = new Map((runsByRepository.get(name) ?? []).map((run) => [run.id, run]));
           for (const saved of history.runs) {
-            const view = runSummaryView(saved, paused, runWorkers, waits, engineWaits);
+            const view = viewOf(saved);
             merged.set(view.id, view);
           }
           const projectRuns = [...merged.values()].sort(
@@ -317,10 +384,17 @@ const makeOverviewReader = Effect.gen(function* () {
           );
           // The reader keeps ended Attempts' reports, so only running Attempts are read again. A
           // running Run's Event gives its card's lane while its Item has no lane label.
+          const usageSources = [
+            ...new Map(
+              [...history.items, ...Array.from(openings.values(), ({ history }) => history)]
+                .flatMap(({ usageSources }) => usageSources)
+                .map((source) => [source.run.id, source]),
+            ).values(),
+          ];
           const [usages, runEvents] = yield* Effect.all(
             [
               Effect.forEach(
-                history.items.flatMap(({ usageSources }) => usageSources),
+                usageSources,
                 (summary) =>
                   usageReader
                     .read(summary)
@@ -352,10 +426,11 @@ const makeOverviewReader = Effect.gen(function* () {
             runEvents,
             new Set(unconfirmedStops.map(({ runId }) => runId)),
             new Map(history.items.map((item) => [item.itemKey, item])),
+            openings,
           );
-          const working = history.items
-            .flatMap(({ usageSources }) => usageSources)
-            .filter(({ attempts }) => attempts.some(({ ended }) => !ended));
+          const working = usageSources.filter(({ attempts }) =>
+            attempts.some(({ ended }) => !ended),
+          );
           const overviewRuns = runsByRepository.get(name) ?? [];
           yield* Effect.logDebug("Bounded overview run history", {
             repository: name,
@@ -373,6 +448,7 @@ const makeOverviewReader = Effect.gen(function* () {
             runUsage,
             working,
             history: history.items,
+            openings,
           } as const;
         }),
       { concurrency: 4 },
@@ -407,7 +483,8 @@ const makeOverviewReader = Effect.gen(function* () {
       { concurrency: 4 },
     );
     const settledItems = new Map(EffectArray.getSomes(settledItemStates));
-    const projects = groupProjectViews(
+    const openings: IssueOpenings = new Map(projected.flatMap(({ openings }) => [...openings]));
+    const grouped = groupProjectViews(
       instance.config,
       projected.map(({ name, projectFindings, overviewRuns, board, catalog }) =>
         ProjectView.make({
@@ -426,10 +503,14 @@ const makeOverviewReader = Effect.gen(function* () {
         }),
       ),
     );
+    const projects = yield* Effect.forEach(grouped, (project) =>
+      withUncardedRuns(project, openings, describeRunItem),
+    );
     const usage: BoardUsage = {
       runs: new Map(projected.flatMap(({ runUsage }) => [...runUsage])),
       working: projected.flatMap(({ working }) => working),
       history: projected.flatMap(({ history }) => history),
+      openings,
     };
     const loops = instance.loops.map((loop) =>
       LoopView.make({
@@ -601,7 +682,7 @@ const makeOverviewReader = Effect.gen(function* () {
       let run = allRuns.get(runId);
       if (run === undefined) {
         const summary = yield* reader.summary(runId);
-        run = runSummaryView(summary, paused, runWorkers, waits, engineWaits);
+        run = viewOf(summary);
       }
       const attempt = run.attempts.find(({ id }) => id === attemptId);
       if (attempt === undefined) {
@@ -681,7 +762,14 @@ const makeOverviewReader = Effect.gen(function* () {
     });
     return {
       ...cached,
-      overview: withRunUsage(cached.overview, changed, runs, cached.usage.history, pools),
+      overview: withRunUsage(
+        cached.overview,
+        changed,
+        runs,
+        cached.usage.history,
+        cached.usage.openings,
+        pools,
+      ),
       usage: { ...cached.usage, runs },
     };
   });

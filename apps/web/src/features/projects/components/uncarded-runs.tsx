@@ -1,6 +1,8 @@
 import { ArrowUpRightIcon } from "@phosphor-icons/react";
+import { Link } from "@tanstack/react-router";
+import type { ProjectId } from "@usine/core/project";
 import { RunId } from "@usine/core/run";
-import type { RunSummaryView } from "@usine/api/run";
+import { ItemMark } from "~/components/item/mark";
 import { StatusBadge } from "~/components/status-badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
@@ -12,14 +14,16 @@ import {
   TableHeader,
   TableRow,
 } from "~/components/ui/table";
+import type { UncardedRun } from "~/features/projects/lib/board";
 import { runStateName } from "~/lib/runs/strings";
 
 type UncardedRunsProps = {
-  readonly runs: ReadonlyArray<RunSummaryView>;
+  readonly project: ProjectId;
+  readonly runs: ReadonlyArray<UncardedRun>;
   readonly openRun: (runId: RunId) => void;
 };
 
-export const UncardedRuns = ({ runs, openRun }: UncardedRunsProps) => (
+export const UncardedRuns = ({ project, runs, openRun }: UncardedRunsProps) => (
   // Sticks to the left edge of the Board's scroll area and is no wider than the scroll container.
   <Card className="sticky left-4 w-[min(64rem,calc(100cqw-2rem))] md:left-5 md:w-[min(64rem,calc(100cqw-2.5rem))]">
     <CardHeader>
@@ -40,12 +44,30 @@ export const UncardedRuns = ({ runs, openRun }: UncardedRunsProps) => (
           </TableRow>
         </TableHeader>
         <TableBody>
-          {runs.map((run) => (
+          {runs.map(({ run, item, issues }) => (
             <TableRow key={run.id} className="cursor-pointer" onClick={() => openRun(run.id)}>
               <TableCell variant="label">{run.loop}</TableCell>
               <TableCell>{run.agent}</TableCell>
-              <TableCell variant="mono" truncate className="max-w-64">
-                {run.itemKey}
+              <TableCell className="max-w-96">
+                <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  {item === null ? (
+                    <span className="text-muted-foreground">None</span>
+                  ) : (
+                    <span className="max-w-full truncate">{item.label}</span>
+                  )}
+                  {issues.map((issue) => (
+                    <Link
+                      key={issue.itemKey}
+                      to="/projects/$project/tasks/$number"
+                      params={{ project, number: String(issue.number) }}
+                      search={{ repository: run.repository }}
+                      className="shrink-0 rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <ItemMark item={issue} linked={false} />
+                    </Link>
+                  ))}
+                </span>
               </TableCell>
               <TableCell>
                 <StatusBadge state={run.state._tag} label={runStateName(run.state)} />

@@ -191,14 +191,14 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .child(
-                    col().w_full().gap(20.0).pb(20.0).child(lanes_area).child(
-                        col()
-                            .w_full()
-                            .px(24.0)
-                            .child(uncarded::view(&uncarded_runs, state, theme)),
-                    ),
-                ),
+                .child(col().w_full().gap(20.0).pb(20.0).child(lanes_area).child(
+                    col().w_full().px(24.0).child(uncarded::view(
+                        &uncarded_runs,
+                        pid,
+                        state,
+                        theme,
+                    )),
+                )),
             "board-scroll-y",
             state,
         )

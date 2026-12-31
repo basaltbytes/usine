@@ -263,7 +263,7 @@ const testLayer = (
   applications: ReadonlyArray<Application> = [],
 ) => {
   const reader = Layer.succeed(RunReader)({
-    issueOrigin: () => Effect.succeedNone,
+    openingRuns: () => Effect.succeed(new Map()),
     runForEvent: () => Effect.die("unused"),
     ciFixRuns: () => Effect.succeed(new Map()),
     latestPoolRateLimits: Effect.succeed([]),

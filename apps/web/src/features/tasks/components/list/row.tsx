@@ -7,6 +7,7 @@ import { Option } from "effect";
 import { Fragment } from "react";
 import { FillCell } from "~/components/fill-cell";
 import { ItemHeading } from "~/components/item/heading";
+import { SourceItem } from "~/components/item/source";
 import { cardIdentity } from "~/components/item/identity";
 import { PullRequestMarks } from "~/components/item/pull-request-marks";
 import { StateMark } from "~/components/status-badge";
@@ -105,6 +106,11 @@ export const TaskListRow = ({
           />
         </Link>
       </TextTooltip>
+      {row.task.openings.map(({ runId, item }) => (
+        <p key={runId} className="mt-1 truncate text-xs text-muted-foreground">
+          <SourceItem item={item} />
+        </p>
+      ))}
       {showRepository && (
         <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
           <RepositoryMark repository={repository} />
