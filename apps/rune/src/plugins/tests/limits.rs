@@ -14,6 +14,7 @@ use usine_rune_core::runtime::start_isolated_runtime;
 use super::super::LogLevel;
 use super::super::log::Clock;
 use super::super::watchdog::Watchdog;
+use super::sections::section;
 use super::watch::{Events, eventually};
 use super::*;
 use crate::window::{MIN_WINDOW_SIZE, desktop_app};
@@ -300,7 +301,10 @@ fn the_calls_of_a_script_in_one_frame_share_the_limit() {
   show: () => { busyWithThree(60); return { text: "A" }; } });"#;
     let one_of_each = r#"data.onChange("overview", () => busyWithThree(60));
 addEntry("status_bar", { id: "e", show: () => { busyWithThree(60); return { text: "A" }; } });"#;
-    for init in [listeners, entries, one_of_each] {
+    let entry_and_section = r#"
+addEntry("status_bar", { id: "e", show: () => { busyWithThree(60); return { text: "A" }; } });
+addEntry("sidebar", { id: "s", title: "S", show: () => { busyWithThree(60); return { items: [] }; } });"#;
+    for init in [listeners, entries, one_of_each, entry_and_section] {
         assert_eq!(status_with_new_data(init), Status::Error, "{init}");
     }
 }
@@ -462,6 +466,7 @@ for (let at = 0; at < 40; at += 1) {
 const entry = (id, text) => addEntry("status_bar", { id, show: () => ({ text }) });
 const first = entry("e0", "Old");
 for (let at = 0; at < 33; at += 1) addEntry("overview", { id: `c${at}`, title: "C", draw: () => null });
+for (let at = 0; at < 33; at += 1) addEntry("sidebar", { id: `s${at}`, title: "S", show: () => null });
 for (let at = 1; at < 40; at += 1) entry(`e${at}`, "A");
 console.log("goes on");
 entry("e1", "New");
@@ -474,11 +479,14 @@ app.onRoute(() => console.log(`${calls} calls, ${loads} loads`));"#;
     let too_many_entries = "Left out: a script has at most 32 status bar entries";
     let mut expected = vec![too_many_listeners; 56];
     expected.push("Left out: a script has at most 32 cards");
+    expected.push("Left out: a script has at most 32 sidebar sections");
     expected.extend([too_many_entries; 8]);
     expected.push("goes on");
     assert_eq!(log(&rt, "user"), expected);
     assert_eq!(status(&rt, "user"), Status::On);
 
+    let sections = rt.state.desktop_plugins.entry_names("user").sidebar;
+    assert_eq!(sections.len(), 32);
     let ids = rt.state.desktop_plugins.entries_of("user");
     assert_eq!(ids.len(), 32);
     assert!(ids.contains(&"user.late".to_owned()), "{ids:?}");
@@ -490,6 +498,31 @@ app.onRoute(() => console.log(`${calls} calls, ${loads} loads`));"#;
     // other two.
     let lines = log(&rt, "user");
     assert_eq!(lines.last().expect("a line"), "21 calls, 21 loads");
+}
+
+/// Catches a section whose items the app reads without an end, and items that go without a word.
+#[test]
+fn a_section_has_at_most_500_items() {
+    let shown = |count: usize| {
+        let init = format!(
+            r#"import {{ addEntry }} from "@usine/desktop/init";
+const items = Array.from({{ length: {count} }}, (_, at) => ({{ label: `Item ${{at + 1}}` }}));
+addEntry("sidebar", {{ id: "all", title: "All", show: () => ({{ items }}) }});"#
+        );
+        let (mut rt, _sent) = mount(vec![user_script(&init)], &[]);
+        for _ in 0..10 {
+            rt.state.show_more_sidebar_items("user.all");
+        }
+        frame(&mut rt);
+        let last = section(&rt, "user.all").pop();
+        (last.expect("a row"), log(&rt, "user"))
+    };
+    assert_eq!(shown(500), ("Item 500".to_owned(), Vec::new()));
+    let left_out = "user.all: left out the items after the first 500";
+    assert_eq!(
+        shown(501),
+        ("Item 500".to_owned(), vec![left_out.to_owned()])
+    );
 }
 
 /// Catches a loop that registers more than the window can hold.

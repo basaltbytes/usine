@@ -422,7 +422,13 @@ async fn sidebar_folds_come_back_after_a_restart_and_unfolded_ones_do_not() {
 
     let (handle, sink) = start();
     assert!(sink.wait_for(0, folded).await.is_empty());
-    for (key, folded) in [("agents", true), ("project:core", true), ("agents", false)] {
+    // A section of a script goes by its full ID, which holds a dot.
+    for (key, folded) in [
+        ("agents", true),
+        ("project:core", true),
+        ("builds.queue", true),
+        ("agents", false),
+    ] {
         handle.send(AppCommand::SetSidebarFolded {
             key: key.to_owned(),
             folded,
@@ -431,7 +437,10 @@ async fn sidebar_folds_come_back_after_a_restart_and_unfolded_ones_do_not() {
     handle.shutdown_and_wait();
 
     let (handle, sink) = start();
-    assert_eq!(sink.wait_for(0, folded).await, ["project:core"]);
+    assert_eq!(
+        sink.wait_for(0, folded).await,
+        ["builds.queue", "project:core"]
+    );
     handle.shutdown_and_wait();
 }
 
