@@ -467,14 +467,14 @@ const sentryItem = (id: string, label: string) =>
 /**
  * Returns a Board with only issue #162, which the Run `triage-opened` on a Sentry issue opened, and
  * the Run `triage-quiet` on another Sentry issue, which opened none. The Run `triage-opened` is in
- * `state`; with `failedRun`, #162 also has a newer failed Run of its own.
+ * `state`. With `runs: "opener-and-own-failure"`, #162 also has a newer failed Run of its own.
  */
 export const openedIssueOverview = ({
   state = "Succeeded",
-  failedRun = false,
+  runs = "opener-only",
 }: {
   readonly state?: "Succeeded" | "Failed" | "Running";
-  readonly failedRun?: boolean;
+  readonly runs?: "opener-only" | "opener-and-own-failure";
 } = {}) => {
   const conflict = sentryItem("7909215722", "MANYWALLS-CONVEX-M Error: write conflict");
   const timeout = sentryItem("7909215723", "MANYWALLS-CONVEX-N Error: request timed out");
@@ -495,7 +495,7 @@ export const openedIssueOverview = ({
   const own = run("run-162", opened, "implement", "Failed", 30, [
     attempt(1, minutesAgo(30), "The wall import's checks failed", minutesAgo(20)),
   ]);
-  const card = task([opened], ["backlog"], failedRun ? [opener, own] : [opener], {
+  const card = task([opened], ["backlog"], runs === "opener-only" ? [opener] : [opener, own], {
     pools: [pool("apiKeys", 1_500, 0.75)],
   });
   const project = boardProject();

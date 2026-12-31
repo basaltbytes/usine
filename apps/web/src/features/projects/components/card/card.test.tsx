@@ -569,15 +569,15 @@ describe("Board card stall note", () => {
     assert.notInclude(markup, ">Retry<");
   });
 
-  const openedIssueCards = (failedRun: boolean) =>
-    openedIssueOverview({ state: "Failed", failedRun }).projects.flatMap(({ board }) =>
+  const openedIssueCards = (runs: "opener-only" | "opener-and-own-failure") =>
+    openedIssueOverview({ state: "Failed", runs }).projects.flatMap(({ board }) =>
       board.lanes.flatMap(({ items }) => items),
     );
 
   // Catches a card that retries the Run on another Item that opened its issue, which can open a
   // second issue.
   it("shows no failure and no Retry for the failed Run that opened the issue from another Item", () => {
-    const markup = render(false, openedIssueCards(false), []);
+    const markup = render(false, openedIssueCards("opener-only"), []);
     assert.include(markup, "Retry the wall import on a write conflict");
     assert.notInclude(markup, "The triage&#x27;s CI failed");
     assert.notInclude(markup, ">Retry<");
@@ -585,7 +585,7 @@ describe("Board card stall note", () => {
 
   // Catches a card that hides every failure of a Task that a Run opened.
   it("shows the failure and Retry of the issue's own Run beside the failed Run that opened it", () => {
-    const markup = render(false, openedIssueCards(true), []);
+    const markup = render(false, openedIssueCards("opener-and-own-failure"), []);
     assert.include(markup, "The wall import&#x27;s checks failed");
     assert.notInclude(markup, "The triage&#x27;s CI failed");
     assert.strictEqual(markup.split(">Retry<").length - 1, 1);
