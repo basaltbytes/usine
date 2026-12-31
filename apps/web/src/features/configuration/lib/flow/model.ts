@@ -1,8 +1,9 @@
 import { FlowLoopJson, type StreamView } from "@usine/api/configuration";
-import type { GitHubLabelName } from "@usine/core/label";
-import { OutcomeName, type LoopName } from "@usine/core/loop";
+import { GITHUB_LABELS, LabelTarget, type DeclaredEffect } from "@usine/core/effect";
+import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
+import { LoopLabelChange, OutcomeName, type LoopName } from "@usine/core/loop";
 import type { StreamName } from "@usine/core/plugin";
-import { Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { objectValue } from "~/lib/configuration/json";
 
 export type Labels = ReadonlyArray<GitHubLabelName>;
@@ -31,40 +32,66 @@ export type FlowLabels = {
   readonly outcomes: ReadonlyArray<FlowOutcome>;
 };
 
-/** The part of an item loop that the Flow view draws and edits. */
+/** A `github.labels` effect of a loop. The Flow view shows it, and changes only its label names. */
+export type LabelEffect = LabelChange & {
+  /** Its position in the loop's `effects`. */
+  readonly index: number;
+  /** The moments that it applies at, such as `start` or `outcome.passed`. */
+  readonly on: DeclaredEffect["on"];
+  readonly target: LabelTarget;
+};
+
+/** The part of a loop that the Flow view draws and edits. */
 export type FlowLoop = {
   readonly name: LoopName;
   readonly stream: StreamName;
-  /** `pr` on a stream whose items are pull requests, else `issue`. */
-  readonly kind: ItemKind;
+  /** The kind of item that the loop runs on, or `null` on a stream of anything else. */
+  readonly kind: ItemKind | null;
+  /** Whether the stream's events carry labels, which the trigger can start on and skip. */
+  readonly labeledEvents: boolean;
+  /** Whether a loop on the stream can declare `labels`. */
+  readonly declaresLabels: boolean;
   /** Whether the trigger has an `if` condition, so it can start on no label. */
   readonly condition: boolean;
   readonly label: Labels;
   readonly without: Labels;
   /** `null` when the loop declares no `labels` and leaves label changes to the agent. */
   readonly labels: FlowLabels | null;
+  /** The outcomes declared beside `labels`. Only effects change labels at them. */
+  readonly outcomes: ReadonlyArray<FlowOutcome>;
+  readonly effects: ReadonlyArray<LabelEffect>;
 };
 
-type MomentKind = "start" | "green" | "green-pr" | "outcome" | "question" | "blocked";
+export type MomentKind = "start" | "green" | "green-pr" | "outcome" | "question" | "blocked";
 
 /** A moment of a loop, as an edit names it: by its kind, and an outcome by its name. */
 export type MomentRef =
   | { readonly kind: Exclude<MomentKind, "outcome"> }
   | { readonly kind: "outcome"; readonly outcome: OutcomeName };
 
-/** A moment at which usine changes labels, with the change the loop declares for it. */
-export type Moment =
-  | {
-      readonly kind: Exclude<MomentKind, "outcome">;
-      readonly id: Exclude<MomentKind, "outcome">;
-      readonly change: LabelChange;
-    }
-  | {
-      readonly kind: "outcome";
-      readonly id: `outcome:${string}`;
-      readonly outcome: FlowOutcome;
-      readonly change: LabelChange;
-    };
+/** What usine changes at a moment, on one target. */
+type MomentChange = {
+  readonly target: LabelTarget;
+  /** The labels that `labels` and the loop's effects change together. */
+  readonly change: LabelChange;
+  /** The part of `change` in `labels`, or `null` for a change that the Flow view can't edit. */
+  readonly declared: LabelChange | null;
+};
+
+/** A moment at which usine changes the labels of one target. */
+export type Moment = MomentChange &
+  (
+    | {
+        readonly kind: Exclude<MomentKind, "outcome">;
+        readonly id: Exclude<MomentKind, "outcome">;
+      }
+    | {
+        readonly kind: "outcome";
+        /** `opened-issue` is the change on the issues that the run opened. */
+        readonly id: `outcome:${string}` | `opened-issue:${string}`;
+        readonly outcome: FlowOutcome;
+      }
+  );
 
 export type MomentId = Moment["id"];
 
@@ -84,6 +111,12 @@ export type FlowLine = {
 /** The change of a moment that changes no label. */
 export const noChange: LabelChange = { add: [], remove: [] };
 
+/** Returns `labels` without the later spellings of a label that it already has. */
+export const uniqueLabels = (labels: Labels): Labels => {
+  const names = labels.map(canonicalLabelName);
+  return labels.filter((_, index) => names.indexOf(names[index] ?? "") === index);
+};
+
 const change = (declared: { readonly add: Labels; readonly remove: Labels }): LabelChange => ({
   add: declared.add,
   remove: declared.remove,
@@ -92,52 +125,82 @@ const change = (declared: { readonly add: Labels; readonly remove: Labels }): La
 const optionalChange = (declared: LabelChange | undefined) =>
   declared === undefined ? null : change(declared);
 
+const LabelEffectArguments = Schema.Struct({
+  ...LoopLabelChange.fields,
+  target: LabelTarget.pipe(Schema.withDecodingDefaultKey(Effect.succeed("item" as const))),
+});
+const decodeLabelEffect = Schema.decodeUnknownOption(LabelEffectArguments);
+
+const labelEffects = (effects: ReadonlyArray<DeclaredEffect>): ReadonlyArray<LabelEffect> =>
+  effects.flatMap((entry, index) =>
+    entry.use === GITHUB_LABELS
+      ? Option.toArray(decodeLabelEffect(entry.with)).map((args) => ({
+          index,
+          on: entry.on,
+          ...args,
+        }))
+      : [],
+  );
+
 /**
- * Reads a stored loop's form JSON. Returns `null` for a loop on a stream that `streams` doesn't
- * list as a stream of items, such as a schedule loop, and fails with the decoding message for a
- * value that isn't a loop.
+ * Returns the kind of item on `stream`: `issue` on a stream, other than one of pull requests, whose
+ * loops can declare `labels`, because usine changes labels only on issues and pull requests. `null`
+ * for every other stream, also one whose events carry labels of their own.
+ */
+export const streamItem = ({
+  pullRequest,
+  loopKeys,
+}: Pick<StreamView, "pullRequest" | "loopKeys">): ItemKind | null =>
+  pullRequest ? "pr" : loopKeys.includes("labels") ? "issue" : null;
+
+/**
+ * Reads a stored loop's form JSON, or fails with the decoding message for a value that isn't a
+ * loop. A loop on a stream that `streams` doesn't list, such as one of a removed plugin, reads as a
+ * loop without an item to label.
  */
 export const readFlowLoop = (
   value: Schema.Json,
   streams: ReadonlyArray<StreamView>,
-): Result.Result<FlowLoop | null, string> =>
+): Result.Result<FlowLoop, string> =>
   Result.match(Schema.decodeUnknownResult(FlowLoopJson)(value), {
     onFailure: (error) => Result.fail(error.message),
-    onSuccess: ({ name, trigger, labels }) => {
+    onSuccess: ({ name, trigger, labels, outcomes, effects }) => {
       const stream = streams.find((candidate) => candidate.name === trigger.on);
-      return Result.succeed(
-        stream?.subject !== "item"
-          ? null
-          : {
-              name,
-              stream: trigger.on,
-              kind: stream.pullRequest ? "pr" : "issue",
-              condition: trigger.if !== undefined,
-              label: trigger.label ?? [],
-              without: trigger.without ?? [],
-              labels:
-                labels._tag === "None"
-                  ? null
-                  : {
-                      onStart: optionalChange(labels.value.onStart),
-                      onQuestion: optionalChange(labels.value.onQuestion),
-                      onBlocked: optionalChange(labels.value.onBlocked),
-                      onGreen:
-                        labels.value.onGreen === undefined
-                          ? null
-                          : {
-                              ...change(labels.value.onGreen),
-                              pullRequest: optionalChange(labels.value.onGreen.pullRequest),
-                            },
-                      outcomes: Object.entries(labels.value.outcomes ?? {}).map(
-                        ([outcome, value]) => ({
-                          name: OutcomeName.make(outcome),
-                          ...value,
-                        }),
-                      ),
-                    },
-            },
-      );
+      return Result.succeed({
+        name,
+        stream: trigger.on,
+        kind: stream === undefined ? null : streamItem(stream),
+        labeledEvents: stream?.labels === true,
+        declaresLabels: stream?.loopKeys.includes("labels") === true,
+        condition: trigger.if !== undefined,
+        label: trigger.label ?? [],
+        without: trigger.without ?? [],
+        labels:
+          labels._tag === "None"
+            ? null
+            : {
+                onStart: optionalChange(labels.value.onStart),
+                onQuestion: optionalChange(labels.value.onQuestion),
+                onBlocked: optionalChange(labels.value.onBlocked),
+                onGreen:
+                  labels.value.onGreen === undefined
+                    ? null
+                    : {
+                        ...change(labels.value.onGreen),
+                        pullRequest: optionalChange(labels.value.onGreen.pullRequest),
+                      },
+                outcomes: Object.entries(labels.value.outcomes ?? {}).map(([outcome, value]) => ({
+                  name: OutcomeName.make(outcome),
+                  ...value,
+                })),
+              },
+        outcomes: Object.entries(outcomes ?? {}).map(([outcome, value]) => ({
+          name: OutcomeName.make(outcome),
+          ...value,
+          ...noChange,
+        })),
+        effects: labelEffects(effects ?? []),
+      });
     },
   });
 
@@ -190,9 +253,35 @@ const declaresNothing = (labels: FlowLabels) =>
   labels.onGreen === null &&
   labels.outcomes.length === 0;
 
+const isArray = (value: Schema.Json | undefined): value is Schema.JsonArray => Array.isArray(value);
+
 /**
- * Returns the stored form JSON `base` of a loop with the trigger labels and `labels` of `loop`.
- * Every other field keeps its stored value, and a loop that declared no `labels` and still
+ * Returns the stored `effects` with the label names of `effects`. Each entry keeps its other fields
+ * and the lists it leaves out: the server refuses even an empty `remove` on an opened issue.
+ */
+const effectsJson = (
+  stored: Schema.JsonArray,
+  effects: ReadonlyArray<LabelEffect>,
+): Schema.JsonArray =>
+  stored.map((entry, index) => {
+    const effect = effects.find((other) => other.index === index);
+    if (effect === undefined) return entry;
+    const args = objectValue(objectValue(entry).with);
+    return {
+      ...objectValue(entry),
+      with: {
+        ...args,
+        ...present([
+          ["add", args.add === undefined ? null : [...effect.add]],
+          ["remove", args.remove === undefined ? null : [...effect.remove]],
+        ]),
+      },
+    };
+  });
+
+/**
+ * Returns the stored form JSON `base` of a loop with the trigger labels, the `labels`, and the label
+ * names in the effects of `loop`. Every other field keeps its stored value, and a loop that declared no `labels` and still
  * declares no change keeps none.
  */
 export const writeFlowLoop = (base: Schema.JsonObject, loop: FlowLoop): Schema.JsonObject => {
@@ -212,46 +301,116 @@ export const writeFlowLoop = (base: Schema.JsonObject, loop: FlowLoop): Schema.J
       labels === null || (declaresNothing(labels) && objectValue(base.labels)._tag === "None")
         ? { _tag: "None" }
         : { _tag: "Some", value: labelsJson(labels) },
+    ...present([
+      ["effects", isArray(base.effects) ? effectsJson(base.effects, loop.effects) : null],
+    ]),
   };
+};
+
+/** Returns the row that shows an effect on `target` at `selector`, or `null` when none does. */
+const effectRow = (
+  selector: DeclaredEffect["on"][number],
+  target: LabelTarget,
+): MomentId | null => {
+  const outcome = selector.startsWith("outcome.") ? selector.slice("outcome.".length) : null;
+  switch (target) {
+    case "opened_issue":
+      return outcome === null ? null : `opened-issue:${outcome}`;
+    case "pull_request":
+      return selector === "ci_green" ? "green-pr" : null;
+    case "item":
+      switch (selector) {
+        case "start":
+        case "question":
+        case "blocked":
+          return selector;
+        case "ci_green":
+          return "green";
+        default:
+          return outcome === null ? null : `outcome:${outcome}`;
+      }
+  }
 };
 
 /**
  * Returns every moment at which `loop` can change labels, in the order the Flow view lists them: at
- * start, each outcome, CI passes (on the pull request too for an issue loop), question, blocked.
+ * start, each outcome, CI passes (on the pull request too for an issue loop), question, blocked. An
+ * outcome that labels the issues that the run opened has a second entry for them.
  */
 export const moments = (loop: FlowLoop): ReadonlyArray<Moment> => {
-  const labels = loop.labels;
+  const { labels, kind, declaresLabels } = loop;
   const green = labels?.onGreen ?? null;
+  const effectsAt = (id: MomentId) =>
+    loop.effects.filter(({ on, target }) =>
+      on.some((selector) => effectRow(selector, target) === id),
+    );
+  const changeAt = (id: MomentId, target: LabelTarget, declared: LabelChange | null) => {
+    const all = [declared ?? noChange, ...effectsAt(id)];
+    return {
+      target,
+      change: {
+        add: uniqueLabels(all.flatMap(({ add }) => add)),
+        remove: uniqueLabels(all.flatMap(({ remove }) => remove)),
+      },
+      declared: declaresLabels ? declared : null,
+    };
+  };
+  const outcomeMoments = (
+    outcome: FlowOutcome,
+    declared: LabelChange | null,
+  ): ReadonlyArray<Moment> => {
+    const id = `outcome:${outcome.name}` as const;
+    const opened = `opened-issue:${outcome.name}` as const;
+    return [
+      { kind: "outcome", id, outcome, ...changeAt(id, "item", declared) },
+      ...(effectsAt(opened).length === 0
+        ? []
+        : [
+            {
+              kind: "outcome",
+              id: opened,
+              outcome,
+              ...changeAt(opened, "opened_issue", null),
+            } as const,
+          ]),
+    ];
+  };
+  const simple = (
+    id: Exclude<MomentKind, "outcome">,
+    declared: LabelChange | null,
+    target: LabelTarget = "item",
+  ): Moment => ({ kind: id, id, ...changeAt(id, target, declared) });
   return [
-    { kind: "start", id: "start", change: labels?.onStart ?? noChange },
-    ...(labels?.outcomes ?? []).map(
-      (outcome) =>
-        ({
-          kind: "outcome",
-          id: `outcome:${outcome.name}`,
-          outcome,
-          change: change(outcome),
-        }) as const,
-    ),
-    ...(green === null ? [] : [{ kind: "green", id: "green", change: change(green) } as const]),
-    ...(green === null || loop.kind !== "issue"
+    simple("start", labels?.onStart ?? noChange),
+    ...(labels?.outcomes ?? []).flatMap((outcome) => outcomeMoments(outcome, change(outcome))),
+    ...loop.outcomes.flatMap((outcome) => outcomeMoments(outcome, null)),
+    ...(green === null && effectsAt("green").length === 0
       ? []
-      : [{ kind: "green-pr", id: "green-pr", change: green.pullRequest ?? noChange } as const]),
-    { kind: "question", id: "question", change: labels?.onQuestion ?? noChange },
-    { kind: "blocked", id: "blocked", change: labels?.onBlocked ?? noChange },
+      : [simple("green", green === null ? null : change(green))]),
+    ...((green === null || kind === "pr") && effectsAt("green-pr").length === 0
+      ? []
+      : [
+          simple(
+            "green-pr",
+            green === null ? null : (green.pullRequest ?? noChange),
+            "pull_request",
+          ),
+        ]),
+    simple("question", labels?.onQuestion ?? noChange),
+    simple("blocked", labels?.onBlocked ?? noChange),
   ];
 };
 
-/** Whether `moment` adds or removes a label. */
-const changesLabels = (moment: Moment): boolean =>
-  moment.change.add.length > 0 || moment.change.remove.length > 0;
+/** Whether `change` adds or removes a label. */
+export const changesLabels = ({ add, remove }: LabelChange): boolean =>
+  add.length > 0 || remove.length > 0;
 
 /**
  * Returns the rows of `loop`'s node: the moments that change a label, and moment `open`, whose
  * editor is open, so that the row stays while its last label is taken out.
  */
 export const rows = (loop: FlowLoop, open: MomentId | null = null): ReadonlyArray<Moment> =>
-  moments(loop).filter((moment) => changesLabels(moment) || moment.id === open);
+  moments(loop).filter(({ id, change }) => changesLabels(change) || id === open);
 
 /** A field of the loop drawer that a validation problem can concern. */
 export type ProblemField =
@@ -346,9 +505,32 @@ export const starts = (loops: ReadonlyArray<FlowLoop>): ReadonlyArray<FlowStart>
 /** The kind of item that a loop runs on, or that carries a label. */
 export type ItemKind = "issue" | "pr";
 
-/** Returns the kind of item whose labels usine changes at `moment` of `loop`. */
-export const momentItem = (loop: FlowLoop, moment: Moment): ItemKind =>
-  moment.kind === "green-pr" ? "pr" : loop.kind;
+/** Returns the kind of item that `target` is for `loop`, or `null` when it has no item. */
+export const targetItem = (loop: FlowLoop, target: LabelTarget): ItemKind | null => {
+  switch (target) {
+    case "item":
+      return loop.kind;
+    case "pull_request":
+      return "pr";
+    case "opened_issue":
+      return "issue";
+  }
+};
+
+/** Returns every label change of `loop` with its target, also the ones that no row shows. */
+export const labelChanges = (
+  loop: FlowLoop,
+): ReadonlyArray<{ readonly target: LabelTarget; readonly change: LabelChange }> => [
+  ...moments(loop),
+  ...loop.effects.map(({ target, ...effect }) => ({ target, change: change(effect) })),
+];
+
+/**
+ * Whether the canvas draws `loop`: it starts on a label, or changes one through `labels` or an
+ * effect at any moment.
+ */
+export const drawsLabels = (loop: FlowLoop): boolean =>
+  loop.label.length > 0 || labelChanges(loop).some(({ change }) => changesLabels(change));
 
 /** Returns one line for each label that `loops` add, in loop, moment, and declaration order. */
 export const lines = (loops: ReadonlyArray<FlowLoop>): ReadonlyArray<FlowLine> =>

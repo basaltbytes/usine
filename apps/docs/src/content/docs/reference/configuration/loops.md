@@ -373,6 +373,12 @@ If the run ends with the outcome but reported no issue, the run fails and keeps 
 
 If GitHub refuses a label after the run opened issues, the failure lists those issues. Pick the same outcome to apply the remaining changes. Before you retry the run instead, check the issues on GitHub, because a new attempt can open duplicates.
 
+### Label effects in the Flow view
+
+In the web app, the Flow view of **Loops** draws a line from a loop to each label that its `github.labels` effects add at `start`, `question`, `blocked`, `outcome.<name>`, or `ci_green`. The row of an outcome that labels the issues that the run opened says **Opened issue**. An effect at any other moment has no line, but its labels count as used.
+
+The canvas shows the loops that have a trigger label or change a label, on any stream. The other loops are listed below it. To see a loop's effects, select the loop and open **Label changes**. To change them, edit the loop as text. Renaming a label in the Flow view also renames it in the effects.
+
 ### Outcomes and effects
 
 Use top-level `outcomes` or `labels.outcomes` exclusively. Both use the same markers and CI rules. Only pull request loops can combine outcomes with CI. A fix run inherits the inline changes saved on the CI wait. It runs only its own notifications.

@@ -9,9 +9,7 @@ import {
   ConfigurationCapabilitiesView,
   ConfigurationView,
   LoopFileView,
-  StreamView,
 } from "@usine/api/configuration";
-import { StreamName } from "@usine/core/plugin";
 import { ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
@@ -24,11 +22,14 @@ import {
   dogfoodLoopValue,
   dogfoodProjectJson,
   dogfoodProjectViewJson,
+  flowStreams,
+  unlabeledLoopValue,
 } from "~/features/configuration/lib/flow/fixture";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
+import { seedShell } from "~/lib/testing/shell";
 import { routeTree } from "~/route-tree.gen";
 import type { EntityWrite, LoopFlowStore } from "./browser-fixture";
 import "~/index.css";
@@ -53,7 +54,7 @@ const agents = {
 
 export const loopView = (
   name: string,
-  stream: "github.issue" | "github.pr" | "schedule" | "sentry.issue",
+  stream: "github.issue" | "github.pr" | "schedule" | "sentry.issue" | "ticket.opened",
   agent: string,
 ) => ({
   name,
@@ -124,19 +125,29 @@ type ShownConfiguration = Omit<typeof configuration, "projects"> & {
   >;
 };
 
+/** Returns a store of `shown`. A loop without a value in `overrides` declares no label change. */
 export const store = (
   overrides: Partial<LoopFlowStore> = {},
   shown: ShownConfiguration = configuration,
 ): LoopFlowStore => ({
   configuration: JSON.stringify(shown),
   session: sessionJsonOf(JSON.stringify(adminGrants)),
-  loops: Object.fromEntries(
-    dogfoodLoopNames.map((name) => [
-      name,
-      { value: dogfoodLoopValue(name), text: dogfoodLoopFiles[name] },
-    ]),
-  ),
   ...overrides,
+  loops: {
+    ...Object.fromEntries(
+      shown.loops.map(({ name, stream }) => [
+        name,
+        { value: unlabeledLoopValue(name, stream), text: "" },
+      ]),
+    ),
+    ...Object.fromEntries(
+      dogfoodLoopNames.map((name) => [
+        name,
+        { value: dogfoodLoopValue(name), text: dogfoodLoopFiles[name] },
+      ]),
+    ),
+    ...overrides.loops,
+  },
 });
 
 export const viewer = [
@@ -154,32 +165,14 @@ export const maintainer = [
   }),
 ];
 
-/** The streams of the fixture, and one of a plugin whose items have no labels. */
-const capabilities = () => {
-  const fixture = capabilitiesFixture();
-  return ConfigurationCapabilitiesView.make({
-    ...fixture,
-    streams: fixture.streams.flatMap((stream) =>
-      stream.name === "github.issue"
-        ? [
-            stream,
-            StreamView.make({
-              ...stream,
-              name: StreamName.make("sentry.issue"),
-              label: "Sentry issue",
-              labels: false,
-            }),
-          ]
-        : [stream],
-    ),
-  });
-};
+const capabilities = () =>
+  ConfigurationCapabilitiesView.make({ ...capabilitiesFixture(), streams: flowStreams });
 
 /**
  * Gives each test of the file a page of its own. `open` renders the Loops page of a store, and
- * `mount` also waits for the canvas. `seedViews` puts the overview in the views that the page reads.
+ * `mount` also waits for the canvas.
  */
-export const flowPage = (seedViews: (client: QueryClient, overview: ReadyOverview) => void) => {
+export const flowPage = () => {
   let host: HTMLDivElement;
   let root: Root;
   let client: QueryClient;
@@ -216,7 +209,7 @@ export const flowPage = (seedViews: (client: QueryClient, overview: ReadyOvervie
     });
     const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages });
     client.setQueryData(capabilitiesQuery().queryKey, capabilities());
-    seedViews(client, overview);
+    seedShell(client, overview);
     client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
     const configuration = Schema.decodeUnknownSync(ConfigurationView)(
       JSON.parse(flowStore.configuration),

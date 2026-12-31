@@ -744,6 +744,8 @@ export const flowCopy = {
   },
   noLane: "No lane",
   notes: { unused: "No loop uses this label", "by-hand": "Added by hand" },
+  /** The target of the label changes of an outcome on the issues that the run opened. */
+  openedIssue: "Opened issue",
   /** Says which kinds of item carry a label, for example `On issues and pull requests`. */
   labelOn: (kinds: ReadonlyArray<"issue" | "pr">) =>
     `On ${kinds.map((kind) => (kind === "pr" ? "pull requests" : "issues")).join(" and ")}`,
@@ -893,6 +895,8 @@ export const flowCopy = {
     approvalCondition: "Approval condition (CEL)",
     waitForCi: "Wait for CI after the agent pushes",
     noWait: "Doesn't wait for CI after the agent pushes.",
+    noCiWithOutcomes: "A loop with outcomes can wait for CI only on pull requests.",
+    noFixLoop: "Waiting for CI needs a loop on pull requests that fixes a failed run.",
     fixLoop: "Fix loop",
     fixLoopHint: "Runs when CI fails on the pushed commit.",
     timeout: "Timeout, minutes",

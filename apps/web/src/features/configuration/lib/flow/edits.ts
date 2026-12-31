@@ -4,6 +4,7 @@ import { Option, Result, Schema } from "effect";
 import { includesLabel } from "./graph";
 import {
   noChange,
+  uniqueLabels,
   type FlowLabels,
   type FlowLoop,
   type FlowOutcome,
@@ -171,15 +172,12 @@ const updateOutcome = (
 /** Returns `labels` with `from` named `to`, once, where `from` was. */
 const renamedIn = (labels: Labels, from: GitHubLabelName, to: GitHubLabelName): Labels => {
   if (!includesLabel(labels, from)) return labels;
-  const named = labels.map((label) => (includesLabel([label], from) ? to : label));
-  return named.filter(
-    (label, index) => named.findIndex((other) => includesLabel([other], label)) === index,
-  );
+  return uniqueLabels(labels.map((label) => (includesLabel([label], from) ? to : label)));
 };
 
 /**
- * Returns `loop` with label `from` named `to` in its start and skip labels and in every label
- * change. The trigger's condition and the prompt keep their text.
+ * Returns `loop` with label `from` named `to` in its start and skip labels, in every label change,
+ * and in its `github.labels` effects. The trigger's condition and the prompt keep their text.
  */
 const renameLabel = (loop: FlowLoop, from: GitHubLabelName, to: GitHubLabelName): FlowLoop => {
   const rename = (labels: Labels) => renamedIn(labels, from, to);
@@ -207,6 +205,7 @@ const renameLabel = (loop: FlowLoop, from: GitHubLabelName, to: GitHubLabelName)
                 : { ...change(labels.onGreen), pullRequest: optional(labels.onGreen.pullRequest) },
             outcomes: labels.outcomes.map(change),
           },
+    effects: loop.effects.map(change),
   };
 };
 
@@ -237,9 +236,19 @@ export const applyEdit = (loop: FlowLoop, edit: LoopEdit): FlowLoop => {
   }
 };
 
-/** Whether `loop` can declare outcomes: an issue loop with a CI policy can't. */
+/**
+ * Whether `loop` can declare outcomes in `labels`: an issue loop with a CI policy can't, nor can a
+ * loop that declares outcomes beside `labels`.
+ */
 export const canDeclareOutcomes = (loop: FlowLoop): boolean =>
-  loop.kind === "pr" || (loop.labels?.onGreen ?? null) === null;
+  loop.outcomes.length === 0 && (loop.kind === "pr" || (loop.labels?.onGreen ?? null) === null);
+
+/**
+ * Whether `loop` can take a CI policy on a stream that lists `ci`: outcomes and CI go together only
+ * on a pull request.
+ */
+export const canWaitForCi = (loop: FlowLoop): boolean =>
+  loop.kind === "pr" || (loop.outcomes.length === 0 && (loop.labels?.outcomes ?? []).length === 0);
 
 /** Whether removing one of `loop`'s start labels leaves a trigger that still selects items. */
 export const canRemoveStartLabel = (loop: FlowLoop): boolean =>

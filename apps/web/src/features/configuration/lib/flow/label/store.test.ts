@@ -12,13 +12,13 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import { configurationJson } from "~/lib/configuration/fixture";
 import { editDraft, type LoopDraft } from "~/features/configuration/lib/flow/drafts";
 import {
-  dogfoodFlowLoop,
-  dogfoodLoopFiles,
   dogfoodLoopNames,
   dogfoodLoopValue,
   dogfoodProjectJson,
   dogfoodProjectViewJson,
+  flowLoopOf,
   flowStreams,
+  triageErrorsValue,
 } from "~/features/configuration/lib/flow/fixture";
 import type { LabelFields } from "~/features/configuration/lib/flow/graph";
 import { editLabel, editLanes, type LabelDrafts } from "./drafts";
@@ -136,26 +136,31 @@ it("reads the label declarations of the project", () => {
   expect(readDeclarations(other)).toEqual([fields("elsewhere")]);
 });
 
-/** Returns the draft of the dogfood loop `name` with label `from` named `to`. */
-const renamedLoop = (name: (typeof dogfoodLoopNames)[number], from: string, to: string) => {
+/** Returns the draft of the loop with the stored `value` after label `from` is named `to`. */
+const renamedValue = (value: Schema.JsonObject, from: string, to: string) => {
+  const loop = flowLoopOf(value);
   const draft = editDraft(
     undefined,
     {
       read: ConfigurationEntityView.make({
-        key: entityKey("loop", name),
-        value: dogfoodLoopValue(name),
-        text: dogfoodLoopFiles[name],
+        key: entityKey("loop", loop.name),
+        value,
+        text: "",
         number: ConfigurationRevisionNumber.make(7),
         can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
       }),
-      loop: dogfoodFlowLoop(name),
+      loop,
     },
     { _tag: "Labels", edit: { _tag: "RenameLabel", from: label(from), to: label(to) } },
     flowStreams,
   );
-  if (draft === null) throw new Error(`${name} doesn't use ${from}`);
+  if (draft === null) throw new Error(`${loop.name} doesn't use ${from}`);
   return draft;
 };
+
+/** Returns the draft of the dogfood loop `name` with label `from` named `to`. */
+const renamedLoop = (name: (typeof dogfoodLoopNames)[number], from: string, to: string) =>
+  renamedValue(dogfoodLoopValue(name), from, to);
 
 it("saves new and changed labels first, then the lanes and the loops, and deletes last", () => {
   const drafts = editLabel(
@@ -224,25 +229,31 @@ it("deletes a label before it creates one whose name differs only in case", () =
   expect(saves[0]?.after).toEqual([]);
 });
 
-it("keeps the old label of a rename while a loop that uses it isn't saved", async () => {
+// The effect case catches a delete that doesn't wait for a loop on a stream without an item to label.
+it.each([
+  ["an issue loop", dogfoodLoopValue("usine/start-dev")],
+  ["an effect of a plugin's loop", triageErrorsValue],
+])("keeps the old label of a rename while %s that uses it isn't saved", async (_, value) => {
   const drafts = editLabel(none, read, "ready-for-agent", fields("ready-for-dev", "1f883d"), "k");
-  const loop = renamedLoop("usine/start-dev", "ready-for-agent", "ready-for-dev");
-  const values = stored().set("loop:usine/start-dev", loop.read.value);
-  const { store, writes } = memoryStore(values, ["loop:usine/start-dev"]);
+  const loop = renamedValue(value, "ready-for-agent", "ready-for-dev");
+  const key = loop.read.key.key;
+  const values = stored().set(key, loop.read.value);
+  const { store, writes } = memoryStore(values, [key]);
   const left = await save(drafts, store, [loop]);
   expect(writes).toEqual(["label:usine/ready-for-dev"]);
   // The new label exists; the draft still deletes the old one, and still names the rename.
   expect([...left.values()]).toEqual([
     { base: read[0], value: null, created: "ready-for-dev", failure: null },
   ]);
+  expect(values.has("label:usine/ready-for-agent")).toBe(true);
   expect(written(flowSaves(usine, left, null, [loop], flowStreams))).toEqual([
-    "loop:usine/start-dev",
+    key,
     "-label:usine/ready-for-agent",
   ]);
   // Once the loop is saved, the old label goes.
   const again = memoryStore(values);
   expect((await save(left, again.store, [loop])).size).toBe(0);
-  expect(again.writes).toEqual(["loop:usine/start-dev", "-label:usine/ready-for-agent"]);
+  expect(again.writes).toEqual([key, "-label:usine/ready-for-agent"]);
 });
 
 it("saves a label that is deleted and declared again as one change", async () => {

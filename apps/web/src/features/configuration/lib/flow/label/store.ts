@@ -109,9 +109,7 @@ const carriersOf = (
     : []),
   ...loops.flatMap((draft) => {
     const read = readFlowLoop(draft.read.value, streams);
-    return Result.isSuccess(read) &&
-      read.success !== null &&
-      usageLoops(labelUsage(name, [read.success])).length > 0
+    return Result.isSuccess(read) && usageLoops(labelUsage(name, [read.success])).length > 0
       ? [loopId(draft)]
       : [];
   }),

@@ -6,8 +6,8 @@ import {
   labelChoices,
   labelEdit,
 } from "~/features/configuration/lib/flow/edits";
+import { streamItem } from "~/features/configuration/lib/flow/model";
 import { fieldValue, stringValue, type FormProblem } from "~/features/configuration/lib/forms";
-import { objectValue } from "~/lib/configuration/json";
 import { flowCopy } from "~/features/configuration/strings";
 import {
   messagesAt,
@@ -25,24 +25,30 @@ const copy = flowCopy.drawer;
 
 type TriggerProps = { readonly entry: ShownLoop; readonly problems: ReadonlyArray<FormProblem> };
 
-/** The streams of items that a loop can run on, as buttons. */
+/**
+ * The streams of items that a loop can run on, as buttons. A loop on any other stream, such as a
+ * schedule, shows its stream's name.
+ */
 export const StreamField = ({ entry, problems }: TriggerProps) => {
   const { editable, setField } = useFlow();
   const id = useId();
   const streams = useStreams().filter(({ subject }) => subject === "item");
-  const shown = (stream: StreamView) => (
-    <>
-      <ItemKindIcon kind={stream.pullRequest ? "pr" : "issue"} label={null} />
-      {streamLabel(stream)}
-    </>
-  );
+  const shown = (stream: StreamView) => {
+    const kind = streamItem(stream);
+    return (
+      <>
+        {kind !== null && <ItemKindIcon kind={kind} label={null} />}
+        {streamLabel(stream)}
+      </>
+    );
+  };
   const current = streamNamed(streams, entry.loop.stream);
   return (
     <div className="flex flex-col gap-1.5">
       <span id={id} className="text-xs font-medium">
         {copy.runsOn}
       </span>
-      {editable ? (
+      {editable && current !== undefined ? (
         <ToggleGroup
           aria-labelledby={id}
           variant="outline"
@@ -53,10 +59,6 @@ export const StreamField = ({ entry, problems }: TriggerProps) => {
             const next = streamNamed(streams, name);
             if (next === undefined) return;
             setField(entry.loop.name, "trigger.on", next.name);
-            // Only a loop on a stream that lists `check` posts a check run, and the field hides on
-            // any other one.
-            if (!next.loopKeys.includes("check") && objectValue(entry.value.check)._tag === "Some")
-              setField(entry.loop.name, "check", { _tag: "None" });
           }}
         >
           {streams.map((stream) => (

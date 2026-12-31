@@ -17,6 +17,12 @@ export const LABEL_INSTRUCTIONS =
   "\n\nusine moves the labels of this issue or pull request. Do not add or remove labels.";
 /** The `github.labels` target that selects the issues that the run opened. */
 export const OPENED_ISSUE_TARGET = "opened_issue";
+/**
+ * What a `github.labels` effect changes labels on: the item that triggered the run, the pull request
+ * whose CI passed, or the issues that the run opened.
+ */
+export const LabelTarget = Schema.Literals(["item", "pull_request", OPENED_ISSUE_TARGET]);
+export type LabelTarget = typeof LabelTarget.Type;
 export const CLOSING_MOMENTS = ["succeeded", "failed", "canceled", "handed_off"] as const;
 export const LOOP_MOMENTS = [
   "start",

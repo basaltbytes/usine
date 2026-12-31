@@ -1,11 +1,45 @@
+import { Environment } from "@usine/core/expression";
 import { DeclaredLabel } from "@usine/core/label";
+import { StreamName } from "@usine/core/plugin";
 import { Project } from "@usine/core/project";
+import { StreamView } from "@usine/api/configuration";
 import { Result, Schema } from "effect";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { readFlowLoop, type FlowLoop } from "./model";
 
-/** The streams that the server serves: those of the bundled `github` and `schedule` plugins. */
-export const flowStreams = capabilitiesFixture().streams;
+/**
+ * The streams that the server serves: those of the bundled `github` and `schedule` plugins, one of a
+ * plugin whose items have no labels, and one of a plugin whose events have labels but no item.
+ */
+export const flowStreams: ReadonlyArray<StreamView> = [
+  ...capabilitiesFixture().streams,
+  StreamView.make({
+    name: StreamName.make("sentry.issue"),
+    label: "Sentry issue",
+    settingFields: [],
+    environment: Environment.make({ types: [], variables: [] }),
+    condition: "required",
+    subject: "item",
+    repository: "none",
+    labels: false,
+    pullRequest: false,
+    backfill: false,
+    loopKeys: ["ci"],
+  }),
+  StreamView.make({
+    name: StreamName.make("ticket.opened"),
+    label: "ticket",
+    settingFields: [],
+    environment: Environment.make({ types: [], variables: [] }),
+    condition: "required",
+    subject: "none",
+    repository: "source",
+    labels: true,
+    pullRequest: false,
+    backfill: false,
+    loopKeys: [],
+  }),
+];
 
 /**
  * Four loop files of project `usine` that pass an issue from `ready-for-agent` through review to
@@ -277,11 +311,58 @@ const dogfoodLoopValues = {
 /** Returns the stored form JSON of the dogfood loop `name`. */
 export const dogfoodLoopValue = (name: DogfoodLoop): Schema.JsonObject => dogfoodLoopValues[name];
 
-export const dogfoodFlowLoop = (name: DogfoodLoop): FlowLoop => {
-  const loop = Result.getOrThrow(readFlowLoop(dogfoodLoopValue(name), flowStreams));
-  if (loop === null) throw new Error(`${name} is a schedule loop`);
-  return loop;
+/** Returns the fields that a loop on stream `on` must set beside a condition. */
+const requiredFields = (on: string): Schema.JsonObject => {
+  switch (on) {
+    case "schedule":
+      return { trigger: { on, if: "true", cron: "0 6 * * 1", tz: "UTC" } };
+    case "sentry.issue":
+      return { repository: { _tag: "Some", value: "basaltbytes/usine" } };
+    default:
+      return {};
+  }
 };
+
+/** Returns the form JSON of a loop on stream `on` that declares no `labels`, with `fields`. */
+export const unlabeledLoopValue = (
+  name: string,
+  on: string,
+  fields: Schema.JsonObject = {},
+): Schema.JsonObject => ({
+  ...dogfoodLoopValue("usine/start-dev"),
+  name,
+  trigger: { on, if: "true" },
+  ci: { _tag: "None" },
+  labels: { _tag: "None" },
+  ...requiredFields(on),
+  ...fields,
+});
+
+/** A loop on tickets, which starts on a label that they carry and has no item to label. */
+export const ticketLoopValue = unlabeledLoopValue("usine/answer-ticket", "ticket.opened", {
+  trigger: { on: "ticket.opened", if: "true", label: ["needs-design"] },
+});
+
+/** A loop on a plugin's stream that hands the issue that its run opens to `start-dev`. */
+export const triageErrorsValue = unlabeledLoopValue("usine/triage-errors", "sentry.issue", {
+  outcomes: {
+    real: { when: "The error is a defect in this repository, and you opened an issue for it." },
+    noise: { when: "Nothing in this repository needs to change." },
+  },
+  effects: [
+    {
+      use: "github.labels",
+      on: ["outcome.real"],
+      with: { target: "opened_issue", add: ["ready-for-agent"] },
+    },
+  ],
+});
+
+/** Returns the loop that the Flow view reads from the form JSON `value`. */
+export const flowLoopOf = (value: Schema.JsonObject): FlowLoop =>
+  Result.getOrThrow(readFlowLoop(value, flowStreams));
+
+export const dogfoodFlowLoop = (name: DogfoodLoop): FlowLoop => flowLoopOf(dogfoodLoopValue(name));
 
 /** The lanes of project `usine` in board order, each with its one label and the label's color. */
 const lanes = [

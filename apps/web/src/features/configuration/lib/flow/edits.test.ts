@@ -3,7 +3,8 @@ import { OutcomeName } from "@usine/core/loop";
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
 import { applyEdit, canDeclareOutcomes, labelEdit, outcomeEdits, parseOutcome } from "./edits";
-import { dogfoodFlowLoop } from "./fixture";
+import { dogfoodFlowLoop, flowLoopOf, triageErrorsValue, unlabeledLoopValue } from "./fixture";
+import { writeFlowLoop } from "./model";
 
 const label = GitHubLabelName.make;
 const outcome = OutcomeName.make;
@@ -181,4 +182,60 @@ it("renames a label in a loop's start and skip labels and in every change, once"
     to: label("review-me"),
   });
   expect(start.labels?.onGreen?.pullRequest).toEqual({ add: ["review-me"], remove: [] });
+});
+
+// Catches a rename that leaves the old name in an effect, and one that writes a `remove` list that
+// the effect doesn't have: the server refuses even an empty one on an opened issue.
+it("renames a label in the loop's github.labels effects and keeps the rest of each effect", () => {
+  const webhook = {
+    use: "webhook.post",
+    on: ["failed"],
+    with: { endpoint: "ops", body: { add: ["ready-for-agent"] } },
+  };
+  const value = {
+    ...triageErrorsValue,
+    effects: [
+      webhook,
+      {
+        use: "github.labels",
+        on: ["outcome.real"],
+        with: { target: "opened_issue", add: ["Ready-For-Agent", "bug"] },
+      },
+      {
+        use: "github.labels",
+        on: ["outcome.noise"],
+        with: { target: "opened_issue", add: ["ready-for-agent"] },
+      },
+    ],
+  };
+  const renamed = applyEdit(flowLoopOf(value), {
+    _tag: "RenameLabel",
+    from: label("ready-for-agent"),
+    to: label("agent-ready"),
+  });
+  expect(writeFlowLoop(value, renamed)).toEqual({
+    ...value,
+    effects: [
+      webhook,
+      {
+        use: "github.labels",
+        on: ["outcome.real"],
+        with: { target: "opened_issue", add: ["agent-ready", "bug"] },
+      },
+      {
+        use: "github.labels",
+        on: ["outcome.noise"],
+        with: { target: "opened_issue", add: ["agent-ready"] },
+      },
+    ],
+  });
+});
+
+// Catches an outcome added to `labels` of a loop that declares outcomes beside it: the server
+// refuses both.
+it("doesn't offer outcomes on a loop that declares them beside labels", () => {
+  const outcomes = { done: { when: "Done." } };
+  expect(
+    canDeclareOutcomes(flowLoopOf(unlabeledLoopValue("usine/all", "github.issue", { outcomes }))),
+  ).toBe(false);
 });

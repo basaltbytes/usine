@@ -1,4 +1,9 @@
-import { GITHUB_LABELS, LABEL_INSTRUCTIONS, OPENED_ISSUE_TARGET } from "@usine/core/effect";
+import {
+  GITHUB_LABELS,
+  LABEL_INSTRUCTIONS,
+  LabelTarget,
+  OPENED_ISSUE_TARGET,
+} from "@usine/core/effect";
 import { PullRequestNumber, rawItemRef } from "@usine/core/item";
 import { canonicalLabelName, GitHubLabelName, uniqueLabelNames } from "@usine/core/label";
 import { LoopLabelChange } from "@usine/core/loop";
@@ -32,9 +37,7 @@ const Arguments = Schema.Struct({
   remove: Schema.optionalKey(
     Schema.Array(GitHubLabelName).check(uniqueLabelNames((label) => label)),
   ),
-  target: Schema.Literals(["item", "pull_request", OPENED_ISSUE_TARGET]).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed("item" as const)),
-  ),
+  target: LabelTarget.pipe(Schema.withDecodingDefaultKey(Effect.succeed("item" as const))),
 });
 const Labels = Schema.Struct({
   repository: Schema.optionalKey(RepositoryName),

@@ -10,7 +10,7 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { ListEmpty } from "~/features/configuration/components/list-empty";
 import { ConfigurationPage } from "~/features/configuration/components/section";
 import { useLoopDrafts } from "~/features/configuration/hooks/loop-drafts";
-import type { StoredLoop } from "~/features/configuration/lib/flow/drafts";
+import { enteredLoop, type StoredLoop } from "~/features/configuration/lib/flow/drafts";
 import { entityKey } from "~/features/configuration/lib/entities";
 import {
   labelRow,
@@ -26,12 +26,12 @@ import {
   withoutLaneLabel,
   type FlowLane,
 } from "~/features/configuration/lib/flow/lanes";
-import { readFlowLoop } from "~/features/configuration/lib/flow/model";
+import { drawsLabels, readFlowLoop } from "~/features/configuration/lib/flow/model";
 import { entityQuery } from "~/features/configuration/queries";
 import { flowCopy } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
 import { rejectionMessage } from "~/lib/api";
-import { changesLabels, useStreams } from "~/lib/configuration/capabilities";
+import { useStreams } from "~/lib/configuration/capabilities";
 import { LoopsViewSwitch } from "~/features/configuration/components/loops/view-switch";
 import { LeaveGuard } from "~/features/configuration/components/leave-guard";
 import type { PauseLoop } from "~/features/configuration/components/loops/list";
@@ -69,31 +69,25 @@ type LoopsFlowProps = {
  * Save writes entity by entity.
  */
 export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => {
-  const drafts = useLoopDrafts(project.id, configuration);
   const streams = useStreams();
   const inProject = projectLoops(configuration, project);
-  const items = inProject.filter(({ stream }) => changesLabels(streams, stream));
-  const others = inProject.filter(({ stream }) => !changesLabels(streams, stream));
-  const schedules = others.filter(({ stream }) => stream === "schedule");
-  const plugins = others.filter(({ stream }) => stream !== "schedule");
   const reads = useQueries({
-    queries: items.map(({ name }) => entityQuery(entityKey("loop", name))),
+    queries: inProject.map(({ name }) => entityQuery(entityKey("loop", name))),
   });
   // The project's lanes are what a label's lane changes. A member who may replace the project
   // edits its loops, labels, and lanes in the Flow view.
   const projectRead = useQuery(entityQuery(entityKey("project", project.id)));
   const canEdit = projectRead.data?.can.replaceConfigurationEntity.allowed === true;
-  const stored = items.flatMap(
+  const stored = inProject.flatMap(
     (view, index): ReadonlyArray<StoredLoop & { readonly view: typeof view }> => {
       const read = reads[index]?.data;
       if (read === undefined) return [];
       const loop = readFlowLoop(read.value, streams);
-      return Result.isSuccess(loop) && loop.success !== null
-        ? [{ read, loop: loop.success, view }]
-        : [];
+      return Result.isSuccess(loop) ? [{ read, loop: loop.success, view }] : [];
     },
   );
-  const unreadable = items.flatMap((view, index): ReadonlyArray<QuarantinedNode> => {
+  const drafts = useLoopDrafts(project.id, configuration, stored);
+  const unreadable = inProject.flatMap((view, index): ReadonlyArray<QuarantinedNode> => {
     const query = reads[index];
     if (query?.isError === true)
       return [{ name: view.name, message: rejectionMessage(query.error) }];
@@ -136,6 +130,20 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
       : Option.getOrUndefined(readLanes(projectRead.data.value))) ??
     project.lanes;
   const flowLoops = shown.map(({ loop }) => loop);
+  const enteredLoops = flowLoops.map((loop) => {
+    const draft = drafts.entered.get(loop.name);
+    return draft === undefined ? loop : enteredLoop(draft, streams);
+  });
+  // A loop with a draft stays on the canvas, so that its drawer stays open and its row shows a failed
+  // save, also after an edit that takes its last label out.
+  const drawn = shown.filter(({ loop, changed }) => changed || drawsLabels(loop));
+  const undrawn = stored
+    .filter(({ loop }) => !drawn.some((entry) => entry.loop.name === loop.name))
+    .map(({ view }) => view);
+  const schedules = undrawn.filter(({ stream }) => stream === "schedule");
+  const others = undrawn.filter(({ stream }) => stream !== "schedule");
+  // The canvas is also where a project declares the first label of its issue loops.
+  const canvas = drawn.length > 0 || flowLoops.some(({ kind }) => kind !== null);
   const row = labelRow({ lanes }, declared, flowLoops);
   const empty = inProject.length === 0 && quarantined.length === 0;
   const failures = new Map(
@@ -158,7 +166,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
             drafts.editLabel(storedLabels, from, fields);
             // A new name changes every loop of the project that uses the label, as drafts.
             if (from !== null && from !== fields.name)
-              for (const name of usageLoops(labelUsage(from, flowLoops))) {
+              for (const name of usageLoops(labelUsage(from, enteredLoops))) {
                 const loop = stored.find((entry) => entry.loop.name === name);
                 if (loop !== undefined)
                   drafts.edit(loop, {
@@ -227,11 +235,11 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
         <Skeleton className="h-112 w-full" />
       ) : (
         <div className="flex min-w-0 flex-col gap-8">
-          {stored.length > 0 && (
+          {canvas && (
             <ReactFlowProvider>
               <FlowWorkspace
                 row={row}
-                loops={shown}
+                loops={drawn}
                 declared={declared.map(({ name }) => name)}
                 editable={editable}
                 labelEditor={labelEditor}
@@ -246,7 +254,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
                 }}
                 reload={drafts.reload}
                 roster={configuration.agents.map(({ name }) => agent(name))}
-                projectLoops={items.map(({ name }) => name)}
+                fixLoops={flowLoops.filter(({ kind }) => kind === "pr").map(({ name }) => name)}
                 pause={pause}
               />
             </ReactFlowProvider>
@@ -254,7 +262,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
           {schedules.length > 0 && (
             <LoopStrip project={project.id} loops={schedules} heading={flowCopy.schedules} />
           )}
-          {plugins.length > 0 && <LoopStrip project={project.id} loops={plugins} />}
+          {others.length > 0 && <LoopStrip project={project.id} loops={others} />}
           {quarantined.length > 0 && <QuarantinedStrip project={project.id} loops={quarantined} />}
         </div>
       )}
