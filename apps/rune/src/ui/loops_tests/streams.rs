@@ -309,6 +309,31 @@ fn a_selected_loop_that_leaves_the_canvas_dims_nothing() {
     assert_eq!(opacity(&rt, "core/fix-ci"), 1.0);
 }
 
+/// Delivers a configuration that quarantines the loop, then the read of the project without it.
+fn quarantine(rt: &mut Runtime<AppState>, id: &str) {
+    let mut configuration = rt.state.configuration.clone().expect("configuration");
+    configuration.loops.retain(|entry| entry.name != id);
+    configuration.quarantined_loops = vec![QuarantinedLoopView {
+        name: id.to_owned(),
+        file: format!("loops/{id}.md"),
+        ..QuarantinedLoopView::default()
+    }];
+    let stored = rt.state.loops_ui.stored_loops.iter();
+    let loop_entities = stored
+        .filter(|(stored, _)| *stored != id)
+        .map(|(id, (entity, _))| stored_entity("loop", id, entity))
+        .collect();
+    let read = BackendEvent::FlowProjectLoaded {
+        project: "core".into(),
+        error: None,
+        head_number: 13,
+        project_entity: Some(project_entity(&rt.state)),
+        loop_entities,
+    };
+    apply(rt, BackendEvent::ConfigurationLoaded(configuration));
+    apply(rt, read);
+}
+
 /// Catches a loop that keeps its node, its lines or its chip after it's quarantined, because the open
 /// drawer keeps its last read.
 #[test]
@@ -322,27 +347,7 @@ fn a_quarantined_loop_has_only_its_card() {
         refresh(&mut rt);
         assert_eq!(places(&rt, TRIAGE), before, "{scene}");
 
-        let mut configuration = rt.state.configuration.clone().expect("configuration");
-        configuration.loops.retain(|entry| entry.name != TRIAGE);
-        configuration.quarantined_loops = vec![QuarantinedLoopView {
-            name: TRIAGE.to_owned(),
-            file: "loops/core/triage-errors.md".to_owned(),
-            ..QuarantinedLoopView::default()
-        }];
-        let stored = rt.state.loops_ui.stored_loops.iter();
-        let loop_entities = stored
-            .filter(|(id, _)| *id != TRIAGE)
-            .map(|(id, (entity, _))| stored_entity("loop", id, entity))
-            .collect();
-        let read = BackendEvent::FlowProjectLoaded {
-            project: "core".into(),
-            error: None,
-            head_number: 13,
-            project_entity: Some(project_entity(&rt.state)),
-            loop_entities,
-        };
-        apply(&mut rt, BackendEvent::ConfigurationLoaded(configuration));
-        apply(&mut rt, read);
+        quarantine(&mut rt, TRIAGE);
 
         assert!(rt.find("quarantined-strip-core/triage-errors").is_some());
         assert_eq!(places(&rt, TRIAGE), (false, false), "{scene}");
@@ -353,6 +358,58 @@ fn a_quarantined_loop_has_only_its_card() {
             .build_scene_data("core", state.configuration.as_ref());
         let mut edges = flow.layout.edges.iter();
         assert!(edges.all(|edge| edge.loop_id != TRIAGE), "{scene}");
+    }
+}
+
+/// Catches a label editor that stays open without its row after its loop is quarantined, where it's
+/// invisible and blocks the keys of the canvas, and one beside the drawer that closes with it.
+#[test]
+fn quarantine_closes_the_label_editor_of_the_canvas_only() {
+    let (mut rt, _rx) = build_loops_runtime("loops");
+    click_key(&mut rt, "flow-row-core/implement-start");
+    refresh(&mut rt);
+    click_key(&mut rt, "change-add-pick-review");
+    refresh(&mut rt);
+    assert!(rt.presented("change-editor-body").is_some());
+
+    quarantine(&mut rt, IMPLEMENT);
+    assert!(rt.find("quarantined-strip-core/implement").is_some());
+    assert_eq!(places(&rt, IMPLEMENT), (false, false));
+    assert!(rt.find("change-editor-body").is_none());
+    let drafts = &rt.state.loops_ui.drafts.loops;
+    assert!(drafts.contains_key(IMPLEMENT), "the draft is lost");
+    rt.key(KeyEvent::from(Key::Text(" ".to_owned())));
+    refresh(&mut rt);
+    assert!(rt.find("flow-space-shield").is_some());
+
+    let (mut rt, _rx) = build_loops_runtime("loops");
+    open_loop_drawer(&mut rt.state, IMPLEMENT);
+    refresh(&mut rt);
+    click_in_drawer(&mut rt, "drawer-row-core/implement-start");
+    quarantine(&mut rt, IMPLEMENT);
+    assert!(rt.presented("change-editor-body").is_some());
+}
+
+/// Catches the form of a label that stays open and invisible when the only loop with the label is
+/// quarantined, and the form of a label that the canvas keeps, which closes with it.
+#[test]
+fn quarantine_closes_the_form_of_a_label_that_leaves_the_canvas() {
+    for (label, stays) in [("only-here", false), ("review", true)] {
+        let (mut rt, _rx) = build_loops_runtime("loops");
+        let trigger = Some(json!(["only-here"]));
+        edit_field(&mut rt, IMPLEMENT, "trigger.label", trigger);
+        // The new label is outside the window.
+        click_key(&mut rt, "flow-zoom-fit");
+        refresh(&mut rt);
+        rt.click(&format!("flow-label-{label}"));
+        refresh(&mut rt);
+        assert!(rt.state.loops_ui.open_label.is_some(), "{label}");
+
+        quarantine(&mut rt, IMPLEMENT);
+        assert_eq!(rt.state.loops_ui.open_label.is_some(), stays, "{label}");
+        rt.key(KeyEvent::from(Key::Text(" ".to_owned())));
+        refresh(&mut rt);
+        assert_eq!(rt.find("flow-space-shield").is_none(), stays, "{label}");
     }
 }
 

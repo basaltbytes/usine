@@ -386,6 +386,7 @@ impl LoopsUiState {
                 self.stored_lanes = proj.lanes.iter().map(FlowLane::from).collect();
             }
         }
+        self.close_unanchored_popovers(cfg);
     }
 
     /// Hydrates stored project/loop entities from `@usine/server` without clobbering active drafts.
