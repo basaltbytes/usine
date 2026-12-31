@@ -1,6 +1,7 @@
 //! Multi-connection manager modal, remote browser sign-in panel (`#1645`), and API version gate
 //! views (`#1633` / `#1634`).
 
+mod instance_upgrade;
 mod manager;
 
 use std::path::PathBuf;
@@ -121,14 +122,15 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
         ));
 
     let update_action = crate::ui::updates::version_gate_update_action(state, channel_hint, theme);
-    let has_update_cta = update_action.is_some();
+    let upgrade = instance_upgrade::parts(state, update_action.is_some(), theme);
+    let has_primary_action = update_action.is_some() || upgrade.button.is_some();
     let mut actions = row().w_full().gap(8.0).center_y().flex_wrap();
-    if let Some(btn) = update_action {
+    for btn in [update_action, upgrade.button].into_iter().flatten() {
         actions = actions.child(btn);
     }
     let check_again_btn = Button::new("Check again")
         .icon(&icons::REFRESH)
-        .variant(if has_update_cta {
+        .variant(if has_primary_action {
             ButtonVariant::GhostMuted
         } else {
             ButtonVariant::Contrast
@@ -143,7 +145,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
         ButtonVariant::Neutral,
         theme,
     );
-    if has_update_cta {
+    if has_primary_action {
         actions = actions.child(switch_btn).child(check_again_btn);
     } else {
         actions = actions.child(check_again_btn).child(switch_btn);
@@ -157,7 +159,12 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
             state, hint, theme,
         ));
     }
-    let card = card.child(actions);
+    if let Some(result) = upgrade.result {
+        card = card.child(result);
+    }
+    if !upgrade.running {
+        card = card.child(actions);
+    }
 
     gate_screen("version-gate-root", card, theme)
 }
@@ -568,9 +575,12 @@ mod tests {
     use std::path::PathBuf;
 
     use rune::rune_json::Value;
-    use rune::{Env, Runtime};
+    use rune::{Env, Runtime, Tx};
     use tokio::sync::mpsc;
-    use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerPhase, TokenView};
+    use usine_rune_core::commands::{
+        AppCommand, BackendEvent, BrowserAuthState, InstanceUpgrade, ServerPhase, TokenView,
+        UpgradePhase,
+    };
     use usine_rune_core::config::SavedConnection;
     use usine_rune_core::keychain::KeychainStatus;
     use usine_rune_core::version_gate::VersionGateState;
@@ -765,6 +775,124 @@ mod tests {
         assert!(rt.state.connections_modal_open);
         assert!(rt.find("connections-list").is_some());
         assert_a11y_clean(&rt, "version-gate-connections-modal");
+    }
+
+    /// Shows the version gate of an instance that is one build behind, with `upgrade`.
+    fn behind_runtime(
+        upgrade: InstanceUpgrade,
+    ) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
+        rt.state.version_gate = VersionGateState::Mismatched {
+            server: "0.10.1-next.1266.gabcdef1.1.1".to_owned(),
+            client: "0.10.1-next.1308.g7376d45.1.1".to_owned(),
+        };
+        show_upgrade(&mut rt, upgrade);
+        (rt, rx)
+    }
+
+    fn show_upgrade(rt: &mut Runtime<AppState>, upgrade: InstanceUpgrade) {
+        rt.state.apply_backend_event(
+            BackendEvent::InstanceUpgradeChanged(upgrade),
+            &mut Tx::default(),
+        );
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_a11y_clean(rt, "version-gate-upgrade");
+    }
+
+    #[test]
+    fn upgrade_instance_asks_before_it_upgrades_and_then_shows_the_progress() {
+        let (mut rt, mut rx) = behind_runtime(InstanceUpgrade::Available);
+        assert!(rt.find("version-gate-check-again-btn").is_some());
+        assert!(rt.find("version-gate-switch-connection").is_some());
+        rt.click("version-gate-upgrade-btn");
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::ReadInstanceUpgrade)));
+
+        let effect = "2 attempts stop their current command and resume.";
+        let confirming = |sent| InstanceUpgrade::Confirming {
+            version: "0.10.1-next.1308".to_owned(),
+            effect: Some(effect.to_owned()),
+            sent,
+        };
+        show_upgrade(&mut rt, confirming(false));
+        let texts = collect_text(&rt);
+        assert!(texts.iter().any(|t| t == effect), "{texts:?}");
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Version 0.10.1-next.1308 is available.")
+        );
+        assert!(rx.try_recv().is_err());
+        rt.click("version-gate-upgrade-now-btn");
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::UpgradeInstance)));
+        show_upgrade(&mut rt, confirming(true));
+        rt.click("version-gate-upgrade-now-btn");
+        assert!(rx.try_recv().is_err(), "a second press asks for nothing");
+
+        let message = "usine upgrades to 0.10.1-next.1308.";
+        show_upgrade(
+            &mut rt,
+            InstanceUpgrade::Running {
+                phase: UpgradePhase::Installing,
+                message: Some(message.to_owned()),
+            },
+        );
+        let texts = collect_text(&rt);
+        assert!(texts.iter().any(|t| t == "Installing"));
+        assert!(texts.iter().any(|t| t == message));
+        for button in [
+            "version-gate-upgrade-now-btn",
+            "version-gate-check-again-btn",
+            "version-gate-switch-connection",
+        ] {
+            assert!(rt.find(button).is_none(), "{button}");
+        }
+    }
+
+    /// Catches a refusal that leaves the operator without a reason or the command to run.
+    #[test]
+    fn a_refused_instance_upgrade_says_what_to_do_instead() {
+        let failed = InstanceUpgrade::Failed {
+            message: "npm can't install it.".to_owned(),
+        };
+        for (upgrade, reason, command) in [
+            (InstanceUpgrade::NoSignIn, None, true),
+            (
+                InstanceUpgrade::NotAdmin,
+                Some("Ask an admin of this instance to upgrade it."),
+                false,
+            ),
+            (
+                InstanceUpgrade::NoNewerRelease,
+                Some("This instance has no newer release on its channel."),
+                true,
+            ),
+            (failed, Some("npm can't install it."), false),
+        ] {
+            let (mut rt, _rx) = behind_runtime(upgrade.clone());
+            let texts = collect_text(&rt);
+            if let Some(reason) = reason {
+                assert!(texts.iter().any(|t| t == reason), "{upgrade:?} {texts:?}");
+            }
+            assert!(rt.find("version-gate-upgrade-btn").is_none(), "{upgrade:?}");
+            assert!(rt.find("version-gate-check-again-btn").is_some());
+            assert_eq!(
+                texts.iter().any(|t| t == "usine upgrade --channel next"),
+                command,
+                "{upgrade:?}"
+            );
+            if command {
+                let clipboard = rune::clipboard::memory();
+                rt.use_clipboard(&clipboard);
+                rt.click("version-gate-copy-command-btn");
+                assert_eq!(
+                    clipboard.text().unwrap().as_str(),
+                    "usine upgrade --channel next"
+                );
+            }
+        }
     }
 
     #[test]

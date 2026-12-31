@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use usine_rune_core::commands::{
-    BrowserAuthState, LogLine, LogStream, ServerPhase, ServerSnapshot, TokenView,
+    BrowserAuthState, InstanceUpgrade, LogLine, LogStream, ServerPhase, ServerSnapshot, TokenView,
+    UpgradePhase,
 };
 use usine_rune_core::config::{ConnectionKind, SavedConnection};
 use usine_rune_core::keychain::KeychainStatus;
@@ -265,6 +266,40 @@ pub(crate) fn scene_version_mismatch_server_older(state: &mut AppState) {
         last_checked_at: None,
         pending_channel_switch: None,
     };
+}
+
+/// An instance that is too old, with a saved sign-in to upgrade it.
+pub(crate) fn scene_version_gate_upgrade(state: &mut AppState) {
+    scene_version_mismatch_server_older(state);
+    state.instance_upgrade = InstanceUpgrade::Available;
+}
+
+pub(crate) fn scene_version_gate_upgrade_confirm(state: &mut AppState) {
+    scene_version_gate_upgrade(state);
+    state.instance_upgrade = InstanceUpgrade::Confirming {
+        version: "0.10.1-next.903.g7376d45.1.1".to_owned(),
+        effect: Some(
+            "2 attempts stop their current command and resume. The restart waits at most 5 minutes for 1 attempt that starts or finishes."
+                .to_owned(),
+        ),
+        sent: false,
+    };
+}
+
+pub(crate) fn scene_version_gate_upgrading(state: &mut AppState) {
+    scene_version_gate_upgrade(state);
+    state.instance_upgrade = InstanceUpgrade::Running {
+        phase: UpgradePhase::Installing,
+        message: Some(
+            "usine upgrades to 0.10.1-next.903.g7376d45.1.1 and starts no other attempt. It then restarts for a moment, and this page reconnects by itself."
+                .to_owned(),
+        ),
+    };
+}
+
+pub(crate) fn scene_version_gate_no_sign_in(state: &mut AppState) {
+    scene_version_mismatch_server_older(state);
+    state.instance_upgrade = InstanceUpgrade::NoSignIn;
 }
 
 pub(crate) fn scene_version_mismatch_next_on_stable(state: &mut AppState) {

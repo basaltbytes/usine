@@ -3,7 +3,7 @@
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{UpgradeOutcomeView, UpgradeView};
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, UpgradePhase};
 use usine_rune_core::version_gate::UpdateChannel;
 
 use crate::commands::ids;
@@ -14,6 +14,9 @@ use crate::ui::components::{
     Callout, loading_skeleton_panel, open_external_url, percent_encode, usine_mark_running_el,
 };
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
+
+/// The label of the button that confirms an upgrade.
+pub(crate) const UPGRADE_NOW: &str = "Upgrade now";
 
 /// The name of an npm release tag, or the tag itself when a newer server sends one without a name.
 fn channel_label(tag: &str) -> &str {
@@ -39,22 +42,36 @@ pub(crate) fn upgrade_compare_url(running: &str, available: &str) -> String {
     format!("https://github.com/basaltbytes/usine/compare/{from}...{to}")
 }
 
+pub(crate) fn running_upgrade_pill(phase: UpgradePhase, theme: &UsineTheme) -> El {
+    let (label, tone) = match phase {
+        UpgradePhase::Waiting => ("Waiting for attempts", theme.colors.warning),
+        UpgradePhase::Installing => ("Installing", theme.colors.run_active),
+    };
+    row()
+        .gap(6.0)
+        .center_y()
+        .child(usine_mark_running_el(12.0, theme))
+        .child(status_pill(label, tone, theme))
+}
+
+pub(crate) fn upgrade_available_copy(version: &str) -> String {
+    format!("Version {version} is available.")
+}
+
+/// The server's sentence about the running attempts, which the operator reads before
+/// [`UPGRADE_NOW`].
+pub(crate) fn upgrade_effect_el(sentence: &str, theme: &UsineTheme) -> El {
+    text(sentence.to_owned())
+        .font(theme.kit.ty.ui)
+        .color(theme.colors.text)
+        .wrap()
+        .w_full()
+}
+
 fn upgrade_phase_pill(view: &UpgradeView, theme: &UsineTheme) -> El {
     match view.phase.as_str() {
-        "waiting" => row()
-            .gap(6.0)
-            .center_y()
-            .child(usine_mark_running_el(12.0, theme))
-            .child(status_pill(
-                "Waiting for attempts",
-                theme.colors.warning,
-                theme,
-            )),
-        "installing" => row()
-            .gap(6.0)
-            .center_y()
-            .child(usine_mark_running_el(12.0, theme))
-            .child(status_pill("Installing", theme.colors.run_active, theme)),
+        "waiting" => running_upgrade_pill(UpgradePhase::Waiting, theme),
+        "installing" => running_upgrade_pill(UpgradePhase::Installing, theme),
         "failed" => status_pill("Failed", theme.colors.run_failed, theme),
         _ if view.available.is_some() => {
             status_pill("Update available", theme.colors.accent, theme)
@@ -149,7 +166,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
             let status_copy = match &view.available {
                 _ if phase_busy => view.message.clone().unwrap_or_default(),
                 _ if view.mode == "off" => "Upgrade checks are off.".to_owned(),
-                Some(ver) => format!("Version {ver} is available."),
+                Some(ver) => upgrade_available_copy(ver),
                 None => "No newer version is available.".to_owned(),
             };
 
@@ -229,18 +246,15 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                         .build(&theme.kit)
                         .key(format!("instance-upgrade-{timing}"))
                 };
-                let sentence =
-                    |copy: &str, font, color| text(copy).font(font).color(color).wrap().w_full();
                 if let Some(effect) = &view.effect {
-                    content =
-                        content.child(sentence(&effect.now, theme.kit.ty.ui, theme.colors.text));
+                    content = content.child(upgrade_effect_el(&effect.now, theme));
                 }
                 content = content.child(
                     row()
                         .w_full()
                         .gap(8.0)
                         .flex_wrap()
-                        .child(start_button("Upgrade now", "now", ButtonVariant::Contrast))
+                        .child(start_button(UPGRADE_NOW, "now", ButtonVariant::Contrast))
                         .child(start_button(
                             "Wait for running attempts",
                             "idle",
@@ -248,11 +262,13 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                         )),
                 );
                 if let Some(effect) = &view.effect {
-                    content = content.child(sentence(
-                        &effect.idle,
-                        theme.kit.ty.small,
-                        theme.colors.text_muted,
-                    ));
+                    content = content.child(
+                        text(effect.idle.clone())
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.text_muted)
+                            .wrap()
+                            .w_full(),
+                    );
                 }
             }
         }
