@@ -720,6 +720,7 @@ mod tests {
     use crate::updater::platform::publish_staged_update;
     #[cfg(unix)]
     use crate::updater::verify::{encode_hex_lower, linux_signature_payload, sha256_hex};
+    #[cfg(unix)]
     use crate::version_gate::ApiContract;
 
     use super::*;
