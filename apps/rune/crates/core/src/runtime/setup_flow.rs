@@ -212,8 +212,8 @@ impl RuntimeActor {
         self.set_version_gate_for(gate, None);
     }
 
-    /// Sets the version gate. An instance that is too old can be upgraded with the sign-in of the
-    /// client `signed_in`.
+    /// Sets the version gate. `signed_in` is the client of the running connection when the gate is
+    /// about its instance, which the saved sign-in of that connection can upgrade.
     pub(super) fn set_version_gate_for(
         &mut self,
         mut gate: VersionGateState,

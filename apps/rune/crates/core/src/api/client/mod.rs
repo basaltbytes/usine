@@ -156,14 +156,6 @@ impl UsineClient {
         Ok(client)
     }
 
-    /// Returns a client with the same sign-in that names no version, so that an instance of any
-    /// release answers it.
-    pub(crate) fn unversioned(&self) -> Result<Self, ApiError> {
-        Ok(self
-            .with_device_token(self.active_bearer())?
-            .with_client_version(None))
-    }
-
     /// Creates an unauthenticated client targeting an `https://...` or loopback `http://...`
     /// origin for public pre-flight and PKCE sign-in endpoints.
     ///

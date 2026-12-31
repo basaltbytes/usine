@@ -122,7 +122,12 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
         ));
 
     let update_action = crate::ui::updates::version_gate_update_action(state, channel_hint, theme);
-    let upgrade = instance_upgrade::parts(state, update_action.is_some(), theme);
+    let upgrade_variant = if update_action.is_some() {
+        ButtonVariant::Neutral
+    } else {
+        ButtonVariant::Contrast
+    };
+    let upgrade = instance_upgrade::parts(state, upgrade_variant, theme);
     let has_primary_action = update_action.is_some() || upgrade.button.is_some();
     let mut actions = row().w_full().gap(8.0).center_y().flex_wrap();
     for btn in [update_action, upgrade.button].into_iter().flatten() {
@@ -162,7 +167,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
     if let Some(result) = upgrade.result {
         card = card.child(result);
     }
-    if !upgrade.running {
+    if !upgrade.replaces_actions {
         card = card.child(actions);
     }
 
@@ -835,7 +840,7 @@ mod tests {
         show_upgrade(
             &mut rt,
             InstanceUpgrade::Running {
-                phase: UpgradePhase::Installing,
+                phase: Some(UpgradePhase::Installing),
                 message: Some(message.to_owned()),
             },
         );
@@ -848,6 +853,59 @@ mod tests {
             "version-gate-switch-connection",
         ] {
             assert!(rt.find(button).is_none(), "{button}");
+        }
+
+        // An instance that gives no phase can have stopped the upgrade.
+        show_upgrade(
+            &mut rt,
+            InstanceUpgrade::Running {
+                phase: None,
+                message: Some("Install failed.".to_owned()),
+            },
+        );
+        let texts = collect_text(&rt);
+        assert!(texts.iter().any(|t| t == "Install failed."));
+        assert!(!texts.iter().any(|t| t == "Installing"));
+        assert!(rt.find("version-gate-switch-connection").is_some());
+        rt.click("version-gate-check-again-btn");
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::RetryServer)));
+    }
+
+    /// Catches a command that moves a Stable instance to the channel of the app.
+    #[test]
+    fn the_upgrade_command_follows_the_channel_of_the_instance() {
+        let (mut rt, _rx) = behind_runtime(InstanceUpgrade::NoSignIn);
+        rt.state.version_gate = VersionGateState::Mismatched {
+            server: "0.10.0".to_owned(),
+            client: "0.10.1-next.1308.g7376d45.1.1".to_owned(),
+        };
+        show_upgrade(&mut rt, InstanceUpgrade::NoSignIn);
+        assert!(collect_text(&rt).iter().any(|t| t == "usine upgrade"));
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        rt.click("version-gate-copy-command-btn");
+        assert_eq!(clipboard.text().unwrap().as_str(), "usine upgrade");
+    }
+
+    /// Catches an upgrade that the screen still offers once the instance is newer than the app.
+    #[test]
+    fn an_app_that_is_too_old_offers_no_instance_upgrade() {
+        for left_over in [InstanceUpgrade::Available, InstanceUpgrade::NoSignIn] {
+            let (mut rt, _rx) = behind_runtime(left_over);
+            let newer = VersionGateState::Mismatched {
+                server: "0.10.1-next.1310.gabcdef1.1.1".to_owned(),
+                client: "0.10.1-next.1308.g7376d45.1.1".to_owned(),
+            };
+            rt.state
+                .apply_backend_event(BackendEvent::VersionGateChanged(newer), &mut Tx::default());
+            rt.invalidate();
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let texts = collect_text(&rt);
+            assert!(texts.iter().any(|t| t == "App update required"));
+            assert!(!texts.iter().any(|t| t.starts_with("usine upgrade")));
+            assert!(rt.find("version-gate-upgrade-btn").is_none());
+            assert!(rt.find("version-gate-copy-command-btn").is_none());
         }
     }
 

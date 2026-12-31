@@ -19,22 +19,17 @@ pub(super) struct Parts {
     pub button: Option<El>,
     /// What came of the last press, or how to upgrade without the app.
     pub result: Option<El>,
-    /// Whether an upgrade runs, whose progress takes the place of the buttons.
-    pub running: bool,
+    /// Whether the progress of an upgrade takes the place of the buttons.
+    pub replaces_actions: bool,
 }
 
-/// `beside_update` tells whether the screen also has a button that updates the app.
-pub(super) fn parts(state: &AppState, beside_update: bool, theme: &UsineTheme) -> Parts {
+pub(super) fn parts(state: &AppState, variant: ButtonVariant, theme: &UsineTheme) -> Parts {
     if !state.version_gate.requires_instance_upgrade() {
         return Parts::default();
     }
     let button = |label, disabled, command: AppCommand| {
         Button::new(label)
-            .variant(if beside_update {
-                ButtonVariant::Neutral
-            } else {
-                ButtonVariant::Contrast
-            })
+            .variant(variant)
             .control_size(ControlSize::Regular)
             .disabled(disabled)
             .on_press(move |s: &mut AppState| s.send(command.clone()))
@@ -84,14 +79,13 @@ pub(super) fn parts(state: &AppState, beside_update: bool, theme: &UsineTheme) -
                         .child(available)
                         .children(effect.map(|sentence| upgrade_effect_el(sentence, theme))),
                 ),
-                running: false,
+                ..Parts::default()
             }
         }
         InstanceUpgrade::Running { phase, message } => Parts {
-            button: None,
-            result: Some(
+            result: (phase.is_some() || message.is_some()).then(|| {
                 section()
-                    .child(running_upgrade_pill(*phase, theme))
+                    .children(phase.map(|phase| running_upgrade_pill(phase, theme)))
                     .children(message.as_ref().map(|message| {
                         text(message.clone())
                             .role("status")
@@ -99,9 +93,11 @@ pub(super) fn parts(state: &AppState, beside_update: bool, theme: &UsineTheme) -
                             .color(theme.colors.text)
                             .wrap()
                             .w_full()
-                    })),
-            ),
-            running: true,
+                    }))
+            }),
+            // Without a phase, only the operator can tell whether the upgrade still runs.
+            replaces_actions: phase.is_some(),
+            ..Parts::default()
         },
         InstanceUpgrade::NotAdmin => Parts {
             result: Some(refusal(

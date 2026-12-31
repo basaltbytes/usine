@@ -109,7 +109,8 @@ pub enum InstanceUpgrade {
         sent: bool,
     },
     Running {
-        phase: UpgradePhase,
+        /// `None` when the instance gives no phase that the app knows.
+        phase: Option<UpgradePhase>,
         message: Option<String>,
     },
     NotAdmin,

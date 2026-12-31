@@ -12,6 +12,7 @@ use crate::api::client::{ApiError, UsineClient};
 use crate::api::types::UpgradeProgressView;
 use crate::commands::{AppCommand, BackendEvent, InstanceUpgrade, UpgradePhase};
 use crate::runtime::actor::RuntimeActor;
+use crate::runtime::connections::ActiveTarget;
 use crate::runtime::fetch::InternalEvent;
 use crate::runtime::reconnect::PERIOD;
 use crate::version_gate::VersionGateState;
@@ -55,13 +56,8 @@ impl RuntimeActor {
         // The admin token of a local server doesn't outlive it.
         let client = signed_in
             .filter(|client| client.is_remote())
-            .and_then(|client| match client.unversioned() {
-                Ok(client) => Some(Arc::new(client)),
-                Err(err) => {
-                    warn!(error = %err, "Could not use the sign-in to upgrade the instance");
-                    None
-                }
-            });
+            .and_then(|client| self.with_saved_sign_in(client))
+            .map(Arc::new);
         info!(
             release,
             signed_in = client.is_some(),
@@ -78,6 +74,33 @@ impl RuntimeActor {
             tasks: JoinSet::new(),
         });
         self.sink.emit(BackendEvent::InstanceUpgradeChanged(state));
+    }
+
+    /// Returns a client like `client`, which names no version, with the saved sign-in of the running
+    /// connection. A token from the command line stands in for that sign-in, but isn't one.
+    fn with_saved_sign_in(&mut self, client: &UsineClient) -> Option<UsineClient> {
+        let token = match self.active_target.clone() {
+            ActiveTarget::Remote {
+                connection_id,
+                origin,
+                cli_token: Some(_),
+                ..
+            } => match self.token_for(&connection_id?, &origin) {
+                Ok(token) => token?,
+                Err(err) => {
+                    warn!(error = %err, "Could not read the sign-in to upgrade the instance");
+                    return None;
+                }
+            },
+            _ => client.active_bearer(),
+        };
+        match client.with_device_token(token) {
+            Ok(client) => Some(client.with_client_version(None)),
+            Err(err) => {
+                warn!(error = %err, "Could not use the sign-in to upgrade the instance");
+                None
+            }
+        }
     }
 
     /// Ends the flow because its sign-in is gone.
@@ -133,14 +156,19 @@ impl RuntimeActor {
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
     ) -> bool {
         let Some(flow) = &self.instance_upgrade else {
-            debug!(?step, "Dropped a step of an instance upgrade that ended");
+            info!(
+                ?step,
+                "Dropped a step of an instance upgrade, because the upgrade ended"
+            );
             return true;
         };
         info!(release = %flow.release, ?step, "The instance upgrade goes on");
         match step {
             UpgradeStep::Show(state) => self.show_instance_upgrade(state),
             UpgradeStep::SignInRefused => {
-                self.forget_active_token();
+                let refused = flow.client.active_bearer();
+                self.end_instance_upgrade();
+                self.forget_refused_token(&refused);
                 self.emit_connections_updated();
             }
             UpgradeStep::CheckAgain => return self.boot_loop(0, cmd_rx).await,
@@ -214,12 +242,14 @@ impl UpgradeRequests {
     /// request that the instance didn't answer.
     async fn watch(self, target: Option<String>, unanswered: Option<String>) {
         let mut answered = Instant::now();
+        let mut retrying = false;
         let mut shown = None;
         loop {
             match self.progress().await {
                 Ok(None) => return self.report(UpgradeStep::CheckAgain),
                 Ok(Some(progress)) => {
                     answered = Instant::now();
+                    retrying = false;
                     let phase = match progress.phase.as_deref() {
                         // Only a waiting upgrade can be canceled.
                         Some("idle") if shown.as_ref().is_some_and(is_waiting) => {
@@ -232,8 +262,9 @@ impl UpgradeRequests {
                             let failed = InstanceUpgrade::Failed { message };
                             return self.report(UpgradeStep::Show(failed));
                         }
-                        Some("waiting") => UpgradePhase::Waiting,
-                        _ => UpgradePhase::Installing,
+                        Some("waiting") => Some(UpgradePhase::Waiting),
+                        Some("installing") => Some(UpgradePhase::Installing),
+                        _ => None,
                     };
                     let running = InstanceUpgrade::Running {
                         phase,
@@ -255,8 +286,16 @@ impl UpgradeRequests {
                     warn!(release = %self.release, error = %err, "The instance doesn't come back from its upgrade");
                     return self.report(UpgradeStep::CheckAgain);
                 }
+                Err(err) if retrying => {
+                    debug!(release = %self.release, error = %err, "The instance that upgrades still doesn't answer");
+                }
                 Err(err) => {
-                    debug!(release = %self.release, error = %err, "The instance that upgrades doesn't answer");
+                    retrying = true;
+                    info!(
+                        release = %self.release, error = %err,
+                        retry_delay_ms = POLL_INTERVAL.as_millis() as u64,
+                        "The instance that upgrades doesn't answer; asking again until it does"
+                    );
                 }
             }
             tokio::time::sleep(POLL_INTERVAL).await;
@@ -265,10 +304,13 @@ impl UpgradeRequests {
 
     /// Reads the progress of the upgrade, or `None` once the instance runs another release.
     async fn progress(&self) -> Result<Option<UpgradeProgressView>, ApiError> {
+        let progress = self.client.upgrade_progress().await;
+        // The instance can restart between the two reads. Read last, its release tells that the
+        // progress isn't from the new one, which is idle.
         if self.client.versions().await?.release != self.release {
             return Ok(None);
         }
-        self.client.upgrade_progress().await.map(Some)
+        progress.map(Some)
     }
 
     /// An instance that is back on its release after a failed upgrade tells no message.
@@ -293,7 +335,7 @@ fn is_waiting(state: &InstanceUpgrade) -> bool {
     matches!(
         state,
         InstanceUpgrade::Running {
-            phase: UpgradePhase::Waiting,
+            phase: Some(UpgradePhase::Waiting),
             ..
         }
     )

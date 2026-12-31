@@ -9,7 +9,7 @@ use crate::runtime::RuntimeHandle;
 pub(super) struct Reconnect {
     pub(super) handle: RuntimeHandle,
     pub(super) sink: Arc<EventRecorder>,
-    store: Arc<MemorySecretStore>,
+    pub(super) store: Arc<MemorySecretStore>,
     _tmp: TempDir,
 }
 

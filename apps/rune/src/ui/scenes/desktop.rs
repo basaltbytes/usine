@@ -289,7 +289,7 @@ pub(crate) fn scene_version_gate_upgrade_confirm(state: &mut AppState) {
 pub(crate) fn scene_version_gate_upgrading(state: &mut AppState) {
     scene_version_gate_upgrade(state);
     state.instance_upgrade = InstanceUpgrade::Running {
-        phase: UpgradePhase::Installing,
+        phase: Some(UpgradePhase::Installing),
         message: Some(
             "usine upgrades to 0.10.1-next.903.g7376d45.1.1 and starts no other attempt. It then restarts for a moment, and this page reconnects by itself."
                 .to_owned(),
