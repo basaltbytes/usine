@@ -73,7 +73,7 @@ export const RunPageLink = ({ run, title, children }: RunPageLinkProps) => {
       <Link
         {...projectLinks.run(run.repository, run.id)}
         onClick={(event) => event.stopPropagation()}
-        className="block min-w-0 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid"
+        className="flex min-w-0 flex-col justify-center rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid"
       >
         {children}
       </Link>

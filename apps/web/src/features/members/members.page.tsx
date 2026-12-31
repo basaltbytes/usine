@@ -21,7 +21,7 @@ import { Label } from "~/components/ui/label";
 import { ErrorAlert } from "~/components/error-alert";
 import { authApi, rejectionMessage } from "~/lib/api";
 import { membersQuery } from "~/lib/members/queries";
-import { gitHubIdentityQuery } from "./queries";
+import { gitHubIdentityQuery } from "~/lib/github-identity";
 import {
   title,
   adminAccess,
