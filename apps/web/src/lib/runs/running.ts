@@ -69,7 +69,7 @@ interface PlacedRow {
 
 /** Returns the issue that the work on the item `itemKey` started from, else `item` itself. */
 const originOf = (
-  overview: NavigationView,
+  overview: NavigationView | undefined,
   itemKey: string,
   item: TitledItem | null,
 ): TitledItem | null =>
@@ -78,13 +78,22 @@ const originOf = (
     onSome: (card) => cardIdentity(card).origin,
   });
 
-/** Returns what names the work on `itemKey`: the issue that it started from, else `source`. */
-const namesOf = (
-  overview: NavigationView,
+/** What names a run or an entry: at most one of the two is known. */
+interface WorkName {
+  readonly item: TitledItem | null;
+  readonly source: RunningRow["source"];
+}
+
+/**
+ * Returns what names the work on `itemKey`: the issue that it started from, else `source`. The desk
+ * can lack the link of an item that navigation has in a task, so `item` alone doesn't tell.
+ */
+export const namesOf = (
+  overview: NavigationView | undefined,
   itemKey: string,
   item: TitledItem | null,
   source: RunningRow["source"],
-): Pick<RunningRow, "item" | "source"> => {
+): WorkName => {
   const origin = originOf(overview, itemKey, item);
   return { item: origin, source: origin === null ? source : null };
 };

@@ -1,10 +1,14 @@
 // @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RunningAttemptView } from "@usine/api/desk";
-import { RunFailureNeed } from "@usine/api/needs";
-import { RunSummaryView } from "@usine/api/run";
+import { ApprovalNeed, RunFailureNeed } from "@usine/api/needs";
+import { AttemptSummaryView, RunSummaryView } from "@usine/api/run";
+import { AttemptId } from "@usine/core/attempt";
+import { ItemRef } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { RunId } from "@usine/core/run";
+import { Option } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { assert, expect, it } from "vitest";
@@ -21,34 +25,65 @@ import { WithRouter } from "~/lib/testing/memory-router";
 import "~/index.css";
 
 // Catches two runs of one loop on Sentry issues that a list of running work names only by their
-// loop, and a row that opens the Sentry issue instead of the run.
+// loop, a row that opens the Sentry issue instead of the run, and a pull request that one list names
+// by its issue and the other by its own number, because the desk doesn't have its link.
 it("names a run on a plugin's item by the item, in the sidebar and in Overview", async () => {
   await page.viewport(1280, 420);
   const now = Date.now();
   const { overview, needs, desk } = runningFixture(now);
   const scheduled = desk.running.find(({ item }) => item === null);
+  const reviewed = desk.running.find(({ item }) => item?.kind === "pr");
   const failure = needs.find((need) => need._tag === "RunFailureNeed");
-  assert(scheduled !== undefined && failure !== undefined);
+  assert(scheduled !== undefined && reviewed !== undefined && failure !== undefined);
+  assert(reviewed.item !== null);
   const triage = LoopName.make("usine/triage");
-  const triageOf = (id: string, number: number, label: string) =>
-    RunningAttemptView.make({
-      ...scheduled,
-      run: RunSummaryView.make({ ...scheduled.run, id: RunId.make(id), loop: triage }),
-      source: sentryItem(number, label),
+  const triageOf = (id: string, number: number, label: string) => {
+    const source = sentryItem(number, label);
+    const attempt = AttemptSummaryView.make({
+      ...scheduled.attempt,
+      id: AttemptId.make(`${id}-1`),
     });
+    return RunningAttemptView.make({
+      ...scheduled,
+      run: RunSummaryView.make({
+        ...scheduled.run,
+        id: RunId.make(id),
+        itemKey: source.key,
+        loop: triage,
+        attempts: [attempt],
+      }),
+      attempt,
+      source,
+    });
+  };
   const conflict = "CORE-M Error: write conflict";
   const timeout = "CORE-N Error: request timed out";
   const waiting = "CORE-P Error: the upload has no file";
   const failed = "CORE-Q Error: the token expired";
+  const withoutLink = RunningAttemptView.make({
+    ...reviewed,
+    item: null,
+    source: ItemRef.make({
+      key: reviewed.item.itemKey,
+      source: PluginName.make("github"),
+      stream: StreamName.make("github.pr"),
+      label: "basaltbytes/usine#2035",
+      url: Option.some(new URL(reviewed.item.url)),
+    }),
+  });
   const running = [
     triageOf("triage-1", 79, conflict),
     triageOf("triage-2", 80, timeout),
-    ...desk.running,
+    ...desk.running.map((entry) => (entry === reviewed ? withoutLink : entry)),
   ];
   const groups = runningGroups(
     overview,
     [
-      sentryApprovalOf(RunId.make("triage-3"), 81, waiting),
+      ApprovalNeed.make({
+        ...sentryApprovalOf(RunId.make("triage-3"), 81, waiting),
+        repository: scheduled.run.repository,
+        loop: triage,
+      }),
       RunFailureNeed.make({
         ...failure,
         runId: RunId.make("triage-4"),
@@ -90,15 +125,25 @@ it("names a run on a plugin's item by the item, in the sidebar and in Overview",
       for (const list of [sidebar, table]) {
         const row = list.getByRole("link", { name, exact: true });
         await expect.element(row).toBeVisible();
+        await expect.element(row.getByText(name, { exact: true })).toBeVisible();
         await expect.element(row).toHaveAttribute("href", `/projects/usine/runs/${run}`);
       }
-    for (const [name, word] of [
-      [waiting, "Approval"],
-      [failed, "Failed"],
-    ] as const)
-      await expect
-        .element(sidebar.getByRole("link", { name, exact: true }))
-        .toHaveAccessibleDescription(word);
+    for (const [name, run, word] of [
+      [waiting, "triage-3", "Approval"],
+      [failed, "triage-4", "Failed"],
+    ] as const) {
+      const row = sidebar.getByRole("link", { name, exact: true });
+      await expect.element(row.getByText(name, { exact: true })).toBeVisible();
+      await expect.element(row).toHaveAttribute("href", `/projects/usine/runs/${run}`);
+      await expect.element(row).toHaveAccessibleDescription(word);
+    }
+    // Both lists name the pull request by the issue of its task.
+    for (const list of [sidebar, table]) {
+      const row = list.getByRole("link", { name: /Run again replaces another run/u });
+      await expect.element(row).toMatchTextContent("#2016");
+      await expect.element(row).not.toMatchTextContent("#2035");
+      await expect.element(row).toHaveAttribute("href", "/projects/usine/runs/run-2016");
+    }
     // A schedule run keeps its name in both lists.
     await expect
       .element(sidebar.getByRole("link", { name: "nightly-audit", exact: true }))
