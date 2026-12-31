@@ -47,6 +47,15 @@ export const runDetailQuery = (queryClient: QueryClient, runId: RunId) => {
   });
 };
 
+/** Reads a Run without its transcript, for a place that has only its ID. */
+export const runBriefQuery = (runId: RunId) =>
+  queryOptions({
+    queryKey: ["run-brief", runId] as const,
+    queryFn: () => api((client) => client.detail({ params: { runId } })),
+    staleTime: 30_000,
+    meta: { refreshLabel: "Run", read: { operation: "operator.detail", params: { runId } } },
+  });
+
 /** The most pages of one text that a read follows; a page ends before 20 KB. */
 const TEXT_PAGES = 8;
 

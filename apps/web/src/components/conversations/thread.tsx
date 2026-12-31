@@ -1,4 +1,4 @@
-import { KanbanIcon, LinkSimpleIcon, SquaresFourIcon, UserIcon } from "@phosphor-icons/react";
+import { KanbanIcon, SquaresFourIcon, UserIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ConversationId, defaultFormat, type TurnId } from "@usine/core/conversation";
 import { sentence } from "@usine/api/computer/sentences";
@@ -15,6 +15,7 @@ import {
   MessageScrollerViewport,
 } from "~/components/ui/message-scroller";
 import { Skeleton } from "~/components/ui/skeleton";
+import { AnchorFact } from "~/components/conversations/anchor-fact";
 import { PanelFooter } from "~/components/conversations/footer";
 import { PaneHeader } from "~/components/conversations/pane-header";
 import { PromptInput } from "~/components/conversations/prompt-input";
@@ -83,9 +84,7 @@ const ThreadFacts = ({ conversation, usage }: ThreadFactsProps) => {
         {conversation.createdBy}
       </PageFact>
       {conversation.anchor._tag === "Some" && (
-        <PageFact icon={LinkSimpleIcon} title="Anchor">
-          <span className="font-mono text-xs wrap-anywhere">{conversation.anchor.value.kind}</span>
-        </PageFact>
+        <AnchorFact anchor={conversation.anchor.value} scope={conversation.scope} />
       )}
       <ConversationUsage usage={usage} />
     </div>
