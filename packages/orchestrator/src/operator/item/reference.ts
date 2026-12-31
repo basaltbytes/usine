@@ -57,45 +57,58 @@ export const runItemReferenceFor = Effect.gen(function* () {
       describe(reader, itemKey, loopStream(instance, loop));
 });
 
-/**
- * Returns `described`, the item of run `runId`, or null if its stream has no items, such as a
- * schedule's, or can't name it.
- */
-export const nameRunItem = Effect.fn("Operator.nameRunItem")(function* (
-  runId: RunId,
-  described: ItemRef,
-) {
-  const { key: itemKey, stream } = described;
-  yield* Effect.annotateCurrentSpan({ runId, itemKey });
+/** Names the items of runs that have no link to GitHub. */
+export const runItemNamesFor = Effect.gen(function* () {
   const streams = yield* StreamCatalog;
-  if (Option.exists(streams.get(stream), ({ subject }) => subject === "none")) {
-    yield* Effect.logDebug("The run's stream has no items to name", { runId, stream });
-    return null;
-  }
-  const item = namedItem(described);
-  if (item === null)
-    yield* Effect.logDebug("The run's stream can't name its item", { runId, itemKey, stream });
-  return item;
-});
+  // The overview and the desk are read often, so each reason is logged once until it changes.
+  const logged = new Map<RunId, string>();
+  const skip = Effect.fnUntraced(function* (
+    runId: RunId,
+    { key: itemKey, stream }: ItemRef,
+    reason: string,
+  ) {
+    if (logged.get(runId) === reason) return;
+    logged.set(runId, reason);
+    yield* Effect.logInfo(reason, { runId, itemKey, stream });
+  });
 
-/**
- * Returns the items of the `runs` that `items` doesn't have, by run, as `describe` names them.
- * Leaves out a run without a named item; see `nameRunItem`.
- */
-export const readRunSources = Effect.fn("Operator.readRunSources")(function* <E, R>(
-  runs: ReadonlyArray<RunSummaryView>,
-  items: ReadonlyMap<ItemKey, unknown>,
-  describe: (run: RunSummaryView) => Effect.Effect<ItemRef, E, R>,
-) {
-  const unnamed = runs.filter(({ itemKey }) => !items.has(itemKey));
-  yield* Effect.annotateCurrentSpan({ runIds: unnamed.map(({ id }) => id) });
-  const named = yield* Effect.forEach(
-    unnamed,
-    (run) =>
-      Effect.flatMap(describe(run), (described) => nameRunItem(run.id, described)).pipe(
-        Effect.map((item) => [run.id, item] as const),
-      ),
-    { concurrency: 4 },
-  );
-  return new Map(named.flatMap(([id, item]) => (item === null ? [] : [[id, item] as const])));
+  /**
+   * Returns `described`, the item of run `runId`, or null if its stream has no items, such as a
+   * schedule's, or can't name it.
+   */
+  const name = Effect.fn("Operator.nameRunItem")(function* (runId: RunId, described: ItemRef) {
+    yield* Effect.annotateCurrentSpan({ runId, itemKey: described.key });
+    if (Option.exists(streams.get(described.stream), ({ subject }) => subject === "none")) {
+      yield* skip(runId, described, "The run's stream has no items to name");
+      return null;
+    }
+    const item = namedItem(described);
+    if (item === null) yield* skip(runId, described, "The run's stream can't name its item");
+    else logged.delete(runId);
+    return item;
+  });
+
+  /**
+   * Returns the items of the `runs` that `items` doesn't have, by run, as `describe` names them.
+   * Leaves out a run without a named item; see `name`.
+   */
+  const read = Effect.fn("Operator.readRunSources")(function* <E, R>(
+    runs: ReadonlyArray<RunSummaryView>,
+    items: ReadonlyMap<ItemKey, unknown>,
+    describe: (run: RunSummaryView) => Effect.Effect<ItemRef, E, R>,
+  ) {
+    const unnamed = runs.filter(({ itemKey }) => !items.has(itemKey));
+    yield* Effect.annotateCurrentSpan({ runIds: unnamed.map(({ id }) => id) });
+    const named = yield* Effect.forEach(
+      unnamed,
+      (run) =>
+        Effect.flatMap(describe(run), (described) => name(run.id, described)).pipe(
+          Effect.map((item) => [run.id, item] as const),
+        ),
+      { concurrency: 4 },
+    );
+    return new Map(named.flatMap(([id, item]) => (item === null ? [] : [[id, item] as const])));
+  });
+
+  return { name, read };
 });

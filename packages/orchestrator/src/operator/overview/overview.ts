@@ -23,7 +23,6 @@ import { partitionNeeds, projectAttention, poolAttentionFor } from "../attention
 import { GitHubLabelName } from "@usine/core/label";
 import { BillingPools, type PoolDescriptor } from "@usine/core/agent/pool";
 import type { LoadedInstance } from "@usine/config/instance";
-import { StreamCatalog } from "@usine/config/stream";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
@@ -31,8 +30,7 @@ import { type ItemKey, type ItemRef } from "@usine/core/item";
 import {
   itemReferenceFor,
   namedItem,
-  nameRunItem,
-  readRunSources,
+  runItemNamesFor,
   runItemReferenceFor,
 } from "../item/reference.ts";
 import { canonicalRepositoryName } from "@usine/core/repository";
@@ -283,7 +281,7 @@ const makeOverviewReader = Effect.gen(function* () {
       ),
   });
   const loopMatches = yield* LoopMatches;
-  const streams = yield* StreamCatalog;
+  const runItemNames = yield* runItemNamesFor;
   // Without plugins' operations, as in setup mode, a repair that names one gets no button.
   const plugins = yield* Effect.serviceOption(PluginOperations);
   const pluginOperations = loadedOperations(plugins);
@@ -564,9 +562,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const approvalItems = yield* readApprovalItems(waitingRuns, cardedItems).pipe(
       Effect.provideService(ItemProjectionReader, itemReader),
     );
-    const approvalSources = yield* readRunSources(waitingRuns, approvalItems, describeRunItem).pipe(
-      Effect.provideService(StreamCatalog, streams),
-    );
+    const approvalSources = yield* runItemNames.read(waitingRuns, approvalItems, describeRunItem);
     // The items that the boards already read for their runs without a card.
     const uncardedItems = new Map(
       projects.flatMap(({ uncardedRuns }) =>
@@ -630,12 +626,7 @@ const makeOverviewReader = Effect.gen(function* () {
           repository: run.repository,
           runId: run.id,
           loop: run.loop,
-          source:
-            uncarded === null
-              ? null
-              : yield* nameRunItem(run.id, uncarded).pipe(
-                  Effect.provideService(StreamCatalog, streams),
-                ),
+          source: uncarded === null ? null : yield* runItemNames.name(run.id, uncarded),
           failure: attempt.outcome.failure,
           outOfMemory: attempt.outOfMemory,
           ...attemptAtWork(attempt),

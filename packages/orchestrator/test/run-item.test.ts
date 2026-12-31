@@ -10,6 +10,7 @@ import { AgentFailure } from "@usine/core/attempt/failure";
 import { AttemptFailed } from "@usine/core/attempt/outcome";
 import { ApprovalDecision } from "@usine/core/run/approval";
 import * as RunState from "@usine/core/run/state";
+import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import { gitHubItemKey } from "@usine/github/item";
 import { GitHubPolling } from "@usine/github/polling";
@@ -18,7 +19,7 @@ import { testLayer } from "@usine/plugin/testing";
 import { gitHubPlugin } from "@usine/plugin-github";
 import { schedulePlugin, scheduleStream } from "@usine/plugin-schedule";
 import sentryPlugin from "@usine/plugin-sentry";
-import { Effect, Layer, Option, Ref } from "effect";
+import { Effect, Layer, Logger, Option, Ref } from "effect";
 import { GitHubBackoff } from "../src/github-client/backoff.ts";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
@@ -86,8 +87,15 @@ const runs = [
   waiting("nightly", "nightly", sourceItemKey(schedulePlugin.name, [repository])),
 ];
 
-/** Reads the overview and the desk of `runs` while the sources of `attached` run. */
-const observe = (attached: ReadonlyArray<AttachedSource>, runs: ReadonlyArray<RunSnapshot>) =>
+/**
+ * Reads the overview and the desk of `runs` while the sources of `attached` run. More than
+ * `itemReads` reads of one stored Item fail the test.
+ */
+const observe = (
+  attached: ReadonlyArray<AttachedSource>,
+  runs: ReadonlyArray<RunSnapshot>,
+  itemReads = Number.POSITIVE_INFINITY,
+) =>
   Effect.gen(function* () {
     const loaded = LoadedInstance.make({
       ...(yield* instance),
@@ -103,6 +111,7 @@ const observe = (attached: ReadonlyArray<AttachedSource>, runs: ReadonlyArray<Ru
           name: LoopName.make("nightly"),
           trigger: Trigger.make({ ...loop.trigger, on: scheduleStream.name }),
         }),
+        LoopFile.make({ ...loop, name: LoopName.make("implement") }),
       ],
     });
     const items = [
@@ -112,12 +121,21 @@ const observe = (attached: ReadonlyArray<AttachedSource>, runs: ReadonlyArray<Ru
       yield* sentryItem("80"),
     ];
     const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+    const reads = new Map<ItemKey, number>();
     const layer = taskObservation.pipe(
       Layer.updateService(RunReader, (reader) => ({
         ...reader,
         list: () => Effect.succeed(runs.map(summarizeRun)),
         closed: () => Effect.succeed([]),
         sightings: () => Effect.succeed([]),
+      })),
+      Layer.updateService(ItemProjectionReader, (reader) => ({
+        ...reader,
+        get: (key) => {
+          const read = (reads.get(key) ?? 0) + 1;
+          reads.set(key, read);
+          return read > itemReads ? Effect.die(`read ${key} ${read} times`) : reader.get(key);
+        },
       })),
       Layer.provide(attachedSourcesLayer([gitHubPlugin, schedulePlugin, sentryPlugin], attached)),
       Layer.provide(taskReads(requested, [], undefined, runs, undefined, items)),
@@ -126,7 +144,10 @@ const observe = (attached: ReadonlyArray<AttachedSource>, runs: ReadonlyArray<Ru
     );
     return yield* Effect.gen(function* () {
       const operator = yield* OperatorObservation;
-      return { overview: yield* operator.overview, desk: yield* operator.desk };
+      const overview = yield* operator.overview;
+      yield* operator.desk;
+      // The operator's apps read the desk again and again.
+      return { overview, desk: yield* operator.desk };
     }).pipe(Effect.provide(layer));
   });
 
@@ -175,11 +196,15 @@ const attempted = (
   });
 };
 
-/** The Runs of two Sentry issues, two GitHub items, and a schedule in `state`. */
+/**
+ * The Runs of two Sentry issues, a GitHub issue on the Board, one without a stored observation, and
+ * a schedule in `state`.
+ */
 const attemptedRuns = (state: RunState.Running | RunState.Failed) => [
   attempted("triage-79", "triage", sentryKey("79"), state),
   attempted("triage-80", "triage", sentryKey("80"), state),
   attempted("on-board", "implement", gitHubItemKey(repository, 162), state),
+  attempted("not-stored", "implement", gitHubItemKey(repository, 182), state),
   attempted("nightly", "nightly", sourceItemKey(schedulePlugin.name, [repository]), state),
 ];
 
@@ -257,6 +282,7 @@ describe("A Run on the item of a plugin's stream", () => {
           ["triage-79", null, ["CONVEX-79 Error: write conflict", sentryUrl("79")]],
           ["triage-80", null, ["CONVEX-80 Error: write conflict", sentryUrl("80")]],
           ["on-board", "Fix the write conflict", null],
+          ["not-stored", null, [`${repository}#182`, issueUrl(repository, 182)]],
           ["nightly", null, null],
         ],
       );
@@ -264,16 +290,40 @@ describe("A Run on the item of a plugin's stream", () => {
       const stopped = yield* observe([], running);
       assert.deepStrictEqual(
         stopped.desk.running.map(({ source }) => source),
-        [null, null, null, null],
+        [null, null, null, null, null],
       );
     }),
   );
 
-  it.effect("has the item's name in the entry of its failure", () =>
+  // Catches a row without a name that no log explains, and a log line for each read of the desk.
+  it.effect("says once in the logs why it has no name", () => {
+    const skipped: Array<unknown> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      const [text, fields] = Array.isArray(message) ? message : [message];
+      if (logLevel === "Info" && String(text).startsWith("The run's stream"))
+        skipped.push([text, fields.runId]);
+    });
+    return Effect.gen(function* () {
+      const attached = yield* allSources;
+      const running = attemptedRuns(RunState.Running.make());
+      yield* observe(
+        attached.filter(({ plugin }) => plugin !== sentryPlugin),
+        running,
+      );
+      assert.sameDeepMembers(skipped, [
+        ["The run's stream can't name its item", "triage-79"],
+        ["The run's stream can't name its item", "triage-80"],
+        ["The run's stream has no items to name", "nightly"],
+      ]);
+    }).pipe(Effect.provide(Logger.layer([logger])));
+  });
+
+  it.effect("has the item's name in the entry of its failure, at no extra read", () =>
     Effect.gen(function* () {
       const failed = attemptedRuns(RunState.Failed.make());
       const attached = yield* allSources;
-      const { overview } = yield* observe(attached, failed);
+      // The overview reads the item of a failed Run for its state, and for the Runs without a card.
+      const { overview } = yield* observe(attached, failed, 2);
       assert.sameDeepMembers(
         overview.needsYou.flatMap((need) =>
           need._tag === "RunFailureNeed" ? [[need.runId, need.source?.label ?? null]] : [],
@@ -282,6 +332,7 @@ describe("A Run on the item of a plugin's stream", () => {
           ["triage-79", "CONVEX-79 Error: write conflict"],
           ["triage-80", "CONVEX-80 Error: write conflict"],
           ["on-board", null],
+          ["not-stored", `${repository}#182`],
           ["nightly", null],
         ],
       );

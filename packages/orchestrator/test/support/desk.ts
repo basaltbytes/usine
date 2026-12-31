@@ -560,6 +560,8 @@ export const deskLayer = (
     ) => Effect.Effect<ReadonlyArray<TranscriptEntry>, RunStoreError>;
     /** The transcript of the Attempt of `running-8`, in place of its text and connectivity rows. */
     readonly transcript?: ReadonlyArray<TranscriptEntry>;
+    /** Reads one stored Item; without it, a read of one Item fails the test. */
+    readonly item?: ItemProjectionReader["Service"]["get"];
   } = { runs: [], unconfirmed: [] },
   current: Layer.Layer<CurrentInstance, Schema.SchemaError> = Layer.unwrap(
     Effect.map(instance, fixedInstanceLayer),
@@ -706,8 +708,8 @@ export const deskLayer = (
         noMergeRecords,
         memoryActivityLog(),
         Layer.succeed(ItemProjectionReader)({
-          get: (key) =>
-            Effect.succeed(Option.fromUndefinedOr(items.find(({ itemKey }) => itemKey === key))),
+          get:
+            stopped.item ?? ((key) => Effect.die(`the desk reads no single Item, such as ${key}`)),
           list: () => Effect.succeed(items),
           target: (id) => Effect.succeed({ kind: "item", id }),
           unsettled: () => Effect.die("the desk reads no unsettled items"),
