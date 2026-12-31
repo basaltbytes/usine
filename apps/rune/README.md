@@ -26,7 +26,7 @@ The board loads more cards when a lane has 400 pixels or less left to scroll. Us
 
 ## Desktop plugins
 
-[Customize the desktop app](../docs/src/content/docs/guides/customize-the-desktop-app.md) with `init.js` and plugin folders. Inspect the dialog with `--scene desktop-plugins`, `desktop-plugins-detail`, `desktop-plugins-detail-error`, `desktop-plugins-detail-used-key`, or `desktop-plugins-empty`, and the entries of scripts with `status-bar-script`, `status-bar-script-hover`, `status-bar-script-error`, or `status-bar-script-many`. Inspect the entries of the app that scroll with `status-bar-long-instance`.
+[Customize the desktop app](../docs/src/content/docs/guides/customize-the-desktop-app.md) with `init.js` and plugin folders. Inspect the dialog with `--scene desktop-plugins`, `desktop-plugins-detail`, `desktop-plugins-detail-error`, `desktop-plugins-detail-used-key`, or `desktop-plugins-empty`, and the entries of scripts with `status-bar-script`, `status-bar-script-hover`, `status-bar-script-error`, `status-bar-script-many`, `sidebar-plugin-section`, or `sidebar-plugin-section-folded`. Inspect the entries of the app that scroll with `status-bar-long-instance`.
 
 ## Task and run navigation
 
@@ -127,7 +127,7 @@ The Cargo workspace contains three crates with `#![forbid(unsafe_code)]`:
   - Background Tokio runtime actor and headless live smoke test (`runtime/`)
 - **`usine-rune-plugin-contract` (`crates/plugin-contract/`)** — What scripts can import, declare, and read. See [its README](crates/plugin-contract/README.md).
 - **`usine-rune` (`src/`)** — Native GPU-rendered Rune desktop app:
-  - Script host for `init.js` and plugins: engines, limits, registration, and status bar entries (`plugins/`)
+  - Script host for `init.js` and plugins: engines, limits, registration, status bar entries, and sidebar sections (`plugins/`)
   - Semantic theme tokens (`theme.rs`, `theme/icons.rs`) and the themes that the operator chooses from (`theme/palettes/`)
   - Reusable UI primitives for pages, cards, badges, controls, forms, tables, gates, and toasts (`ui/components/`)
   - Essential-mode screens: Overview (without Statistics), Project Board, Tasks, Task detail with PR merge check and merge, Run detail with Markdown transcript and live Steer composer, Loops, conditional Supervisor Conversations (one-time approval or denial only), Setup, and `⌘K` command palette (`ui/`)

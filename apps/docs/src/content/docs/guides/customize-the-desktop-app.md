@@ -1,9 +1,9 @@
 ---
 title: Customize the desktop app
-description: Add commands, keyboard shortcuts, status bar entries, and cards to the usine desktop app with init.js or a plugin folder.
+description: Add commands, keyboard shortcuts, status bar entries, sidebar sections, and cards to the usine desktop app with init.js or a plugin folder.
 ---
 
-Write JavaScript to add commands, keyboard shortcuts, status bar entries, and cards on **Overview** to the [desktop app](/guides/use-the-desktop-app/). Your own script is `init.js`. To share what you made, put it in a plugin folder. The app applies a change when you save the file.
+Write JavaScript to add commands, keyboard shortcuts, status bar entries, sections in the sidebar, and cards on **Overview** to the [desktop app](/guides/use-the-desktop-app/). Your own script is `init.js`. To share what you made, put it in a plugin folder. The app applies a change when you save the file.
 
 These scripts change only your desktop app. To add streams to an instance, see [Install a plugin](/guides/install-a-plugin/).
 
@@ -68,6 +68,57 @@ The app doesn't follow a link in place of a script, for example from a repositor
 The app starts every script again each time the connection changes, for example when you open another instance or sign out. Everything outside a function then runs again, so a toast at the top of `init.js` shows again.
 
 Only the files that your script imports count, directly or through another file. An error in a file that nothing imports, such as a draft or a test, doesn't stop the script. The app restarts the script only when `init.js` or a file that it imports changes. Write the path of an import as text in quotes. If your code puts a path together, or calls `require` under another name, the app finds the file only when another import in your script names it, as in `import "./lib/runs.js"`.
+
+## Add a section to the sidebar
+
+A section is a heading in the sidebar with a list of items under it. Your function returns the items, and the app draws them like its own rows.
+
+1. Add a section to `init.js`:
+
+   ```js title="init.js"
+   addEntry("sidebar", {
+     id: "to-check",
+     title: "To check",
+     position: 45,
+     show: () => {
+       const failed = data.overview()?.recentRuns.filter((run) => run.state === "failed") ?? [];
+       if (failed.length === 0) return null;
+       return {
+         items: [
+           { label: "Failed runs", icon: "alert", count: failed.length, command: "nav.overview" },
+           ...failed.map((run) => ({
+             label: run.item?.title ?? run.id,
+             icon: "play",
+             detail: run.loop,
+             command: "run.open",
+             target: run.id,
+           })),
+         ],
+       };
+     },
+   });
+   ```
+
+2. Save the file. While a recent run has failed, **To check** shows below **Running**. If the function returns `null`, the heading goes too.
+
+The app's own sections have the positions 10, 20, 30, 40, 50, 60, and 70, and **Running** is at 40. To move or hide a section, [use its full ID in `config.json`](/guides/use-the-desktop-app/#arrange-the-sidebar-status-bar-inspector-and-overview), such as `user.to-check`.
+
+The function returns `items`, and can also return a `title` that replaces the heading. An item has these fields. Only `label` is required:
+
+| Field | Content |
+| --- | --- |
+| `label` | The text, on one line. The app cuts what doesn't fit. |
+| `icon` | The name of an icon |
+| `detail`, `count` | What shows at the end of the row: a short muted text, or a whole number. With both, only `count` shows, and the script's log says so. |
+| `command`, `target` | The command that a press or **Enter** runs, and what it acts on. Without a command, a press does nothing. |
+
+An item is highlighted while the page that its command opens is on screen. A section shows 50 items, and each press on **Show more** adds 50. It can have at most 500.
+
+To fold the section, select its heading. The app saves the fold in `config.json`. The commands `sidebar.fold:<full ID>` and `sidebar.unfold:<full ID>` do the same, as in `sidebar.fold:user.to-check`.
+
+The app calls the function again when data that it read changes, and after a timer or a listener of the script runs. The function can't call `commands.run`. To run a command from an item, use `command`.
+
+A plugin declares the section in `plugin.json`, as in `"slots": { "sidebar": [{ "id": "to-check", "title": "To check", "position": 45 }] }`. The function goes under the same ID in `slots.sidebar` of `definePlugin`. The section shows nothing until the plugin has started.
 
 ## Draw a card on Overview
 
@@ -162,7 +213,7 @@ A plugin is a folder that you can copy to another computer. It declares its comm
      "id": "builds",
      "name": "Builds",
      "version": "0.1.0",
-     "contract": "0.2",
+     "contract": "0.3",
      "contributes": {
        "commands": [{ "id": "open", "title": "Show running builds", "key": "mod+shift+y" }],
        "slots": { "status_bar": [{ "id": "running", "position": 45 }] }
@@ -195,7 +246,7 @@ For completion and checks of `plugin.json` in your editor, download the [JSON sc
 
 ### Try a plugin from another folder
 
-Start the app with `--plugin-dir <folder>`. The folder can be a link, and it can appear after the start, for example when a build creates it. In such a plugin, an unknown field of a status bar entry or an unknown property in a card is an error.
+Start the app with `--plugin-dir <folder>`. The folder can be a link, and it can appear after the start, for example when a build creates it. In such a plugin, an unknown field of a status bar entry or a sidebar section, or an unknown property in a card, is an error.
 
 ## Functions
 
@@ -216,9 +267,9 @@ Scripts import these from `@usine/desktop`:
 | `format.duration(milliseconds)` | A duration, such as `1 h 4 min` |
 | `format.number(value)` | A number such as `12,500` |
 
-`init.js` also imports `addCommand(command)`, `addEntry(slot, entry)`, and `bindKey(chord, command)` from `@usine/desktop/init`. The slot is `"status_bar"` or `"overview"`.
+`init.js` also imports `addCommand(command)`, `addEntry(slot, entry)`, and `bindKey(chord, command)` from `@usine/desktop/init`. The slot is `"status_bar"`, `"sidebar"`, or `"overview"`.
 
-`init.js` can have at most 100 commands, 32 status bar entries, 32 cards, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands, 32 status bar entries, and 32 cards. A script can have at most 64 listeners from `data.onChange` and `app.onRoute` together. If `init.js` adds one more entry or card, or a script adds one more listener, the app leaves it out, and the script's log says so.
+`init.js` can have at most 100 commands, 32 status bar entries, 32 sidebar sections, 32 cards, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands, 32 status bar entries, 32 sidebar sections, and 32 cards. A script can have at most 64 listeners from `data.onChange` and `app.onRoute` together. If `init.js` adds one more entry, section, or card, or a script adds one more listener, the app leaves it out, and the script's log says so.
 
 The function of a status bar entry returns `null` to show nothing, or an object with these fields. Only `text` is required:
 
@@ -251,7 +302,7 @@ In a narrow window, the app shortens the entries of scripts to as little as 80 p
 
 If a command of the app or of an earlier plugin has the key that `plugin.json` declares, the key runs that command whenever it can run. The details in **Desktop plugins** show the key struck through, and its tooltip names the command that has it. To give your command the key, or another one, [set it in `config.json`](/guides/use-the-desktop-app/#change-keyboard-shortcuts).
 
-A command ID in a script has at most 512 bytes, with the target after its colon. A command that `tab.open` or `tab.open-behind` runs can't be one of these two. If `commands.run` or an entry names a command that can't run, or `bindKey` names one that doesn't exist, the script's log says so.
+A command ID in a script has at most 512 bytes, with the target after its colon. A command that `tab.open` or `tab.open-behind` runs can't be one of these two. If `commands.run`, an entry, or an item of a section names a command that can't run, or `bindKey` names one that doesn't exist, the script's log says so.
 
 `usine.d.ts` has every type, and the names of the icons.
 
@@ -298,9 +349,10 @@ To see what a script does, open **Desktop plugins…** from the account menu at 
 
 - If a script fails at its first start, the app applies nothing of it.
 - If the function of a status bar entry fails, the entry shows the script's name in red. Select it to open the details.
+- If the function of a sidebar section fails, the heading stays, with `Couldn't show` under it. Select that row to open **Desktop plugins**. The app calls the function again when data that it read changes or the script runs.
 - If a card fails, `Couldn't show` and the title of the card take its place, with the file, the line, and the error. If your code throws a value that isn't an `Error`, such as a text, or an `Error` whose `stack` names no place in your script, the card shows only its text, without a file or a line. The place can also be missing if your code changes the message or the `stack` of an `Error` after it read or logged the error. The rest of **Overview** stays. The app draws the card again when data that it read changes or the script runs. To start the script again, select **Reload**.
 - If a timer fails, its error is in the log, and the script stays on.
-- If a script works for more than 100 ms in one frame, or uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. The calls of one frame count together: up to 64 listeners, up to 32 status bar entries, the timers, and the commands that the script runs from code. Its cards together have another 100 ms in each frame. Its start, a command that you run, and a press in a card each have 100 ms of their own. Commands that you run while the script still starts share 100 ms. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
+- If a script works for more than 100 ms in one frame, or uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. The calls of one frame count together: up to 64 listeners, up to 32 status bar entries, up to 32 sidebar sections, the timers, and the commands that the script runs from code. Its cards together have another 100 ms in each frame. Its start, a command that you run, and a press in a card each have 100 ms of their own. Commands that you run while the script still starts share 100 ms. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
 - If a script blocks the window for more than five seconds, the app turns it off at the next launch. Correct the script, then turn it on in **Desktop plugins**.
 
 If the app doesn't start as expected, start it with `--no-plugins`. It then runs neither `init.js` nor any plugin.

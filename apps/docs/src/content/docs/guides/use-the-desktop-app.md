@@ -611,7 +611,7 @@ These commands work on any page where they apply:
 | `link.copy:<command>`, such as `link.copy:nav.board:core` | Copy the address of a page in the web UI. The command is one that opens a page. It does nothing when the instance has no web UI. | None |
 | `history.open:<kind>/<identifier>@<project>`, such as `history.open:loop/core/implement@core` | Open the history of a loop or of another entity in a project | None |
 | `history.open:<kind>/<identifier>`, such as `history.open:agent/<agent>` or `history.open:worker/<worker>` | Open the history of an entity in the instance. If the identifier contains `@`, end the target with another `@`. | None |
-| `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a group that the sidebar has: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |
+| `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a group that the sidebar has: `running`, `conversations`, `agents`, `workers`, `project:<project>`, or the full ID of a section of your [scripts](/guides/customize-the-desktop-app/#add-a-section-to-the-sidebar), such as `user.to-check` | None |
 | `flow.save` | Save pending changes on **Loops** | `mod+s` |
 | `flow.zoom-in` | Zoom in on **Loops > Flow** | `+`, `=`, `mod++`, `mod+=` |
 | `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
@@ -689,7 +689,7 @@ Some entries show only at certain times, even when you list them. For example, `
 
 The `app_settings` key arranges the rows of [**App settings**](#change-app-settings). Each row stays in its section, and the first row of a section gives the section its place. If the list leaves no row to show, the app doesn't offer **Settings…**. If the list leaves out `supervisor`, `computer.toggle` and `computer.sign-in` still work but don't open the page, and `computer.install`, `computer.terminal-sign-in`, and `computer.remove` do nothing.
 
-The status bar also has the entries of your [scripts](/guides/customize-the-desktop-app/). An entry of `init.js` has the ID `user.<entry>`, and an entry of a plugin has the ID `<plugin>.<entry>`, as in `["connection", "builds.failed", "..."]`. `plugins` shows while a script has an error.
+The status bar, the sidebar, and **Overview** also have the entries of your [scripts](/guides/customize-the-desktop-app/). An entry of `init.js` has the ID `user.<entry>`, and an entry of a plugin has the ID `<plugin>.<entry>`, as in `["connection", "builds.failed", "..."]`. `plugins` shows while a script has an error.
 
 The `menu_bar` key arranges the groups in the [menu of the icon](#use-usine-from-the-menu-bar-or-system-tray). **Open usine**, **Settings…**, and **Quit usine** always come last, and you can't hide them.
 
