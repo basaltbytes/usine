@@ -1,7 +1,7 @@
 use super::*;
 
 impl RuntimeActor {
-    pub(super) async fn handle_command(
+    pub(in crate::runtime) async fn handle_command(
         &mut self,
         cmd: AppCommand,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
@@ -17,6 +17,8 @@ impl RuntimeActor {
                 self.crash_window.reset();
                 return self.boot_loop(0, cmd_rx).await;
             }
+            AppCommand::ReadInstanceUpgrade => self.read_instance_upgrade(),
+            AppCommand::UpgradeInstance => self.upgrade_instance(),
             AppCommand::EnterOverview => {
                 self.active_view.enter_overview();
                 self.navigate_slot(RefreshSlot::Desk, SlotOptions::default());

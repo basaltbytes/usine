@@ -1,5 +1,5 @@
 // What scripts of the usine desktop app can import.
-// Generated from contract.json of usine-rune-plugin-contract.
+// Generated from contract.json and ui.json of usine-rune-plugin-contract.
 
 /** Calls `fn` once. A delay under 50 ms counts as 50 ms. A script has at most 100 timers. */
 declare function setTimeout(fn: (...args: any[]) => void, milliseconds?: number, ...args: any[]): number;
@@ -77,7 +77,8 @@ declare module "@usine/desktop" {
 
   /** A place of the window that scripts can add to. */
   export type SlotName =
-    | "status_bar";
+    | "status_bar"
+    | "overview";
 
   export type RunState =
     | "pending"
@@ -234,7 +235,7 @@ declare module "@usine/desktop" {
 
   export interface Plugin {
     commands?: Record<string, () => unknown>;
-    slots?: { status_bar?: Record<string, () => StatusItem | null | undefined> };
+    slots?: { status_bar?: Record<string, () => StatusItem | null | undefined>; overview?: Record<string, () => View | null | undefined> };
   }
 
   export interface InitCommand {
@@ -255,10 +256,419 @@ declare module "@usine/desktop" {
     show: () => StatusItem | null | undefined;
   }
 
+  export interface InitCard {
+    /** Lowercase letters, digits, and hyphens. */
+    id: string;
+    /** The heading over the card. */
+    title: string;
+    /** The app's own sections are at 10, 20, 30, 40, 50, 60, and 70. */
+    position?: number;
+    /** Draws the card under its heading. Returns `null` to show nothing, not even the heading. */
+    draw: () => View | null | undefined;
+  }
+
+  /** What each place takes. */
+  export interface InitEntries {
+    status_bar: InitEntry;
+    overview: InitCard;
+  }
+
+  /** A node, which the functions of `@usine/desktop/ui` return while a card is drawn. */
+  export type View = { readonly __view: never };
+
+  export type Child = View | null | undefined | boolean | readonly Child[];
+
+  /** What a row shows. The app draws the row again when this changes. */
+  export type Version = string | number | boolean | null | undefined | readonly Version[];
+
+  /** Points, all the room of the container, or a share of it. */
+  export type Size = number | "full" | `${number}%`;
+
+  /** A color of the theme that the user chose. */
+  export type Color =
+    | "sunken"
+    | "panel"
+    | "canvas"
+    | "surface"
+    | "surface-hover"
+    | "surface-active"
+    | "text"
+    | "text-secondary"
+    | "text-muted"
+    | "text-faint"
+    | "ink-on-accent"
+    | "accent"
+    | "info"
+    | "run-active"
+    | "run-waiting"
+    | "needs-you"
+    | "run-failed"
+    | "run-succeeded"
+    | "run-canceled"
+    | "warning"
+    | "border-subtle"
+    | "border-input"
+    | "border-strong"
+    | "border-overlay"
+    | "hover-subtle"
+    | "hover-strong"
+    | "overlay-scrim"
+    | "shadow"
+    | "note-fill"
+    | "brand-tile-bg"
+    | "chart-series-1"
+    | "chart-series-2"
+    | "chart-series-3"
+    | "chart-series-4"
+    | "chart-series-5"
+    | "chart-series-6";
+
+  /** A text style of the app. */
+  export type TextStyle =
+    | "heading-xl"
+    | "heading-lg"
+    | "document"
+    | "body"
+    | "body-medium"
+    | "body-sm"
+    | "ui"
+    | "ui-medium"
+    | "small"
+    | "small-medium"
+    | "mono-md"
+    | "mono-sm"
+    | "mono-table"
+    | "tabular-sm"
+    | "tabular-ui";
+
+  /** What a node is to assistive technology. */
+  export type Role =
+    | "alert"
+    | "article"
+    | "blockquote"
+    | "button"
+    | "cell"
+    | "code"
+    | "columnheader"
+    | "figure"
+    | "grid"
+    | "gridcell"
+    | "group"
+    | "heading"
+    | "image"
+    | "link"
+    | "list"
+    | "listitem"
+    | "note"
+    | "paragraph"
+    | "region"
+    | "row"
+    | "rowheader"
+    | "separator"
+    | "status"
+    | "table"
+    | "text";
+
+  export interface BoxProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    w?: Size;
+    h?: Size;
+    minW?: number;
+    minH?: number;
+    maxW?: number;
+    maxH?: number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
+    m?: number;
+    mx?: number;
+    my?: number;
+    mt?: number;
+    mr?: number;
+    mb?: number;
+    ml?: number;
+    /** The room inside the node: on every side, or on the sides that `px`, `py`, `pt`, `pr`, `pb`, and `pl` name. */
+    pad?: number;
+    px?: number;
+    py?: number;
+    pt?: number;
+    pr?: number;
+    pb?: number;
+    pl?: number;
+    /** The room between the children. */
+    gap?: number;
+    /** Places the children across the container. */
+    align?: "start" | "center" | "end" | "stretch";
+    /** Places the children along the container. */
+    justify?: "start" | "center" | "end" | "between";
+    /** Centers the children both ways. */
+    center?: boolean;
+    /** Continues on another line when the children don't fit. */
+    wrap?: boolean;
+    /** Lays the children out in this many columns of the same width. */
+    cols?: number;
+    fill?: Color;
+    /** The fill under the pointer. The app applies it without the script. */
+    hover?: Color;
+    /** The fill during a press. */
+    press?: Color;
+    border?: Color;
+    borderWidth?: number;
+    radius?: number;
+    /** Cuts off what doesn't fit. */
+    clip?: boolean;
+    opacity?: number;
+    /** Has the nodes inside answer to the pointer together. */
+    hoverGroup?: boolean;
+    /** Shows the node only while the pointer is over the nearest `hoverGroup`. */
+    revealOnHover?: boolean;
+    scrollX?: boolean;
+    scrollY?: boolean;
+    /** Makes the container a button. Give it a `label` unless it has text. */
+    onPress?: () => unknown;
+    disabled?: boolean;
+    cursor?: "default" | "pointer";
+    role?: Role;
+    /** What assistive technology reads. */
+    label?: string;
+    /** The tooltip. */
+    help?: string;
+  }
+
+  export interface TextProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** `body-sm` unless set, as in the app's own rows. */
+    style?: TextStyle;
+    color?: Color;
+    w?: Size;
+    h?: Size;
+    minW?: number;
+    minH?: number;
+    maxW?: number;
+    maxH?: number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
+    m?: number;
+    mx?: number;
+    my?: number;
+    mt?: number;
+    mr?: number;
+    mb?: number;
+    ml?: number;
+    /** Continues on another line when the text doesn't fit. */
+    wrap?: boolean;
+    /** Ends the text with an ellipsis when it doesn't fit. */
+    truncate?: boolean;
+    maxLines?: number;
+    textAlign?: "start" | "center" | "end";
+    selectable?: boolean;
+    opacity?: number;
+    /** The color while the pointer is over the nearest `hoverGroup`. */
+    hoverGroupColor?: Color;
+    /** Shows the node only while the pointer is over the nearest `hoverGroup`. */
+    revealOnHover?: boolean;
+    role?: Role;
+    /** What assistive technology reads. */
+    label?: string;
+    /** The tooltip. */
+    help?: string;
+  }
+
+  /** Part of a text with a look of its own. */
+  export interface RichPart {
+    text: string | number;
+    color?: Color;
+    bold?: boolean;
+    italic?: boolean;
+    underline?: boolean;
+    strike?: boolean;
+    mono?: boolean;
+  }
+
+  /** A list that draws only the rows on screen. With `h`, `maxH`, or `grow`, it scrolls by itself. */
+  export interface ListProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    count: number;
+    /** The height of a row before it was drawn. */
+    estimatedRowHeight?: number;
+    /** Draws one row, after the card itself. Read data before the list, because `data` can't be read here. */
+    renderRow: (index: number) => View | null;
+    /** Tells a row from the others when they change places. */
+    rowKey?: (index: number) => string | number;
+    /** Draws the rows again when it changes. New data and code of the script that ran do so without it. */
+    version?: Version;
+    /** The version of each row, so that only the rows that changed are drawn again. */
+    rowVersions?: readonly Version[];
+    scrollToIndex?: number;
+    gap?: number;
+    w?: Size;
+    h?: Size;
+    minW?: number;
+    minH?: number;
+    maxW?: number;
+    maxH?: number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
+    m?: number;
+    mx?: number;
+    my?: number;
+    mt?: number;
+    mr?: number;
+    mb?: number;
+    ml?: number;
+    role?: Role;
+    /** What assistive technology reads. */
+    label?: string;
+  }
+
+  export interface IconProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** 14 unless set. */
+    size?: number;
+    /** `text-muted` unless set. */
+    color?: Color;
+    /** What assistive technology reads. Without it, the icon is decoration. */
+    label?: string;
+    /** The tooltip. */
+    help?: string;
+  }
+
+  export interface PillProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    tone?: Tone;
+    icon?: Icon;
+    compact?: boolean;
+    /** For an identifier or a path. */
+    code?: boolean;
+    /** The tooltip. */
+    help?: string;
+  }
+
+  export interface StatusProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** Text in place of the state's own. */
+    label?: string;
+    /** The tooltip. */
+    help?: string;
+  }
+
+  export interface HeadingProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    count?: number;
+  }
+
+  export interface CalloutProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    title?: string;
+    tone?: Tone;
+  }
+
+  export interface EmptyProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+  }
+
+  export interface ButtonProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    onPress: () => unknown;
+    icon?: Icon;
+    /** `neutral` unless set. */
+    variant?: ButtonVariant;
+    /** `regular` unless set. */
+    size?: "small" | "regular";
+    disabled?: boolean;
+    /** The tooltip. */
+    help?: string;
+  }
+
+  export type ButtonVariant =
+    | "neutral"
+    | "primary"
+    | "ghost"
+    | "danger";
+
+  export interface IconButtonProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** What assistive technology reads, and the tooltip. */
+    label: string;
+    onPress: () => unknown;
+    /** `ghost` unless set. */
+    variant?: ButtonVariant;
+    /** `regular` unless set. */
+    size?: "small" | "regular";
+    disabled?: boolean;
+  }
+
+  export interface LinkProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** An `http` or `https` address, which opens in the browser. */
+    href?: string;
+    /** Runs in place of `href`. */
+    onPress?: () => unknown;
+    icon?: Icon;
+    /** The tooltip. */
+    help?: string;
+  }
+
   /** Supplies the handlers of a plugin, one for each ID in its `plugin.json`. Export the result as the default export. */
   export function definePlugin(plugin: Plugin): Plugin;
   export const commands: {
-    /** Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry can't call this. */
+    /** Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry and the function that draws a card can't call this. */
     run(id: string, target?: string | null): Promise<RunResult>;
   };
   export const data: {
@@ -280,7 +690,7 @@ declare module "@usine/desktop" {
     connection(): Connection;
   };
   export const format: {
-    /** An ISO 8601 time as an age, such as `5m ago`. A status bar entry that shows one stays current. */
+    /** An ISO 8601 time as an age, such as `5m ago`. A status bar entry or a card that shows one stays current. */
     relativeTime(time: string): string;
     /** A duration, such as `1 h 4 min`. */
     duration(milliseconds: number): string;
@@ -289,14 +699,54 @@ declare module "@usine/desktop" {
   };
 }
 
+/** The parts of a card, for the function that draws it. */
+declare module "@usine/desktop/ui" {
+  import type { Icon, RunState, View, Child, Version, BoxProps, TextProps, RichPart, ListProps, IconProps, PillProps, StatusProps, HeadingProps, CalloutProps, EmptyProps, ButtonProps, IconButtonProps, LinkProps } from "@usine/desktop";
+
+  /** Puts its children side by side. */
+  export function row(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View;
+  /** Puts its children under one another. */
+  export function col(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View;
+  /** A container that neither lines up nor stacks its children. */
+  export function box(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View;
+  /** Takes the room that is left in a `row` or a `col`. */
+  export function spacer(props?: BoxProps | null): View;
+  /** A text in one style. */
+  export function text(content: string | number, props?: TextProps | null): View;
+  /** A text whose parts look different. */
+  export function rich(parts: readonly (string | number | RichPart)[], props?: TextProps | null): View;
+  /** Draws a node for each item, and keeps the nodes whose `version` is the same. Use `virtualList` for more than 200 items. */
+  export function each<T>(items: readonly T[], key: keyof T | ((item: T, index: number) => string | number), version: keyof T | ((item: T, index: number) => Version), draw: (item: T, index: number) => View): View[];
+  /** A list of any length, which draws only the rows on screen. */
+  export function virtualList(props: ListProps): View;
+  /** An icon of the app. */
+  export function icon(name: Icon, props?: IconProps | null): View;
+  /** A short label in a rounded frame. */
+  export function pill(label: string | number, props?: PillProps | null): View;
+  /** The pill that the app shows for the state of a run. */
+  export function status(state: RunState, props?: StatusProps | null): View;
+  /** A heading inside a card, with its children at the end of the line. */
+  export function heading(title: string, props?: HeadingProps | null, children?: readonly Child[]): View;
+  /** A notice in a frame. Its children are the buttons. */
+  export function callout(text: string, props?: CalloutProps | null, children?: readonly Child[]): View;
+  /** The line that the app shows in place of an empty list. */
+  export function empty(message: string, props?: EmptyProps | null): View;
+  /** A button. The card is drawn again right after a press. */
+  export function button(label: string, props: ButtonProps): View;
+  /** A button that shows only an icon. */
+  export function iconButton(icon: Icon, props: IconButtonProps): View;
+  /** A text to press, with either `href` or `onPress`. */
+  export function link(label: string, props: LinkProps): View;
+}
+
 /** For `init.js` only. A plugin declares its commands and entries in `plugin.json`. */
 declare module "@usine/desktop/init" {
-  import type { Remove, SlotName, InitCommand, InitEntry } from "@usine/desktop";
+  import type { Remove, SlotName, InitCommand, InitEntries } from "@usine/desktop";
 
   /** Adds a command to the palette. The app puts `user.` before its ID. A script has at most 100 commands. */
   export function addCommand(command: InitCommand): Remove;
-  /** Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries. */
-  export function addEntry(slot: SlotName, entry: InitEntry): Remove;
+  /** Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries and 32 cards. */
+  export function addEntry<S extends SlotName>(slot: S, entry: InitEntries[S]): Remove;
   /** Runs a command on a key chord, such as `mod+u`. `null` frees the chord. */
   export function bindKey(chord: string, command: string | null): Remove;
 }

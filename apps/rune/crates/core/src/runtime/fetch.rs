@@ -23,6 +23,7 @@ use crate::commands::{
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
 };
+use crate::runtime::instance_upgrade::UpgradeStep;
 use crate::runtime::refresh::{RefreshSlot, RefreshSource};
 
 /// A reset can invalidate a detail after its response has entered the actor queue.
@@ -131,6 +132,10 @@ pub(crate) enum InternalEvent {
         generation: u64,
         server: String,
         client: String,
+    },
+    InstanceUpgradeStep {
+        generation: u64,
+        step: UpgradeStep,
     },
     IncomingCallbackUrl {
         generation: u64,

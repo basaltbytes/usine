@@ -1,4 +1,4 @@
-//! What the running scripts add to the app's commands, keys, and slots.
+//! What the scripts add to the app's commands, keys, and slots.
 
 use rune::Chord;
 use rune_psychoscript::LogLevel;
@@ -12,7 +12,7 @@ use crate::registry::Owner;
 use crate::slots::Entry;
 use crate::state::AppState;
 
-/// The longest title of a command that the app shows whole.
+/// The longest title of a command or a card that the app shows whole.
 const MAX_TITLE: usize = 100;
 
 /// A command of a script, for the details in **Desktop plugins**.
@@ -31,17 +31,37 @@ struct Additions {
     /// The ID, the title, and the default chord of each command.
     commands: Vec<(String, String, Option<Chord>)>,
     entries: Vec<(String, Option<u16>)>,
+    cards: Vec<AddedCard>,
     keys: Vec<ListedKey>,
+}
+
+/// A card of a script on Overview.
+#[derive(Clone)]
+pub(super) struct AddedCard {
+    /// The ID that the script uses.
+    pub id: String,
+    pub title: String,
+    pub position: Option<u16>,
+    /// Tells the card from the others of its script.
+    pub number: u64,
 }
 
 impl HostedScript {
     /// What the script adds now.
     fn additions(&self) -> Option<Additions> {
-        let adds = matches!(
-            self.state,
-            ScriptState::Waiting(..) | ScriptState::Starting | ScriptState::Running(_)
-        );
-        self.declared().filter(|_| adds)
+        match self.state {
+            ScriptState::Waiting(..) | ScriptState::Starting | ScriptState::Running(_) => {
+                self.declared()
+            }
+            // Its cards say why they don't show.
+            ScriptState::Stopped(_) => self.declared().map(|added| Additions {
+                commands: Vec::new(),
+                entries: Vec::new(),
+                keys: Vec::new(),
+                ..added
+            }),
+            ScriptState::Off | ScriptState::Refused(_) => None,
+        }
     }
 
     /// What its manifest declares, or what `init.js` registered.
@@ -52,15 +72,25 @@ impl HostedScript {
             name: version.name().to_owned(),
             commands: Vec::new(),
             entries: Vec::new(),
+            cards: Vec::new(),
             keys: Vec::new(),
         };
-        if let Some((commands, entries)) = version.declared() {
-            let commands = commands.iter();
+        if let Some(declared) = version.declared() {
+            let commands = declared.commands.iter();
             added.commands = commands
                 .map(|c| (c.id.clone(), one_line(&c.title, MAX_TITLE), c.key))
                 .collect();
-            let entries = entries.iter();
+            let entries = declared.entries.iter();
             added.entries = entries.map(|e| (e.id.clone(), e.position)).collect();
+            let cards = declared.cards.iter().zip(1..);
+            added.cards = cards
+                .map(|(card, number)| AddedCard {
+                    id: card.id.clone(),
+                    title: one_line(&card.title, MAX_TITLE),
+                    position: card.position,
+                    number,
+                })
+                .collect();
         } else {
             let listed = &self.running()?.listed;
             let commands = listed.commands.iter();
@@ -69,6 +99,15 @@ impl HostedScript {
                 .collect();
             let entries = listed.entries.iter();
             added.entries = entries.map(|e| (e.id.clone(), e.position)).collect();
+            let cards = listed.cards.iter();
+            added.cards = cards
+                .map(|card| AddedCard {
+                    id: card.id.clone(),
+                    title: one_line(&card.title, MAX_TITLE),
+                    position: card.position,
+                    number: card.number,
+                })
+                .collect();
             added.keys = listed.keys.clone();
         }
         Some(added)
@@ -124,14 +163,29 @@ impl PluginHost {
             .collect()
     }
 
-    /// Whether `command` belongs to a script that has nothing registered now, because it is off or
-    /// it failed. When nothing says which commands it has, each one that it could declare counts.
+    /// A script's cards, each with its full ID.
+    pub(super) fn cards_of(&self, id: &str) -> Vec<(AddedCard, String)> {
+        let Some(added) = self.get(id).and_then(HostedScript::declared) else {
+            return Vec::new();
+        };
+        let cards = added.cards.into_iter();
+        cards
+            .map(|card| {
+                let full = added.script.full(&card.id);
+                (card, full)
+            })
+            .collect()
+    }
+
+    /// Whether `command` belongs to a script that has no commands registered now, because it is off
+    /// or it failed. When nothing says which commands it has, each one that it could declare counts.
     fn brings_back(&self, command: &CommandId) -> bool {
         let id = command.area();
         let Some(script) = self.get(id) else {
             return false;
         };
-        if self.registered.iter().any(|registered| registered == id) {
+        let stopped = matches!(script.state, ScriptState::Stopped(_));
+        if !stopped && self.registered.iter().any(|registered| registered == id) {
             return false;
         }
         let command = command.to_string();
@@ -194,6 +248,7 @@ impl AppState {
             name,
             commands,
             entries,
+            cards,
             keys,
         } = added;
         let owner = Owner::Script(script.as_str().to_owned());
@@ -228,6 +283,17 @@ impl AppState {
             self.slots
                 .status_bar
                 .register_for(owner.clone(), slot_entry);
+        }
+        for card in cards {
+            let of = script.clone();
+            let position = card.position;
+            let mut entry = Entry::optional(script.full(&card.id), move |state| {
+                state.script_card(of.as_str(), &card)
+            });
+            if let Some(position) = position {
+                entry = entry.at(position);
+            }
+            self.slots.overview.register_for(owner.clone(), entry);
         }
         let keys = keys.into_iter().filter_map(|ListedKey { chord, command }| {
             let call = command.map(|command| CommandCall::from(command.as_str()));

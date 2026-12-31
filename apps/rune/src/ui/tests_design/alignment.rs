@@ -9,7 +9,9 @@ fn gate_key(scene: &str) -> Option<&'static str> {
         "boot" | "boot-error" | "boot-reconnecting" => Some("boot-card"),
         "browser-sign-in" => Some("signed-out-card"),
         "first-launch" => Some("first-launch-card"),
-        name if name.starts_with("version-mismatch") => Some("version-gate-screen"),
+        name if name.starts_with("version-mismatch") || name.starts_with("version-gate") => {
+            Some("version-gate-screen")
+        }
         _ => None,
     }
 }

@@ -29,6 +29,8 @@ impl std::fmt::Debug for AppCommand {
             Self::SwitchInstance(dir) => f.debug_tuple("SwitchInstance").field(dir).finish(),
             Self::RetryServer => f.write_str("RetryServer"),
             Self::RestartServer => f.write_str("RestartServer"),
+            Self::ReadInstanceUpgrade => f.write_str("ReadInstanceUpgrade"),
+            Self::UpgradeInstance => f.write_str("UpgradeInstance"),
             Self::EnterOverview => f.write_str("EnterOverview"),
             Self::RefreshAll => f.write_str("RefreshAll"),
             Self::SelectProject(p) => f.debug_tuple("SelectProject").field(p).finish(),

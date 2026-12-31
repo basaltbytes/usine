@@ -71,6 +71,7 @@ impl RuntimeActor {
     /// Forgets the token of the running connection, also one from the command line. A stored token
     /// that another server issued stays.
     pub(super) fn forget_active_token(&mut self) {
+        self.end_instance_upgrade();
         let ActiveTarget::Remote {
             connection_id,
             origin,
@@ -89,6 +90,28 @@ impl RuntimeActor {
         match self.stored_token(&id) {
             Ok(Some(stored)) if !same_origin(&stored.origin, &origin) => {}
             _ => self.delete_token(&id),
+        }
+    }
+
+    /// Deletes the saved token of the running connection if it is the one that its server `refused`.
+    /// A token from the command line stays.
+    pub(super) fn forget_refused_token(&mut self, refused: &str) {
+        let target = &self.active_target;
+        let (Some(id), Some(origin)) = (target.connection_id(), target.origin()) else {
+            return;
+        };
+        let (id, origin) = (id.to_owned(), origin.to_owned());
+        match self.token_for(&id, &origin) {
+            Ok(Some(saved)) if saved.trim() == refused => {
+                info!(connection_id = %id, "Forgetting the saved token that the instance refused");
+                self.delete_token(&id);
+            }
+            Ok(_) => {
+                info!(connection_id = %id, "Kept the saved token, because the instance refused another one");
+            }
+            Err(err) => {
+                warn!(connection_id = %id, error = %err, "Could not read the saved token that the instance refused");
+            }
         }
     }
 

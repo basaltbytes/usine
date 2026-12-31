@@ -671,6 +671,7 @@ impl AppState {
                     tx.instant();
                 }
             }
+            BackendEvent::InstanceUpgradeChanged(upgrade) => self.instance_upgrade = upgrade,
             BackendEvent::BrowserAuthStateChanged(state) => {
                 match &state {
                     BrowserAuthState::Waiting { authorize_url, .. }

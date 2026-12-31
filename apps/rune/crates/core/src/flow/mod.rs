@@ -42,10 +42,11 @@ pub use layout::{
 };
 pub use loop_text::LoopText;
 pub use model::{
-    FlowCi, FlowLabels, FlowLine, FlowLoop, FlowOutcome, FlowSelector, FlowStart, FlowStream,
-    LabelChange, Moment, MomentRef, ProblemPlace, line_id, lines, moments, new_loop_template,
-    new_loop_template_on, problem_place, problem_place_for_path, read_flow_loop, rows, short_name,
-    start_id, starts, write_flow_loop, write_flow_loop_labels,
+    EffectTarget, FlowCi, FlowLabels, FlowLine, FlowLoop, FlowOutcome, FlowRow, FlowSelector,
+    FlowStart, FlowStream, LabelChange, LabelEffect, Moment, MomentRef, ProblemPlace, is_on_canvas,
+    label_effects, line_id, lines, moments, new_loop_template, new_loop_template_on, problem_place,
+    problem_place_for_path, read_flow_loop, rows, short_name, start_id, starts, write_flow_loop,
+    write_flow_loop_labels,
 };
 pub use payload_fields::{PayloadGroup, insert_payload_field, payload_groups};
 pub use save::{

@@ -397,10 +397,7 @@ async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_en
     assert!(actor.overview_loaded);
 }
 
-pub(in crate::runtime) fn test_actor(
-    sink: Arc<dyn EventSink>,
-) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
-    let (internal_tx, internal_rx) = mpsc::unbounded_channel();
+fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
     let root = std::env::temp_dir().join("usine-rune-actor-test");
     let paths = DesktopPaths::from_roots(
         root.join("config"),
@@ -408,6 +405,16 @@ pub(in crate::runtime) fn test_actor(
         root.join("data"),
         root.join("instance"),
     );
+    test_actor_at(paths, sink)
+}
+
+/// Returns an actor with the configuration file of `paths`, on a local connection.
+pub(in crate::runtime) fn test_actor_at(
+    paths: DesktopPaths,
+    sink: Arc<dyn EventSink>,
+) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
+    let (internal_tx, internal_rx) = mpsc::unbounded_channel();
+    let instance_dir = paths.default_instance_dir.clone();
 
     let actor = RuntimeActor {
         computers: Computers::new(&paths),
@@ -421,18 +428,19 @@ pub(in crate::runtime) fn test_actor(
         supported_api_major: None,
         active_target: ActiveTarget::Local {
             connection_id: None,
-            instance_dir: root.join("instance"),
+            instance_dir: instance_dir.clone(),
         },
-        instance_dir: root.join("instance"),
+        instance_dir: instance_dir.clone(),
         sink,
         active_pid: Arc::new(AtomicU32::new(0)),
         handover_skip: HandoverSkip::default(),
         generation: Arc::new(AtomicU64::new(1)),
         server: None,
         client: None,
-        snapshot: ServerSnapshot::idle(root.join("instance")),
+        snapshot: ServerSnapshot::idle(instance_dir),
         crash_window: CrashWindow::default(),
         reconnect: None,
+        instance_upgrade: None,
         sse_shutdown: None,
         sse_task: None,
         seen_initial_sse_reset: true,
@@ -542,6 +550,7 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
         snapshot: ServerSnapshot::idle(root.join("instance")),
         crash_window: CrashWindow::default(),
         reconnect: None,
+        instance_upgrade: None,
         sse_shutdown: None,
         sse_task: None,
         seen_initial_sse_reset: true,
@@ -857,6 +866,7 @@ async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking
         },
         crash_window: CrashWindow::default(),
         reconnect: None,
+        instance_upgrade: None,
         sse_shutdown: None,
         sse_task: None,
         seen_initial_sse_reset: true,

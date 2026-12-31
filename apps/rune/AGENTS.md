@@ -8,9 +8,9 @@ Before you add a control to a view, find its component in the table in [Controls
 
 ## Workspace layout
 
-- **`apps/rune/` (`usine-rune`)** — Rune GPU desktop GUI (`src/main.rs`, `src/state/`, `src/theme.rs`, `src/ui/`).
+- **`apps/rune/` (`usine-rune`)** — Rune GPU desktop GUI (`src/main.rs`, `src/window.rs`, `src/state/`, `src/theme.rs`, `src/ui/`).
 - **`apps/rune/crates/core/` (`usine-rune-core`)** — Pure-Rust backend (server lifecycle, loopback HTTP client, SSE stream, Tokio actor, smoke test).
-- **`apps/rune/crates/plugin-contract/` (`usine-rune-plugin-contract`)** — What `init.js` and plugin folders can import, declare, and read. After a change to `contract.json`, run `cargo run -p usine-rune-plugin-contract -- --write`.
+- **`apps/rune/crates/plugin-contract/` (`usine-rune-plugin-contract`)** — What `init.js` and plugin folders can import, declare, and read. After a change to `contract.json` or `ui.json`, run `cargo run -p usine-rune-plugin-contract -- --write`.
 
 ## Verification
 
@@ -72,7 +72,9 @@ rm -rf "$SMOKE_DIR"
 - `trial.rs` compiles each script in another process of the app first, because the parser ends its process on code that nests too deeply. A script reaches the parser only through `Compiler`, which does this for every script outside a scene.
 - `imports.rs` finds the files that a script reaches. Only those get compiled, and only a change of those or of `plugin.json` starts the script again. The trial returns them, because the search needs the parser.
 - A save or a reload of a plugin that nothing needs yet only compiles it (`Cause::Checked`).
-- An idle frame enters no script. `Engine::calls_made` tells a test how many calls there were.
+- `ui.js` wraps the engine's nodes and lets only the properties of `ui.json` through. A node that looks like a control of the app goes in `nodes/` and builds the app's own component.
+- `Engine::card` draws a card while the view renders, and keeps it until its script runs or what it read changes. The page asks `AppState::script_card`, never the engine.
+- An idle frame enters no script, and neither does a hover. `Engine::calls_made` tells a test how many calls there were.
 - Read each command ID that a script gives with `read_call` in `api.rs`, which limits its length. `CommandCall::from` doesn't.
 - A command that only opens or arranges something needs `Command::open_to_plugins`. Without it, plugins can't run the command.
 - A new slot needs a row in `slots` of `contract.json`.

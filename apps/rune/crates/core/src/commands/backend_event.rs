@@ -25,8 +25,8 @@ use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
     BrowserAuthState, ConfigurationEntityProbe, ConfigurationWriteError, ConversationCreateOrigin,
-    FileComparison, LogLine, ReadError, ReviewOutcome, ServerSnapshot, SetupManifestState, TaskKey,
-    ThisComputer, TokenView,
+    FileComparison, InstanceUpgrade, LogLine, ReadError, ReviewOutcome, ServerSnapshot,
+    SetupManifestState, TaskKey, ThisComputer, TokenView,
 };
 
 /// Who asked for a merge check. A check that the operator asked for can join one that waits, and
@@ -536,6 +536,8 @@ pub enum BackendEvent {
     },
     AuthInfoLoaded(AuthInfoView),
     VersionGateChanged(VersionGateState),
+    /// Comes before the `VersionGateChanged` of an instance that is too old, and after each step.
+    InstanceUpgradeChanged(InstanceUpgrade),
     BrowserAuthStateChanged(BrowserAuthState),
     CurrentDeviceTokenLoaded(Option<TokenView>),
     SetupManifestStateChanged(SetupManifestState),

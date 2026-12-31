@@ -392,6 +392,8 @@ An `ApprovalNeed` names the item of its run in one of two fields:
 - `item`: the issue or pull request, or `null` for a run on anything else.
 - `source`: when `item` is `null`, the item as its stream names it, such as a Sentry issue, with its `key`, `source`, `stream`, `label`, and `url`. It is `null` for a schedule run and for an item that no loaded plugin can name. A change of `source` doesn't change the `revision` of `attention`.
 
+A `RunFailureNeed` has the same `source` for an item without a card on the project's board, and no `item`. A running attempt of `GET /api/desk` has both `item` and `source`.
+
 A `CycleBudgetNeed` for a pull request also has these fields:
 
 - `growth`: the size of the pull request at the first run of the current cycle (`first`) and now (`current`). Each size has `additions`, `deletions`, `changedFiles`, and the commit `head`. `factor` is how many times the added lines grew, rounded to one decimal, or `null` when they grew by half or less. `growth` is `null` for an item that isn't a pull request, for a source that reports no size, and when the first run of the cycle recorded none, such as a run that opened on an earlier version of usine.

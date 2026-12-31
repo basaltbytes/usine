@@ -5,8 +5,9 @@ use usine_rune_core::api::types::{
     AgentConfigSummary, ConfigProblem, ConfigurationCapabilitiesView,
 };
 use usine_rune_core::flow::{
-    FLOW_SIZES, FlowLabel, FlowLoop, FlowStream, Focus, LabelNote, Moment, MomentRef, ProblemPlace,
-    canonical_label_name, node_rows, other_start_labels, problem_place, same_label,
+    FLOW_SIZES, FlowLabel, FlowLoop, FlowRow, FlowStream, Focus, LabelEffect, LabelNote, Moment,
+    MomentRef, ProblemPlace, canonical_label_name, label_effects, node_rows, other_start_labels,
+    problem_place, same_label,
 };
 
 use crate::state::AppState;
@@ -46,7 +47,7 @@ pub fn stream_short_label(stream: &FlowStream) -> String {
 pub fn moment_icon(kind: &MomentRef) -> &'static Icon {
     match kind {
         MomentRef::Start => &icons::PLAY,
-        MomentRef::Outcome(_) => &icons::OUTCOME_SPLIT,
+        MomentRef::Outcome(_) | MomentRef::OpenedIssue(_) => &icons::OUTCOME_SPLIT,
         MomentRef::Green | MomentRef::GreenPr => &icons::GREEN_CHECK,
         MomentRef::Question => &icons::QUESTION,
         MomentRef::Blocked => &icons::BLOCKED,
@@ -55,16 +56,31 @@ pub fn moment_icon(kind: &MomentRef) -> &'static Icon {
 
 pub fn moment_icon_tone(kind: &MomentRef, theme: &UsineTheme) -> Color {
     match kind {
-        MomentRef::Outcome(_) => theme.colors.text,
+        MomentRef::Outcome(_) | MomentRef::OpenedIssue(_) => theme.colors.text,
         _ => theme.colors.text_muted,
     }
 }
 
+/// The text for the issues that a run opened, as what a label change is on.
+pub const OPENED_ISSUE: &str = "Opened issue";
+
+/// Returns the icon and the text of what `moment` changes the labels of, unless it's the item that
+/// the loop runs on.
+fn moment_target(moment: &Moment, stream: &FlowStream) -> Option<(&'static Icon, String)> {
+    if matches!(moment.kind, MomentRef::OpenedIssue(_)) {
+        return Some((stream_icon(&FlowStream::Issue), OPENED_ISSUE.to_owned()));
+    }
+    let on = moment.item_stream(stream.clone());
+    (on != *stream).then(|| (stream_icon(&on), stream_short_label(&on)))
+}
+
 /// Returns `(row_title, phrase)` matching `apps/web/src/features/configuration/strings.ts`.
-pub fn moment_title_and_phrase(moment: &Moment) -> (String, String) {
-    match &moment.kind {
+pub fn moment_title_and_phrase(kind: &MomentRef) -> (String, String) {
+    match kind {
         MomentRef::Start => ("At start".to_owned(), "when an attempt starts".to_owned()),
-        MomentRef::Outcome(name) => (name.clone(), format!("when the run ends with {name}")),
+        MomentRef::Outcome(name) | MomentRef::OpenedIssue(name) => {
+            (name.clone(), format!("when the run ends with {name}"))
+        }
         MomentRef::Green => (
             "CI passes".to_owned(),
             "when CI passes on the pushed commit".to_owned(),
@@ -391,20 +407,22 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
 
     if visible_rows.is_empty() {
+        // An effect at a moment without a row, such as `succeeded`, still changes labels.
+        let changes = label_effects(flow).iter().any(LabelEffect::changes_labels);
         rows_col = rows_col.child(
             row()
                 .w_full()
                 .h(FLOW_SIZES.row_height)
                 .px(12.0)
                 .center_y()
-                .child(
+                .children((!changes).then(|| {
                     text("No label changes")
                         .font(theme.kit.ty.small)
-                        .color(theme.control_ink(theme.colors.text_muted)),
-                ),
+                        .color(theme.control_ink(theme.colors.text_muted))
+                })),
         );
     } else {
-        for moment in &visible_rows {
+        for FlowRow { moment, editable } in &visible_rows {
             let is_open = props
                 .open_moment
                 .is_some_and(|(lp, m)| lp == &flow.id && *m == moment.kind);
@@ -418,7 +436,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
                 props.labels,
                 is_open,
                 has_problem,
-                props.access,
+                *editable && props.access == LoopsAccess::Edit,
                 theme,
             ));
         }
@@ -471,26 +489,36 @@ fn moment_row(
     labels: &[FlowLabel],
     is_open: bool,
     has_problem: bool,
-    access: LoopsAccess,
+    editable: bool,
     theme: &UsineTheme,
 ) -> El {
-    let (title, phrase) = moment_title_and_phrase(moment);
-    let item_stream = moment.item_stream(flow.stream.clone());
+    let (title, phrase) = moment_title_and_phrase(&moment.kind);
+    let target = moment_target(moment, &flow.stream);
     let anchor = row_anchor_key(&flow.id, &moment.id);
 
-    let title_font = if matches!(moment.kind, MomentRef::Outcome(_)) {
+    let names_outcome = matches!(
+        moment.kind,
+        MomentRef::Outcome(_) | MomentRef::OpenedIssue(_)
+    );
+    let title_font = if names_outcome {
         theme.kit.ty.mono
     } else {
         theme.kit.ty.small
     };
-    let title_color = if matches!(moment.kind, MomentRef::Outcome(_)) {
+    let title_color = if names_outcome {
         theme.colors.text
     } else {
         theme.control_ink(theme.colors.text_muted)
     };
 
+    // "Opened issue" would leave no room for the outcome's name in the usual width.
+    let lead_width = if matches!(moment.kind, MomentRef::OpenedIssue(_)) {
+        176.0
+    } else {
+        128.0
+    };
     let mut lead = row()
-        .w(128.0)
+        .w(lead_width)
         .center_y()
         .gap(6.0)
         .clip_soft(0.0)
@@ -503,14 +531,15 @@ fn moment_row(
                 .shrink(),
         );
 
-    if item_stream != flow.stream {
+    if let Some((glyph, name)) = target {
         lead = lead.child(
             row()
                 .gap(2.0)
                 .center_y()
-                .child(icon(stream_icon(&item_stream), 12.0).color(theme.colors.text_muted))
+                .shrink_by(0.0)
+                .child(icon(glyph, 12.0).color(theme.colors.text_muted))
                 .child(
-                    text(stream_short_label(&item_stream))
+                    text(name)
                         .font(theme.kit.ty.small)
                         .color(theme.control_ink(theme.colors.text_muted)),
                 ),
@@ -547,7 +576,7 @@ fn moment_row(
         .child(lead)
         .child(tokens);
 
-    if access == LoopsAccess::Edit {
+    if editable {
         let loop_id = flow.id.clone();
         let kind = moment.kind.clone();
         btn = btn

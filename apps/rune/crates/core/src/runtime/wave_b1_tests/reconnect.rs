@@ -9,7 +9,7 @@ use crate::runtime::RuntimeHandle;
 pub(super) struct Reconnect {
     pub(super) handle: RuntimeHandle,
     pub(super) sink: Arc<EventRecorder>,
-    store: Arc<MemorySecretStore>,
+    pub(super) store: Arc<MemorySecretStore>,
     _tmp: TempDir,
 }
 
@@ -19,7 +19,11 @@ pub(super) fn reconnect(origin: String) -> Reconnect {
     launch(config, LaunchOptions::default(), Some("saved"))
 }
 
-fn launch(config: PersistedConfig, options: LaunchOptions, token: Option<&str>) -> Reconnect {
+pub(super) fn launch(
+    config: PersistedConfig,
+    options: LaunchOptions,
+    token: Option<&str>,
+) -> Reconnect {
     let (cfg, sink, store, tmp) = configure(&config, options, token);
     Reconnect {
         handle: start_runtime_with_config(cfg),

@@ -54,6 +54,7 @@ import { AttemptSummaryView } from "@usine/api/run";
 import { BoardItemLink } from "@usine/api/board";
 import { WorkerSlotsView } from "@usine/api/configuration";
 import { checkView } from "../configuration/projection.ts";
+import { runItemNamesFor, runItemReferenceFor } from "../item/reference.ts";
 import { declaredWorkers, readEngineWaits, runSummaryView, workerWaits } from "../projection.ts";
 import { RunSummaryView, UnconfirmedStopView } from "@usine/api/run";
 import { allowed } from "@usine/core/can";
@@ -371,6 +372,8 @@ const makeDesk = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const budgets = yield* CycleBudgets;
   const itemReader = yield* ItemProjectionReader;
+  const describeItemOfRun = yield* runItemReferenceFor;
+  const runItemNames = yield* runItemNamesFor;
   const status = yield* SourceStatus;
   const loopMatches = yield* LoopMatches;
   const workerStatus = yield* WorkerStatus;
@@ -625,19 +628,27 @@ const makeDesk = Effect.gen(function* () {
       );
     }
 
+    const inProgress = newestFirst.flatMap((run) => {
+      const attempt = run.attempts.at(-1);
+      return run.state._tag === "Running" && attempt !== undefined && attempt.outcome === null
+        ? [{ run, attempt }]
+        : [];
+    });
+    yield* runItemNames.retain(inProgress.map(({ run }) => run));
+    const sources = yield* runItemNames.read(
+      inProgress.flatMap(({ run }) => (visible(run.repository) ? [run] : [])),
+      links,
+      describeItemOfRun(itemReader, instance),
+    );
     const allRunning = yield* Effect.forEach(
-      newestFirst.flatMap((run) => {
-        const attempt = run.attempts.at(-1);
-        return run.state._tag === "Running" && attempt !== undefined && attempt.outcome === null
-          ? [{ run, attempt }]
-          : [];
-      }),
+      inProgress,
       ({ run, attempt }) =>
         Effect.map(recentActivity(attempt), (activity) =>
           RunningAttemptView.make({
             run,
             attempt,
             item: links.get(run.itemKey) ?? null,
+            source: sources.get(run.id) ?? null,
             ...activity,
           }),
         ),

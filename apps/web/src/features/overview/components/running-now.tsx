@@ -1,3 +1,4 @@
+import { namesOf } from "~/lib/runs/running";
 import { approvalAskLine, upgradeWaitLine } from "~/lib/runs/strings";
 import { WarningIcon } from "@phosphor-icons/react";
 import type { NavigationView } from "@usine/api/overview";
@@ -5,7 +6,8 @@ import type { RunningAttemptView, WorkerView } from "@usine/api/desk";
 import { Option } from "effect";
 import { FillCell } from "~/components/fill-cell";
 import { ItemHeading } from "~/components/item/heading";
-import { itemIdentity, useOverview } from "~/components/item/identity";
+import { useOverview } from "~/components/item/identity";
+import { SourceItem } from "~/components/item/source";
 import {
   Table,
   TableBody,
@@ -41,26 +43,30 @@ type RunningRowProps = {
 };
 
 const RunningRow = ({ running, overview, now }: RunningRowProps) => {
-  const { run, attempt, item, lastActivityAt, warnings } = running;
-  const origin = item === null ? null : itemIdentity(overview, item).origin;
+  const { run, attempt, lastActivityAt, warnings } = running;
+  const { item, source } = namesOf(overview, run.itemKey, running.item, running.source);
   const reconnection = useReconnection(run);
   const ask = approvalAskLine(run.approvalDecision);
   return (
     <RunRow run={run}>
       <FillCell size="roomy" className="whitespace-normal align-top">
-        <RunPageLink run={run} title={origin?.title}>
-          {origin === null ? (
-            <span className="block truncate text-sm font-medium">
-              Run <span className="font-mono text-xs">{run.id.slice(0, 8)}</span>
-            </span>
-          ) : (
+        <RunPageLink run={run} title={item?.title ?? source?.label}>
+          {item !== null ? (
             <ItemHeading
               variant="row"
-              item={Option.some(origin)}
-              title={origin.title}
+              item={Option.some(item)}
+              title={item.title}
               linked={false}
               tooltip={false}
             />
+          ) : source !== null ? (
+            <span className="block truncate text-sm font-medium">
+              <SourceItem item={source} linked={false} />
+            </span>
+          ) : (
+            <span className="block truncate text-sm font-medium">
+              Run <span className="font-mono text-xs">{run.id.slice(0, 8)}</span>
+            </span>
           )}
         </RunPageLink>
         {reconnection !== null && (

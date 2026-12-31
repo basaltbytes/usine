@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use rune::Chord;
-use usine_rune_core::plugins::contract::EntryDeclaration;
+use usine_rune_core::plugins::contract::{CardDeclaration, EntryDeclaration};
 use usine_rune_core::plugins::{
     PluginSource, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
 };
@@ -28,6 +28,13 @@ pub(crate) struct DeclaredCommand {
     pub id: String,
     pub title: String,
     pub key: Option<Chord>,
+}
+
+/// What a `plugin.json` declares.
+pub(crate) struct Declared<'a> {
+    pub commands: &'a [DeclaredCommand],
+    pub entries: &'a [EntryDeclaration],
+    pub cards: &'a [CardDeclaration],
 }
 
 impl Accepted {
@@ -89,9 +96,13 @@ impl Accepted {
     }
 
     /// What `plugin.json` declares, or `None` for `init.js`, which registers in code.
-    pub fn declared(&self) -> Option<(&[DeclaredCommand], &[EntryDeclaration])> {
-        let contributes = self.script.contributes()?;
-        Some((&self.commands, &contributes.slots.status_bar))
+    pub fn declared(&self) -> Option<Declared<'_>> {
+        let slots = &self.script.contributes()?.slots;
+        Some(Declared {
+            commands: &self.commands,
+            entries: &slots.status_bar,
+            cards: &slots.overview,
+        })
     }
 
     pub fn unknown_fields(&self) -> UnknownFields {

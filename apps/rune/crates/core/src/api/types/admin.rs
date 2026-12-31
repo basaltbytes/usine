@@ -105,6 +105,28 @@ pub struct UpgradeEffectView {
     pub idle: String,
 }
 
+/// The fields of `GET /api/upgrade` that an instance of any release has, for an app that is too new
+/// to read the rest.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct UpgradeProgressView {
+    #[serde(default)]
+    pub running: Option<String>,
+    #[serde(default)]
+    pub available: Option<String>,
+    #[serde(default)]
+    pub phase: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub effect: Option<UpgradeNowEffectView>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct UpgradeNowEffectView {
+    #[serde(default)]
+    pub now: Option<String>,
+}
+
 /// Who revoked a standing grant and when.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct GrantRevocationView {

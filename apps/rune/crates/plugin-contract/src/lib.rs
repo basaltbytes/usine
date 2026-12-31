@@ -1,7 +1,8 @@
 //! What scripts of the desktop app can import, declare, and read.
 //!
-//! `contract.json` is the source. `cargo run -p usine-rune-plugin-contract -- --write` writes the
-//! files that follow from it, and `--check` fails when one differs.
+//! `contract.json` is the source, with `ui.json` for the properties of the nodes that a card draws.
+//! `cargo run -p usine-rune-plugin-contract -- --write` writes the files that follow from them, and
+//! `--check` fails when one differs.
 
 pub mod generate;
 #[rustfmt::skip]

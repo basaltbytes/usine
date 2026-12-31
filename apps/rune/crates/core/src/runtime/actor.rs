@@ -28,6 +28,7 @@ use crate::runtime::fetch::{
     ActiveView, FetchCtx, InternalEvent, RevisionsFilter, build_avatar_http_client,
     fetch_owner_avatar, is_valid_github_owner,
 };
+use crate::runtime::instance_upgrade::InstanceUpgradeFlow;
 use crate::runtime::invalidation::{RefreshPlan, plan_invalidation};
 use crate::runtime::mutations::run_action_label;
 use crate::runtime::reconnect::Reconnect;
@@ -188,6 +189,7 @@ pub(super) struct RuntimeActor {
     pub(super) snapshot: ServerSnapshot,
     pub(super) crash_window: CrashWindow,
     pub(super) reconnect: Option<Reconnect>,
+    pub(super) instance_upgrade: Option<InstanceUpgradeFlow>,
     pub(super) sse_shutdown: Option<watch::Sender<bool>>,
     pub(super) sse_task: Option<JoinHandle<()>>,
     pub(super) seen_initial_sse_reset: bool,
@@ -296,6 +298,7 @@ pub(crate) async fn run_actor(
         snapshot: ServerSnapshot::idle(instance_dir),
         crash_window: CrashWindow::default(),
         reconnect: None,
+        instance_upgrade: None,
         sse_shutdown: None,
         sse_task: None,
         seen_initial_sse_reset: false,

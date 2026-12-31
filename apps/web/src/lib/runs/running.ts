@@ -34,6 +34,8 @@ export interface RunningRow {
   readonly repository: RepositoryName;
   /** The issue that the work started from, or null for a run without one, such as a scheduled run. */
   readonly item: (ItemRef & { readonly title: string | null }) | null;
+  /** The item of a stream other than GitHub's, which names the work when `item` is null. */
+  readonly source: RunningAttemptView["source"];
   /** The loop's name without its project. */
   readonly loop: string;
   /** What the row says of the work in place of its time. */
@@ -67,7 +69,7 @@ interface PlacedRow {
 
 /** Returns the issue that the work on the item `itemKey` started from, else `item` itself. */
 const originOf = (
-  overview: NavigationView,
+  overview: NavigationView | undefined,
   itemKey: string,
   item: TitledItem | null,
 ): TitledItem | null =>
@@ -75,6 +77,26 @@ const originOf = (
     onNone: () => item,
     onSome: (card) => cardIdentity(card).origin,
   });
+
+/** What names a run or an entry: at most one of the two is known. */
+interface WorkName {
+  readonly item: TitledItem | null;
+  readonly source: RunningRow["source"];
+}
+
+/**
+ * Returns what names the work on `itemKey`: the issue that it started from, else `source`. The desk
+ * can lack the link of an item that navigation has in a task, so `item` alone doesn't tell.
+ */
+export const namesOf = (
+  overview: NavigationView | undefined,
+  itemKey: string,
+  item: TitledItem | null,
+  source: RunningRow["source"],
+): WorkName => {
+  const origin = originOf(overview, itemKey, item);
+  return { item: origin, source: origin === null ? source : null };
+};
 
 /**
  * Returns the project of a loop's work: the one that the loop's name starts with, else the one that
@@ -93,14 +115,14 @@ const projectOf = (
 
 const attemptRow = (
   overview: NavigationView,
-  { run, attempt, item, currentCall }: RunningAttemptView,
+  { run, attempt, item, source, currentCall }: RunningAttemptView,
 ): PlacedRow => ({
   project: projectOf(overview.projects, run.loop, run.repository),
   row: {
     key: run.id,
     target: { _tag: "Run", runId: run.id },
     repository: run.repository,
-    item: originOf(overview, run.itemKey, item),
+    ...namesOf(overview, run.itemKey, item, source),
     loop: loopShortName(run.loop),
     word: runningWord.running,
     status: "running",
@@ -179,6 +201,7 @@ const addressNumber = (url: string | null): number | null => {
 const needRow = (
   overview: NavigationView,
   runs: ReadonlyMap<string, RunSummaryView>,
+  attempts: ReadonlyMap<string, RunningAttemptView>,
   need: NeedView,
 ): PlacedRow | null => {
   const listed = (loop: string, repository: RepositoryName) => {
@@ -207,6 +230,7 @@ const needRow = (
           url: need.itemUrl ?? "",
           state: null,
         },
+        source: null,
         loop: loopShortName(loop),
         ...needState(need),
         brain: need.brain,
@@ -220,6 +244,9 @@ const needRow = (
   const run = runs.get(need.runId);
   const itemKey = "itemKey" in need ? need.itemKey : run?.itemKey;
   const item = need._tag === "ApprovalNeed" ? need.item : null;
+  // An entry about a running attempt, such as one that waits for background work, doesn't have the
+  // name, but the attempt does.
+  const source = ("source" in need ? need.source : null) ?? attempts.get(need.runId)?.source;
   const { brain, worker, startedAt } = "brain" in need ? need : atWork(run);
   return {
     project: listed(need.loop, need.repository),
@@ -227,7 +254,7 @@ const needRow = (
       key: need.runId,
       target: { _tag: "Run", runId: need.runId },
       repository: need.repository,
-      item: originOf(overview, itemKey ?? item?.itemKey ?? "", item),
+      ...namesOf(overview, itemKey ?? item?.itemKey ?? "", item, source ?? null),
       loop: loopShortName(need.loop),
       ...needState(need),
       brain,
@@ -253,9 +280,10 @@ export const runningGroups = (
       (run) => [run.id, run],
     ),
   );
+  const attempts = new Map(running.map((entry) => [entry.run.id, entry]));
   const rows = new Map<string, PlacedRow>();
   for (const placed of [
-    ...needs.flatMap((need) => needRow(overview, runs, need) ?? []),
+    ...needs.flatMap((need) => needRow(overview, runs, attempts, need) ?? []),
     ...running.map((entry) => attemptRow(overview, entry)),
   ])
     if (!rows.has(placed.row.key)) rows.set(placed.row.key, placed);

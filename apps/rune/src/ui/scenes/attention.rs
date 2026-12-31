@@ -1,6 +1,6 @@
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{
-    Action, ApprovalBasis, ApprovalDecision, ApprovalLabel, Can, NeedView,
+    Action, ApprovalBasis, ApprovalDecision, ApprovalLabel, Can, ItemRef, NeedView,
 };
 
 use super::opened::sentry_issue;
@@ -110,6 +110,59 @@ pub(super) fn approval_plugin_item(state: &mut AppState) {
     triage.raw["notice"]["title"] = json!("core/triage: approval needed");
     if let Some(overview) = &mut state.overview {
         overview.set_attention(vec![triage, sample_approval()], vec![]);
+    }
+    state.sync_attention();
+}
+
+/// Two running attempts of one loop on Sentry issues, above one on a GitHub issue and one of a
+/// schedule. A third run of the loop failed.
+pub(super) fn running_plugin_item(state: &mut AppState) {
+    overview(state);
+    state.deterministic_now_ms = Some(RUNS_NOW_MS);
+    let running = &mut state.desk.running;
+    let Some(on_issue) = running.first().cloned() else {
+        return;
+    };
+    let without_issue = |id: &str, loop_name: &str, source: Option<ItemRef>| {
+        let mut entry = on_issue.clone();
+        id.clone_into(&mut entry.run.id);
+        loop_name.clone_into(&mut entry.run.loop_name);
+        entry.run.item_key = source.as_ref().map_or_else(
+            || format!(r#"["schedule","{loop_name}"]"#),
+            |item| item.key.clone(),
+        );
+        entry.run.pull_request_url = None;
+        entry.item = None;
+        entry.source = source;
+        entry
+    };
+    let triage = |id: &str, item| without_issue(id, "core/triage", Some(item));
+    let conflict = sentry_issue("7909215722", "CORE-M Error: write conflict");
+    let timeout = sentry_issue(
+        "7909215723",
+        "CORE-N Error: request timed out while the import reads its first page",
+    );
+    let nightly = without_issue("run-nightly", "core/nightly-audit", None);
+    let triages = [
+        triage("run-triage-1", conflict),
+        triage("run-triage-2", timeout),
+    ];
+    running.splice(0..0, triages);
+    running.push(nightly);
+
+    let failed = sentry_issue("7909215724", "CORE-P Error: the upload has no file");
+    let need = NeedView::from_raw(json!({
+        "_tag": "RunFailureNeed", "id": "need-failure-sentry", "runId": "run-triage-3",
+        "can": { "retry": { "allowed": true } },
+        "repository": "acme/core", "loop": "core/triage", "source": failed,
+        "failure": { "_tag": "AgentFailure", "message": "The agent stopped." },
+        "notice": {
+            "code": "run.failed", "data": {}, "severity": "error",
+            "title": "core/triage: failed", "message": "The agent stopped.", "actions": []
+        }
+    }));
+    if let Some(overview) = &mut state.overview {
+        overview.set_attention(vec![need], vec![]);
     }
     state.sync_attention();
 }

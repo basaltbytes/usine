@@ -2,6 +2,7 @@ import { UpgradeWait } from "@usine/core/upgrade";
 import { AgentName } from "@usine/core/agent";
 import { ProviderRetries, TokenCount } from "@usine/core/agent/session";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
+import { ItemRef } from "@usine/core/item";
 import { RunId } from "@usine/core/run";
 import { LoopName, PriorityValue } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
@@ -81,6 +82,14 @@ export class RunningAttemptView extends Schema.Class<
    * didn't read.
    */
   item: Schema.NullOr(BoardItemLink),
+  /**
+   * The Run's Item as its stream names it, when `item` is null. Null for a schedule Run, and for an
+   * Item that its stream can't name, such as after its plugin is removed.
+   */
+  source: Schema.NullOr(ItemRef).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
   /**
    * When the Attempt's sessions last showed work, excluding Worker notices, pool meters, and
    * provider retries. Null if the newest rows show none.

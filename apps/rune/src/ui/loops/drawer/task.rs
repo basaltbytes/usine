@@ -524,7 +524,7 @@ fn drawer_moment_row(
     problems: &[ConfigProblem],
     theme: &UsineTheme,
 ) -> El {
-    let (title, _) = moment_title_and_phrase(moment);
+    let (title, _) = moment_title_and_phrase(&moment.kind);
     let item_stream = moment.item_stream(flow.stream.clone());
     let anchor = format!("drawer-row-{}-{}", flow.id, moment.id);
     let is_open = state

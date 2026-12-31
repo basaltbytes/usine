@@ -31,6 +31,30 @@ pub(crate) fn toggle_channel(state: &AppState) {
     state.send(AppCommand::ToggleUpdateChannel);
 }
 
+/// A command that the operator runs in a terminal to upgrade something.
+pub(crate) fn command_card(command: &str, theme: &UsineTheme) -> El {
+    surface_card(col(), theme).w_full().padding(8.0).child(
+        text(command.to_owned())
+            .font(theme.kit.ty.mono)
+            .color(theme.colors.text)
+            .wrap_anywhere()
+            .w_full(),
+    )
+}
+
+pub(crate) fn copy_command_button(command: &str, theme: &UsineTheme) -> El {
+    let command = command.to_owned();
+    Button::new("Copy command")
+        .icon(&icons::COPY)
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
+            tx.copy(command.clone());
+            s.push_toast_tx("Copied upgrade command", false, tx);
+        })
+        .build(&theme.kit)
+}
+
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
 pub fn open_updates_modal(state: &mut AppState) {
     shell::make_room_for_dialog(state);
@@ -526,32 +550,9 @@ fn status_card(state: &AppState, theme: &UsineTheme) -> El {
             .description(description);
 
             if let Some(cmd) = command.as_deref().filter(|c| !c.trim().is_empty()) {
-                let cmd_owned = cmd.to_owned();
-                let copy_value = cmd_owned.clone();
-                callout = callout.child(
-                    surface_card(col(), theme)
-                        .key("updates-package-command")
-                        .w_full()
-                        .padding(8.0)
-                        .child(
-                            text(cmd_owned)
-                                .font(k.ty.mono)
-                                .color(theme.colors.text)
-                                .wrap_anywhere()
-                                .w_full(),
-                        ),
-                );
-                let copy_btn = Button::new("Copy command")
-                    .icon(&icons::COPY)
-                    .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Regular)
-                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
-                        tx.copy(copy_value.clone());
-                        s.push_toast_tx("Copied upgrade command", false, tx);
-                    })
-                    .build(k)
-                    .key("updates-copy-command-btn");
-                callout = callout.action(copy_btn);
+                callout = callout
+                    .child(command_card(cmd, theme).key("updates-package-command"))
+                    .action(copy_command_button(cmd, theme).key("updates-copy-command-btn"));
             }
             if let Some(notes) = notes_url.as_deref() {
                 callout = callout.action(release_notes_button(notes, theme));

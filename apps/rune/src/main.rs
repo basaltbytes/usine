@@ -6,15 +6,13 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use rune::{
-    App, AppHandle, AppSpec, Chrome, FontSmoothing, ImageCache, KeyboardDispatch, QuitCleanup, Tx,
-    Waker,
-};
+use rune::{App, AppHandle, QuitCleanup, Tx};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
-use usine_rune::state::{AppState, UnknownTheme, scenes};
-use usine_rune::{trial, ui};
+use usine_rune::state::{AppState, UnknownTheme};
+use usine_rune::trial;
+use usine_rune::window::{self, MIN_WINDOW_SIZE};
 use usine_rune_core::auth_flow::DESKTOP_URL_SCHEME;
 use usine_rune_core::commands::{AppCommand, BackendEvent, EventSink};
 use usine_rune_core::config::{
@@ -111,11 +109,6 @@ fn themed_state(options: &LaunchOptions, gui_launch: bool) -> Result<AppState, U
         state.launch_with_theme(id)?;
     }
     Ok(state)
-}
-
-fn handle_open_url(state: &mut AppState, url: &str, tx: &mut Tx) {
-    state.show_window(None);
-    state.handle_incoming_url(url, tx);
 }
 
 fn register_desktop_url_scheme(
@@ -232,7 +225,6 @@ fn stop_server_at_exit(
 }
 
 const DEFAULT_WINDOW_SIZE: (f32, f32) = (1360.0, 860.0);
-const MIN_WINDOW_SIZE: (f32, f32) = (960.0, 620.0);
 const MAX_WINDOW_SIZE: (f32, f32) = (4096.0, 4096.0);
 
 fn is_headless_cli_arg(arg: &str) -> bool {
@@ -258,17 +250,6 @@ fn clamp_initial_window_size(saved: Option<(f32, f32)>) -> (f32, f32) {
         ),
         _ => DEFAULT_WINDOW_SIZE,
     }
-}
-
-fn init_empty_state() -> AppState {
-    AppState::new(PathBuf::from("."), None)
-}
-
-fn setup_app_state(state: &mut AppState, waker: Waker) {
-    state.init_avatar_cache(ImageCache::new(waker.clone()));
-    let paths = DesktopPaths::discover().ok();
-    let blocked_file = paths.map(|paths| paths.blocked_plugin_file);
-    state.desktop_plugins.attach(waker, blocked_file);
 }
 
 fn main() -> ExitCode {
@@ -363,35 +344,13 @@ fn main() -> ExitCode {
         DEFAULT_WINDOW_SIZE
     };
 
-    let spec = AppSpec {
-        min_size: Some(MIN_WINDOW_SIZE),
-        scenes: scenes(),
-        families: (
-            "Inter",
-            "JetBrains Mono, JetBrainsMonoNL Nerd Font, JetBrainsMono Nerd Font, ui-monospace",
-        ),
-        setup: Some(setup_app_state),
-        poll: Some(ui::live_clock::poll_live_timers),
-        on_key: Some(ui::on_key),
-        ..AppSpec::new("usine", initial_size, init_empty_state, ui::view)
-    };
-
-    let (app, _shutdown_guard) = stop_server_at_exit(App::new(spec), rune::fast_exit);
-    let app_handle = app.handle();
     let launch_options = options.clone();
     let started = std::cell::Cell::new(false);
-
-    let chrome = Chrome {
-        full_size_content: true,
-        traffic_lights: Some((16.0, 17.0)),
-        drag_regions: true,
-    };
-
     let initial_origin = options.origin.clone();
     let no_plugins = options.no_plugins;
     let explicit_cli_target = options.origin.is_some() || options.instance_dir.is_some();
     let color_scheme = initial_state.color_scheme();
-    app.init(move || {
+    let app = window::desktop_app(initial_size, color_scheme, move || {
         let mut state = initial_state;
         state.explicit_cli_target = explicit_cli_target;
         if no_plugins {
@@ -402,27 +361,10 @@ fn main() -> ExitCode {
             state.server.url = Some(origin);
         }
         state
-    })
-    .on_visibility(|state, visible, _| state.on_window_visibility(visible))
-    .on_close_request(AppState::on_close_request)
-    .on_quit_request_with_reason(AppState::on_quit_request)
-    .on_focus(AppState::on_window_focus)
-    .on_key_up_capture(ui::on_key_up)
-    // Rune picks the target of a press when the press arrives. The view that a key asked for is
-    // there by then, also when no frame was drawn in between.
-    .keyboard_dispatch(KeyboardDispatch::Immediate)
-    // `on_key` also gets Ctrl or Command before a click with it.
-    .modifier_keys()
-    .on_open_url(handle_open_url)
-    .ambient_fps(30.0)
-    .unfocused_fps(12.0)
-    .chrome(chrome)
-    .color_scheme(color_scheme)
-    .font_smoothing(FontSmoothing::Off)
-    .standard_menus()
-    .recover_panics(true)
-    .on_frame_drawn(ui::on_frame_drawn)
-    .on_ready(move |window| {
+    });
+    let (app, _shutdown_guard) = stop_server_at_exit(app, rune::fast_exit);
+    let app_handle = app.handle();
+    app.on_ready(move |window| {
         if started.replace(true) {
             return;
         }
@@ -466,6 +408,7 @@ fn main() -> ExitCode {
 mod tests {
     use std::fs;
     use std::net::TcpStream;
+    use std::path::PathBuf;
     use std::sync::{Arc, mpsc};
     use std::time::{Duration, Instant};
 
@@ -475,10 +418,11 @@ mod tests {
     use usine_rune_core::runtime::start_isolated_runtime;
 
     use rune::{App, AppSpec, Env, QuitReason};
+    use usine_rune::ui;
 
     use super::{
-        DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, clamp_initial_window_size,
-        init_empty_state, is_headless_cli_arg, stop_server_at_exit, store_active_runtime, ui,
+        AppState, DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, clamp_initial_window_size,
+        is_headless_cli_arg, stop_server_at_exit, store_active_runtime,
     };
 
     /// Reports the port of the server once it is ready.
@@ -544,7 +488,8 @@ mod tests {
             .expect("a ready server");
         let requests = || fs::read_to_string(path("instance/signals")).unwrap_or_default();
 
-        let spec = AppSpec::new("usine", DEFAULT_WINDOW_SIZE, init_empty_state, ui::view);
+        let state = || AppState::new(PathBuf::from("."), None);
+        let spec = AppSpec::new("usine", DEFAULT_WINDOW_SIZE, state, ui::view);
         let mut last_step = None;
         let (app, guard) = stop_server_at_exit(App::new(spec), |last| last_step = Some(last));
         let mut app = app.headless_runtime(DEFAULT_WINDOW_SIZE, Env::default());

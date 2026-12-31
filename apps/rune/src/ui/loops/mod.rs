@@ -500,15 +500,13 @@ fn flow_workspace(
     let loops = config
         .map(|cfg| project_loops(cfg, project_id))
         .unwrap_or_default();
-    // The canvas has the loops of issues and pull requests, and the strips every other loop.
-    let (schedule_loops, plugin_loops): (Vec<_>, Vec<_>) = loops
-        .iter()
-        .filter_map(|&lp| Some((lp, state.loops_ui.effective_stream(lp)?)))
-        .filter(|(_, stream)| !stream.is_item_stream())
-        .partition(|(_, stream)| *stream == FlowStream::Schedule);
     let quarantined: Vec<&QuarantinedLoopView> = config
         .map(|cfg| project_quarantined(cfg, project_id))
         .unwrap_or_default();
+    let (schedule_loops, other_loops): (Vec<_>, Vec<_>) =
+        strip_loops(state, scene, &loops, &quarantined)
+            .into_iter()
+            .partition(|entry| entry.stream == FlowStream::Schedule);
 
     let canvas_area = if loops.is_empty()
         && quarantined.is_empty()
@@ -577,7 +575,7 @@ fn flow_workspace(
         .min_h(0.0)
         .child(stage);
 
-    if !schedule_loops.is_empty() || !plugin_loops.is_empty() || !quarantined.is_empty() {
+    if !schedule_loops.is_empty() || !other_loops.is_empty() || !quarantined.is_empty() {
         let mut strips = col()
             .key("flow-bottom-strips")
             .w_full()
@@ -592,8 +590,8 @@ fn flow_workspace(
                 loop_strip(Some(heading), &schedule_loops, theme).key("flow-schedule-strip"),
             );
         }
-        if !plugin_loops.is_empty() {
-            strips = strips.child(loop_strip(None, &plugin_loops, theme).key("flow-plugin-strip"));
+        if !other_loops.is_empty() {
+            strips = strips.child(loop_strip(None, &other_loops, theme).key("flow-loop-strip"));
         }
         if !quarantined.is_empty() {
             strips = strips.child(quarantined_strip(&quarantined, theme));
@@ -604,22 +602,69 @@ fn flow_workspace(
     workspace
 }
 
-/// Renders the loops that the canvas has no node for, each with its cron or its stream's name.
-fn loop_strip(
-    heading: Option<El>,
-    loops: &[(&LoopFileView, FlowStream)],
-    theme: &UsineTheme,
-) -> El {
+/// A loop in a strip below the canvas.
+struct StripLoop<'a> {
+    id: &'a str,
+    stream: FlowStream,
+    cron: Option<&'a str>,
+    paused: bool,
+}
+
+/// Returns the loops that the canvas has no node for: those of the configuration, then those that it
+/// doesn't have yet, such as a loop that was just created. A quarantined loop has a card instead.
+fn strip_loops<'a>(
+    state: &AppState,
+    scene: &'a FlowSceneData,
+    configured: &[&'a LoopFileView],
+    quarantined: &[&QuarantinedLoopView],
+) -> Vec<StripLoop<'a>> {
+    let ui = &state.loops_ui;
+    let config = state.configuration.as_ref();
+    let known = |id: &str| {
+        configured.iter().any(|lp| lp.name == id) || quarantined.iter().any(|lp| lp.name == id)
+    };
+    let below = configured.iter().filter(|lp| !ui.canvas_shows(lp, config));
+    let unlisted = scene.effective_loops.iter();
+    below
+        .filter_map(|lp| {
+            Some(StripLoop {
+                id: &lp.name,
+                stream: ui.effective_stream(lp)?,
+                cron: lp.effective_cron(),
+                paused: lp.paused,
+            })
+        })
+        .chain(
+            unlisted
+                .filter(|flow| !known(&flow.id) && !ui.canvas_has(flow, config))
+                .map(|flow| StripLoop {
+                    id: &flow.id,
+                    stream: flow.stream.clone(),
+                    cron: flow.cron.as_deref(),
+                    paused: false,
+                }),
+        )
+        .collect()
+}
+
+/// Renders the loops of a strip, each with its cron or its stream's name.
+fn loop_strip(heading: Option<El>, loops: &[StripLoop<'_>], theme: &UsineTheme) -> El {
     let mut chips = row().gap(12.0).center_y().flex_wrap();
-    for (lp, stream) in loops {
+    for StripLoop {
+        id,
+        stream,
+        cron,
+        paused,
+    } in loops
+    {
         let starts_on = match stream {
-            FlowStream::Schedule => lp.effective_cron().unwrap_or("schedule"),
-            other => other.as_wire(),
+            FlowStream::Schedule => cron.unwrap_or("schedule").to_owned(),
+            other => nodes::stream_short_label(other),
         };
-        let name_click = lp.name.clone();
+        let name_click = (*id).to_owned();
         chips = chips.child(
             row()
-                .key(format!("loop-strip-{}", lp.name))
+                .key(format!("loop-strip-{id}"))
                 .h(24.0)
                 .px(8.0)
                 .gap(6.0)
@@ -632,16 +677,16 @@ fn loop_strip(
                 })
                 .child(icon(nodes::stream_icon(stream), 12.0).color(theme.colors.text_muted))
                 .child(
-                    text(lp.short_name().to_owned())
+                    text(short_name(id).to_owned())
                         .font(theme.mono_sm())
                         .color(theme.ink(theme.colors.accent)),
                 )
                 .child(
-                    text(starts_on.to_owned())
+                    text(starts_on)
                         .font(theme.mono_sm())
                         .color(theme.detail_ink),
                 )
-                .children(lp.paused.then(|| {
+                .children(paused.then(|| {
                     text("paused")
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text_muted)

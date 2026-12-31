@@ -54,7 +54,8 @@ use usine_rune_core::api::types::{
     PluginsView, ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
 };
 use usine_rune_core::commands::{
-    AppCommand, BrowserAuthState, LogLine, ReadError, ServerSnapshot, SetupManifestState, TokenView,
+    AppCommand, BrowserAuthState, InstanceUpgrade, LogLine, ReadError, ServerSnapshot,
+    SetupManifestState, TokenView,
 };
 use usine_rune_core::config::{Experimental, SavedConnection};
 use usine_rune_core::keychain::KeychainStatus;
@@ -179,6 +180,7 @@ pub struct AppState {
     pub keychain_status: KeychainStatus,
     pub auth_info: Option<AuthInfoView>,
     pub version_gate: VersionGateState,
+    pub instance_upgrade: InstanceUpgrade,
     pub browser_auth: BrowserAuthState,
     pub current_device_token: Option<TokenView>,
     pub setup_manifest: SetupManifestState,

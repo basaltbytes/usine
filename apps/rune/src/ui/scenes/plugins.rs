@@ -79,7 +79,7 @@ pub(crate) fn plugin(
         "id": id,
         "name": name,
         "version": "0.1.0",
-        "contract": "0.1",
+        "contract": "0.2",
         "contributes": contributes,
     });
     plugin_from(PluginSource::Installed, id, &manifest, code)
@@ -154,6 +154,77 @@ pub(crate) fn status_bar_long_instance(state: &mut AppState) {
     status_bar_error(state);
     let host = "usine-production-01.us-east-1.platform.developer-experience.internal.engineering.example.com";
     state.server.remote_origin = Some(host.to_owned());
+}
+
+/// A card between **Running** and the sections below it.
+const RELEASES: &str = r#"
+import { commands, data, definePlugin, format } from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
+
+const line = (run) =>
+  ui.row({ align: "center", gap: 12, px: 12, py: 12, hover: "hover-subtle" }, [
+    ui.icon("git-branch"),
+    ui.text(run.item?.title ?? run.loop, { grow: 1, truncate: true }),
+    ui.pill(run.repository, { code: true }),
+    ui.text(format.relativeTime(run.startedAt), { style: "mono-sm", color: "text-secondary" }),
+    ui.status(run.state),
+  ]);
+
+export default definePlugin({
+  slots: {
+    overview: {
+      releases: () => {
+        const runs = data.overview()?.recentRuns ?? [];
+        const failed = runs.filter((run) => run.state === "failed").length;
+        return ui.col({ gap: 12 }, [
+          ui.row({ align: "center", gap: 8 }, [
+            ui.text("Version 4.2 goes out on Thursday.", { grow: 1 }),
+            ui.pill(`${failed} failed`, { tone: "bad" }),
+            ui.pill("Staging", { tone: "good", icon: "check" }),
+            ui.button("Show board", {
+              key: "show-board",
+              icon: "board",
+              size: "small",
+              onPress: () => commands.run("nav.board"),
+            }),
+          ]),
+          ui.col({ mx: -16, mb: -16 }, ui.each(runs, "id", "state", line)),
+        ]);
+      },
+    },
+  },
+});
+"#;
+
+fn seed_card(state: &mut AppState, code: &str) {
+    let card = json!({ "id": "releases", "title": "Next release", "position": 45 });
+    let contributes = json!({ "slots": { "overview": [card] } });
+    let scripts = vec![plugin("releases", "Releases", contributes, code)];
+    seed(state, scripts, &[]);
+    // Without **Needs attention**, a small window has room for the card.
+    let sections = ["running", "releases.releases", "stalled", "recent-runs"];
+    state.slots.set_layout(&json!({ "overview": sections }));
+}
+
+pub(crate) fn card(state: &mut AppState) {
+    seed_card(state, RELEASES);
+}
+
+pub(crate) fn card_hover(state: &mut AppState) {
+    card(state);
+    rune::scene_hover("show-board");
+}
+
+pub(crate) fn card_error(state: &mut AppState) {
+    seed_card(
+        state,
+        &RELEASES.replace("runs.filter((run)", "builds.filter((run)"),
+    );
+}
+
+pub(crate) fn card_loading(state: &mut AppState) {
+    card(state);
+    state.desktop_plugins.hold_starts();
 }
 
 /// Fourteen entries, of which a narrow window has no room for the last ones. The first one also has

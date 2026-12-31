@@ -57,6 +57,15 @@ fn the_examples_of_the_guide_run_together() {
     assert_eq!(entry(&rt, "user.failed").as_deref(), Some("2 failed"));
     assert_eq!(entry(&rt, "builds.running").as_deref(), Some("Builds"));
 
+    let shown = rt.elements().into_iter().filter_map(|e| {
+        let on_page = e.path.contains("/overview-content/");
+        e.text.filter(|_| on_page)
+    });
+    let shown: Vec<String> = shown.collect();
+    for text in ["Failed runs", "2 failed", "Open the board", "Projects"] {
+        assert!(shown.iter().any(|on| on == text), "{text} in {shown:?}");
+    }
+
     let before = entry(&rt, "user.clock").expect("the clock");
     let changes = (0..40).any(|_| {
         std::thread::sleep(std::time::Duration::from_millis(50));

@@ -3,7 +3,9 @@
 
 use std::fmt;
 
-use usine_rune_core::api::types::{BoardItemLink, NeedView, RunningAttemptView, loop_short_name};
+use usine_rune_core::api::types::{
+    BoardItemLink, ItemRef, NeedView, RunningAttemptView, loop_short_name,
+};
 
 use crate::state::AppState;
 use crate::state::preview::item_number;
@@ -12,6 +14,8 @@ use crate::state::preview::item_number;
 pub(crate) enum Subject {
     /// The issue that the work started from. Without one, the item that the work is on.
     Item(BoardItemLink),
+    /// The item of a plugin's stream, such as a Sentry issue. It has no number.
+    Source(ItemRef),
     /// No item is known, as for a scheduled run, so the loop names the work.
     Loop {
         /// The number in the key of an item that isn't loaded.
@@ -24,6 +28,7 @@ impl Subject {
     pub(crate) fn number(&self) -> Option<u64> {
         match self {
             Self::Item(item) => Some(item.number),
+            Self::Source(_) => None,
             Self::Loop { number, .. } => *number,
         }
     }
@@ -32,6 +37,7 @@ impl Subject {
     pub(crate) fn title(&self) -> &str {
         match self {
             Self::Item(item) => &item.title,
+            Self::Source(item) => &item.label,
             Self::Loop { name, .. } => name,
         }
     }
@@ -49,7 +55,12 @@ impl fmt::Display for Subject {
 impl AppState {
     pub(crate) fn running_subject(&self, entry: &RunningAttemptView) -> Subject {
         let run = &entry.run;
-        self.subject(entry.item.clone(), Some(&run.item_key), &run.loop_name)
+        self.subject(
+            entry.item.clone(),
+            entry.source.clone(),
+            Some(&run.item_key),
+            &run.loop_name,
+        )
     }
 
     pub(crate) fn need_subject(&self, need: &NeedView) -> Subject {
@@ -60,12 +71,23 @@ impl AppState {
         let loop_name = need
             .loop_name()
             .or_else(|| run.map(|run| run.loop_name.as_str()));
-        self.subject(need.item_link(), item_key, loop_name.unwrap_or_default())
+        // An entry about a running attempt, such as one that waits for background work, doesn't have
+        // the name, but the attempt does.
+        let source = need.item_source().or_else(|| {
+            let running = &self.desk.running;
+            let entry = running
+                .iter()
+                .find(|entry| need.run_id() == Some(entry.run.id.as_str()))?;
+            entry.source.clone()
+        });
+        let loop_name = loop_name.unwrap_or_default();
+        self.subject(need.item_link(), source, item_key, loop_name)
     }
 
     fn subject(
         &self,
         item: Option<BoardItemLink>,
+        source: Option<ItemRef>,
         item_key: Option<&str>,
         loop_name: &str,
     ) -> Subject {
@@ -76,6 +98,9 @@ impl AppState {
         let newer = item.filter(|item| origin.is_none_or(|known| known.item_key == item.item_key));
         if let Some(item) = newer.or_else(|| origin.cloned()) {
             return Subject::Item(item);
+        }
+        if let Some(item) = source {
+            return Subject::Source(item);
         }
         Subject::Loop {
             number: item_key.and_then(item_number),

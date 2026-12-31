@@ -1,4 +1,4 @@
-//! Writes or checks the files that follow from `contract.json`.
+//! Writes or checks the files that follow from `contract.json` and `ui.json`.
 
 use std::error::Error;
 use std::path::Path;
@@ -10,8 +10,7 @@ const USAGE: &str = "Usage: usine-rune-plugin-contract --write | --check";
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let contract: Contract =
-        serde_json::from_str(&std::fs::read_to_string(folder.join("contract.json"))?)?;
+    let contract = Contract::read(folder)?;
     let files = generate::files(&contract)?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
@@ -28,7 +27,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
                 let current = std::fs::read_to_string(folder.join(name)).unwrap_or_default();
                 if current.replace("\r\n", "\n") != text {
                     stale = true;
-                    eprintln!("{name} doesn't follow contract.json");
+                    eprintln!("{name} doesn't follow contract.json and ui.json");
                 }
             }
             if stale {

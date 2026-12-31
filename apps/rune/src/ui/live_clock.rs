@@ -1186,6 +1186,7 @@ mod tests {
                 out_of_memory: None,
             },
             item: None,
+            source: None,
             last_activity_at: None,
             current_call: None,
             warnings: Vec::new(),

@@ -3,10 +3,14 @@ import type { Issue } from "@usine/core/step/result";
 import { Option } from "effect";
 import { ItemMark } from "./mark";
 
-type SourceItemProps = { readonly item: ItemRef };
+type SourceItemProps = {
+  readonly item: ItemRef;
+  /** Whether the label links to the item. Pass `false` inside another link. */
+  readonly linked?: boolean;
+};
 
-export const SourceItem = ({ item }: SourceItemProps) =>
-  Option.isSome(item.url) ? (
+export const SourceItem = ({ item, linked = true }: SourceItemProps) =>
+  linked && Option.isSome(item.url) ? (
     <a href={item.url.value.href} target="_blank" rel="noreferrer">
       {item.label}
     </a>

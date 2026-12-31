@@ -1,7 +1,7 @@
 //! The name and the elapsed time of the same work in the menu, the sidebar, and Overview.
 
 use usine_rune_core::api::types::{
-    BoardItemLink, BoardLaneView, FactoryOverview, RunStateView, TaskIdentityView,
+    BoardItemLink, BoardLaneView, FactoryOverview, ItemRef, RunStateView, TaskIdentityView,
 };
 
 use super::*;
@@ -86,6 +86,31 @@ fn a_run_on_a_pull_request_has_the_name_of_its_issue_and_one_time_everywhere() {
     }
 }
 
+/// Catches a list that names a run by the label of its pull request, which comes with the run when the
+/// server has no link to the pull request, while the navigation knows its issue.
+#[test]
+fn a_run_on_a_pull_request_without_a_link_has_the_name_of_its_issue_everywhere() {
+    let (rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        set_needs(state, []);
+        link_to(state, 2006);
+        let running = &mut state.desk.running[0];
+        running.run.item_key = "acme/core#2034".to_owned();
+        running.item = None;
+        running.source = Some(ItemRef {
+            key: "acme/core#2034".to_owned(),
+            source: "github".to_owned(),
+            stream: "github.pr".to_owned(),
+            label: "acme/core#2034".to_owned(),
+            url: Some("https://github.com/acme/core/pull/2034".to_owned()),
+        });
+    });
+    let name = format!("#2006 {ISSUE}");
+    assert_eq!(texts(&rt, "nav-run-run-142")[0], name);
+    assert_eq!(texts(&rt, "running-run-142")[..2], ["#2006", ISSUE]);
+    let line = &group(&rt.state, "Running")[0];
+    assert_eq!(line.split_once(" · ").expect("elapsed time").0, name);
+}
+
 /// Catches a scheduled run that one of the lists names by its ID or leaves without a name.
 #[test]
 fn a_run_without_an_item_has_the_name_of_its_loop_everywhere() {
@@ -93,6 +118,56 @@ fn a_run_without_an_item_has_the_name_of_its_loop_everywhere() {
     assert_eq!(texts(&rt, "nav-run-run-142"), ["implement", "5m"]);
     assert_eq!(texts(&rt, "running-run-142")[0], "implement");
     assert_eq!(group(&rt.state, "Running")[0], "implement · 5m");
+}
+
+/// Catches two runs of one loop on a plugin's items that a list names only by their loop, and a
+/// scheduled run or a failed one that loses its name beside them.
+#[test]
+fn a_run_on_a_plugins_item_has_the_name_of_the_item_everywhere() {
+    let (rt, _sent) = mount_scene("overview-running-plugin-item", (1360.0, 860.0), |_| {});
+    let running = group(&rt.state, "Running");
+    for (index, id, name, line) in [
+        (
+            0,
+            "run-triage-1",
+            "CORE-M Error: write conflict",
+            "CORE-M Error: write conflict",
+        ),
+        (
+            1,
+            "run-triage-2",
+            "CORE-N Error: request timed out while the import reads its first page",
+            // The menu cuts a long name.
+            "CORE-N Error: request timed out while the import reads…",
+        ),
+        (3, "run-nightly", "nightly-audit", "nightly-audit"),
+    ] {
+        assert_eq!(texts(&rt, &format!("nav-run-{id}"))[0], name);
+        assert_eq!(texts(&rt, &format!("running-{id}"))[0], name);
+        let (label, _elapsed) = running[index].split_once(" · ").expect("elapsed time");
+        assert_eq!(label, line);
+    }
+    let failed = "CORE-P Error: the upload has no file";
+    assert_eq!(texts(&rt, "nav-run-run-triage-3")[0], failed);
+    assert_eq!(group(&rt.state, "Failed"), [failed]);
+}
+
+/// Catches a running run that loses the name of its item, or gets the name of another run's, while it
+/// waits for background work, because the entry about the wait doesn't have the name.
+#[test]
+fn a_run_that_waits_for_background_work_keeps_the_name_of_a_plugins_item() {
+    let (rt, _sent) = mount_scene("overview-running-plugin-item", (1360.0, 860.0), |state| {
+        let wait = json!({
+            "_tag": "BackgroundWaitNeed", "id": "wait", "runId": "run-triage-2",
+            "repository": "acme/core", "loop": "core/triage",
+            "itemKey": state.desk.running[1].run.item_key,
+        });
+        set_needs(state, [wait]);
+    });
+    let name = "CORE-N Error: request timed out while the import reads its first page";
+    assert_eq!(texts(&rt, "nav-run-run-triage-2"), [name, "Waiting"]);
+    let line = "CORE-N Error: request timed out while the import reads its…";
+    assert_eq!(group(&rt.state, "Needs attention"), [line]);
 }
 
 /// Catches an entry that names a pull request while the sidebar names its issue, and an approval

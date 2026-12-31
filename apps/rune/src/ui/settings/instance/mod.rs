@@ -35,7 +35,10 @@ pub(crate) use self::repos::unassigned_repositories;
 pub(crate) use self::rules::rule_view;
 pub(crate) use self::serialize::serialize_settings_value;
 #[allow(unused_imports)]
-pub(crate) use self::upgrades::{release_ref, upgrade_compare_url};
+pub(crate) use self::upgrades::{
+    UPGRADE_NOW, release_ref, running_upgrade_pill, upgrade_available_copy, upgrade_compare_url,
+    upgrade_effect_el,
+};
 
 /// Renders `Route::InstanceSettings` in essential mode, which hides everything on the page except
 /// what an update of the app can wait for.

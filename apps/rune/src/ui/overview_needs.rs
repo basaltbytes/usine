@@ -14,7 +14,7 @@ use progress::pull_request_progress;
 use actions::{build_active_need_actions, open_run_button};
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use usine_rune_core::api::types::{NeedView, OperatorView};
+use usine_rune_core::api::types::{ItemRef, NeedView, OperatorView};
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
@@ -173,11 +173,17 @@ pub(super) fn need_groups(
     groups
 }
 
+/// The item of a plugin's stream that an entry shows. A failure shows none, as it shows no item on
+/// GitHub: only the lists of running work name it.
+fn shown_source(need: &NeedView) -> Option<ItemRef> {
+    need.item_source().filter(|_| need.tag() == "ApprovalNeed")
+}
+
 /// Names an entry in the title of its commands. The item comes first, because two entries of one
 /// loop can have the same notice title.
 fn command_subject(need: &NeedView) -> String {
     let title = need.title();
-    match (need.item_link(), need.item_source()) {
+    match (need.item_link(), shown_source(need)) {
         (Some(item), _) => format!("#{} {} · {title}", item.number, item.title),
         (None, Some(item)) => format!("{} · {title}", item.label),
         (None, None) => title,

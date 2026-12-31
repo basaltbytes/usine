@@ -349,6 +349,8 @@ fn update_change(
             let cur = labels.on_green_pr.clone().unwrap_or_default();
             labels.on_green_pr = declared_change(update(&cur));
         }
+        // Only an effect changes the labels of an opened issue.
+        MomentRef::OpenedIssue(_) => {}
         MomentRef::Outcome(name) => {
             let labels = next.labels.get_or_insert_with(FlowLabels::default);
             if let Some(outcome) = labels.outcomes.iter_mut().find(|o| o.name == *name) {

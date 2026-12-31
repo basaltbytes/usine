@@ -109,20 +109,24 @@ export const approvalOf = (id: RunId, number: number, title: string) => {
 /** What asks for the approval of a run on a Sentry issue. */
 export const sentryApprovalReason = "Always asks";
 
+/** Sentry issue `number`, which Sentry's plugin names `label`. */
+export const sentryItem = (number: number, label: string) => {
+  const sentry = PluginName.make("sentry");
+  return ItemRef.make({
+    key: sourceItemKey(sentry, ["acme", String(number)]),
+    source: sentry,
+    stream: StreamName.make("sentry.issue"),
+    label,
+    url: Option.some(new URL(`https://acme.sentry.io/issues/${number}/`)),
+  });
+};
+
 /**
  * The approval of run `id` on Sentry issue `number`, which Sentry's plugin names `label`. The loop
  * asks for it, because Sentry's items have no label history that a condition could read.
  */
 export const sentryApprovalOf = (id: RunId, number: number, label: string) => {
-  const url = `https://acme.sentry.io/issues/${number}/`;
-  const sentry = PluginName.make("sentry");
-  const source = ItemRef.make({
-    key: sourceItemKey(sentry, ["acme", String(number)]),
-    source: sentry,
-    stream: StreamName.make("sentry.issue"),
-    label,
-    url: Option.some(new URL(url)),
-  });
+  const source = sentryItem(number, label);
   const alwaysAsks = ApprovalDecision.make({
     required: true,
     basis: "loop",
@@ -134,7 +138,7 @@ export const sentryApprovalOf = (id: RunId, number: number, label: string) => {
   return approvalNeed(
     id,
     { item: null, source, approvalDecision: alwaysAsks },
-    url,
+    `https://acme.sentry.io/issues/${number}/`,
     sentryApprovalReason,
   );
 };

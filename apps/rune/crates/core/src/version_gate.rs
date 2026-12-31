@@ -253,6 +253,26 @@ impl VersionGateState {
         }
     }
 
+    /// Returns the release that the instance runs, once the app compared it with its own.
+    pub fn instance_release(&self) -> Option<&str> {
+        match self {
+            Self::OneMajorBehind { server, .. }
+            | Self::Mismatched { server, .. }
+            | Self::ClientTooOld { server, .. }
+            | Self::ServerTooOld { server, .. } => Some(server),
+            Self::Checking | Self::Compatible => None,
+        }
+    }
+
+    /// Returns the command that upgrades the instance on the channel of its release.
+    pub fn upgrade_command(&self) -> &'static str {
+        if self.instance_release().is_some_and(is_next_version) {
+            "usine upgrade --channel next"
+        } else {
+            "usine upgrade"
+        }
+    }
+
     /// Returns `true` when the connected app build is older than the target instance.
     pub fn requires_app_update(&self) -> bool {
         self.upgrade_direction() == Some(Ordering::Less)

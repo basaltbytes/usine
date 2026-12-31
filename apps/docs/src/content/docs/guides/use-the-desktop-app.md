@@ -163,7 +163,7 @@ The sidebar lists the connected instance as a tree:
 
 - **New conversation** starts a conversation with the supervisor. Press **Command+N** on macOS or **Ctrl+N** on Windows and Linux. On a project page, the new conversation belongs to that project.
 - **Overview** shows the number of entries that need attention.
-- **Running** lists work in progress and work that waits for you, grouped by project. An entry has the number and title of the issue that the work started from, also while a loop works on its pull request. An entry without an issue or a pull request, such as a scheduled run, has the name of its loop. The icon at the left is the harness that works on it, or the icon of the issue when its agent was deleted. The right side shows how long the newest attempt has been running, or what the entry waits for, such as **Approval**, **Failed**, or **Budget used**. Rest the pointer on an entry to see the current step or the reason, the loop, the model, and the worker. Select an entry to open the page of its run or task.
+- **Running** lists work in progress and work that waits for you, grouped by project. An entry has the number and title of the issue that the work started from, also while a loop works on its pull request. A run on the item of a plugin, such as a Sentry issue, has the name that the plugin gives to the item, here and in **Running** on **Overview**. An entry without an item, such as a scheduled run, has the name of its loop. The icon at the left is the harness that works on it, or the icon of the issue when its agent was deleted. The right side shows how long the newest attempt has been running, or what the entry waits for, such as **Approval**, **Failed**, or **Budget used**. Rest the pointer on an entry to see the current step or the reason, the loop, the model, and the worker. Select an entry to open the page of its run or task.
 - **Conversations** lists the five most recent conversations and the open one, across all projects. Select **Show more** to list 20 more. A dot marks a conversation with unread messages. If the instance has several projects, a project's mark identifies its conversations.
 - **Projects** lists **Board**, **Tasks**, **Loops**, and **Settings** for each project.
 - **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
@@ -276,7 +276,7 @@ To open the menu, select the icon on macOS, or secondary-click it on Windows and
 - **Running**: the running runs and how long each has been running.
 - **Open usine**, **Settings…**, and **Quit usine**.
 
-Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. An approval without a known issue or pull request has the name that a plugin gives to its item. Any other entry that needs you without one has the title of its notice. The time of a running run also matches the sidebar and **Overview**: `40s` during the first minute, then `22m` or `1h 4m`.
+Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. A run on the item of a plugin has the name of the item. Any other entry that needs you without a known issue or pull request has the title of its notice. The time of a running run also matches the sidebar and **Overview**: `40s` during the first minute, then `22m` or `1h 4m`.
 
 A long group ends with **Show all** and the number of entries, which opens **Overview**. While the app isn't connected or you're signed out, the menu shows that state instead of the groups.
 
@@ -448,7 +448,7 @@ On **Board** and **Loops**, a divider separates the fixed heading and actions fr
 
 If a table is wider than the window, a scroll bar at its lower edge stays visible. Drag the bar or scroll sideways to reach the other columns and their buttons.
 
-In **Loops > Flow**, the canvas has the loops of issues and pull requests. The loops that start on a schedule are listed below it with their cron expression, and the loops on a plugin's stream with the name of the stream, such as `sentry.issue`. They stay in view while a loop's drawer is open.
+In **Loops > Flow**, the canvas has the loops that start on a label, or that add or remove one through `labels` or a [`github.labels` effect](/reference/configuration/loops/#effects). An outcome that labels the issue that its run opened shows **Opened issue** beside its name. Every other loop is listed below the canvas: loops that start on a schedule with their cron expression, and the rest with their stream, such as `sentry.issue`. They stay in view while a loop's drawer is open. The drawer lists the loop's effects of this kind under **github.labels**. To change them, edit the loop's YAML.
 
 When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane. If you can't move a card, you can't drag it, and its menu has no **Move to**.
 
@@ -936,7 +936,14 @@ One app can connect to local and remote instances on different releases, includi
 
 For API 0.x, the app and instance compare fingerprints of the API and message catalog. An older instance without a fingerprint requires the exact same release of the app. Update both the app and the instance to use fingerprint matching.
 
-If the app and instance use incompatible APIs, the app shows **App update required**, **Instance upgrade required**, or **Version mismatch** with both release versions highlighted by which side is behind. Select **Check for updates…**, **Switch to Stable…**, or **Switch to Pre-release…** when the app should update, or [upgrade the instance](/guides/upgrade-an-instance/) and select **Check again** when the instance is behind. For example, on an instance that tracks **Pre-release**, run `usine upgrade --channel next` in the instance folder. You can also select **Switch connection…** to use another instance.
+If the app and instance use incompatible APIs, the app shows **App update required**, **Instance upgrade required**, or **Version mismatch** with both release versions highlighted by which side is behind. Select **Check for updates…**, **Switch to Stable…**, or **Switch to Pre-release…** when the app should update, or upgrade the instance when it's behind. You can also select **Switch connection…** to use another instance.
+
+When the instance is behind and the app has a saved sign-in for it, an admin can upgrade it from the **Instance upgrade required** screen:
+
+1. Select **Upgrade instance**. The app reads the available version and what the upgrade does to the running attempts, and changes nothing yet.
+2. Select **Upgrade now**. The screen shows the progress, and the app connects when the instance is back on a compatible version. If the instance is then newer than the app, the screen shows **App update required**.
+
+Without a saved sign-in, or when the instance has no newer release on its channel, the screen shows the command to run in the instance folder, such as `usine upgrade --channel next` on an instance that runs a **Pre-release** build. After you [upgrade the instance](/guides/upgrade-an-instance/) this way, select **Check again**.
 
 From API v1 onward, a matching API major version connects normally unless the instance requires a newer minimum client revision. An instance one API major version behind connects with a compatibility warning banner at the top of the workspace. A wider version gap blocks the connection with **App update required** (with an **Updates…** button) or **Instance upgrade required**.
 

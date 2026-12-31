@@ -258,6 +258,16 @@ export class RunFailureNeed extends Schema.TaggedClass<
   runId: RunId,
   /** The project-qualified loop name. */
   loop: LoopName,
+  /**
+   * The run's item as its stream names it, when the item has no card on the project's board. Null
+   * for an item with a card, for one that its stream can't name, and for a schedule run. It isn't
+   * part of the attention revision, so a dismissed failure stays dismissed when the item gets
+   * another name.
+   */
+  source: Schema.NullOr(ItemRef).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
   /** The unresolved failure from the latest failed attempt. */
   failure: FailureView,
   /** The processes that the kernel killed for memory in that attempt, or null if it killed none. */

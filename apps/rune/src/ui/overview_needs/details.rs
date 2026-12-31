@@ -35,7 +35,7 @@ fn item_link(heading: El, label: String, url: String, key: String, theme: &Usine
 /// on GitHub looks as it does on the page of its run.
 fn item_heading(need: &NeedView, font: TextStyle, key: String, theme: &UsineTheme) -> Option<El> {
     let Some(item) = need.item_link() else {
-        let pill = run_item_ref_el(&need.item_source()?, &key, theme)?;
+        let pill = run_item_ref_el(&super::shown_source(need)?, &key, theme)?;
         return Some(row().w_full().child(pill));
     };
     let mark = item_mark_el(&item.kind, &item.state, item.number, None, theme);

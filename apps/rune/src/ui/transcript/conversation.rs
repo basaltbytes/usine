@@ -651,6 +651,7 @@ fn chapter_row_memo_version(
             key,
             at,
             moment,
+            opened_issue,
             added,
             removed,
         } => {
@@ -658,6 +659,7 @@ fn chapter_row_memo_version(
             key.hash(&mut hasher);
             at.hash(&mut hasher);
             moment.hash(&mut hasher);
+            opened_issue.hash(&mut hasher);
             hash_labels(added, &mut hasher);
             hash_labels(removed, &mut hasher);
         }

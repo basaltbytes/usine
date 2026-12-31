@@ -85,6 +85,27 @@ impl AppState {
         true
     }
 
+    /// Runs `press`, which calls the script `id` for a press on a control in one of its cards.
+    pub(super) fn press_in_script(
+        &mut self,
+        id: &str,
+        tx: &mut Tx,
+        press: &mut dyn FnMut(Option<&mut Tx>),
+    ) {
+        self.update_snapshots();
+        let Some(engine) = self.desktop_plugins.engine(id) else {
+            return;
+        };
+        match engine.press(|| press(Some(tx))) {
+            Ok(()) => {
+                self.serve_script(id, tx);
+            }
+            Err(limit) => self.stop_script(id, limit, tx),
+        }
+        // The view draws the card again in this frame.
+        self.update_snapshots();
+    }
+
     /// Does what the script `id` asked for since the last time. Returns whether there was
     /// anything, because the window then can look different.
     pub(super) fn serve_script(&mut self, id: &str, tx: &mut Tx) -> bool {
