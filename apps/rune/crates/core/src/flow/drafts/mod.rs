@@ -602,12 +602,11 @@ impl FlowDrafts {
         let Ok(parsed) = read_flow_loop(&loop_id, &entity.value) else {
             return;
         };
-        if !parsed.stream.is_item_stream() {
-            return;
-        }
         let stored = StoredEntity::from(entity);
-        let renames = self.active_renames();
-        for rename in renames {
+        for rename in self.active_renames() {
+            if usage_loops(&label_usage(&rename.from, std::slice::from_ref(&parsed))).is_empty() {
+                continue;
+            }
             self.edit_loop_labels(
                 &stored,
                 &parsed,

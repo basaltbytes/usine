@@ -1,6 +1,7 @@
 //! Floating right `LoopDrawer` (`448 px`) with Form & YAML modes, plus the full-canvas
 //! `WritingSheet` prompt overlay.
 
+mod effects;
 mod facts;
 mod menu;
 pub mod settings;
@@ -28,6 +29,7 @@ use crate::ui::loops::state::{
     DRAWER_WIDTH, DrawerEditorMode, FlowSceneData, PayloadPickerTarget, close_loop_drawer,
     edit_loop_field_and_check, open_preview_modal, save_flow_changes, trigger_loop_check,
 };
+use effects::effects_section;
 use facts::{settings_facts, task_facts, trigger_facts};
 use settings::settings_section;
 use task::{labels_section, task_section};
@@ -35,6 +37,8 @@ use triggers::{field_problems, problems_list_el, triggers_section};
 
 /// The index of the "Label changes" section, which holds the form that adds an outcome.
 const LABELS: usize = 2;
+/// The index of the `github.labels` section, below "Label changes".
+const EFFECTS: usize = 4;
 
 fn has_labels_section(state: &AppState, flow: &FlowLoop) -> bool {
     flow.stream.is_item_stream()
@@ -227,6 +231,10 @@ pub fn loop_drawer(
                         labels_section(state, &flow, scene, &problems, theme),
                         theme,
                     )
+                }))
+                .children(effects_section(&flow, &scene.labels, theme).map(|effects| {
+                    let open = state.loops_ui.drawer_sections_open[EFFECTS];
+                    drawer_section(EFFECTS, "github.labels", open, effects, theme)
                 }))
                 .child(drawer_section(3, "More settings", s3, settings, theme));
         }

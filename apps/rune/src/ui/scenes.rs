@@ -251,6 +251,14 @@ static SCENES: &[SceneEntry] = &[
     ("loops-label-edit", scene_loops_label_edit),
     ("loops-list", scene_loops_list),
     ("loops-plugin", detail::scene_loops_plugin),
+    (
+        "loops-flow-opened-issue",
+        detail::scene_loops_flow_opened_issue,
+    ),
+    (
+        "loops-drawer-opened-issue",
+        detail::scene_loops_drawer_opened_issue,
+    ),
     ("loops-plugin-only", detail::scene_loops_plugin_only),
     ("conversations", scene_conversations),
     ("conversations-chip-menu", row_menus::chip),

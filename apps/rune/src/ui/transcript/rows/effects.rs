@@ -257,6 +257,8 @@ pub struct LoopLabelsRowParams<'a> {
     pub key: &'a str,
     pub at: &'a str,
     pub moment: &'a str,
+    /// The number of the issue in `repository` that the run opened, if the labels changed on it.
+    pub opened_issue: Option<u64>,
     pub added: &'a [LabelView],
     pub removed: &'a [LabelView],
     pub repository: &'a str,
@@ -264,7 +266,7 @@ pub struct LoopLabelsRowParams<'a> {
     pub theme: &'a UsineTheme,
 }
 
-/// Renders inline loop label changes (`+label` / `-label` chips + moment label).
+/// Renders inline loop label changes (`+label` / `-label` chips, the opened issue, and the moment).
 pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
     let theme = p.theme;
     let moment_text = effect_moment_label(p.moment);
@@ -290,6 +292,17 @@ pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
     for lbl in p.removed {
         let color = resolve_label_color(p.state, p.repository, &lbl.name, lbl.color.as_deref());
         chips = chips.child(github_label_chip(&format!("-{}", lbl.name), color, theme));
+    }
+
+    if let Some(number) = p.opened_issue {
+        let url = format!("https://github.com/{}/issues/{number}", p.repository);
+        chips = chips
+            .child(
+                text("on")
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.text_muted),
+            )
+            .child(github_url_chip(&url, theme));
     }
 
     chips = chips.child(

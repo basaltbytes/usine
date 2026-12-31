@@ -4,7 +4,7 @@ use crate::ui::loops::{
 };
 use crate::ui::scenes::full::demo_color_mark;
 use crate::ui::scenes::seed_ready_base;
-use serde_json::json;
+use serde_json::{Value, json};
 use usine_rune_core::api::types::{
     AgentConfigSummary, Can, ConfigLaneSourceView, ConfigLaneView, ConfigProjectView,
     ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView,
@@ -547,13 +547,74 @@ pub(crate) fn scene_loops_list(state: &mut AppState) {
 /// An issue loop, pull request loops, a schedule loop, and an active loop on a plugin's stream.
 pub(crate) fn scene_loops_plugin(state: &mut AppState) {
     scene_loops(state);
-    add_sentry_loop(state, false);
+    add_sentry_loop(state, SentryExample::Active);
+}
+
+/// A loop on a plugin's stream that labels the issue that its run opened, and the issue loop that
+/// starts on this label. The web app's Flow test draws the same labels and loops.
+pub(crate) fn scene_loops_flow_opened_issue(state: &mut AppState) {
+    scene_loops(state);
+    let label = |name: &str, color: &str| DeclaredLabelView {
+        extra: Default::default(),
+        name: name.to_owned(),
+        color: Some(color.to_owned()),
+        description: None,
+    };
+    let lanes = [
+        ("Ready", "ready-for-agent"),
+        ("In progress", "agent-in-progress"),
+    ];
+    if let Some(configuration) = state.configuration.as_mut() {
+        configuration.loops.clear();
+        for project in &mut configuration.projects {
+            project.labels = vec![
+                label("ready-for-agent", "1f883d"),
+                label("agent-in-progress", "fbca04"),
+            ];
+            project.lanes = lanes
+                .iter()
+                .map(|(name, label)| ConfigLaneView {
+                    name: (*name).to_owned(),
+                    sources: vec![ConfigLaneSourceView::Label {
+                        label: (*label).to_owned(),
+                    }],
+                })
+                .collect();
+        }
+    }
+    let project = state.loops_ui.stored_project.clone().map(|mut stored| {
+        let lanes =
+            lanes.map(|(name, label)| json!({ "name": name, "sources": [{ "label": label }] }));
+        stored.value["lanes"] = json!(lanes);
+        ConfigurationEntityView {
+            key: ConfigurationEntityKey::new("project", "core"),
+            value: stored.value,
+            text: stored.text,
+            number: stored.number,
+            quarantine: None,
+            can: stored.can,
+        }
+    });
+    state.loops_ui.hydrate_from_entities(
+        "core",
+        12,
+        project,
+        Vec::new(),
+        state.configuration.as_ref(),
+    );
+    add_start_dev_loop(state);
+    add_sentry_loop(state, SentryExample::LabelsOpenedIssue);
+}
+
+pub(crate) fn scene_loops_drawer_opened_issue(state: &mut AppState) {
+    scene_loops_flow_opened_issue(state);
+    open_loop_drawer(state, SENTRY_LOOP);
 }
 
 /// A project without labels whose only loop is paused and on a plugin's stream.
 pub(crate) fn scene_loops_plugin_only(state: &mut AppState) {
     scene_loops(state);
-    add_sentry_loop(state, true);
+    add_sentry_loop(state, SentryExample::Paused);
     if let Some(configuration) = state.configuration.as_mut() {
         configuration
             .loops
@@ -571,29 +632,97 @@ pub(crate) fn scene_loops_plugin_only(state: &mut AppState) {
 
 const SENTRY_LOOP: &str = "core/triage-errors";
 
-fn add_sentry_loop(state: &mut AppState, paused: bool) {
-    let condition = "item.level == \"error\"";
-    let prompt = "Find the cause of {{ item.title }} and open a pull request with a fix.";
-    if let Some(configuration) = state.configuration.as_mut() {
-        configuration.loops.push(LoopFileView {
-            name: SENTRY_LOOP.to_owned(),
-            file: "loops/core/triage-errors.md".to_owned(),
-            stream: "sentry.issue".to_owned(),
-            condition: Some(condition.to_owned()),
-            repositories: vec!["acme/core".to_owned()],
-            approval: "none".to_owned(),
-            max_cycles: 3,
-            permissions: "write".to_owned(),
-            step: "triage".to_owned(),
-            agent: "coding-agent".to_owned(),
-            prompt: prompt.to_owned(),
-            paused,
-            ..LoopFileView::default()
-        });
-    }
+/// Adds an active loop that starts on `ready-for-agent`.
+fn add_start_dev_loop(state: &mut AppState) {
+    let condition = "item.state == \"OPEN\"";
+    let prompt = "Implement issue #{{ item.number }} ({{ item.title }}) and open a pull request.";
+    let view = LoopFileView {
+        name: "core/start-dev".to_owned(),
+        file: "loops/core/start-dev.md".to_owned(),
+        stream: "github.issue".to_owned(),
+        condition: Some(condition.to_owned()),
+        label: vec!["ready-for-agent".to_owned()],
+        repositories: vec!["acme/core".to_owned()],
+        approval: "none".to_owned(),
+        max_cycles: 3,
+        permissions: "write".to_owned(),
+        step: "implement".to_owned(),
+        agent: "coding-agent".to_owned(),
+        prompt: prompt.to_owned(),
+        ..LoopFileView::default()
+    };
     let value = json!({
-        "name": SENTRY_LOOP,
-        "trigger": { "on": "sentry.issue", "if": condition },
+        "name": view.name,
+        "trigger": { "on": view.stream, "label": view.label, "if": condition },
+        "selector": { "_tag": "None" },
+        "approval": "none",
+        "maxCycles": 3,
+        "ci": { "_tag": "None" },
+        "check": { "_tag": "None" },
+        "labels": {
+            "_tag": "Some",
+            "value": {
+                "onStart": { "add": ["agent-in-progress"], "remove": ["ready-for-agent"] }
+            }
+        },
+        "permissions": "write",
+        "priority": { "_tag": "None" },
+        "step": view.step,
+        "agent": view.agent,
+        "body": prompt
+    });
+    let text = format!(
+        "---
+trigger:
+  on: github.issue
+  label: [ready-for-agent]
+  if: {condition}
+labels:
+  on_start: {{ add: [agent-in-progress], remove: [ready-for-agent] }}
+step: implement
+agent: coding-agent
+---
+
+{prompt}
+"
+    );
+    add_loop(state, view, value, text);
+}
+
+/// The loop on a plugin's stream in a scene.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SentryExample {
+    /// It runs and changes no labels.
+    Active,
+    /// It's paused and changes no labels.
+    Paused,
+    /// It runs and adds `ready-for-agent` to the issue that its run opened.
+    LabelsOpenedIssue,
+}
+
+/// Adds the loop on a plugin's stream.
+fn add_sentry_loop(state: &mut AppState, example: SentryExample) {
+    let condition = "item.level == \"error\"";
+    let prompt = "Find the cause of {{ item.title }}. If it's a defect in this repository, open an issue for it.";
+    let view = LoopFileView {
+        name: SENTRY_LOOP.to_owned(),
+        file: "loops/core/triage-errors.md".to_owned(),
+        stream: "sentry.issue".to_owned(),
+        condition: Some(condition.to_owned()),
+        repositories: vec!["acme/core".to_owned()],
+        approval: "none".to_owned(),
+        max_cycles: 3,
+        permissions: "write".to_owned(),
+        step: "triage".to_owned(),
+        agent: "coding-agent".to_owned(),
+        prompt: prompt.to_owned(),
+        paused: example == SentryExample::Paused,
+        ..LoopFileView::default()
+    };
+    let mut value = json!({
+        "name": view.name,
+        "repository": { "_tag": "Some", "value": "acme/core" },
+        "trigger": { "on": view.stream, "if": condition },
         "selector": { "_tag": "None" },
         "approval": "none",
         "maxCycles": 3,
@@ -602,25 +731,63 @@ fn add_sentry_loop(state: &mut AppState, paused: bool) {
         "labels": { "_tag": "None" },
         "permissions": "write",
         "priority": { "_tag": "None" },
-        "step": "triage",
-        "agent": "coding-agent",
+        "step": view.step,
+        "agent": view.agent,
         "body": prompt
     });
-    if let Ok(flow) = read_flow_loop(SENTRY_LOOP, &value) {
+    let mut effects = String::new();
+    if example == SentryExample::LabelsOpenedIssue {
+        let real = "The error is a defect in this repository, and you opened an issue for it.";
+        let noise = "Nothing in this repository needs to change.";
+        value["outcomes"] = json!({ "real": { "when": real }, "noise": { "when": noise } });
+        value["effects"] = json!([{
+            "use": "github.labels",
+            "on": ["outcome.real"],
+            "with": { "target": "opened_issue", "add": ["ready-for-agent"] }
+        }]);
+        effects = format!(
+            "outcomes:
+  real: {{ when: \"{real}\" }}
+  noise: {{ when: \"{noise}\" }}
+effects:
+  - use: github.labels
+    on: [outcome.real]
+    with: {{ target: opened_issue, add: [ready-for-agent] }}
+"
+        );
+    }
+    let text = format!(
+        "---
+repository: acme/core
+trigger:
+  on: sentry.issue
+  if: {condition}
+{effects}step: triage
+agent: coding-agent
+---
+
+{prompt}
+"
+    );
+    add_loop(state, view, value, text);
+}
+
+/// Adds a loop to the configuration and to the project's last read.
+fn add_loop(state: &mut AppState, view: LoopFileView, value: Value, text: String) {
+    let id = view.name.clone();
+    if let Some(configuration) = state.configuration.as_mut() {
+        configuration.loops.push(view);
+    }
+    if let Ok(flow) = read_flow_loop(&id, &value) {
         let stored = StoredEntity {
             can: Some(ConfigurationEntityCan {
                 replace_configuration_entity: Can::allowed(),
                 delete_configuration_entity: Can::allowed(),
             }),
             value,
-            text: format!(
-                "---\ntrigger:\n  on: sentry.issue\n  if: {condition}\nagent: coding-agent\n---\n\n{prompt}\n"
-            ),
+            text,
             number: 12,
         };
-        state
-            .loops_ui
-            .stored_loops
-            .insert(SENTRY_LOOP.to_owned(), (stored, flow));
+        state.loops_ui.stored_loops.insert(id, (stored, flow));
     }
 }

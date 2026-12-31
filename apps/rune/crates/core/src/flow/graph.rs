@@ -2,13 +2,12 @@
 
 use std::collections::HashSet;
 
-use serde_json::Value;
-
 use crate::api::types::{ConfigurationView, LoopFileView, QuarantinedLoopView};
 use crate::flow::lanes::{FlowLane, FlowLaneSource};
 use crate::flow::layout::{LayoutLineInput, LayoutLoopInput, LayoutRowInput, LayoutStartInput};
 use crate::flow::model::{
-    FlowLoop, FlowStream, LabelChange, Moment, MomentRef, line_id, moments, rows, start_id,
+    FlowLoop, FlowRow, FlowStream, LabelChange, Moment, MomentRef, label_effects, line_id, moments,
+    rows, start_id,
 };
 
 /// Default accent colors for labels without a declared color, cycled by label order so neighbors differ.
@@ -86,67 +85,6 @@ pub struct LabelUsage {
     pub removes: Vec<LabelMomentUse>,
     pub effect_adds: Vec<LabelEffectUse>,
     pub effect_removes: Vec<LabelEffectUse>,
-}
-
-struct GitHubLabelEffect {
-    on: Vec<String>,
-    target: Option<String>,
-    change: LabelChange,
-}
-
-fn github_label_effects(flow: &FlowLoop) -> Vec<GitHubLabelEffect> {
-    let Some(effects) = flow.raw.get("effects").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for entry in effects {
-        let Some(obj) = entry.as_object() else {
-            continue;
-        };
-        if obj.get("use").and_then(Value::as_str) != Some("github.labels") {
-            continue;
-        }
-        let Some(with_obj) = obj.get("with").and_then(Value::as_object) else {
-            continue;
-        };
-        let read_strings = |key: &str| -> Vec<String> {
-            with_obj
-                .get(key)
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_str)
-                        .map(ToOwned::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        let add = read_strings("add");
-        let remove = read_strings("remove");
-        if add.is_empty() && remove.is_empty() {
-            continue;
-        }
-        let on = obj
-            .get("on")
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(Value::as_str)
-                    .map(ToOwned::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let target = with_obj
-            .get("target")
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
-        out.push(GitHubLabelEffect {
-            on,
-            target,
-            change: LabelChange { add, remove },
-        });
-    }
-    out
 }
 
 /// Returns the canonical lowercase comparison key for a GitHub label name.
@@ -236,10 +174,10 @@ pub fn label_row(
     let mut used: Vec<String> = Vec::new();
     for flow in loops {
         used.extend(flow.label.iter().cloned());
-        for moment in rows(flow, None) {
+        for moment in moments(flow) {
             used.extend(moment.change.add);
         }
-        for effect in github_label_effects(flow) {
+        for effect in label_effects(flow) {
             used.extend(
                 effect
                     .change
@@ -336,7 +274,7 @@ pub fn label_usage(name: &str, loops: &[FlowLoop]) -> LabelUsage {
                 });
             }
         }
-        for effect in github_label_effects(flow) {
+        for effect in label_effects(flow) {
             if includes_label(&effect.change.add, name) {
                 effect_adds.push(LabelEffectUse {
                     loop_id: flow.id.clone(),
@@ -394,7 +332,7 @@ pub fn label_note(name: &str, loops: &[FlowLoop]) -> Option<LabelNote> {
         if includes_label(&flow.label, name) {
             started = true;
         }
-        for moment in rows(flow, None) {
+        for moment in moments(flow) {
             if includes_label(&moment.change.add, name) {
                 added = true;
             }
@@ -402,7 +340,7 @@ pub fn label_note(name: &str, loops: &[FlowLoop]) -> Option<LabelNote> {
                 removed = true;
             }
         }
-        for effect in github_label_effects(flow) {
+        for effect in label_effects(flow) {
             if includes_label(&effect.change.add, name) {
                 added = true;
             }
@@ -447,16 +385,11 @@ pub fn label_items(name: &str, loops: &[FlowLoop]) -> Vec<FlowStream> {
                 }
             }
         }
-        for effect in github_label_effects(flow) {
+        for effect in label_effects(flow) {
             if includes_label(&effect.change.add, name)
                 || includes_label(&effect.change.remove, name)
             {
-                let stream = if effect.target.as_deref() == Some("pull_request") {
-                    FlowStream::Pr
-                } else {
-                    flow.stream.clone()
-                };
-                match stream {
+                match effect.item_stream(flow) {
                     FlowStream::Issue => has_issue = true,
                     FlowStream::Pr => has_pr = true,
                     FlowStream::Schedule | FlowStream::Plugin(_) => {}
@@ -491,7 +424,7 @@ pub fn other_start_labels(row: &[FlowLabel], flow: &FlowLoop) -> Vec<String> {
 }
 
 /// Returns the visible rows of `flow` when `open_row` identifies an expanded row editor.
-pub fn node_rows(flow: &FlowLoop, open_row: Option<(&str, &MomentRef)>) -> Vec<Moment> {
+pub fn node_rows(flow: &FlowLoop, open_row: Option<(&str, &MomentRef)>) -> Vec<FlowRow> {
     let open = open_row.and_then(|(loop_id, moment)| (loop_id == flow.id).then_some(moment));
     rows(flow, open)
 }
@@ -524,7 +457,7 @@ pub fn layout_loops(
 
             let visible_rows = node_rows(flow, open_row)
                 .into_iter()
-                .map(|moment| {
+                .map(|FlowRow { moment, .. }| {
                     let lines = moment
                         .change
                         .add

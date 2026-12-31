@@ -174,11 +174,13 @@ pub fn settings_section(
     // 2. Wait for CI
     let ci_enabled = flow.ci.is_some();
     let loop_id_ci = flow.id.clone();
-    let default_fix = scene
-        .effective_loops
-        .iter()
+    let fix_loops = || {
+        let loops = scene.effective_loops.iter();
+        loops.filter(|lp| lp.stream.is_item_stream())
+    };
+    let default_fix = fix_loops()
         .find(|lp| lp.id == flow.id)
-        .or_else(|| scene.effective_loops.first())
+        .or_else(|| fix_loops().next())
         .map(|lp| lp.id.clone())
         .unwrap_or_else(|| flow.id.clone());
     let ci_switch = Switch::new("Wait for CI after the agent pushes", ci_enabled)
@@ -221,9 +223,7 @@ pub fn settings_section(
 
     let mut ci_block = col().w_full().gap(8.0).child(ci_switch);
     if let Some(ci) = &flow.ci {
-        let fix_options: Vec<SelectOption> = scene
-            .effective_loops
-            .iter()
+        let fix_options: Vec<SelectOption> = fix_loops()
             .map(|lp| SelectOption::new(lp.id.clone(), short_name(&lp.id).to_owned()))
             .collect();
         let loop_id_fix = flow.id.clone();

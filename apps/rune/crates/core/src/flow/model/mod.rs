@@ -1,9 +1,11 @@
 //! Core data model for the Loops Flow Canvas and Loop Editor.
 
 pub(crate) mod codec;
+mod effects;
 mod trigger;
 
 pub use codec::{encode_option, read_flow_loop, write_flow_loop, write_flow_loop_labels};
+pub use effects::{EffectTarget, FlowRow, LabelEffect, is_on_canvas, label_effects, rows};
 
 use serde_json::{Value, json};
 
@@ -74,7 +76,7 @@ impl FlowStream {
         }
     }
 
-    /// Returns whether this stream operates on GitHub issues or pull requests (shown on the Flow canvas).
+    /// Returns whether this stream operates on GitHub issues or pull requests.
     pub fn is_item_stream(&self) -> bool {
         matches!(self, Self::Issue | Self::Pr)
     }
@@ -208,6 +210,8 @@ pub struct FlowLoop {
 pub enum MomentRef {
     Start,
     Outcome(String),
+    /// The issues that the run opened, at the outcome with this name.
+    OpenedIssue(String),
     Green,
     GreenPr,
     Question,
@@ -220,6 +224,7 @@ impl MomentRef {
         match self {
             Self::Start => "start".to_owned(),
             Self::Outcome(name) => format!("outcome:{name}"),
+            Self::OpenedIssue(name) => format!("opened-issue:{name}"),
             Self::Green => "green".to_owned(),
             Self::GreenPr => "green-pr".to_owned(),
             Self::Question => "question".to_owned(),
@@ -235,10 +240,15 @@ impl MomentRef {
             "green-pr" => Some(Self::GreenPr),
             "question" => Some(Self::Question),
             "blocked" => Some(Self::Blocked),
-            other => other
-                .strip_prefix("outcome:")
-                .filter(|name| !name.is_empty())
-                .map(|name| Self::Outcome(name.to_owned())),
+            other => {
+                let (kind, name) = other.split_once(':')?;
+                match kind {
+                    _ if name.is_empty() => None,
+                    "outcome" => Some(Self::Outcome(name.to_owned())),
+                    "opened-issue" => Some(Self::OpenedIssue(name.to_owned())),
+                    _ => None,
+                }
+            }
         }
     }
 
@@ -246,7 +256,7 @@ impl MomentRef {
     pub fn display_label(&self) -> String {
         match self {
             Self::Start => "On start".to_owned(),
-            Self::Outcome(name) => name.clone(),
+            Self::Outcome(name) | Self::OpenedIssue(name) => name.clone(),
             Self::Green => "CI green".to_owned(),
             Self::GreenPr => "CI green (PR)".to_owned(),
             Self::Question => "On question".to_owned(),
@@ -272,10 +282,10 @@ impl Moment {
 
     /// Returns which item stream (`issue` or `pr`) receives this moment's label changes.
     pub fn item_stream(&self, loop_stream: FlowStream) -> FlowStream {
-        if self.kind == MomentRef::GreenPr {
-            FlowStream::Pr
-        } else {
-            loop_stream
+        match self.kind {
+            MomentRef::GreenPr => FlowStream::Pr,
+            MomentRef::OpenedIssue(_) => FlowStream::Issue,
+            _ => loop_stream,
         }
     }
 }
@@ -316,7 +326,7 @@ pub fn start_id(loop_id: &str, label: &str) -> String {
     format!("{loop_id}|trigger|{label}")
 }
 
-/// Returns every moment at which `flow` can change labels, in Flow canvas order:
+/// Returns every moment at which the `labels` block of `flow` can change labels, in Flow canvas order:
 /// start, declared outcomes, CI green (plus PR green for issue loops), question, and blocked.
 pub fn moments(flow: &FlowLoop) -> Vec<Moment> {
     let labels = flow.labels.as_ref();
@@ -376,17 +386,6 @@ pub fn moments(flow: &FlowLoop) -> Vec<Moment> {
     });
 
     out
-}
-
-/// Returns the visible rows of `flow`'s node: moments that change at least one label, plus
-/// `open_moment` when its inline editor is open.
-pub fn rows(flow: &FlowLoop, open_moment: Option<&MomentRef>) -> Vec<Moment> {
-    moments(flow)
-        .into_iter()
-        .filter(|moment| {
-            moment.changes_labels() || open_moment.is_some_and(|open| *open == moment.kind)
-        })
-        .collect()
 }
 
 /// Maps a validation problem to the loop drawer field, moment row, or general loop banner.
@@ -463,7 +462,7 @@ pub fn problem_place_for_path(path: &[Value]) -> ProblemPlace {
 pub fn lines(loops: &[FlowLoop]) -> Vec<FlowLine> {
     let mut out = Vec::new();
     for flow in loops {
-        for moment in rows(flow, None) {
+        for FlowRow { moment, .. } in rows(flow, None) {
             for label in &moment.change.add {
                 out.push(FlowLine {
                     id: line_id(&flow.id, &moment.id, label),

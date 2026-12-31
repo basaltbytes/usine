@@ -64,7 +64,7 @@ fn drawer_keeps_unknown_option_fields_when_editing_check_and_priority() {
     stored.value["check"] = json!({"_tag": "None", "notify": true});
     stored.value["priority"] = json!({"_tag": "None", "queue": "fast"});
     *flow = read_flow_loop(id, &stored.value).expect("review loop with extra fields");
-    rt.state.loops_ui.drawer_sections_open = [false, false, false, true];
+    rt.state.loops_ui.drawer_sections_open = [false, false, false, true, false];
     crate::ui::loops::open_loop_drawer(&mut rt.state, id);
     rt.invalidate();
     rt.frame(0.0);
@@ -413,7 +413,7 @@ fn control_space_opens_payload_fields_in_expressions_and_both_prompt_editors() {
         rt.update(|s, _| {
             s.capabilities = stream_capabilities();
             let ui = &mut s.loops_ui;
-            ui.drawer_sections_open = [false; 4];
+            ui.drawer_sections_open = [false; 5];
             ui.drawer_sections_open[section] = true;
             ui.approval_mode = ApprovalMode::Condition;
             ui.prompt_editing = true;
@@ -563,7 +563,7 @@ fn repository_selector_copies_a_field_without_changing_the_loop() {
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
     rt.state.capabilities = stream_capabilities();
-    rt.state.loops_ui.drawer_sections_open = [false, false, false, true];
+    rt.state.loops_ui.drawer_sections_open = [false, false, false, true, false];
     rt.invalidate();
     rt.frame(0.1);
     // The button sits below the fold of the drawer.
@@ -586,7 +586,7 @@ fn repository_selector_copies_a_field_without_changing_the_loop() {
 fn prompt_picker_inserts_a_nested_field_as_a_template_expression() {
     let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
     rt.state.capabilities = stream_capabilities();
-    rt.state.loops_ui.drawer_sections_open = [false, true, false, false];
+    rt.state.loops_ui.drawer_sections_open = [false, true, false, false, false];
     rt.state.loops_ui.prompt_edit = rune::TextEdit::default();
     rt.invalidate();
     rt.frame(0.1);

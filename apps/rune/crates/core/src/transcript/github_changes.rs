@@ -136,7 +136,7 @@ fn build_change_rows(
                 at,
                 moment,
                 application_id,
-                target: _,
+                target,
                 added,
                 removed,
             } => {
@@ -146,6 +146,8 @@ fn build_change_rows(
                         key: application_row_key("loop-labels", attempt_id, *application_id, at),
                         at: at.clone(),
                         moment: moment.clone(),
+                        // Any other target is an item key.
+                        opened_issue: target.as_deref().and_then(|target| target.parse().ok()),
                         added: added.clone(),
                         removed: removed.clone(),
                     },

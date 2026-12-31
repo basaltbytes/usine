@@ -18,7 +18,7 @@ Inspect the setup flow with `--scene setup-access-problems`, `setup-workflows-wi
 
 [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
-In **Loops > Flow**, open **Loop actions** beside **Preview** to edit the loop source, view its history, or delete it after confirmation. Use `--scene loops-menu` and `--scene loops-source` to inspect the menu and the text editor. Use `--scene loops-plugin` and `--scene loops-plugin-only` to inspect loops on the stream of a plugin.
+In **Loops > Flow**, open **Loop actions** beside **Preview** to edit the loop source, view its history, or delete it after confirmation. Use `--scene loops-menu` and `--scene loops-source` to inspect the menu and the text editor. Use `--scene loops-plugin` and `--scene loops-plugin-only` to inspect loops on the stream of a plugin, and `--scene loops-flow-opened-issue` and `--scene loops-drawer-opened-issue` to inspect a loop that labels the issue that its run opened.
 
 ## Projects and board lanes
 

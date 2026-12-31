@@ -47,7 +47,7 @@ pub fn view(
 
     ui.live_hover.sync_scene(
         &scene.labels,
-        &scene.effective_loops,
+        &scene.canvas_loops,
         &scene.layout.edges,
         ui.selected.as_ref(),
     );
@@ -342,7 +342,7 @@ fn build_loop_card(
     theme: &UsineTheme,
 ) -> Option<El> {
     let ui = &state.loops_ui;
-    let flow = scene.effective_loops.iter().find(|lp| lp.id == loop_id)?;
+    let flow = scene.canvas_loops.iter().find(|lp| lp.id == loop_id)?;
     let paused = config
         .and_then(|cfg| cfg.loops.iter().find(|lp| lp.name == loop_id))
         .is_some_and(|lp| lp.paused);

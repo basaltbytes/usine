@@ -5,7 +5,9 @@ use std::collections::HashSet;
 
 use tracing::{info, warn};
 use usine_rune_core::api::types::{ConfigurationEntityView, ConfigurationView, LoopFileView};
-use usine_rune_core::flow::{FlowLoop, FlowStream, LoopText, StoredEntity, read_flow_loop};
+use usine_rune_core::flow::{
+    FlowLoop, FlowStream, Focus, LoopText, StoredEntity, is_on_canvas, read_flow_loop, same_label,
+};
 
 use super::LoopsUiState;
 use super::yaml::YamlRevision;
@@ -15,6 +17,13 @@ use super::yaml::YamlRevision;
 pub(in crate::ui::loops) struct UnreadableForm {
     pub number: u64,
     pub error: String,
+}
+
+fn is_quarantined(id: &str, config: Option<&ConfigurationView>) -> bool {
+    config.is_some_and(|config| {
+        let mut entries = config.quarantined_loops.iter();
+        entries.any(|entry| entry.name == id)
+    })
 }
 
 impl LoopsUiState {
@@ -217,6 +226,65 @@ impl LoopsUiState {
                 Some(flow.stream.clone())
             }
             None => FlowStream::from_wire(&view.stream),
+        }
+    }
+
+    /// Returns whether the canvas has a node for `flow`. A loop stays on it while the editor of one of
+    /// its rows is open there, even if its last label is removed. A quarantined loop has no node, also
+    /// while the drawer or a draft keeps its last read.
+    pub(in crate::ui::loops) fn canvas_has(
+        &self,
+        flow: &FlowLoop,
+        config: Option<&ConfigurationView>,
+    ) -> bool {
+        let edited_here = self.canvas_editor_loop() == Some(flow.id.as_str());
+        !is_quarantined(&flow.id, config) && (is_on_canvas(flow) || edited_here)
+    }
+
+    /// Returns the loop whose row has its label editor open on the canvas, not beside the drawer.
+    fn canvas_editor_loop(&self) -> Option<&str> {
+        let (id, _) = self.open_moment.as_ref()?;
+        (!self.open_moment_from_drawer).then_some(id.as_str())
+    }
+
+    /// Closes the popovers whose place on the canvas `config` takes away: the label changes of a loop
+    /// that is quarantined, and the form of a label that the canvas no longer has. Keeps the drafts,
+    /// and an editor beside the drawer.
+    pub(super) fn close_unanchored_popovers(&mut self, config: &ConfigurationView) {
+        if let Some(id) = self.canvas_editor_loop()
+            && is_quarantined(id, Some(config))
+        {
+            info!(loop_id = %id, "Closed the label changes: the loop is quarantined");
+            self.open_moment = None;
+            self.open_moment_anchor = None;
+        }
+        let form = self.open_label.as_ref();
+        if let Some(name) = form.and_then(|form| form.original_name.as_deref())
+            && let Some(project) = self.project.as_deref()
+        {
+            let labels = self.build_scene_data(project, Some(config)).labels;
+            if labels.iter().all(|label| !same_label(&label.name, name)) {
+                info!(label = %name, "Closed the label's form: the canvas no longer has the label");
+                self.open_label = None;
+                if matches!(self.selected, Some(Focus::Label(_))) {
+                    self.selected = None;
+                }
+            }
+        }
+    }
+
+    /// Like [`Self::canvas_has`], for a loop of the configuration. One that no read has is expected on
+    /// the canvas if it runs on issues or pull requests.
+    pub(in crate::ui::loops) fn canvas_shows(
+        &self,
+        view: &LoopFileView,
+        config: Option<&ConfigurationView>,
+    ) -> bool {
+        match self.current_loop(&view.name) {
+            Some((_, stored)) => {
+                self.canvas_has(self.drafts.effective_loop(&view.name, stored), config)
+            }
+            None => FlowStream::from_wire(&view.stream).is_some_and(|on| on.is_item_stream()),
         }
     }
 
