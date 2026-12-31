@@ -446,7 +446,7 @@ On **Board** and **Loops**, a divider separates the fixed heading and actions fr
 
 If a table is wider than the window, a scroll bar at its lower edge stays visible. Drag the bar or scroll sideways to reach the other columns and their buttons.
 
-In **Loops > Flow**, the canvas has the loops of issues and pull requests. The loops that start on a schedule are listed below it with their cron expression, and the loops on a plugin's stream with the name of the stream, such as `sentry.issue`. They stay in view while a loop's drawer is open.
+In **Loops > Flow**, the canvas has the loops that start on a label, or that add or remove one through `labels` or a [`github.labels` effect](/reference/configuration/loops/#effects). An outcome that labels the issue that its run opened shows **Opened issue** beside its name. Every other loop is listed below the canvas: loops that start on a schedule with their cron expression, and the rest with their stream, such as `sentry.issue`. They stay in view while a loop's drawer is open. The drawer lists the loop's `github.labels` effects under **Label effects**. To change them, edit the loop's YAML.
 
 When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane. If you can't move a card, you can't drag it, and its menu has no **Move to**.
 
