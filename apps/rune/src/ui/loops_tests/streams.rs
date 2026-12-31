@@ -14,6 +14,7 @@ use super::read_only::{apply, refresh, shows_text};
 use super::{build_loops_runtime, click_key, project_entity, stored_entity};
 use crate::state::AppState;
 use crate::ui::loops::{LoopsViewMode, open_loop_drawer};
+use crate::ui::tests_design::keyed;
 
 const SENTRY: &str = "loop-strip-core/triage-errors";
 const TRIAGE: &str = "core/triage-errors";
@@ -193,6 +194,42 @@ fn the_drawer_lists_the_effects_of_a_plugin_loop() {
     assert!(shows_text(&rt, "github.labels"));
     assert!(!shows_text(&rt, "Label changes"));
     assert!(rt.find("drawer-declare-labels-btn").is_none());
+}
+
+/// Catches a row of the canvas that cuts the names of its label changes, instead of the number of
+/// the changes that don't fit, with all of them in the help. A name too long for the row still shows.
+#[test]
+fn a_row_shows_whole_label_changes_and_the_number_of_the_others() {
+    let (mut rt, _rx) = build_loops_runtime("loops-flow-opened-issue");
+    let long = "waits-for-the-review-of-an-operator-of-this-project";
+    let long_change = format!("+ {long}");
+    for (add, remove, shown) in [
+        (
+            "review",
+            &["changes-requested", "ci-failed"][..],
+            [("+ review", false), ("+2", false)],
+        ),
+        (
+            "question",
+            &["working"],
+            [("+ question", false), ("− working", false)],
+        ),
+        (long, &["working"], [(&long_change, true), ("+1", false)]),
+    ] {
+        let change = json!({ "add": [add], "remove": remove });
+        let effects = json!([label_effect("question", change)]);
+        edit_field(&mut rt, START_DEV, "effects", Some(effects));
+
+        let elements = rt.elements();
+        let row = keyed(&elements, &format!("flow-row-{START_DEV}-question"));
+        let texts = elements.iter().filter(|e| e.path.starts_with(&row.path));
+        let texts = texts.filter_map(|e| Some((e.text.as_deref()?, e.text_cut)));
+        // The first text is the name of the moment.
+        assert_eq!(texts.skip(1).collect::<Vec<_>>(), shown);
+        let all = format!(": + {add}, − {}", remove.join(", − "));
+        let help = row.help.as_deref().unwrap_or_default();
+        assert!(help.ends_with(&all), "{help}");
+    }
 }
 
 /// Catches an effect that the drawer leaves out because the canvas has no row for it, and a removal
