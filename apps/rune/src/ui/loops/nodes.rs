@@ -533,9 +533,9 @@ fn change_tokens(
             .map(|words| width(&words) + CHANGE_GAP);
         widths.sum::<f32>() - CHANGE_GAP <= room
     };
-    // One name always shows, cut when it is too long for the row on its own.
+    // Only the single change of a row is ever cut: a count of one would say less than its start.
     let shown = (1..=changes.len()).rev().find(fits);
-    let shown = shown.unwrap_or(changes.len().min(1));
+    let shown = shown.unwrap_or(usize::from(changes.len() == 1));
 
     row()
         .grow(1.0)

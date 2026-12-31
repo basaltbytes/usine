@@ -4,7 +4,8 @@ use rune::{Key, KeyEvent, Runtime};
 use rune_kit::headless::select_option_key;
 use serde_json::{Value, json};
 use usine_rune_core::api::types::{
-    ConfigurationEntityKey, ConfigurationEntityView, LoopFileView, QuarantinedLoopView,
+    ConfigProblem, ConfigurationEntityKey, ConfigurationEntityView, LoopFileView,
+    QuarantinedLoopView,
 };
 use usine_rune_core::commands::BackendEvent;
 use usine_rune_core::flow::{EdgeKind, Focus, new_loop_template};
@@ -197,36 +198,106 @@ fn the_drawer_lists_the_effects_of_a_plugin_loop() {
 }
 
 /// Catches a row of the canvas that cuts the names of its label changes, instead of the number of
-/// the changes that don't fit, with all of them in the help. A name too long for the row still shows.
+/// the changes that don't fit, with all of them in the help. The count, the mark of a problem, and
+/// the wider start of an "Opened issue" row each leave less room for the names. A single name that
+/// is too long for the row still shows.
 #[test]
 fn a_row_shows_whole_label_changes_and_the_number_of_the_others() {
     let (mut rt, _rx) = build_loops_runtime("loops-flow-opened-issue");
+    let question = (START_DEV, "question", "question");
+    let opened_issue = (TRIAGE, "outcome.real", "opened-issue:real");
     let long = "waits-for-the-review-of-an-operator-of-this-project";
     let long_change = format!("+ {long}");
-    for (add, remove, shown) in [
+    for ((id, on, row), problem, add, remove, shown) in [
         (
+            question,
+            false,
             "review",
             &["changes-requested", "ci-failed"][..],
-            [("+ review", false), ("+2", false)],
+            &["+ review", "+2"][..],
         ),
         (
+            question,
+            false,
             "question",
             &["working"],
-            [("+ question", false), ("− working", false)],
+            &["+ question", "− working"],
         ),
-        (long, &["working"], [(&long_change, true), ("+1", false)]),
+        // The two names fit without the mark of the problem.
+        (
+            question,
+            false,
+            "question",
+            &["under-review"],
+            &["+ question", "− under-review"],
+        ),
+        (
+            question,
+            true,
+            "question",
+            &["under-review"],
+            &["+ question", "+1"],
+        ),
+        // The two names fit in a row with the usual start.
+        (
+            opened_issue,
+            false,
+            "question",
+            &["working"],
+            &["+ question", "+1"],
+        ),
+        // The second name fits beside the first one, but not with the count.
+        (
+            question,
+            false,
+            "changes-requested",
+            &["a", "b", "working"],
+            &["+ changes-requested", "+3"],
+        ),
+        // The first name fits alone, but not with the count.
+        (
+            question,
+            false,
+            "ready-for-implementation",
+            &["working"],
+            &["+2"],
+        ),
+        (question, false, long, &["working"], &["+2"]),
+        (question, false, long, &[], &[&long_change]),
     ] {
-        let change = json!({ "add": [add], "remove": remove });
-        let effects = json!([label_effect("question", change)]);
-        edit_field(&mut rt, START_DEV, "effects", Some(effects));
+        let mut change = json!({ "add": [add], "remove": remove });
+        if id == TRIAGE {
+            change["target"] = json!("opened_issue");
+        }
+        edit_field(
+            &mut rt,
+            id,
+            "effects",
+            Some(json!([label_effect(on, change)])),
+        );
+        let problems = problem.then(|| ConfigProblem {
+            path: vec![json!("labels"), json!("onQuestion")],
+            message: "Unknown label".to_owned(),
+            expression: None,
+            position: None,
+        });
+        let ui = &mut rt.state.loops_ui;
+        ui.loop_problems
+            .insert(id.to_owned(), problems.into_iter().collect());
+        refresh(&mut rt);
 
         let elements = rt.elements();
-        let row = keyed(&elements, &format!("flow-row-{START_DEV}-question"));
+        let row = keyed(&elements, &format!("flow-row-{id}-{row}"));
         let texts = elements.iter().filter(|e| e.path.starts_with(&row.path));
-        let texts = texts.filter_map(|e| Some((e.text.as_deref()?, e.text_cut)));
-        // The first text is the name of the moment.
-        assert_eq!(texts.skip(1).collect::<Vec<_>>(), shown);
-        let all = format!(": + {add}, − {}", remove.join(", − "));
+        let changes: Vec<_> = texts
+            .filter_map(|e| Some((e.text.as_deref()?, e.text_cut)))
+            .filter(|(text, _)| text.starts_with(['+', '−']))
+            .collect();
+        let is_cut = |text: &str| text == long_change;
+        let expected: Vec<_> = shown.iter().map(|text| (*text, is_cut(text))).collect();
+        assert_eq!(changes, expected, "+ {add}, − {remove:?} in {on}");
+        let removed = remove.iter().map(|name| format!(", − {name}"));
+        let all = format!(": + {add}{}", removed.collect::<String>());
         let help = row.help.as_deref().unwrap_or_default();
         assert!(help.ends_with(&all), "{help}");
     }
