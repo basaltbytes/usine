@@ -112,10 +112,12 @@ pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
     let contributes = manifest.contributes;
     let commands = contributes.commands.iter().map(|command| &command.id);
     check_full_ids(&id, "contributes.commands", commands)?;
+    let sections = contributes.slots.sidebar.iter().map(|section| &section.id);
     let entries = contributes.slots.status_bar.iter().map(|entry| &entry.id);
     let cards = contributes.slots.overview.iter().map(|card| &card.id);
     for (slot, ids) in [
-        ("status_bar", entries.collect::<Vec<_>>()),
+        ("sidebar", sections.collect::<Vec<_>>()),
+        ("status_bar", entries.collect()),
         ("overview", cards.collect()),
     ] {
         let path = format!("contributes.slots.{slot}");
@@ -237,7 +239,7 @@ mod tests {
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.2",
+        "contract": "0.3",
         "contributes": {
             "commands": [{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }],
             "slots": {

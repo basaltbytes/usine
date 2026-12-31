@@ -54,7 +54,7 @@ impl AppState {
     }
 
     /// The page to open for `route`: the one of its task when a tab has it.
-    fn page_for(&self, route: Route) -> Route {
+    pub(in crate::state) fn page_for(&self, route: Route) -> Route {
         let task = route.task_key().and_then(|key| self.task_page(&key));
         task.cloned().unwrap_or(route)
     }
@@ -235,10 +235,7 @@ impl AppState {
         identifier: String,
         open_in: OpenIn,
     ) {
-        let list = &self.history_ui;
-        let same = list.project == project
-            && list.kind_filter == kind
-            && list.identifier_filter.text.trim() == identifier;
+        let same = self.lists_history(project.as_deref(), kind.as_deref(), &identifier);
         let route = match &project {
             Some(project) => Route::ProjectHistory {
                 project: project.clone(),
@@ -250,6 +247,19 @@ impl AppState {
             self.filter_history(project, kind, identifier);
         }
         self.show_page(route, open_in);
+    }
+
+    /// Whether the history lists the changes to these entities.
+    pub(in crate::state) fn lists_history(
+        &self,
+        project: Option<&str>,
+        kind: Option<&str>,
+        identifier: &str,
+    ) -> bool {
+        let list = &self.history_ui;
+        list.project.as_deref() == project
+            && list.kind_filter.as_deref() == kind
+            && list.identifier_filter.text.trim() == identifier
     }
 
     /// How to open the page of a tab again. The route of a history or of the conversations doesn't

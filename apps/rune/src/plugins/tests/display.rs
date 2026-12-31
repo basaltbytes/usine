@@ -7,6 +7,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use rune::{KeyPlatform, Tx};
 
+use super::sections::section;
 use super::*;
 use crate::plugins::snapshots::Snapshots;
 
@@ -293,9 +294,24 @@ fn a_hint_changes_as_soon_as_the_focus_moves() {
 /// nothing wakes the window.
 #[test]
 fn the_age_of_an_entry_changes_after_a_minute() {
-    let init = r#"import { addEntry } from "@usine/desktop/init";
-import { format } from "@usine/desktop";
-addEntry("status_bar", { id: "age", show: () => ({ text: format.relativeTime("2026-12-26T21:05:00Z") }) });"#;
+    age_changes_after_a_minute(
+        r#"addEntry("status_bar", { id: "age", show: () => ({ text: age() }) });"#,
+        |rt| entry(rt, "user.age"),
+    );
+    age_changes_after_a_minute(
+        r#"addEntry("sidebar", { id: "age", title: "Age", show: () => ({ items: [{ label: age() }] }) });"#,
+        |rt| section(rt, "user.age").pop(),
+    );
+}
+
+/// `adds` adds an entry that shows `age()`, and `shown_in` reads it.
+fn age_changes_after_a_minute(adds: &str, shown_in: fn(&Runtime<AppState>) -> Option<String>) {
+    let init = format!(
+        r#"import {{ addEntry }} from "@usine/desktop/init";
+import {{ format }} from "@usine/desktop";
+const age = () => format.relativeTime("2026-12-26T21:05:00Z");
+{adds}"#
+    );
     let start: DateTime<Utc> = "2026-12-26T21:05:00Z".parse().expect("a time");
     let now = Rc::new(Cell::new(start + Duration::from_millis(57_500)));
     let clock = Rc::clone(&now);
@@ -305,16 +321,16 @@ addEntry("status_bar", { id: "age", show: () => ({ text: format.relativeTime("20
         let mut snapshots = Snapshots::default();
         snapshots.clock = Rc::new(move || clock.get());
         state.desktop_plugins.snapshots = Rc::new(snapshots);
-        state.take_plugin_files(all(vec![user_script(init)], &[]));
+        state.take_plugin_files(all(vec![user_script(&init)], &[]));
     });
-    assert_eq!(entry(&rt, "user.age").as_deref(), Some("just now"));
+    assert_eq!(shown_in(&rt).as_deref(), Some("just now"), "{adds}");
     for (least, most, shown) in [(2, 3, "1m ago"), (59, 60, "2m ago")] {
         let sleep = rest(&mut rt).expect("a wake for the age");
         let expected = Duration::from_secs(least)..=Duration::from_secs(most);
         assert!(expected.contains(&sleep), "{shown}: {sleep:?}");
         now.set(now.get() + sleep);
         rt.frame(sleep.as_secs_f64());
-        assert_eq!(entry(&rt, "user.age").as_deref(), Some(shown));
+        assert_eq!(shown_in(&rt).as_deref(), Some(shown), "{adds}");
     }
 }
 

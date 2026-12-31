@@ -12,8 +12,8 @@ use crate::registry::Owner;
 use crate::slots::Entry;
 use crate::state::AppState;
 
-/// The longest title of a command or a card that the app shows whole.
-const MAX_TITLE: usize = 100;
+/// The longest title of a command, a section, or a card that the app shows whole.
+pub(super) const MAX_TITLE: usize = 100;
 
 /// A command of a script, for the details in **Desktop plugins**.
 pub(crate) struct AddedCommand {
@@ -31,8 +31,26 @@ struct Additions {
     /// The ID, the title, and the default chord of each command.
     commands: Vec<(String, String, Option<Chord>)>,
     entries: Vec<(String, Option<u16>)>,
+    sections: Vec<AddedSection>,
     cards: Vec<AddedCard>,
     keys: Vec<ListedKey>,
+}
+
+/// The entries of a script that the app draws from plain data, by slot. Each has the ID that the
+/// script uses and the full one.
+#[derive(Default)]
+pub(super) struct EntryNames {
+    pub status_bar: Vec<(String, String)>,
+    pub sidebar: Vec<(String, String)>,
+}
+
+/// A section of a script in the sidebar.
+#[derive(Clone)]
+pub(super) struct AddedSection {
+    /// The ID that the script uses.
+    pub id: String,
+    pub title: String,
+    pub position: Option<u16>,
 }
 
 /// A card of a script on Overview.
@@ -57,6 +75,7 @@ impl HostedScript {
             ScriptState::Stopped(_) => self.declared().map(|added| Additions {
                 commands: Vec::new(),
                 entries: Vec::new(),
+                sections: Vec::new(),
                 keys: Vec::new(),
                 ..added
             }),
@@ -72,6 +91,7 @@ impl HostedScript {
             name: version.name().to_owned(),
             commands: Vec::new(),
             entries: Vec::new(),
+            sections: Vec::new(),
             cards: Vec::new(),
             keys: Vec::new(),
         };
@@ -82,6 +102,14 @@ impl HostedScript {
                 .collect();
             let entries = declared.entries.iter();
             added.entries = entries.map(|e| (e.id.clone(), e.position)).collect();
+            let sections = declared.sections.iter();
+            added.sections = sections
+                .map(|section| AddedSection {
+                    id: section.id.clone(),
+                    title: one_line(&section.title, MAX_TITLE),
+                    position: section.position,
+                })
+                .collect();
             let cards = declared.cards.iter().zip(1..);
             added.cards = cards
                 .map(|(card, number)| AddedCard {
@@ -99,6 +127,14 @@ impl HostedScript {
                 .collect();
             let entries = listed.entries.iter();
             added.entries = entries.map(|e| (e.id.clone(), e.position)).collect();
+            let sections = listed.sections.iter();
+            added.sections = sections
+                .map(|section| AddedSection {
+                    id: section.id.clone(),
+                    title: one_line(&section.title, MAX_TITLE),
+                    position: section.position,
+                })
+                .collect();
             let cards = listed.cards.iter();
             added.cards = cards
                 .map(|card| AddedCard {
@@ -145,22 +181,29 @@ impl PluginHost {
 
     /// The full IDs of a script's status bar entries, also while it is off.
     pub(crate) fn entries_of(&self, id: &str) -> Vec<String> {
-        let entries = self.entry_names(id).into_iter();
+        let entries = self.entry_names(id).status_bar.into_iter();
         entries.map(|(_, full)| full).collect()
     }
 
-    /// A script's status bar entries, each with the ID that the script uses and the full one.
-    pub(super) fn entry_names(&self, id: &str) -> Vec<(String, String)> {
+    /// The status bar entries and sidebar sections of a script.
+    pub(super) fn entry_names(&self, id: &str) -> EntryNames {
         let Some(added) = self.get(id).and_then(HostedScript::declared) else {
-            return Vec::new();
+            return EntryNames::default();
         };
-        let entries = added.entries.into_iter();
-        entries
-            .map(|(entry, _)| {
-                let full = added.script.full(&entry);
-                (entry, full)
-            })
-            .collect()
+        let Additions {
+            script,
+            entries,
+            sections,
+            ..
+        } = added;
+        let names = |own: String| {
+            let full = script.full(&own);
+            (own, full)
+        };
+        EntryNames {
+            status_bar: entries.into_iter().map(|(entry, _)| names(entry)).collect(),
+            sidebar: sections.into_iter().map(|s| names(s.id)).collect(),
+        }
     }
 
     /// A script's cards, each with its full ID.
@@ -248,6 +291,7 @@ impl AppState {
             name,
             commands,
             entries,
+            sections,
             cards,
             keys,
         } = added;
@@ -283,6 +327,18 @@ impl AppState {
             self.slots
                 .status_bar
                 .register_for(owner.clone(), slot_entry);
+        }
+        for section in sections {
+            let of = script.clone();
+            let full = script.full(&section.id);
+            let position = section.position;
+            let mut entry = Entry::optional(full.clone(), move |state| {
+                state.script_section(of.as_str(), &section, &full)
+            });
+            if let Some(position) = position {
+                entry = entry.at(position);
+            }
+            self.slots.sidebar.register_for(owner.clone(), entry);
         }
         for card in cards {
             let of = script.clone();

@@ -77,6 +77,7 @@ declare module "@usine/desktop" {
 
   /** A place of the window that scripts can add to. */
   export type SlotName =
+    | "sidebar"
     | "status_bar"
     | "overview";
 
@@ -233,9 +234,31 @@ declare module "@usine/desktop" {
     target?: string;
   }
 
+  /** What a section of the sidebar shows. */
+  export interface Rows {
+    /** Replaces the heading of the section. */
+    title?: string;
+    /** At most 500. The section shows 50 before **Show more**. */
+    items: readonly RowsItem[];
+  }
+
+  /** One row. It shows either `detail` or `count` at its end. */
+  export interface RowsItem {
+    label: string;
+    icon?: Icon;
+    /** A short muted text. */
+    detail?: string;
+    /** A whole number, which goes before `detail`. */
+    count?: number;
+    /** The command that a press runs. The row is highlighted while the page that it opens is on screen. */
+    command?: string;
+    /** What the command acts on. */
+    target?: string;
+  }
+
   export interface Plugin {
     commands?: Record<string, () => unknown>;
-    slots?: { status_bar?: Record<string, () => StatusItem | null | undefined>; overview?: Record<string, () => View | null | undefined> };
+    slots?: { sidebar?: Record<string, () => Rows | null | undefined>; status_bar?: Record<string, () => StatusItem | null | undefined>; overview?: Record<string, () => View | null | undefined> };
   }
 
   export interface InitCommand {
@@ -256,6 +279,17 @@ declare module "@usine/desktop" {
     show: () => StatusItem | null | undefined;
   }
 
+  export interface InitSection {
+    /** Lowercase letters, digits, and hyphens. */
+    id: string;
+    /** The heading over the items. */
+    title: string;
+    /** The app's own entries are at 10, 20, 30, 40, 50, 60, and 70. */
+    position?: number;
+    /** Returns `null` to show nothing, not even the heading. */
+    show: () => Rows | null | undefined;
+  }
+
   export interface InitCard {
     /** Lowercase letters, digits, and hyphens. */
     id: string;
@@ -269,6 +303,7 @@ declare module "@usine/desktop" {
 
   /** What each place takes. */
   export interface InitEntries {
+    sidebar: InitSection;
     status_bar: InitEntry;
     overview: InitCard;
   }
@@ -690,7 +725,7 @@ declare module "@usine/desktop" {
     connection(): Connection;
   };
   export const format: {
-    /** An ISO 8601 time as an age, such as `5m ago`. A status bar entry or a card that shows one stays current. */
+    /** An ISO 8601 time as an age, such as `5m ago`. A status bar entry, a sidebar section, or a card that shows one stays current. */
     relativeTime(time: string): string;
     /** A duration, such as `1 h 4 min`. */
     duration(milliseconds: number): string;
@@ -745,7 +780,7 @@ declare module "@usine/desktop/init" {
 
   /** Adds a command to the palette. The app puts `user.` before its ID. A script has at most 100 commands. */
   export function addCommand(command: InitCommand): Remove;
-  /** Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries and 32 cards. */
+  /** Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries, 32 sidebar sections, and 32 cards. */
   export function addEntry<S extends SlotName>(slot: S, entry: InitEntries[S]): Remove;
   /** Runs a command on a key chord, such as `mod+u`. `null` frees the chord. */
   export function bindKey(chord: string, command: string | null): Remove;

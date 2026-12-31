@@ -8,9 +8,11 @@ use chrono::{DateTime, Utc};
 use rune::{Tx, WakeKey};
 use rune_psychoscript::{Data, LogLevel};
 
-use super::draw::{Basis, Decoded, Drawn, decode};
+use super::draw::{Basis, Decoded, Drawn, Shows, Status};
 use super::engine::{Cause, Compiler, Engine};
 use super::faults::{Limit, describe};
+use super::register::EntryNames;
+use super::sections::Section;
 use super::snapshots::View;
 use super::version::UnknownFields;
 use super::{AfterStop, HostedScript, ScriptState, Spent};
@@ -243,21 +245,26 @@ impl AppState {
         changed
     }
 
-    /// Has a script draw its status bar entries that are on screen and can look different now, and
-    /// checks its cards, which the view draws. A plugin with an entry or a card on screen starts.
+    /// Has a script draw its status bar entries and sidebar sections that are on screen and can look
+    /// different now, and checks its cards, which the view draws. A plugin with one of the three on
+    /// screen starts.
     fn draw_script(&mut self, id: &str, tx: &mut Tx) -> bool {
         if !shell::shows_shell(self) {
             return false;
         }
-        let mut entries = self.desktop_plugins.entry_names(id);
+        let EntryNames {
+            status_bar: mut entries,
+            sidebar: mut sections,
+        } = self.desktop_plugins.entry_names(id);
         entries.retain(|(_, full)| self.slots.status_bar.lists(full));
+        sections.retain(|(_, full)| shell::sidebar::shows(self, full));
         let has_card = !self.cards_on_screen(id).is_empty();
         let compiler = self.compiler();
         let host = &mut self.desktop_plugins;
         let Some(script) = host.get_mut(id) else {
             return false;
         };
-        if (has_card || !entries.is_empty())
+        if (has_card || !entries.is_empty() || !sections.is_empty())
             && let ScriptState::Waiting(version, cause) = &script.state
         {
             let (version, cause) = (Rc::clone(version), *cause);
@@ -265,39 +272,53 @@ impl AppState {
             tx.wake_after(Duration::ZERO);
             return true;
         }
-        let ScriptState::Running(running) = &mut script.state else {
-            return false;
-        };
-        let before = running.drawn.len();
-        let shown = |entry: &String| entries.iter().any(|(shown, _)| shown == entry);
-        running.drawn.retain(|(entry, _)| shown(entry));
-        let mut changed = running.drawn.len() != before;
         // A timer or a listener can have changed the data. An entry can't.
         self.update_snapshots();
-        for (entry, full) in &entries {
-            changed |= self.draw_entry(id, entry, full, tx);
+        let mut changed = self.draw_entries::<Status>(id, &entries, tx);
+        changed |= self.draw_entries::<Section>(id, &sections, tx);
+        changed | self.check_cards(id)
+    }
+
+    /// Has a script draw `entries`, which are those of one slot that are on screen, and forgets what
+    /// its others showed. Each has the ID that the script uses and the full one. Returns whether
+    /// something on screen can differ.
+    fn draw_entries<T: Shows>(
+        &mut self,
+        id: &str,
+        entries: &[(String, String)],
+        tx: &mut Tx,
+    ) -> bool {
+        let Some(running) = self.desktop_plugins.running_mut(id) else {
+            return false;
+        };
+        let drawn = T::drawn(running);
+        let before = drawn.len();
+        drawn.retain(|(entry, _)| entries.iter().any(|(shown, _)| shown == entry));
+        let mut changed = drawn.len() != before;
+        for (entry, full) in entries {
+            changed |= self.draw_entry::<T>(id, entry, full, tx);
             changed |= self.serve_script(id, tx);
         }
-        changed |= self.check_cards(id);
-        changed | self.check_presses(id)
+        changed | self.check_presses::<T>(id)
     }
 
     /// Has a script draw one entry when it can look different now. Returns whether it did.
-    fn draw_entry(&mut self, id: &str, entry: &str, full: &str, tx: &mut Tx) -> bool {
+    fn draw_entry<T: Shows>(&mut self, id: &str, entry: &str, full: &str, tx: &mut Tx) -> bool {
         let theme = self.theme.id();
         let host = &mut self.desktop_plugins;
-        let Some(running) = host.get(id).and_then(HostedScript::running) else {
+        let Some(running) = host.running_mut(id) else {
             return false;
         };
         let engine = Rc::clone(&running.engine);
         let version = engine.version();
-        let place = running.drawn.iter().position(|(drawn, _)| drawn == entry);
-        let old = place.map(|at| &running.drawn[at].1);
+        let drawn = T::drawn(running);
+        let place = drawn.iter().position(|(drawn, _)| drawn == entry);
+        let old = place.map(|at| &drawn[at].1);
         if old.is_some_and(|drawn| !drawn.basis.is_stale(version, theme, engine.shared())) {
             return false;
         }
-        let refused = old.and_then(|drawn| drawn.refused.clone());
-        let shown = host.call_in_frame(id, &engine, |engine| engine.show(entry));
+        let refusals = old.map(|drawn| drawn.refusals.clone()).unwrap_or_default();
+        let shown = host.call_in_frame(id, &engine, |engine| engine.show(T::SLOT, entry));
         let (shown, reading) = match shown {
             Ok(shown) => shown,
             Err(limit) => {
@@ -315,7 +336,7 @@ impl AppState {
         };
         let thrown = shown.map_err(|error| describe(&error, running.version.code()));
         let item = thrown.and_then(|data| {
-            let decoded = read_item(&data, running.version.unknown_fields());
+            let decoded = read_item::<T>(&data, running.version.unknown_fields());
             let decoded = decoded.map_err(|error| format!("{full}: {error}"));
             let decoded = decoded.inspect_err(|error| {
                 log.borrow_mut().push(LogLevel::Error, error);
@@ -324,59 +345,60 @@ impl AppState {
                 let note = format!("{full}: ignored {}", decoded.unknown.join(", "));
                 log.borrow_mut().push_once(LogLevel::Warn, &note);
             }
-            Ok((decoded.item, decoded.press))
+            for warning in &decoded.warnings {
+                let note = format!("{full}: {warning}");
+                log.borrow_mut().push_once(LogLevel::Warn, &note);
+            }
+            Ok(decoded.item)
         });
         if let Err(problem) = &item {
             tracing::warn!(plugin = %id, %name, %problem, "Entry of a script not drawn");
         }
-        let (item, press) = match item {
-            Ok((item, press)) => (Ok(item), press),
-            Err(problem) => (Err(problem), None),
-        };
-        let drawn = Drawn {
+        let now = Drawn {
             item,
-            press,
-            refused,
+            refusals,
             basis: Basis::new(version, theme, reading, engine.shared()),
         };
+        let drawn = T::drawn(running);
         match place {
-            Some(at) => running.drawn[at].1 = drawn,
-            None => running.drawn.push((entry.to_owned(), drawn)),
+            Some(at) => drawn[at].1 = now,
+            None => drawn.push((entry.to_owned(), now)),
         }
         true
     }
 
-    /// Decides which entries of `id` a press can use, and notes each refusal when it is new.
-    /// Returns whether one changed.
-    fn check_presses(&mut self, id: &str) -> bool {
-        let running = self.desktop_plugins.get(id).and_then(HostedScript::running);
-        let drawn = running.into_iter().flat_map(|running| &running.drawn);
-        let refusals: Vec<Option<String>> = drawn
-            .map(|(_, drawn)| match drawn.press.as_ref()? {
-                Ok(press) => self.refuses_script(id, press),
-                Err(refusal) => Some(refusal.clone()),
-            })
-            .collect();
-        let script = self.desktop_plugins.get_mut(id);
-        let Some(ScriptState::Running(running)) = script.map(|script| &mut script.state) else {
+    /// Decides which presses on the entries of `id` in one slot can run, and notes each refusal when
+    /// it is new. Returns whether one changed.
+    fn check_presses<T: Shows>(&mut self, id: &str) -> bool {
+        let Some(running) = self.desktop_plugins.running_mut(id) else {
             return false;
         };
+        let mut entries = std::mem::take(T::drawn(running));
         let mut changed = false;
-        let mut new = Vec::new();
-        for ((_, drawn), refusal) in running.drawn.iter_mut().zip(refusals) {
-            if drawn.refused != refusal {
-                changed = true;
-                new.extend(refusal.clone());
-                drawn.refused = refusal;
+        for (_, drawn) in &mut entries {
+            let mut refusals = BTreeSet::new();
+            let items = drawn.item.iter_mut().flatten();
+            for press in items.flat_map(Shows::presses) {
+                let refused = match &press.call {
+                    Ok(call) => self.refuses_script(id, call),
+                    Err(refusal) => Some(refusal.clone()),
+                };
+                refusals.extend(refused.clone());
+                changed |= press.refused != refused;
+                press.refused = refused;
             }
+            for reason in refusals.difference(&drawn.refusals) {
+                self.note_refusal(id, reason);
+            }
+            drawn.refusals = refusals;
         }
-        for reason in new {
-            self.note_refusal(id, &reason);
+        if let Some(running) = self.desktop_plugins.running_mut(id) {
+            *T::drawn(running) = entries;
         }
         changed
     }
 
-    /// Wakes the window when an age that an entry or a card on screen shows changes.
+    /// Wakes the window when an age that an entry, a section, or a card on screen shows changes.
     fn wake_for_ages(&self, tx: &mut Tx) {
         let now = self.desktop_plugins.snapshots.now();
         let mut times = BTreeSet::new();
@@ -384,8 +406,10 @@ impl AppState {
             let Some(running) = script.running() else {
                 continue;
             };
-            for (_, drawn) in &running.drawn {
-                times.extend(drawn.basis.ages.keys().cloned());
+            let status = running.status.iter().map(|(_, drawn)| &drawn.basis);
+            let sections = running.sections.iter().map(|(_, drawn)| &drawn.basis);
+            for basis in status.chain(sections) {
+                times.extend(basis.ages.keys().cloned());
             }
             for card in self.cards_on_screen(script.id()) {
                 times.extend(running.engine.card_ages(card.number).into_keys());
@@ -411,8 +435,8 @@ impl AppState {
     }
 }
 
-fn read_item(data: &Data, unknown: UnknownFields) -> Result<Decoded, String> {
-    let decoded = decode(data)?;
+fn read_item<T: Shows>(data: &Data, unknown: UnknownFields) -> Result<Decoded<T>, String> {
+    let decoded = T::decode(data)?;
     match decoded.unknown.first() {
         Some(field) if unknown == UnknownFields::Refuse => {
             Err(format!("there is no field {field}"))

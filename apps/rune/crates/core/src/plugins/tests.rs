@@ -12,7 +12,7 @@ use super::*;
 use crate::commands::{BackendEvent, EventSink};
 
 const MANIFEST: &str =
-    r#"{ "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.2" }"#;
+    r#"{ "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.3" }"#;
 
 fn write(root: &Path, path: &str, text: &str) {
     let path = root.join(path);
@@ -145,8 +145,8 @@ fn a_wrong_manifest_on_disk_stops_the_plugin() {
     let root = config.path();
     let with = |commands: &str| {
         let contributes =
-            format!(r#""contract": "0.2", "contributes": {{ "commands": {commands} }}"#);
-        MANIFEST.replace(r#""contract": "0.2""#, &contributes)
+            format!(r#""contract": "0.3", "contributes": {{ "commands": {commands} }}"#);
+        MANIFEST.replace(r#""contract": "0.3""#, &contributes)
     };
     let command = r#"{ "id": "open", "title": "Open" }"#;
     write(root, "plugins/builds/init.js", "");
@@ -173,30 +173,38 @@ fn a_wrong_manifest_on_disk_stops_the_plugin() {
     assert!(read(root)["builds"].version().is_ok());
 }
 
-/// Catches a plugin that starts although the app would ask too many entries of it in each frame.
+/// Catches a plugin that starts although the app would ask too many entries of it in each frame, or
+/// although one of its entries hides another.
 #[test]
 fn a_plugin_on_disk_declares_at_most_32_entries() {
     let config = tempfile::tempdir().expect("a folder");
     let root = config.path();
     write(root, "plugins/builds/init.js", "");
-    let declare = |count: usize| {
-        let entries: Vec<_> = (0..count)
-            .map(|at| format!(r#"{{ "id": "e{at}" }}"#))
-            .collect();
+    let declare = |slot: &str, entries: &[String]| {
         let contributes = format!(
-            r#""contract": "0.2", "contributes": {{ "slots": {{ "status_bar": [{}] }} }}"#,
+            r#""contract": "0.3", "contributes": {{ "slots": {{ "{slot}": [{}] }} }}"#,
             entries.join(",")
         );
-        let manifest = MANIFEST.replace(r#""contract": "0.2""#, &contributes);
+        let manifest = MANIFEST.replace(r#""contract": "0.3""#, &contributes);
         write(root, "plugins/builds/plugin.json", &manifest);
     };
-    declare(32);
-    assert!(read(root)["builds"].version().is_ok());
-    declare(33);
-    assert_eq!(
-        problem(&read(root)["builds"]),
-        "contributes.slots.status_bar has more than 32 items"
-    );
+    for (slot, fields) in [("status_bar", ""), ("sidebar", r#", "title": "Queue""#)] {
+        let entry = |at: usize| format!(r#"{{ "id": "e{at}"{fields} }}"#);
+        let mut entries: Vec<_> = (0..32).map(entry).collect();
+        declare(slot, &entries);
+        assert!(read(root)["builds"].version().is_ok(), "{slot}");
+        entries.push(entry(32));
+        declare(slot, &entries);
+        assert_eq!(
+            problem(&read(root)["builds"]),
+            format!("contributes.slots.{slot} has more than 32 items")
+        );
+        declare(slot, &[entry(0), entry(0)]);
+        assert_eq!(
+            problem(&read(root)["builds"]),
+            format!("contributes.slots.{slot}[1].id is used twice: e0")
+        );
+    }
 }
 
 /// Catches a link in place of `init.js`, `lib`, or a plugin's folder, which brings in files from

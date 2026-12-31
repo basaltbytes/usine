@@ -57,6 +57,31 @@
         }
       }
     },
+    "SectionDeclaration": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "The section's name, which the app puts after the plugin's own."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The heading over the items."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "Where the section shows, lowest first."
+        }
+      }
+    },
     "CardDeclaration": {
       "type": "object",
       "required": [
@@ -85,6 +110,12 @@
     "SlotDeclarations": {
       "type": "object",
       "properties": {
+        "sidebar": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SectionDeclaration"
+          }
+        },
         "status_bar": {
           "type": "array",
           "items": {

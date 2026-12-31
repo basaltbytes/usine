@@ -6,6 +6,7 @@ mod display;
 mod guide;
 mod limits;
 mod requests;
+mod sections;
 mod versions;
 mod watch;
 
@@ -211,9 +212,9 @@ fn opens(id: &str, key: &str, code: &str) -> ScriptFiles {
     plugin(id, &name, contributes, code)
 }
 
-/// The plugin `builds` for the contract 0.3.
+/// The plugin `builds` for the contract 0.4.
 fn newer(code: &str) -> ScriptFiles {
-    for_contract("0.3", code)
+    for_contract("0.4", code)
 }
 
 /// The plugin `builds` for the contract `version`.
@@ -550,7 +551,7 @@ fn a_plugin_that_is_off_gives_back_what_it_covered() {
 /// before.
 #[test]
 fn a_plugin_for_another_contract_is_not_started() {
-    for contract in ["0.1", "0.3"] {
+    for contract in ["0.2", "0.4"] {
         let other = for_contract(contract, &code("nav.board", "Builds"));
         let (mut rt, _sent) = mount(vec![other], &[]);
         assert_eq!(status(&rt, "builds"), Status::NotCompatible, "{contract}");
@@ -559,7 +560,7 @@ fn a_plugin_for_another_contract_is_not_started() {
             state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
         });
         frame(&mut rt);
-        let words = format!("Builds requires contract {contract}. This version of usine has 0.2.");
+        let words = format!("Builds requires contract {contract}. This version of usine has 0.3.");
         let mut shown = rt.elements().into_iter().filter_map(|e| e.text);
         assert!(shown.any(|text| text == words), "{contract}");
     }
@@ -596,7 +597,7 @@ fn every_slot_has_a_row_in_the_contract() {
     for (name, slot_use) in contract::SLOTS {
         match slot_use {
             // The app draws no other shape.
-            SlotUse::Shape("status" | "view") => {}
+            SlotUse::Shape("status" | "rows" | "view") => {}
             SlotUse::Shape(shape) => panic!("{name}: {shape}"),
             SlotUse::Closed(reason) => assert!(!reason.is_empty(), "{name}"),
         }

@@ -62,6 +62,10 @@ fn the_examples_of_the_guide_run_together() {
         e.text.filter(|_| on_page)
     });
     let shown: Vec<String> = shown.collect();
+    let sidebar = rt.elements().into_iter();
+    let sidebar = sidebar.filter(|e| e.path.contains("/section-user.to-check/"));
+    let sidebar: Vec<String> = sidebar.filter_map(|e| e.text).collect();
+    assert_eq!(sidebar[..3], ["To check", "Failed runs", "2"]);
     for text in ["Failed runs", "2 failed", "Open the board", "Projects"] {
         assert!(shown.iter().any(|on| on == text), "{text} in {shown:?}");
     }

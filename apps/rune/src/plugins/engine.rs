@@ -14,11 +14,12 @@ use usine_rune_core::plugins::ScriptCode;
 
 use super::api::{self, Calls, Reading, Shared};
 use super::cards::Cards;
-use super::draw::Drawn;
+use super::draw::{Drawn, Status};
 use super::faults::Limit;
 use super::imports::Reach;
 use super::log::ScriptLog;
 use super::nodes::{Look, host_nodes};
+use super::sections::Section;
 use super::snapshots::{Snapshots, View};
 use super::trial::try_script;
 use super::version::{Accepted, UnknownFields};
@@ -188,8 +189,10 @@ pub(crate) struct Running {
     pub(super) unbound: Vec<String>,
     /// Why `listed` isn't what `init.js` has registered since.
     pub(super) unlisted: Option<String>,
-    /// What its entries showed last, by the script's own IDs.
-    pub(super) drawn: Vec<(String, Drawn)>,
+    /// What its status bar entries showed last, by the script's own IDs.
+    pub(super) status: Vec<(String, Drawn<Status>)>,
+    /// What its sidebar sections showed last, by the script's own IDs.
+    pub(super) sections: Vec<(String, Drawn<Section>)>,
     /// The revisions that its listeners know.
     pub(super) told: [u64; View::ALL.len()],
 }
@@ -209,6 +212,7 @@ pub(super) struct Engine {
 pub(super) struct Listed {
     pub commands: Vec<ListedCommand>,
     pub entries: Vec<ListedEntry>,
+    pub sections: Vec<ListedSection>,
     pub cards: Vec<ListedCard>,
     pub keys: Vec<ListedKey>,
 }
@@ -222,6 +226,13 @@ pub(super) struct ListedCommand {
 #[derive(Clone, serde::Deserialize)]
 pub(super) struct ListedEntry {
     pub id: String,
+    pub position: Option<u16>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+pub(super) struct ListedSection {
+    pub id: String,
+    pub title: String,
     pub position: Option<u16>,
 }
 
@@ -401,10 +412,15 @@ impl Engine {
         self.spawn(&self.calls.notify, &args, tx)
     }
 
-    /// Asks an entry what it shows, and notes what it read.
-    pub fn show(&self, entry: &str) -> Result<(Result<Data, ScriptError>, Reading), Limit> {
+    /// Asks an entry of `slot` what it shows, and notes what it read.
+    pub fn show(
+        &self,
+        slot: &str,
+        entry: &str,
+    ) -> Result<(Result<Data, ScriptError>, Reading), Limit> {
         self.shared.start_reading();
-        let shown = self.eval(&self.calls.show, &[Data::from(entry)]);
+        let args = [Data::from(slot), Data::from(entry)];
+        let shown = self.eval(&self.calls.show, &args);
         let reading = self.shared.end_reading();
         Ok((shown?, reading))
     }
@@ -486,9 +502,11 @@ fn adopt(
     let declared = version.declared().map(|declared| {
         let commands = declared.commands.iter().map(|command| &command.id);
         let entries = declared.entries.iter().map(|entry| &entry.id);
+        let sections = declared.sections.iter().map(|section| &section.id);
         let cards = declared.cards.iter().map(|card| &card.id);
         serde_json::json!({
             "commands": commands.collect::<Vec<_>>(),
+            "sidebar": sections.collect::<Vec<_>>(),
             "status_bar": entries.collect::<Vec<_>>(),
             "overview": cards.collect::<Vec<_>>(),
         })

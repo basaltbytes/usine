@@ -174,23 +174,6 @@ impl AppState {
         self.open_project_run(run, project);
     }
 
-    /// Opens the history of one entity, in `project` or in the whole instance.
-    pub(crate) fn open_history(
-        &mut self,
-        scope: CommandScope,
-        project: Option<&str>,
-        kind: &str,
-        identifier: &str,
-        tx: &mut Tx,
-    ) {
-        let history = Destination::History {
-            project: project.map(str::to_owned),
-            kind: Some(kind.to_owned()),
-            identifier: identifier.to_owned(),
-        };
-        self.open_page(scope, history, tx);
-    }
-
     /// Opens the supervisor panel on a conversation.
     pub(crate) fn open_supervisor(&mut self, _: CommandScope, conversation: &str) {
         self.open_conversation_panel(ConversationPanelView::Thread(conversation.to_owned()));
@@ -203,6 +186,46 @@ impl AppState {
 }
 
 impl AppState {
+    /// Whether the page on screen is the one that `destination` opens.
+    pub(crate) fn shows_destination(&self, destination: &Destination) -> bool {
+        let Some(route) = destination.route().map(|route| self.page_for(route)) else {
+            return false;
+        };
+        let on_screen = match route {
+            // A run has one page, whichever project its command names.
+            Route::RunDetail { .. } => route.tab_key() == self.route.tab_key(),
+            _ => route == self.route,
+        };
+        on_screen
+            && match destination {
+                Destination::Loop { name, .. } => loops::shown_loop(self) == Some(name),
+                Destination::NewBinding { login } => {
+                    let form = &self.entity_editor;
+                    // GitHub ignores the case of a login.
+                    let member = |login: &Option<String>| {
+                        login.as_ref().map(|login| login.to_ascii_lowercase())
+                    };
+                    form.creating
+                        && form.kind == "binding"
+                        && member(&form.create_member_prefill) == member(login)
+                }
+                Destination::History {
+                    project,
+                    kind,
+                    identifier,
+                } => self.lists_history(project.as_deref(), kind.as_deref(), identifier),
+                Destination::Conversation(ConversationTarget::Existing(id)) => {
+                    self.page_conversation() == Some(id)
+                }
+                Destination::Conversation(ConversationTarget::New { scope }) => {
+                    let shown = || self.default_new_conversation_scope();
+                    self.page_conversation().is_none()
+                        && scope.as_ref().is_none_or(|scope| *scope == shown())
+                }
+                _ => true,
+            }
+    }
+
     /// Opens the page on screen again, to read what failed to load.
     pub fn reload_page(&mut self) {
         self.navigate(self.route.clone());

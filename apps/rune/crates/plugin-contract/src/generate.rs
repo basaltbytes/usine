@@ -219,6 +219,31 @@ pub fn files(contract: &Contract) -> Result<Vec<(&'static str, String)>, String>
 mod tests {
     use super::*;
 
+    /// Catches a node that loses its properties without a word, because `ui.json` names a group that
+    /// isn't there.
+    #[test]
+    fn a_contract_with_a_missing_group_is_not_read() {
+        let own = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let folder = tempfile::tempdir().expect("a folder");
+        let copy = |name: &str, change: &dyn Fn(String) -> String| {
+            let text = std::fs::read_to_string(own.join(name)).expect(name);
+            std::fs::write(folder.path().join(name), change(text)).expect(name);
+        };
+        copy("contract.json", &|text| text);
+        copy("ui.json", &|text| text);
+        Contract::read(folder.path()).expect("the contract of the app");
+
+        copy("ui.json", &|text| {
+            let mut ui: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+            let groups = ui["groups"].as_object_mut().expect("groups");
+            groups.remove("identity").expect("the group");
+            ui.to_string()
+        });
+        let error = Contract::read(folder.path()).expect_err("a group is missing");
+        let words = "uses the group identity, which isn't there";
+        assert!(error.to_string().ends_with(words), "{error}");
+    }
+
     /// Catches a declaration in `ui.json` that the generated files leave out without a word.
     #[test]
     fn a_shape_with_what_nobody_reads_is_refused() {

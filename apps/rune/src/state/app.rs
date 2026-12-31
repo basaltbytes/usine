@@ -335,7 +335,7 @@ impl AppState {
         self.tray_dismissed_expanded = false;
         self.live_clocks.clear();
         self.sidebar_ui.account_menu_open = false;
-        self.sidebar_ui.added = 0;
+        self.sidebar_ui.added.clear();
         self.restart_scripts();
     }
 

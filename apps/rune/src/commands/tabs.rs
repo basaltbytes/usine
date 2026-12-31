@@ -266,6 +266,7 @@ fn opens_in(id: CommandId, open_in: OpenIn, page_command: TargetForm) -> Command
     let mut command = Command::on_target(id, move |s, call, tx| {
         s.opening_in(open_in, |s| s.run_command(call, tx))
     })
+    .destination(|s, call| s.commands.destination(&call.into(), s))
     .open_to_plugins()
     .available(opens_tabs)
     .when(no_surface_over_page);

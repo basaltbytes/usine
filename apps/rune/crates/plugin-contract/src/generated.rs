@@ -5,7 +5,7 @@ use serde::Deserialize;
 use crate::{Declaration, DeclaredField, Field, Kind, Module, Shape, SlotUse};
 
 /// The version of the contract.
-pub const VERSION: &str = "0.2";
+pub const VERSION: &str = "0.3";
 
 pub const MODULES: &[Module] = &[
     Module { name: "@usine/desktop", functions: &["definePlugin", "commands.run", "data.overview", "data.projects", "data.onChange", "toast", "app.route", "app.onRoute", "app.connection", "format.relativeTime", "format.duration", "format.number"] },
@@ -127,6 +127,24 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "Rows",
+        fields: &[
+            Field { name: "title", optional: true },
+            Field { name: "items", optional: false },
+        ],
+    },
+    Shape {
+        name: "RowsItem",
+        fields: &[
+            Field { name: "label", optional: false },
+            Field { name: "icon", optional: true },
+            Field { name: "detail", optional: true },
+            Field { name: "count", optional: true },
+            Field { name: "command", optional: true },
+            Field { name: "target", optional: true },
+        ],
+    },
+    Shape {
         name: "Plugin",
         fields: &[
             Field { name: "commands", optional: true },
@@ -151,6 +169,15 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "InitSection",
+        fields: &[
+            Field { name: "id", optional: false },
+            Field { name: "title", optional: false },
+            Field { name: "position", optional: true },
+            Field { name: "show", optional: false },
+        ],
+    },
+    Shape {
         name: "InitCard",
         fields: &[
             Field { name: "id", optional: false },
@@ -162,6 +189,7 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "InitEntries",
         fields: &[
+            Field { name: "sidebar", optional: false },
             Field { name: "status_bar", optional: false },
             Field { name: "overview", optional: false },
         ],
@@ -409,7 +437,7 @@ pub const TEXT_STYLES: &[&str] = &["heading-xl", "heading-lg", "document", "body
 pub const ROLES: &[&str] = &["alert", "article", "blockquote", "button", "cell", "code", "columnheader", "figure", "grid", "gridcell", "group", "heading", "image", "link", "list", "listitem", "note", "paragraph", "region", "row", "rowheader", "separator", "status", "table", "text"];
 
 pub const SLOTS: &[(&str, SlotUse)] = &[
-    ("sidebar", SlotUse::Closed("not yet")),
+    ("sidebar", SlotUse::Shape("rows")),
     ("status_bar", SlotUse::Shape("status")),
     ("inspector.agent", SlotUse::Closed("not yet")),
     ("inspector.worker", SlotUse::Closed("not yet")),
@@ -429,6 +457,24 @@ pub struct EntryDeclaration {
 pub static ENTRY_DECLARATION: Declaration = Declaration {
     fields: &[
         DeclaredField { name: "id", kind: Kind::Id, optional: false },
+        DeclaredField { name: "position", kind: Kind::Position, optional: true },
+    ],
+};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct SectionDeclaration {
+    /// The section's name, which the app puts after the plugin's own.
+    pub id: String,
+    /// The heading over the items.
+    pub title: String,
+    /// Where the section shows, lowest first.
+    pub position: Option<u16>,
+}
+
+pub static SECTION_DECLARATION: Declaration = Declaration {
+    fields: &[
+        DeclaredField { name: "id", kind: Kind::Id, optional: false },
+        DeclaredField { name: "title", kind: Kind::Text, optional: false },
         DeclaredField { name: "position", kind: Kind::Position, optional: true },
     ],
 };
@@ -454,6 +500,8 @@ pub static CARD_DECLARATION: Declaration = Declaration {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct SlotDeclarations {
     #[serde(default)]
+    pub sidebar: Vec<SectionDeclaration>,
+    #[serde(default)]
     pub status_bar: Vec<EntryDeclaration>,
     #[serde(default)]
     pub overview: Vec<CardDeclaration>,
@@ -461,6 +509,7 @@ pub struct SlotDeclarations {
 
 pub static SLOT_DECLARATIONS: Declaration = Declaration {
     fields: &[
+        DeclaredField { name: "sidebar", kind: Kind::List(&SECTION_DECLARATION), optional: true },
         DeclaredField { name: "status_bar", kind: Kind::List(&ENTRY_DECLARATION), optional: true },
         DeclaredField { name: "overview", kind: Kind::List(&CARD_DECLARATION), optional: true },
     ],

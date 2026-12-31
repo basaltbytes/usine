@@ -1,5 +1,5 @@
 {
-  "version": "0.2",
+  "version": "0.3",
   "modules": [
     {
       "name": "@usine/desktop",
@@ -52,7 +52,7 @@
         {
           "name": "format.relativeTime",
           "signature": "(time: string): string",
-          "doc": "An ISO 8601 time as an age, such as `5m ago`. A status bar entry or a card that shows one stays current."
+          "doc": "An ISO 8601 time as an age, such as `5m ago`. A status bar entry, a sidebar section, or a card that shows one stays current."
         },
         {
           "name": "format.duration",
@@ -169,7 +169,7 @@
         {
           "name": "addEntry",
           "signature": "<S extends SlotName>(slot: S, entry: InitEntries[S]): Remove",
-          "doc": "Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries and 32 cards."
+          "doc": "Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries, 32 sidebar sections, and 32 cards."
         },
         {
           "name": "bindKey",
@@ -432,12 +432,56 @@
       ]
     },
     {
+      "name": "Rows",
+      "doc": "What a section of the sidebar shows.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "optional": true,
+          "doc": "Replaces the heading of the section."
+        },
+        {
+          "name": "items",
+          "type": "readonly RowsItem[]",
+          "doc": "At most 500. The section shows 50 before **Show more**."
+        }
+      ]
+    },
+    {
+      "name": "RowsItem",
+      "doc": "One row. It shows either `detail` or `count` at its end.",
+      "fields": [
+        { "name": "label", "type": "string" },
+        { "name": "icon", "type": "Icon", "optional": true },
+        { "name": "detail", "type": "string", "optional": true, "doc": "A short muted text." },
+        {
+          "name": "count",
+          "type": "number",
+          "optional": true,
+          "doc": "A whole number, which goes before `detail`."
+        },
+        {
+          "name": "command",
+          "type": "string",
+          "optional": true,
+          "doc": "The command that a press runs. The row is highlighted while the page that it opens is on screen."
+        },
+        {
+          "name": "target",
+          "type": "string",
+          "optional": true,
+          "doc": "What the command acts on."
+        }
+      ]
+    },
+    {
       "name": "Plugin",
       "fields": [
         { "name": "commands", "type": "Record<string, () => unknown>", "optional": true },
         {
           "name": "slots",
-          "type": "{ status_bar?: Record<string, () => StatusItem | null | undefined>; overview?: Record<string, () => View | null | undefined> }",
+          "type": "{ sidebar?: Record<string, () => Rows | null | undefined>; status_bar?: Record<string, () => StatusItem | null | undefined>; overview?: Record<string, () => View | null | undefined> }",
           "optional": true
         }
       ]
@@ -474,6 +518,28 @@
       ]
     },
     {
+      "name": "InitSection",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Lowercase letters, digits, and hyphens."
+        },
+        { "name": "title", "type": "string", "doc": "The heading over the items." },
+        {
+          "name": "position",
+          "type": "number",
+          "optional": true,
+          "doc": "The app's own entries are at 10, 20, 30, 40, 50, 60, and 70."
+        },
+        {
+          "name": "show",
+          "type": "() => Rows | null | undefined",
+          "doc": "Returns `null` to show nothing, not even the heading."
+        }
+      ]
+    },
+    {
       "name": "InitCard",
       "fields": [
         { "name": "id", "type": "string", "doc": "Lowercase letters, digits, and hyphens." },
@@ -495,6 +561,7 @@
       "name": "InitEntries",
       "doc": "What each place takes.",
       "fields": [
+        { "name": "sidebar", "type": "InitSection" },
         { "name": "status_bar", "type": "InitEntry" },
         { "name": "overview", "type": "InitCard" }
       ]
@@ -626,7 +693,7 @@
     "text"
   ],
   "slots": [
-    { "name": "sidebar", "closed": "not yet" },
+    { "name": "sidebar", "shape": "rows" },
     { "name": "status_bar", "shape": "status" },
     { "name": "inspector.agent", "closed": "not yet" },
     { "name": "inspector.worker", "closed": "not yet" },
@@ -652,6 +719,23 @@
       ]
     },
     {
+      "name": "SectionDeclaration",
+      "fields": [
+        {
+          "name": "id",
+          "type": "id",
+          "doc": "The section's name, which the app puts after the plugin's own."
+        },
+        { "name": "title", "type": "text", "doc": "The heading over the items." },
+        {
+          "name": "position",
+          "type": "position",
+          "optional": true,
+          "doc": "Where the section shows, lowest first."
+        }
+      ]
+    },
+    {
       "name": "CardDeclaration",
       "fields": [
         {
@@ -671,6 +755,7 @@
     {
       "name": "SlotDeclarations",
       "fields": [
+        { "name": "sidebar", "type": "SectionDeclaration[]", "optional": true },
         { "name": "status_bar", "type": "EntryDeclaration[]", "optional": true },
         { "name": "overview", "type": "CardDeclaration[]", "optional": true }
       ]

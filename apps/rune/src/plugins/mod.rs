@@ -1,7 +1,7 @@
 //! Runs the user's scripts: `init.js` and the plugin folders.
 //!
 //! `usine_rune_core::plugins` reads the files. This module compiles and starts them, registers
-//! what they add to the app, and draws their status bar entries and cards. A script never gets a
+//! what they add to the app, and draws their status bar entries, sidebar sections, and cards. A script never gets a
 //! reference to `AppState`: it reads copies ([`snapshots`]), and what it asks for waits in a queue
 //! that the host empties once the script has returned ([`requests`]).
 
@@ -17,6 +17,7 @@ mod log;
 mod nodes;
 mod register;
 mod requests;
+mod sections;
 mod snapshots;
 #[cfg(test)]
 mod tests;
@@ -41,6 +42,7 @@ use engine::{Built, Cause, Compiler, Engine, Job, Running, TIME_LIMIT};
 use faults::{Limit, cut_problem};
 use log::{ScriptLine, ScriptLog};
 pub(crate) use register::AddedCommand;
+pub(crate) use sections::SectionItem;
 use snapshots::Snapshots;
 use version::Accepted;
 use watchdog::Watchdog;
@@ -303,8 +305,11 @@ impl HostedScript {
             ScriptState::Refused(refusal) => Some(refusal.words(self.name())),
             ScriptState::Stopped(stop) => Some(stop.error.clone()),
             ScriptState::Running(running) => {
-                let mut drawn = running.drawn.iter();
-                let undrawn = drawn.find_map(|(_, drawn)| drawn.item.as_ref().err().cloned());
+                let status = running.status.iter();
+                let mut status = status.filter_map(|(_, drawn)| drawn.item.as_ref().err());
+                let sections = running.sections.iter();
+                let mut sections = sections.filter_map(|(_, drawn)| drawn.item.as_ref().err());
+                let undrawn = status.next().or_else(|| sections.next()).cloned();
                 let problem = self.not_reloaded.as_ref().or(running.unlisted.as_ref());
                 let card = || running.engine.cards.problem();
                 problem.cloned().or(undrawn).or_else(card)
@@ -442,6 +447,13 @@ impl PluginHost {
 
     fn get_mut(&mut self, id: &str) -> Option<&mut HostedScript> {
         self.scripts.iter_mut().find(|script| script.id() == id)
+    }
+
+    fn running_mut(&mut self, id: &str) -> Option<&mut Running> {
+        match &mut self.get_mut(id)?.state {
+            ScriptState::Running(running) => Some(running),
+            _ => None,
+        }
     }
 
     /// How many scripts need the user.

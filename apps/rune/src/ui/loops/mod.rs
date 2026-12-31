@@ -68,6 +68,16 @@ pub(crate) fn shows_source(state: &AppState) -> bool {
     state.loops_ui.source.kind == "loop"
 }
 
+/// The loop whose source or drawer the page shows.
+pub(crate) fn shown_loop(state: &AppState) -> Option<&str> {
+    let ui = &state.loops_ui;
+    if shows_source(state) {
+        return Some(&ui.source.identifier);
+    }
+    let drawer = ui.drawer_loop.as_deref();
+    drawer.filter(|_| ui.view_mode == LoopsViewMode::Flow)
+}
+
 /// Returns whether the member can create a loop in `project_id`.
 fn can_create_loop(state: &AppState, project_id: &str) -> bool {
     state
