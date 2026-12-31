@@ -1,37 +1,29 @@
 // @module-tag timing
 import { seedViews } from "~/features/projects/views-fixture";
-import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
-import { capabilitiesQuery } from "~/lib/configuration/capabilities";
-import {
-  capabilitiesFixture,
-  configurationFixture,
-  configurationJson,
-} from "~/lib/configuration/fixture";
+import { adminGrants } from "~/lib/testing/access";
+import { interceptFetch } from "~/lib/testing/fetch";
+import { configurationFixture, configurationJson } from "~/lib/configuration/fixture";
 import { Harness } from "@usine/core/agent/brain";
 import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { GitHubUserId, ProjectScope, RoleBinding, type PermissionGrant } from "@usine/core/access";
-import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { taskOverview } from "~/lib/tasks/fixture";
 import { RegistryTag } from "@usine/core/repository";
 import { ContainerLimits } from "@usine/core/worker";
 import { Schema } from "effect";
-import { hashKey, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { hashKey, type QueryClient } from "@tanstack/react-query";
 import { ConfigurationView } from "@usine/api/configuration";
 import { renderCore } from "@usine/api/messages";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
-import { flushSync } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi, type MockInstance } from "vitest";
 import { commands, page, userEvent, type Locator } from "vitest/browser";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { entityDraftQuery, entityQuery } from "~/features/configuration/queries";
 import { agentCopy, editorCopy, workerFormCopy } from "~/features/configuration/strings";
+import { createApp, openPage, removeApp } from "./page-fixture";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
 declare module "vitest/browser" {
@@ -48,6 +40,7 @@ declare module "vitest/browser" {
     configurationEditorResponses: (
       rejections: readonly { readonly status: number; readonly body: string }[],
       configuration: string,
+      permission?: "admin" | "read",
     ) => Promise<void>;
     configurationEditorRequests: () => Promise<
       readonly { readonly method: string; readonly url: string; readonly payload: unknown }[]
@@ -56,8 +49,8 @@ declare module "vitest/browser" {
     configurationDraftRequests: () => Promise<readonly unknown[]>;
   }
 }
+let app: ReturnType<typeof createApp>;
 let host: HTMLDivElement;
-let root: Root;
 let client: QueryClient;
 let wasDark: boolean;
 let consoleError: MockInstance<typeof console.error>;
@@ -66,22 +59,12 @@ beforeEach(() => {
   consoleError = vi.spyOn(console, "error");
   wasDark = document.documentElement.classList.contains("dark");
   document.documentElement.classList.add("dark");
-  host = document.createElement("div");
+  app = createApp();
+  ({ host, client } = app);
   host.className = "dark text-foreground";
-  document.body.append(host);
-  root = createRoot(host);
-  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
-  client.setQueryData(configurationQuery().queryKey, configurationFixture());
-  seedViews(client, ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }));
 });
 afterEach(async () => {
-  // A refetch that a save started is still running when a test ends: clearing the client then
-  // rejects it with a CancelledError that nothing handles.
-  await expect.poll(() => client.isFetching() + client.isMutating()).toBe(0);
-  flushSync(() => root.unmount());
-  client.clear();
-  host.remove();
+  await removeApp(app);
   document.documentElement.classList.toggle("dark", wasDark);
   const renderWarnings = consoleError.mock.calls.filter(([message]) =>
     String(message).includes("Cannot update a component"),
@@ -99,24 +82,7 @@ const mount = async (
   await commands.configurationEditorResponses(rejections, JSON.stringify(configurationJson));
   await commands.loopEditorResponses(JSON.stringify(configurationJson), resumeRejections);
   await page.viewport(390, 844);
-  client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
-  const router = createRouter({
-    routeTree,
-    context: { queryClient: client },
-    history: createMemoryHistory({ initialEntries: [path] }),
-  });
-
-  await router.load();
-  flushSync(() =>
-    root.render(
-      <AccessContext.Provider value={accessOf(permissions)}>
-        <QueryClientProvider client={client}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>
-      </AccessContext.Provider>,
-    ),
-  );
-  return router;
+  return openPage(app, path, permissions);
 };
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const revision = (number: number) =>
@@ -1530,21 +1496,6 @@ it("opens the palette on both shortcuts and offers only the current editor's ava
   await expect.element(button("Open commands")).toHaveFocus();
 });
 
-/**
- * Answers each request for which `answer` returns a response, and sends the others to the mocked
- * API. Call `mockRestore` on the result when the test ends.
- */
-const interceptFetch = (
-  answer: (path: string, method: string) => Promise<Response> | undefined,
-) => {
-  const send = globalThis.fetch;
-  return vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    const request = input instanceof Request ? input : undefined;
-    const url = new URL(request?.url ?? String(input), location.origin);
-    const method = init?.method ?? request?.method ?? "GET";
-    return answer(url.pathname, method) ?? send(input, init);
-  });
-};
 const staleRevision = {
   status: 409,
   body: JSON.stringify({

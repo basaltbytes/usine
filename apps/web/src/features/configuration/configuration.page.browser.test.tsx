@@ -6,7 +6,11 @@ import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { DeskView, RunningAttemptView } from "@usine/api/desk";
 import { ReadyOverview } from "@usine/api/overview";
+import { AttemptSummaryView } from "@usine/api/run";
+import { AgentName } from "@usine/core/agent";
+import { WorkerName } from "@usine/core/worker";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -184,22 +188,39 @@ it("compares the models of an agent by merged task and marks the configured mode
 it("lists the attempts that run on a worker, each opening its run, and none on an idle worker", async () => {
   const { overview, desk } = runningFixture();
   queryClient.setQueryData(overviewQuery().queryKey, overview);
-  queryClient.setQueryData(deskQuery().queryKey, desk);
+  // Another worker runs the second attempt, with an agent that isn't its run's.
+  const running = desk.running.map((entry) =>
+    entry.run.id === "run-2041"
+      ? RunningAttemptView.make({
+          ...entry,
+          attempt: AttemptSummaryView.make({
+            ...entry.attempt,
+            worker: WorkerName.make("hz-pool"),
+            agent: AgentName.make("fixer"),
+          }),
+        })
+      : entry,
+  );
+  queryClient.setQueryData(deskQuery().queryKey, DeskView.make({ ...desk, running }));
   const attempts = page.getByRole("region", { name: "Attempts on this worker", exact: true });
-  await mount("/configuration/workers/hz-pool", 1280);
+  const links = () =>
+    attempts
+      .getByRole("link")
+      .elements()
+      .map((link) => link.getAttribute("href"));
+  await mount("/configuration/workers/local", 1280);
   await expect.element(attempts).not.toBeInTheDocument();
+  await mount("/configuration/workers/hz-pool", 1280);
+  await expect.element(attempts).toBeVisible();
+  expect(links()).toEqual(["/projects/usine/runs/run-2041"]);
+  // The attempt started a minute after its run opened.
+  await expect.element(attempts.getByRole("row").last()).toMatchTextContent(/fixer22m$/u);
   for (const width of [390, 1280]) {
     const router = await mount("/configuration/workers/boat-pool", width);
     await expect.element(attempts).toBeVisible();
     // A run on an item is named by the item, and a scheduled run by its ID.
-    expect(
-      attempts
-        .getByRole("link")
-        .elements()
-        .map((link) => link.getAttribute("href")),
-    ).toEqual([
+    expect(links()).toEqual([
       "/projects/usine/runs/run-2016",
-      "/projects/usine/runs/run-2041",
       "/projects/usine/runs/run-audit",
       "/projects/website/runs/run-90",
     ]);
@@ -214,9 +235,20 @@ it("lists the attempts that run on a worker, each opening its run, and none on a
     expect(
       Math.abs(middle(link.previousElementSibling) - middle(link.firstElementChild)),
     ).toBeLessThanOrEqual(2);
-    await attempts
-      .getByRole("link", { name: /Restart to update installs the new desktop app/u })
-      .click();
-    await expect.poll(() => router.state.location.pathname).toBe("/projects/usine/runs/run-2041");
+    // A click on the rest of the row follows the link, with the keys that open it in another tab.
+    const elsewhere: Array<string | null> = [];
+    const keepTab = (event: MouseEvent) => {
+      if (!(event.target instanceof HTMLAnchorElement) || event.defaultPrevented) return;
+      event.preventDefault();
+      if (event.ctrlKey) elsewhere.push(event.target.getAttribute("href"));
+    };
+    host.addEventListener("click", keepTab);
+    const agent = attempts.getByRole("row").nth(1).getByRole("cell", { name: "developer" });
+    await agent.click({ modifiers: ["Control"] });
+    host.removeEventListener("click", keepTab);
+    expect(elsewhere).toEqual(["/projects/usine/runs/run-2016"]);
+    expect(router.state.location.pathname).toBe("/configuration/workers/boat-pool");
+    await agent.click();
+    await expect.poll(() => router.state.location.pathname).toBe("/projects/usine/runs/run-2016");
   }
 });

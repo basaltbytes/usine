@@ -1,98 +1,50 @@
 // @module-tag timing
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { ReadyOverview } from "@usine/api/overview";
 import { InstanceScope, PermissionGrant } from "@usine/core/access";
-import { flushSync } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
-import { commands, page } from "vitest/browser";
+import { afterEach, beforeEach, expect, it, onTestFinished } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
+import {
+  createApp,
+  openPage,
+  removeApp,
+  settled,
+} from "~/features/configuration/components/editor/page-fixture";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { entityQuery } from "~/features/configuration/queries";
-import { seedViews } from "~/features/projects/views-fixture";
-import { capabilitiesQuery } from "~/lib/configuration/capabilities";
-import {
-  capabilitiesFixture,
-  configurationFixture,
-  configurationJson,
-} from "~/lib/configuration/fixture";
-import { configurationQuery } from "~/lib/configuration/queries";
-import { AccessContext, sessionQuery } from "~/lib/permissions";
-import { accessOf, adminGrants, sessionOf } from "~/lib/testing/access";
-import { routeTree } from "~/route-tree.gen";
+import { configurationJson } from "~/lib/configuration/fixture";
+import { heldResponse, interceptFetch } from "~/lib/testing/fetch";
 import "~/index.css";
 
-let host: HTMLDivElement;
-let root: Root;
-let client: QueryClient;
-
-const settled = () => expect.poll(() => client.isFetching() + client.isMutating()).toBe(0);
+let app: ReturnType<typeof createApp>;
 
 beforeEach(() => {
-  host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
-  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
-  client.setQueryData(configurationQuery().queryKey, configurationFixture());
-  seedViews(client, ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }));
+  app = createApp();
 });
-afterEach(async () => {
-  await settled();
-  flushSync(() => root.unmount());
-  client.clear();
-  host.remove();
-});
+afterEach(() => removeApp(app));
 
-const mount = async (path: string, permissions: ReadonlyArray<PermissionGrant> = adminGrants) => {
-  await commands.configurationEditorResponses([], JSON.stringify(configurationJson));
+const mount = async (path: string, permission: "admin" | "read" = "admin") => {
+  await commands.configurationEditorResponses([], JSON.stringify(configurationJson), permission);
   await page.viewport(1280, 900);
-  client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
-  const router = createRouter({
-    routeTree,
-    context: { queryClient: client },
-    history: createMemoryHistory({ initialEntries: [path] }),
-  });
-  await router.load();
-  flushSync(() =>
-    root.render(
-      <AccessContext.Provider value={accessOf(permissions)}>
-        <QueryClientProvider client={client}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>
-      </AccessContext.Provider>,
-    ),
-  );
-  return router;
+  return openPage(app, path, [PermissionGrant.make({ permission, scope: InstanceScope.make() })]);
 };
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 
-/** Answers each read of the GitHub identity with `answer`, and sends the others to the mocked API. */
-const interceptIdentity = (answer: () => Response) => {
-  const send = globalThis.fetch;
-  return vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
-    return url.pathname === "/api/github" ? Promise.resolve(answer()) : send(input, init);
-  });
-};
-
-/** Saves the form, then opens the page at `path` as after a reload, with nothing read before. */
-const saveAndReload = async (
+/** Saves the form, then opens the page at `path` again, which reads the saved entity from the API. */
+const saveAndReopen = async (
   router: Awaited<ReturnType<typeof mount>>,
   key: ReturnType<typeof entityKey>,
   path: string,
 ) => {
   await button("Save").click();
   await expect.element(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-  await settled();
+  await settled(app);
   await router.navigate({ to: "/configuration/agents" });
   await expect.element(button("Save")).not.toBeInTheDocument();
-  client.removeQueries({ queryKey: entityQuery(key).queryKey });
+  app.client.removeQueries({ queryKey: entityQuery(key).queryKey });
   await router.navigate({ to: path });
 };
 
-it("saves a repository's merge method, shows it after a reload, and removes it with Default", async () => {
+it("saves a repository's merge method, reads it again, and removes it with Default", async () => {
   const path = "/projects/usine/settings/repositories/basaltbytes/usine";
   const key = entityKey("repository", "basaltbytes/usine");
   const router = await mount(path);
@@ -110,17 +62,17 @@ it("saves a repository's merge method, shows it after a reload, and removes it w
     .element(page.getByRole("textbox", { name: "Configuration text" }))
     .toHaveValue(expect.stringContaining("merge_method: rebase"));
   await button("Edit as form").click();
-  await saveAndReload(router, key, path);
+  await saveAndReopen(router, key, path);
   await expect.element(method).toHaveValue("rebase");
   await method.selectOptions("Default");
-  await saveAndReload(router, key, path);
+  await saveAndReopen(router, key, path);
   await expect.element(method).toHaveDisplayValue("Default");
   const [set, unset] = await commands.configurationEditorRequests();
   expect(set?.payload).toMatchObject({ value: { merge_method: "rebase" } });
   expect(unset?.payload).not.toHaveProperty("value.merge_method");
 });
 
-it("saves the minimum free disk of an SSH worker as a number, also 0, and shows it after a reload", async () => {
+it("saves the minimum free disk of an SSH worker as a number, also 0, and reads it again", async () => {
   const path = "/configuration/workers/local";
   const router = await mount(path);
   const disk = page.getByRole("spinbutton", { name: "Min free disk (GiB, optional)", exact: true });
@@ -130,7 +82,7 @@ it("saves the minimum free disk of an SSH worker as a number, also 0, and shows 
   await page.getByRole("textbox", { name: "Working directory" }).fill("/work");
   await page.getByRole("textbox", { name: "SSH destination", exact: true }).fill("host");
   await disk.fill("0");
-  await saveAndReload(router, entityKey("worker", "local"), path);
+  await saveAndReopen(router, entityKey("worker", "local"), path);
   await button("Edit").click();
   await expect.element(disk).toHaveValue(0);
   expect((await commands.configurationEditorRequests())[0]?.payload).toMatchObject({
@@ -138,7 +90,7 @@ it("saves the minimum free disk of an SSH worker as a number, also 0, and shows 
   });
 });
 
-it.each([
+const identities = [
   {
     identity: { kind: "app", login: "usine-app[bot]", app: "usine-app" },
     shown: "App@usine-app[bot] (usine-app)",
@@ -147,43 +99,80 @@ it.each([
     identity: { kind: "personal", login: "octocat", source: "gh" },
     shown: "Personal@octocat (gh)",
   },
-])(
-  "shows the $identity.kind GitHub identity in Settings, also to a member who can't edit them",
-  async ({ identity, shown }) => {
-    const fetch = interceptIdentity(() => Response.json(identity));
+];
+
+it.each(
+  identities.flatMap((entry) => [
+    { ...entry, permission: "admin" as const, form: 1, heading: "Status" },
+    { ...entry, permission: "read" as const, form: 0, heading: "GitHub" },
+  ]),
+)(
+  "shows the $identity.kind GitHub identity in Settings with the $permission permission",
+  async ({ identity, shown, permission, form, heading }) => {
+    const fetch = interceptFetch((path) =>
+      path === "/api/github" ? Promise.resolve(Response.json(identity)) : undefined,
+    );
     onTestFinished(() => fetch.mockRestore());
-    for (const permission of ["admin", "read"] as const) {
-      await mount("/configuration/settings", [
-        PermissionGrant.make({ permission, scope: InstanceScope.make() }),
-      ]);
-      await expect.element(page.getByText("GitHub identity", { exact: true })).toBeVisible();
-      await expect
-        .element(page.getByRole("definition").filter({ hasText: identity.login }))
-        .toHaveTextContent(shown);
-    }
+    await mount("/configuration/settings", permission);
+    await settled(app);
+    // Only a member who can edit the settings gets their form, with a heading for the other rows.
+    await expect
+      .element(page.getByRole("heading", { name: heading, level: 2, exact: true }))
+      .toBeVisible();
+    expect(button("Save").elements()).toHaveLength(form);
+    await expect
+      .element(page.getByRole("definition").filter({ hasText: identity.login }))
+      .toHaveTextContent(shown);
   },
 );
 
-it("reads the GitHub identity again with Check after a failed read", async () => {
-  let failing = true;
-  // The page can also read it again by itself, so the read succeeds only from the click on.
-  const recover = () => {
-    failing = false;
-  };
-  document.addEventListener("click", recover, { capture: true, once: true });
-  const fetch = interceptIdentity(() =>
-    failing
-      ? Response.json({ message: "Down" }, { status: 503 })
-      : Response.json({ kind: "personal", login: "octocat", source: "gh" }),
+it("opens Settings while the GitHub identity loads, and reads it again with Check after a failure", async () => {
+  const reads = [heldResponse(), heldResponse()] as const;
+  const [first, second] = reads;
+  const waiting = reads.values();
+  const fetch = interceptFetch((path) =>
+    path === "/api/github" ? waiting.next().value?.promise : undefined,
   );
-  onTestFinished(() => {
-    fetch.mockRestore();
-    document.removeEventListener("click", recover, { capture: true });
-  });
+  onTestFinished(() => fetch.mockRestore());
   await mount("/configuration/settings");
-  await expect.element(page.getByText("Not loaded", { exact: true })).toBeVisible();
   const check = button("Check GitHub identity");
+  await expect.element(button("Save")).toBeVisible();
+  await expect.element(check).toBeDisabled();
+  first.resolve(Response.json({ message: "Down" }, { status: 503 }));
+  await expect.element(page.getByText("Not loaded", { exact: true })).toBeVisible();
   await check.click();
+  await expect.element(check).toBeDisabled();
+  second.resolve(Response.json({ kind: "personal", login: "octocat", source: "gh" }));
   await expect.element(page.getByText("@octocat (gh)", { exact: true })).toBeVisible();
   await expect.element(check).not.toBeInTheDocument();
+});
+
+it("checks for a server upgrade from the command palette", async () => {
+  const fetch = interceptFetch((path, method) =>
+    path === "/api/upgrade/check" && method === "POST"
+      ? Promise.resolve(
+          Response.json({
+            running: "1.0.0",
+            channel: "latest",
+            mode: "propose",
+            supported: true,
+            available: "1.2.0",
+            phase: "idle",
+            message: null,
+            outcome: null,
+            effect: null,
+          }),
+        )
+      : undefined,
+  );
+  onTestFinished(() => fetch.mockRestore());
+  await mount("/configuration/settings");
+  await expect.element(button("Check for upgrades")).toBeEnabled();
+  await userEvent.keyboard("{Control>}k{/Control}");
+  const palette = page.getByRole("dialog", { name: "Commands", exact: true });
+  await palette.getByRole("combobox").fill("Check for upgrades");
+  await palette.getByRole("option", { name: "Check for upgrades", exact: true }).click();
+  await expect
+    .element(page.getByText("Version 1.2.0 is available.", { exact: true }))
+    .toBeVisible();
 });

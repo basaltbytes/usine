@@ -616,6 +616,7 @@ export const settingsStatusTitle = "Status";
 export const gitHubIdentityCopy = {
   title: "GitHub identity",
   kind: { app: "App", personal: "Personal" } satisfies Record<GitHubIdentityKind, string>,
+  loading: "Loading…",
   notLoaded: "Not loaded",
   check: "Check",
   checkCommand: "Check GitHub identity",

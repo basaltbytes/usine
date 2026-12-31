@@ -2,6 +2,7 @@ import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import type { UpgradeTiming } from "@usine/core/upgrade";
 import { UpgradeRequest } from "@usine/api/upgrade";
+import { refusal } from "@usine/core/can";
 import { Option } from "effect";
 import { CommandButton } from "~/components/command-palette/button";
 import { upgradeQuery } from "~/features/configuration/queries";
@@ -21,6 +22,7 @@ import {
   upgradeRolledBack,
 } from "~/features/configuration/strings";
 import { api, rejectionMessage } from "~/lib/api";
+import { useInstanceCan } from "~/lib/permissions";
 
 const releaseRef = (version: string) =>
   /-next\.\d+\.g([0-9a-f]{7,40})$/u.exec(version)?.[1] ?? `@usine/server@${version}`;
@@ -43,8 +45,13 @@ export const Upgrades = () => {
   });
   const check = useMutation({
     mutationFn: () => api((client) => client.checkUpgrade()),
-    onSuccess: (view) => queries.setQueryData(upgradeQuery().queryKey, view),
+    onSuccess: async (view) => {
+      // A status read that is still running can hold an older answer, and would replace this one.
+      await queries.cancelQueries(upgradeQuery());
+      queries.setQueryData(upgradeQuery().queryKey, view);
+    },
   });
+  const checkRefusal = refusal(useInstanceCan().checkUpgrade);
   const busy = data.phase === "waiting" || data.phase === "installing";
   const compare =
     data.available === null
@@ -61,13 +68,19 @@ export const Upgrades = () => {
           aria-label={upgradeCheck.command}
           variant="ghost"
           size="sm"
-          disabled={check.isPending}
+          disabled={check.isPending || checkRefusal !== undefined}
+          aria-describedby={checkRefusal === undefined ? undefined : "upgrades-check-reason"}
           onClick={() => check.mutate()}
         >
           <ArrowsClockwiseIcon aria-hidden="true" />
           {upgradeCheck.label}
         </CommandButton>
       </header>
+      {checkRefusal !== undefined && (
+        <p id="upgrades-check-reason" className="text-xs text-muted-foreground">
+          {checkRefusal}
+        </p>
+      )}
       <dl className="grid gap-x-6 gap-y-2 border-y py-3 sm:grid-cols-[16rem_minmax(0,1fr)]">
         <dt className="text-muted-foreground">{upgradeCopy.running}</dt>
         <dd className="font-mono text-xs">{data.running}</dd>

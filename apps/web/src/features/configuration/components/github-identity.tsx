@@ -4,13 +4,18 @@ import { Badge } from "~/components/ui/badge";
 import { gitHubIdentityCopy } from "~/features/configuration/strings";
 import { gitHubIdentityQuery } from "~/lib/github-identity";
 
-/** Renders how the instance acts on GitHub, or a button that reads it again when that failed. */
+/**
+ * Renders how the instance acts on GitHub, or a button that reads it again when that failed. The page
+ * doesn't wait for this read, which can need a request to GitHub.
+ */
 export const GitHubIdentity = () => {
   const { data: identity, isFetching, refetch } = useQuery(gitHubIdentityQuery());
   if (identity === undefined)
     return (
       <span className="inline-flex items-center gap-2">
-        <span className="text-muted-foreground">{gitHubIdentityCopy.notLoaded}</span>
+        <span className="text-muted-foreground">
+          {isFetching ? gitHubIdentityCopy.loading : gitHubIdentityCopy.notLoaded}
+        </span>
         <CommandButton
           command={gitHubIdentityCopy.checkCommand}
           aria-label={gitHubIdentityCopy.checkCommand}

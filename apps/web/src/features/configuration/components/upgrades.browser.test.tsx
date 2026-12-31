@@ -1,14 +1,17 @@
 // @module-tag timing
 import { adminAccess } from "~/lib/testing/access";
+import { heldResponse, interceptFetch } from "~/lib/testing/fetch";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReleaseVersion, UpgradeRecord, type UpgradeTiming } from "@usine/core/upgrade";
 import { UpgradeEffect, UpgradeView } from "@usine/api/upgrade";
+import { refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
 import { Schema } from "effect";
 import { Suspense } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import { commands, page } from "vitest/browser";
 import { upgradeQuery } from "~/features/configuration/queries";
 import { Upgrades } from "./upgrades";
@@ -209,42 +212,93 @@ it("cancels a waiting upgrade and reports a cancellation rejected after installa
   }
 });
 
-it("checks for an upgrade and shows the release it found, or why the check failed", async () => {
-  const current = UpgradeView.make({ ...available, available: null, effect: null });
+/** Renders the upgrades for a member with `access`, with `view` read `age` milliseconds ago. */
+const mountUpgrades = (view: UpgradeView, { access = adminAccess, age = 0 } = {}) => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(upgradeQuery().queryKey, current);
-  try {
-    await commands.upgradeResponses(json(current), json(available), "check", "npm is down.");
-    flushSync(() =>
-      root.render(
-        <AccessContext.Provider value={adminAccess}>
-          <QueryClientProvider client={client}>
-            <Suspense>
-              <Upgrades />
-            </Suspense>
-          </QueryClientProvider>
-        </AccessContext.Provider>,
-      ),
-    );
-    const check = page.getByRole("button", { name: "Check for upgrades", exact: true });
-    const status = page.getByRole("status");
-    await expect.element(status).toHaveTextContent("No newer version is available.");
-    await check.click();
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent('usine refused the upgrade request: "npm is down."');
-    await expect.element(status).toHaveTextContent("No newer version is available.");
-    await commands.upgradeResponses(json(current), json(available), "check", "");
-    await check.click();
-    await expect.element(status).toHaveTextContent(`Version ${available.available} is available.`);
-    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Upgrade now" })).toBeVisible();
-  } finally {
+  client.setQueryData(upgradeQuery().queryKey, view, { updatedAt: Date.now() - age });
+  flushSync(() =>
+    root.render(
+      <AccessContext.Provider value={access}>
+        <QueryClientProvider client={client}>
+          <Suspense>
+            <Upgrades />
+          </Suspense>
+        </QueryClientProvider>
+      </AccessContext.Provider>,
+    ),
+  );
+  onTestFinished(() => {
     flushSync(() => root.unmount());
     client.clear();
     host.remove();
-  }
+  });
+};
+const current = UpgradeView.make({ ...available, available: null, effect: null });
+const checkButton = page.getByRole("button", { name: "Check for upgrades", exact: true });
+
+it("checks for an upgrade and shows the release it found, or why the check failed", async () => {
+  await commands.upgradeResponses(json(current), json(available), "check", "npm is down.");
+  mountUpgrades(current);
+  const status = page.getByRole("status");
+  await expect.element(status).toHaveTextContent("No newer version is available.");
+  await checkButton.click();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent('usine refused the upgrade request: "npm is down."');
+  await expect.element(status).toHaveTextContent("No newer version is available.");
+  await commands.upgradeResponses(json(current), json(available), "check", "");
+  await checkButton.click();
+  await expect.element(status).toHaveTextContent(`Version ${available.available} is available.`);
+  await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Upgrade now" })).toBeVisible();
+});
+
+it("waits for a check to end before another, and keeps its result over an older status read", async () => {
+  const read = heldResponse();
+  const checked = heldResponse();
+  const fetch = interceptFetch((path) =>
+    path === "/api/upgrade"
+      ? read.promise
+      : path === "/api/upgrade/check"
+        ? checked.promise
+        : undefined,
+  );
+  onTestFinished(() => fetch.mockRestore());
+  // The status is old enough that the page reads it again when it opens.
+  mountUpgrades(current, { age: 40_000 });
+  await expect.poll(() => fetch.mock.calls.length).toBe(1);
+  await checkButton.click();
+  await expect.element(checkButton).toBeDisabled();
+  const answer = (view: UpgradeView) =>
+    new Response(json(view), { headers: { "content-type": "application/json" } });
+  checked.resolve(answer(available));
+  const status = page.getByRole("status");
+  await expect.element(status).toHaveTextContent(`Version ${available.available} is available.`);
+  await expect.element(checkButton).toBeEnabled();
+  const older = answer(current);
+  read.resolve(older);
+  await expect.poll(() => older.bodyUsed).toBe(true);
+  // Time for the page to show the older answer, if it took it.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await expect.element(status).toHaveTextContent(`Version ${available.available} is available.`);
+});
+
+it("disables Check with the reason when the member may read the status but not check", async () => {
+  const message = "You need the admin permission on the instance.";
+  mountUpgrades(current, {
+    access: {
+      ...adminAccess,
+      can: {
+        ...adminAccess.can,
+        checkUpgrade: refused(
+          Message.make({ code: MessageCode.make("access.denied"), data: {}, message }),
+        ),
+      },
+    },
+  });
+  await expect.element(checkButton).toBeDisabled();
+  await expect.element(checkButton).toHaveAccessibleDescription(message);
 });

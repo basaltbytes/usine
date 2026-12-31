@@ -22,10 +22,19 @@ const ConfigurationAgents = Schema.fromJsonString(
 const FormWrite = Schema.Struct({ value: Schema.JsonObject });
 const lookups = new WeakMap<Page, Map<string, Promise<Route>>>();
 
-/** The actions on an entity that the mocked API allows: an admin's, which are all of them. */
-const can = {
-  replaceConfigurationEntity: { allowed: true },
-  deleteConfigurationEntity: { allowed: true },
+const allowed = { allowed: true };
+const refused = {
+  allowed: false,
+  reason: {
+    code: "access.denied",
+    data: { needs: "admin" },
+    message: "You need the admin permission on the instance.",
+  },
+};
+/** The actions on an entity that the mocked API allows, by the member's permission. */
+const entityCan = {
+  admin: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
+  read: { replaceConfigurationEntity: refused, deleteConfigurationEntity: refused },
 };
 
 export const delayConfigurationLookup = async (
@@ -190,7 +199,9 @@ export const configurationEditorResponses = async (
   { page }: { readonly page: Page },
   rejections: readonly { readonly status: number; readonly body: string }[],
   configuration: string,
+  permission: keyof typeof entityCan = "admin",
 ) => {
+  const can = entityCan[permission];
   await page.route("**/api/views/navigation", (route) =>
     route.fulfill({
       contentType: "application/json",
