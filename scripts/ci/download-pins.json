@@ -25,17 +25,6 @@
   "infra/boxd/build-snapshot.mjs": {
     "https://tailscale.com/install.sh": "The snapshot installs Tailscale with its distribution installer."
   },
-  "infra/ci-runner/bake-image.sh": {
-    "https://download.docker.com/linux/ubuntu/gpg": "Docker publishes the signing key for its Ubuntu apt repository here.",
-    "https://cli.github.com/packages/githubcli-archive-keyring.gpg": "GitHub publishes the signing key for the CLI apt repository here.",
-    "https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key": "NodeSource publishes its apt repository signing key here.",
-    "https://raw.githubusercontent.com/actions/node-versions/main/versions-manifest.json": "The runner warms the setup-node cache with the latest release of each configured Node.js major.",
-    "$node_url": "The setup-node manifest supplies the Linux x64 archive URL for the selected release."
-  },
-  "infra/ci-runner/webhook/gce.mjs": {
-    "http://metadata.google.internal/computeMetadata/v1/instance/attributes/expected-env": "The startup script reads the expected job context from instance metadata.",
-    "http://metadata.google.internal/computeMetadata/v1/instance/attributes/jit-config": "The runner reads its job configuration from instance metadata."
-  },
   "infra/hetzner/cloud-init.yaml": {
     "https://antigravity.google/cli/install.sh": "Google publishes the Antigravity CLI only through its distribution installer.",
     "https://cli.github.com/packages/githubcli-archive-keyring.gpg": "GitHub publishes the signing key for the CLI apt repository here.",

@@ -117,12 +117,12 @@ export const gateJobs = [
   job(9003, "test (rest)", "queued"),
   job(9004, "test (web)", "completed", "success"),
 ];
-// The jobs of attempt 1 of CI run 51730635719 on 2026-12-25: the watchdog canceled the run because
-// two jobs had no runner, and the gate job that needs them failed.
+// The jobs of attempt 1 of CI run 51730635719 on 2026-12-25: a monitor job canceled the run because
+// two jobs had no runner, and the gate job, which needs them but not the monitor, failed.
 export const canceledJobs = [
   job(9002, "test (engine)", "completed", "cancelled"),
   job(9003, "test (server)", "completed", "cancelled"),
-  job(9004, "watchdog", "completed", "cancelled"),
+  job(9004, "monitor", "completed", "cancelled"),
   job(9005, "latency", "completed", "skipped"),
   job(gateJob.jobId, "ci", "completed", "failure", [9002, 9003, 9005]),
 ];
