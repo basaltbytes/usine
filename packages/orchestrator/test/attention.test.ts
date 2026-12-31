@@ -11,7 +11,7 @@ import {
 } from "@usine/core/agent/session";
 import { DateTime, Option, Schema } from "effect";
 import { assert, it } from "@effect/vitest";
-import { PluginName, SourceFailure } from "@usine/core/plugin";
+import { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -27,8 +27,9 @@ import {
   CycleLimit,
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
-import { ItemKey } from "@usine/core/item";
+import { ItemKey, ItemRef } from "@usine/core/item";
 import {
+  ApprovalFact,
   CycleBudgetFact,
   type GitHubAccessFact,
   NeedFact,
@@ -375,4 +376,31 @@ it("shows one entry per capacity group and keeps it dismissed while the group re
     needsYou: [],
     dismissedNeeds: [later],
   });
+});
+
+it("keeps an approval dismissed when a plugin names its item, and reads a dismissal without the name", () => {
+  const unnamed = ApprovalFact.make({
+    id: "approval:run",
+    repository: RepositoryName.make("test/project"),
+    runId: RunId.make("run"),
+    loop: LoopName.make("triage"),
+    item: null,
+  });
+  const named = ApprovalFact.make({
+    ...unnamed,
+    source: ItemRef.make({
+      key: ItemKey.make("sentry:79"),
+      source: PluginName.make("sentry"),
+      stream: StreamName.make("sentry.issue"),
+      label: "CONVEX-79 Error: write conflict",
+      url: Option.none(),
+    }),
+  });
+  assert.deepStrictEqual(partition([named], [attentionKey(unnamed)]), {
+    needsYou: [],
+    dismissedNeeds: [named],
+  });
+  assert.deepStrictEqual(attentionAudiences(attentionKey(named)), [
+    { _tag: "Repository", repository: named.repository },
+  ]);
 });

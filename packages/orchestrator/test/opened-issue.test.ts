@@ -1,28 +1,19 @@
 import { assert, describe, it } from "@effect/vitest";
 import { SessionTokensUpdated, TokenCount, UsdAmount } from "@usine/core/agent/session";
-import { sourceItemKey } from "@usine/core/item";
-import { PluginName, StreamName } from "@usine/core/plugin";
+import { PluginName } from "@usine/core/plugin";
 import { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { StepResult } from "@usine/core/step/result";
-import {
-  ItemContentHash,
-  ItemProjection,
-  ItemProjectionReader,
-} from "@usine/engine/item-projection";
+import { type ItemProjection, ItemProjectionReader } from "@usine/engine/item-projection";
 import { BoardRunHistory, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import { GitHubItemNumber } from "@usine/github/item";
-import { SecretId } from "@usine/plugin/host";
-import { Sources } from "@usine/plugin/source";
-import { testLayer } from "@usine/plugin/testing";
 import sentryPlugin from "@usine/plugin-sentry";
-import { DateTime, Effect, Layer, Option, Ref } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { Effect, Layer, Option, Ref } from "effect";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { TriggerSources } from "../src/plugins/supervisor.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { parent, sessionEntry } from "./support/operator.ts";
-import { sentryIssue as sentryResponse } from "./support/sentry.ts";
+import { sentryItem, sentryKey, sentrySource } from "./support/sentry.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import {
   attempt,
@@ -36,68 +27,6 @@ import {
   taskObservation,
   taskReads,
 } from "./support/task.ts";
-
-const sentry = sentryPlugin.name;
-const sentryStream = StreamName.make("sentry.issue");
-const sentryKey = (id: string) => sourceItemKey(sentry, ["basaltbytes", id]);
-
-/** The Sentry plugin's source, against a Sentry that has every issue it is asked for. */
-const sentrySource = Effect.gen(function* () {
-  const { source } = yield* Sources;
-  assert(Option.isSome(source));
-  return source.value;
-}).pipe(
-  Effect.provide(
-    testLayer(sentryPlugin, {
-      settings: {
-        organization: "basaltbytes",
-        projects: ["api"],
-        pollMinutes: 5,
-        baseUrl: "https://sentry.io",
-      },
-      secrets: new Map([[SecretId.make("token"), "test-token"]]),
-      http: HttpClient.make((request, url) => {
-        const id = url.pathname.split("/").at(-2) ?? "";
-        return Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            Response.json({
-              ...sentryResponse(),
-              id,
-              shortId: `CONVEX-${id}`,
-              title: "Error: write conflict",
-              permalink: `https://basaltbytes.sentry.io/issues/${id}/`,
-            }),
-          ),
-        );
-      }),
-    }),
-  ),
-);
-
-/** The stored observation of Sentry issue `id`, with the payload that the plugin gives it. */
-const sentryIssue = Effect.fn(function* (id: string) {
-  const { current } = yield* sentrySource;
-  assert(Option.isSome(current));
-  const itemKey = sentryKey(id);
-  const read = yield* current.value({
-    item: itemKey,
-    stream: sentryStream,
-    repository: repository,
-    observedAt: DateTime.makeUnsafe("2026-12-30T08:59:00.000Z"),
-    payload: {},
-  });
-  assert(read._tag === "Present");
-  return ItemProjection.make({
-    itemKey,
-    repository: Option.none(),
-    source: sentry,
-    stream: sentryStream,
-    ordinal: 1,
-    contentHash: ItemContentHash.make(id),
-    payload: read.payload,
-  });
-});
 
 /** A triage Run of five minutes on Sentry issue `id`, which opened `issues`. */
 const triage = (id: string, issues: ReadonlyArray<number>) =>
@@ -188,7 +117,7 @@ const reads = <A, E>(
       Layer.updateService(TriggerSources, (sources) => ({
         ...sources,
         describe: (plugin, stream, key, payload) =>
-          plugin === sentry
+          plugin === sentryPlugin.name
             ? Option.some(source.describe(key, stream, payload))
             : sources.describe(plugin, stream, key, payload),
       })),
@@ -214,7 +143,7 @@ describe("An issue that a Run opened", () => {
     Effect.gen(function* () {
       const { project, tasks } = yield* readProject(
         [triage("79", [162])],
-        [issue(162, "Fix the write conflict"), yield* sentryIssue("79")],
+        [issue(162, "Fix the write conflict"), yield* sentryItem("79")],
       );
       const [task] = tasks;
       assert(task !== undefined);
@@ -254,7 +183,7 @@ describe("An issue that a Run opened", () => {
     Effect.gen(function* () {
       const task = yield* reads(
         [triage("79", [162])],
-        [issue(162, "Fix the write conflict"), yield* sentryIssue("79")],
+        [issue(162, "Fix the write conflict"), yield* sentryItem("79")],
         (operator) => operator.task(repository, GitHubItemNumber.make(162)),
       );
       assert.deepStrictEqual(
@@ -280,8 +209,8 @@ describe("An issue that a Run opened", () => {
           issue(164, "Third", [170]),
           issue(163, "Second", [170]),
           issue(162, "First", [170]),
-          yield* sentryIssue("79"),
-          yield* sentryIssue("80"),
+          yield* sentryItem("79"),
+          yield* sentryItem("80"),
         ],
       );
       assert.strictEqual(tasks.length, 1);
@@ -307,8 +236,8 @@ describe("An issue that a Run opened", () => {
           issue(164, "Third", [170]),
           issue(163, "Second", [170]),
           issue(162, "First", [170]),
-          yield* sentryIssue("79"),
-          yield* sentryIssue("80"),
+          yield* sentryItem("79"),
+          yield* sentryItem("80"),
         ],
         (operator) => operator.task(repository, GitHubItemNumber.make(170)),
       );
@@ -364,7 +293,7 @@ describe("An issue that a Run opened", () => {
             pullRequest(170, "Fix the conflicts", { merged: false, mergeable: "MERGEABLE" }),
             issue(163, "Second", [170]),
             issue(162, "First", [170]),
-            yield* sentryIssue("79"),
+            yield* sentryItem("79"),
           ],
         );
         const [task] = tasks;
@@ -400,9 +329,9 @@ describe("Runs without a card", () => {
             issue(164, "Third"),
             issue(163, "Second"),
             issue(162, "First", [170]),
-            yield* sentryIssue("79"),
-            yield* sentryIssue("80"),
-            yield* sentryIssue("81"),
+            yield* sentryItem("79"),
+            yield* sentryItem("80"),
+            yield* sentryItem("81"),
           ],
         );
         assert.sameDeepMembers(
@@ -425,7 +354,7 @@ describe("A Run that opened no issue", () => {
     Effect.gen(function* () {
       const { project, tasks } = yield* readProject(
         [triage("79", []), triage("81", [])],
-        [issue(162, "Unrelated"), yield* sentryIssue("79")],
+        [issue(162, "Unrelated"), yield* sentryItem("79")],
       );
       assert.deepStrictEqual(
         tasks.map(({ run, runCount, openings }) => [run, runCount, openings]),

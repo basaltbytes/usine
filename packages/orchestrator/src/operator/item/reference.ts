@@ -1,5 +1,5 @@
 import type { LoadedInstance } from "@usine/config/instance";
-import { rawItemRef, type ItemKey } from "@usine/core/item";
+import { type ItemKey, type ItemRef, rawItemRef } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import type { ItemProjectionReader } from "@usine/engine/item-projection";
@@ -12,6 +12,9 @@ import { TriggerSources } from "../../plugins/supervisor.ts";
  */
 export const loopStream = (instance: LoadedInstance, loop: LoopName): StreamName | undefined =>
   instance.loops.find(({ name }) => name === loop)?.trigger.on;
+
+/** Returns `item`, or null if its source can't name it: its label is then the raw key. */
+export const namedItem = (item: ItemRef): ItemRef | null => (item.label === item.key ? null : item);
 
 /** Describes the stored observation even if the source is no longer installed. */
 export const itemReferenceFor = Effect.gen(function* () {

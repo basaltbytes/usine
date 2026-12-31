@@ -60,9 +60,9 @@ const encodeWorkedNeed = Schema.encodeSync(
 /**
  * Identifies the condition to dismiss. Pool usage is grouped into threshold bands, a failed Run's
  * revision leaves out its CI fix Run, which changes while the failure stays the same, a used
- * budget's revision leaves out the size and reviews of its pull request, no revision has the agent
- * that works on the need, and a capacity group at capacity keeps its revision until it stops
- * refusing.
+ * budget's revision leaves out the size and reviews of its pull request, an approval's revision
+ * leaves out the name that a plugin gives its item, no revision has the agent that works on the
+ * need, and a capacity group at capacity keeps its revision until it stops refusing.
  */
 export const attentionKey = (need: NeedFact): AttentionKey => {
   const content = Match.value(need).pipe(
@@ -79,6 +79,8 @@ export const attentionKey = (need: NeedFact): AttentionKey => {
       const encoded = encodeWorkedNeed(need);
       if (encoded._tag === "RunFailureNeed")
         return Struct.omit(encoded, ["fixRun", "outOfMemory", ...agentAtWorkKeys]);
+      if (encoded._tag === "ApprovalNeed")
+        return Struct.omit(encoded, ["source", ...agentAtWorkKeys]);
       return encoded._tag === "CycleBudgetNeed"
         ? Struct.omit(encoded, [...pullRequestProgressKeys, ...agentAtWorkKeys])
         : Struct.omit(encoded, agentAtWorkKeys);

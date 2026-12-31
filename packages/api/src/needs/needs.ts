@@ -8,7 +8,7 @@ import { BrainSpec } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import { AgentSessionId, BackgroundWork, PoolLogin } from "@usine/core/agent/session";
 import { SessionTarget } from "@usine/core/attempt/channel";
-import { ItemKey } from "@usine/core/item";
+import { ItemKey, ItemRef } from "@usine/core/item";
 import { AttemptId, AttemptNumber, CapacityGroup, OutOfMemoryKills } from "@usine/core/attempt";
 import { CheckRunName } from "@usine/core/check-run";
 import { GitHubLabelName } from "@usine/core/label";
@@ -161,6 +161,15 @@ export class ApprovalNeed extends Schema.TaggedClass<
    * available, such as for a schedule run.
    */
   item: Schema.NullOr(BoardItemLink),
+  /**
+   * The run's item as its stream names it, when `item` is null. Null if the stream can't name it,
+   * such as after its plugin is removed, and for a schedule run. It isn't part of the attention
+   * revision, so a dismissed approval stays dismissed when the item gets another name.
+   */
+  source: Schema.NullOr(ItemRef).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
   ...completion,
   /** The need's dismissal, and whether this member may approve or cancel its run now. */
   can: Schema.Struct({ ...dismissal, approve: Can, cancel: Can }),
