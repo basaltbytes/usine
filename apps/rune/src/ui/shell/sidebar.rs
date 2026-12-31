@@ -34,7 +34,15 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     if !state.can_read_overview() {
         return sidebar
             .header(tokens_row(state, theme))
-            .footer(connections_row(theme))
+            .footer(
+                col()
+                    .w_full()
+                    .children(
+                        updates::held_badge(state, theme)
+                            .map(|badge| col().mx(-LIST_PADDING).child(badge)),
+                    )
+                    .child(connections_row(theme)),
+            )
             .build(k);
     }
 

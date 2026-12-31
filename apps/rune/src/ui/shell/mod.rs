@@ -131,6 +131,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         let page = match state.route {
             Route::Tokens => settings::tokens::view(state, theme, overlays),
             Route::AppSettings => app_settings::view(state, theme, overlays),
+            Route::InstanceSettings => access::access_restricted_view(state, theme),
             _ => access::no_project_access(state, theme),
         };
         mount_shell_dialogs(state, overlays);
@@ -487,12 +488,14 @@ fn main_content(
     cx: &mut Cx<AppState>,
     overlays: &mut Vec<El>,
 ) -> El {
-    let page = if let Some(op_view) = state.route.operator_view()
-        && !state.shows_view(op_view)
+    let hidden = state.route.operator_view();
+    let hidden = hidden.filter(|view| !state.shows_view(*view));
+    let page = if let Some(view) = hidden
+        && state.route != Route::InstanceSettings
     {
-        access::page_not_shown_view(state, op_view, theme)
+        access::page_not_shown_view(state, view, theme)
     } else if !state.can_access_route(&state.route) {
-        access::access_restricted_view(theme)
+        access::access_restricted_view(state, theme)
     } else {
         match &state.route {
             Route::Overview => overview::view(state, theme),
@@ -541,6 +544,9 @@ fn main_content(
                 settings::plugins::detail_view(state, name, theme, overlays)
             }
             Route::Members => settings::members::view(state, theme, overlays),
+            Route::InstanceSettings if hidden.is_some() => {
+                settings::instance::upgrade_view(state, theme)
+            }
             Route::InstanceSettings => settings::instance::settings_view(state, theme, overlays),
             Route::NewInstanceRule | Route::InstanceRule { .. } => {
                 settings::instance::rule_view(state, theme)

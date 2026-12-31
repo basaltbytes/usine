@@ -322,7 +322,7 @@ fn instance_upgrade_command() -> Command {
     )
     .opens_page()
     .address(|_, _| web_path(&Route::InstanceSettings))
-    .available(|s| s.can_read_overview() && s.updater.held)
+    .available(|s| s.updater.held)
     .when(no_surface_over_page)
 }
 

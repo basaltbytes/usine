@@ -76,7 +76,18 @@ pub(super) fn no_project_access(state: &AppState, theme: &UsineTheme) -> El {
     page_scroll(state, "no-project-access", content, theme)
 }
 
-pub(super) fn access_restricted_view(theme: &UsineTheme) -> El {
+pub(super) fn access_restricted_view(state: &AppState, theme: &UsineTheme) -> El {
+    let back = state.can_read_overview().then(|| {
+        Button::new("Back to Overview")
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::Regular)
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::NAV_OVERVIEW, tx);
+            })
+            .build(&theme.kit)
+            .opens_page(ids::NAV_OVERVIEW)
+            .key("access-restricted-overview-btn")
+    });
     col()
         .key("access-restricted")
         .w_full()
@@ -85,23 +96,11 @@ pub(super) fn access_restricted_view(theme: &UsineTheme) -> El {
         .min_h(0.0)
         .padding(24.0)
         .center()
-        .child(
-            col().w_full().max_w(520.0).child(empty_state(
-                &icons::SHIELD,
-                "Access restricted",
-                "Your account does not have permission to open this page.",
-                Some(
-                    Button::new("Back to Overview")
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::Regular)
-                        .on_press(|s: &mut AppState, tx: &mut Tx| {
-                            s.run_command(ids::NAV_OVERVIEW, tx);
-                        })
-                        .build(&theme.kit)
-                        .opens_page(ids::NAV_OVERVIEW)
-                        .key("access-restricted-overview-btn"),
-                ),
-                theme,
-            )),
-        )
+        .child(col().w_full().max_w(520.0).child(empty_state(
+            &icons::SHIELD,
+            "Access restricted",
+            "Your account does not have permission to open this page.",
+            back,
+            theme,
+        )))
 }
