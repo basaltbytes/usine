@@ -359,6 +359,45 @@ fn approvals_of_one_loop_each_show_and_link_their_item() {
     }
 }
 
+/// Catches an approval of a run on a plugin's item that shows only its loop, in any place that shows
+/// the GitHub item of another approval.
+#[test]
+fn an_approval_shows_and_links_the_item_of_a_plugins_stream() {
+    let label = "CORE-M Error: write conflict";
+    for list in ["need", "tray-need", "need-dismissed"] {
+        let (mut rt, _rx) = crate::ui::tests::build_scene_runtime("overview-approval-plugin-item");
+        rt.state.notification_tray_open = list == "tray-need";
+        if list == "need-dismissed" {
+            let overview = rt.state.overview.as_mut().unwrap();
+            let needs = overview.needs_you().to_vec();
+            overview.set_attention(vec![], needs);
+            rt.state.dismissed_expanded = true;
+        }
+        rt.set_viewport((1360.0, 2400.0), 1.0);
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        let entry = format!("{list}-item-need-approval-sentry");
+        for key in [entry.as_str(), "need-details-item"] {
+            assert_eq!(
+                keyed(&rt.elements(), key).label.as_deref(),
+                Some(label),
+                "{key}"
+            );
+            let texts = collect_text(&rt);
+            let title = "core/triage: approval needed";
+            assert!(texts.iter().any(|text| text == title), "{key}: {texts:?}");
+            rt.click(key);
+            let url = "https://acme.sentry.io/issues/7909215722/";
+            assert_eq!(rt.take_url_requests(), [url], "{key}");
+            if key == entry {
+                rt.click(&format!("{list}-details-need-approval-sentry"));
+                rt.settle_all();
+            }
+        }
+    }
+}
+
 #[test]
 fn an_action_on_the_failed_run_disables_the_others_until_its_result() {
     let (mut rt, mut rx) = need_rows(vec![failed_run(false)], false);

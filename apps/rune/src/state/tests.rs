@@ -817,6 +817,26 @@ fn dock_badge_stays_clear_while_the_server_is_down_and_after_a_late_read_at_sign
     assert_eq!(state.dock_badge_count(), 0);
 }
 
+/// Catches a failed approval that names the loop of a run on a plugin's item, but not the item.
+#[test]
+fn a_failed_approval_names_a_plugins_item() {
+    let state = AppState::new(PathBuf::from("/tmp/usine-refusal-item-test"), None);
+    let need = NeedView::from_raw(json!({
+        "_tag": "ApprovalNeed", "id": "need-3", "runId": "run-3", "loop": "core/triage",
+        "item": null,
+        "source": { "key": "sentry:79", "label": "CORE-M Error: write conflict" },
+    }));
+    let title = "Couldn't approve CORE-M Error: write conflict";
+    let expected = rune_notify::Notification::new("usine-refused-need-3", title)
+        .body("The branch is gone")
+        .info("kind", "run")
+        .info("run_id", "run-3");
+    assert_eq!(
+        state.refusal_notification(&need, "The branch is gone"),
+        expected
+    );
+}
+
 /// Catches a failed approval that leaves out the reason or its number, one that also interrupts an
 /// operator who sees the toast, one that nobody hears of, and a click that opens nothing.
 #[test]

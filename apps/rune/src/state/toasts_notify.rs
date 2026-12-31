@@ -380,10 +380,11 @@ impl AppState {
         need: &NeedView,
         reason: &str,
     ) -> rune_notify::Notification {
-        let title = match (need_number(need), need.loop_name()) {
-            (Some(number), _) => format!("Couldn't approve #{number}"),
-            (None, Some(name)) => format!("Couldn't approve the run of {name}"),
-            (None, None) => "Couldn't approve the run".to_owned(),
+        let title = match (need_number(need), need.item_source(), need.loop_name()) {
+            (Some(number), _, _) => format!("Couldn't approve #{number}"),
+            (None, Some(item), _) => format!("Couldn't approve {}", item.label),
+            (None, None, Some(name)) => format!("Couldn't approve the run of {name}"),
+            (None, None, None) => "Couldn't approve the run".to_owned(),
         };
         let id = format!("usine-refused-{}", need.attention_id());
         self.with_need_page(rune_notify::Notification::new(id, title).body(reason), need)

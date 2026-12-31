@@ -69,6 +69,10 @@ static SCENES: &[SceneEntry] = &[
     ("need-kinds", attention::need_kinds),
     ("cycle-budgets", attention::cycle_budgets),
     ("need-approvals", attention::need_approvals),
+    (
+        "overview-approval-plugin-item",
+        attention::approval_plugin_item,
+    ),
     ("discard-leftovers", attention::discard_leftovers),
     ("no-project-access", permissions::no_project_access),
     ("board", reads::board),

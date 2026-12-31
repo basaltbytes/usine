@@ -2,7 +2,9 @@ use super::{
     Action, AttentionRef, BoardItemLink, Can, Deserialize, FailureView, Map, Notice, Serialize,
     Value, json, plain_text,
 };
-use crate::api::types::{AgentBrain, ApprovalDecision, InterventionTarget, OutOfMemoryKillsView};
+use crate::api::types::{
+    AgentBrain, ApprovalDecision, InterventionTarget, ItemRef, OutOfMemoryKillsView,
+};
 
 /// The lines that a pull request changed, at one moment.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -357,6 +359,12 @@ impl NeedView {
             return None;
         }
         serde_json::from_value::<BoardItemLink>(item.clone()).ok()
+    }
+
+    /// Returns the item of an `ApprovalNeed` as its stream names it (`source`), which an entry
+    /// without a GitHub item has.
+    pub fn item_source(&self) -> Option<ItemRef> {
+        self.typed("source")
     }
 
     /// Parses the typed [`FailureView`] on a `RunFailureNeed`, if present.

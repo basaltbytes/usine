@@ -3,6 +3,7 @@ use usine_rune_core::api::types::{
     Action, ApprovalBasis, ApprovalDecision, ApprovalLabel, Can, NeedView,
 };
 
+use super::opened::sentry_issue;
 use super::{RUNS_NOW_MS, seed_ready_base};
 use crate::state::{AppState, NeedAction, OperationCall, Route};
 
@@ -94,6 +95,21 @@ pub(super) fn need_approvals(state: &mut AppState) {
     let needs = vec![sample_approval(), approval("need-approval-2", 151, title)];
     if let Some(overview) = &mut state.overview {
         overview.set_attention(needs, vec![]);
+    }
+    state.sync_attention();
+}
+
+/// An approval of a run on a Sentry issue, above one on a GitHub issue.
+pub(super) fn approval_plugin_item(state: &mut AppState) {
+    overview(state);
+    state.deterministic_now_ms = Some(RUNS_NOW_MS);
+    let mut triage = approval("need-approval-sentry", 151, "");
+    triage.raw["loop"] = json!("core/triage");
+    triage.raw["item"] = Value::Null;
+    triage.raw["source"] = json!(sentry_issue("7909215722", "CORE-M Error: write conflict"));
+    triage.raw["notice"]["title"] = json!("core/triage: approval needed");
+    if let Some(overview) = &mut state.overview {
+        overview.set_attention(vec![triage, sample_approval()], vec![]);
     }
     state.sync_attention();
 }

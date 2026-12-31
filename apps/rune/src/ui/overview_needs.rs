@@ -177,9 +177,10 @@ pub(super) fn need_groups(
 /// loop can have the same notice title.
 fn command_subject(need: &NeedView) -> String {
     let title = need.title();
-    match need.item_link() {
-        Some(item) => format!("#{} {} · {title}", item.number, item.title),
-        None => title,
+    match (need.item_link(), need.item_source()) {
+        (Some(item), _) => format!("#{} {} · {title}", item.number, item.title),
+        (None, Some(item)) => format!("{} · {title}", item.label),
+        (None, None) => title,
     }
 }
 

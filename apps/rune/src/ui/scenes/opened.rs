@@ -11,7 +11,7 @@ use crate::state::AppState;
 /// The issue that the first of the two triages opened.
 const OPENED: u64 = 162;
 
-fn sentry_issue(id: &str, label: &str) -> ItemRef {
+pub(super) fn sentry_issue(id: &str, label: &str) -> ItemRef {
     ItemRef {
         key: format!("sentry.issue:acme/core:{id}"),
         source: "sentry".to_owned(),
