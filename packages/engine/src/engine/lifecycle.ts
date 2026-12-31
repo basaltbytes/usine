@@ -107,7 +107,7 @@ export type FinishDecision = RetryAttempt | RunFailed | RunSucceeded | RunAwaiti
  * `result`, and the failed Run offers the operator `outcomes` to pick from.
  */
 export class RejectedCompletion extends Data.TaggedClass("RejectedCompletion")<{
-  readonly failure: AgentFailure;
+  readonly failure: AttemptFailure;
   readonly result: StepResult;
   readonly outcomes: readonly [OutcomeName, ...Array<OutcomeName>];
 }> {}

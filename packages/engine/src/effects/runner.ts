@@ -693,7 +693,20 @@ const makeRunner = Effect.gen(function* () {
       const lock = yield* RcMap.get(locks, itemKey);
       yield* lock.takeScoped(1);
     }
-    for (const entry of effects) {
+    const refusals =
+      context.moment === "outcome" ? effects.filter(({ refusal }) => Option.isSome(refusal)) : [];
+    if (refusals.length > 0)
+      yield* Effect.logInfo(
+        "Skipped the outcome's inline effects because usine can't prepare all",
+        {
+          runId: run.id,
+          attemptId: run.attempt,
+          outcome: context.outcome,
+          refused: refusals.map(({ bound }) => bound.effect),
+          skipped: effects.length - refusals.length,
+        },
+      );
+    for (const entry of refusals.length > 0 ? refusals : effects) {
       const data = yield* values(run.attempt, entry, context, origin, false);
       const previous = yield* latest(data.applicationKey).pipe(asRefusal);
       if (Option.isSome(previous)) {
@@ -827,6 +840,10 @@ const makeRunner = Effect.gen(function* () {
 export class EffectRunner extends Context.Service<
   EffectRunner,
   {
+    /**
+     * Applies `effects` in order and stops at the first refusal. If an effect of an outcome is
+     * already refused in its preparation, applies none of them and records that refusal.
+     */
     readonly apply: (
       effects: ReadonlyArray<PreparedEffect>,
       run: TemplateRun,

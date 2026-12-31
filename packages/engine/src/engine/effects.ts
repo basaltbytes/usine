@@ -1,6 +1,11 @@
 import { EffectMoment } from "@usine/core/effect";
 import type { Attempt, AttemptId } from "@usine/core/attempt";
-import { AgentFailure, type AttemptFailure, InfraFailure } from "@usine/core/attempt/failure";
+import {
+  AgentFailure,
+  type AttemptFailure,
+  failureAfterIssues,
+  InfraFailure,
+} from "@usine/core/attempt/failure";
 import { CiMissingLoopLabels } from "@usine/core/ci";
 import { PullRequestNumber } from "@usine/core/item";
 import type { OutcomeName } from "@usine/core/loop";
@@ -262,6 +267,7 @@ export const effectsFor = (
     };
     yield* Effect.annotateCurrentSpan(fields);
     const succeeded = Result.succeed(result);
+    const issues = openedIssues(result);
     const reason = yield* discarded(attempt, "read the run before applying the outcome's labels");
     if (Option.isSome(reason)) {
       yield* Effect.logInfo("Skipped outcome effects because the run dropped the result", {
@@ -272,7 +278,7 @@ export const effectsFor = (
     }
     // The write and the commit share one guard, so a cancel during the write also reverts it.
     const prepared = yield* prepare(
-      { moment: "outcome", outcome: picked.name, openedIssues: openedIssues(result) },
+      { moment: "outcome", outcome: picked.name, openedIssues: issues },
       attempt,
       submission,
     );
@@ -290,12 +296,17 @@ export const effectsFor = (
           "An outcome effect failed and the operator can pick the outcome again",
           { ...fields, message: applied.failure.message },
         );
+        const failure = yield* failureAfterIssues(
+          attempt.id,
+          AgentFailure.make({
+            message: `usine couldn't apply the labels of outcome ${picked.name}: ${applied.failure.message}`,
+          }),
+          issues,
+        );
         const decision = yield* commit(
           Result.fail(
             new RejectedCompletion({
-              failure: AgentFailure.make({
-                message: `usine couldn't apply the labels of outcome ${picked.name}: ${applied.failure.message}`,
-              }),
+              failure,
               result: StepResult.make({ ...result, outcome: Option.some(picked.name) }),
               outcomes: picked.outcomes,
             }),
