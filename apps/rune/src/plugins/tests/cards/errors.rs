@@ -72,27 +72,28 @@ fn a_thrown_value_shows_the_words_of_the_script() {
     }
 }
 
-/// Catches an `Error` that loses its file and line because its message is longer than the text that
-/// the engine writes of a value, or because its name or its message is empty or comes from a getter.
+/// Catches an `Error` that loses its file and line, or gets those of a stack that its message quotes,
+/// because its message is longer than the text that the engine writes of a value, or because its name
+/// or its message is empty or isn't a text, or its name comes from a getter.
 #[test]
 fn an_error_names_its_line_with_any_name_and_message() {
     // The card shows 500 characters, and the last one is the ellipsis.
-    let long = |part: &str| {
-        let start = "init.js:4: Bad response: ";
+    let long = |start: &str, part: &str| {
+        let start = format!("init.js:4: {start}");
         format!("{start}{}…", part.repeat(499 - start.len()))
     };
     for (throw, problem) in [
         (
             "throw new Error('Bad response: ' + 'x'.repeat(5000));",
-            long("x"),
+            long("Bad response: ", "x"),
         ),
         (
             "throw new Error('Bad response: ' + '🚀'.repeat(1100));",
-            long("🚀"),
+            long("Bad response: ", "🚀"),
         ),
         (
             "const e = new Error('Bad response: ' + 'x'.repeat(5000)); e.name = ''; throw e;",
-            long("x"),
+            long("Bad response: ", "x"),
         ),
         (
             "const e = new Error(''); e.name = 'Loading...'; throw e;",
@@ -102,9 +103,31 @@ fn an_error_names_its_line_with_any_name_and_message() {
             "class BuildError extends Error { get name() { return 'BuildError'; } } throw new BuildError('broken');",
             "init.js:4: broken".to_owned(),
         ),
+        (
+            "class BuildError extends Error { get name() { return 'BuildError'; } } throw new BuildError('Bad response: ' + 'x'.repeat(5000));",
+            long("Bad response: ", "x"),
+        ),
+        (
+            "const e = new Error('Bad response: ' + 'x'.repeat(5000)); e.name = undefined; throw e;",
+            long("Bad response: ", "x"),
+        ),
+        (
+            "const e = new Error(); e.message = 404; throw e;",
+            "init.js:4: 404".to_owned(),
+        ),
+        // The engine cuts these two where their own dots start.
+        (
+            "throw new Error('x'.repeat(4088) + '...\\n    at f (init.js:1:1)');",
+            long("", "x"),
+        ),
+        (
+            "throw new Error('x'.repeat(4088) + '...\\nOther details');",
+            long("", "x"),
+        ),
     ] {
         let row = format!("return ui.virtualList({{ count: 1, renderRow: () => {{ {throw} }} }});");
-        for draw in [throw, &row] {
+        let item = format!("return ui.col(ui.each([1], (n) => n, (n) => n, () => {{ {throw} }}));");
+        for draw in [throw, &row, &item] {
             let slots = format!(
                 "export default definePlugin({{ slots: {{ overview: {{ a: () => {{
   {draw}

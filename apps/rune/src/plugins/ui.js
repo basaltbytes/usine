@@ -3,8 +3,10 @@
 // the nodes of the engine. `host` holds the functions of `api.rs`.
 return (host, { check, callable, attempt, warn }) => {
   const engine = host.engineNodes;
-  // A script can replace it later.
+  // A script can replace these later.
   const { isError } = Error;
+  const { toString: writeError } = Error.prototype;
+  const { getOwnPropertyDescriptor, getPrototypeOf } = Object;
   // The card that draws now, or whose row does.
   let card = null;
   // The app builds the rows on screen after the draw, so nothing notes what a row reads.
@@ -15,6 +17,21 @@ return (host, { check, callable, attempt, warn }) => {
   // Without its words, the error card of a thrown empty text would say nothing.
   const errorOf = (value) =>
     typeof value === "string" && value.trim() === "" ? "it threw an empty text" : value;
+
+  // A property as the engine reads it for a `stack`: it calls no getter, and takes one as undefined.
+  const dataOf = (value, name) => {
+    for (let holder = value; holder; holder = getPrototypeOf(holder)) {
+      const property = getOwnPropertyDescriptor(holder, name);
+      if (property) return property.value;
+    }
+  };
+  // The whole text that the engine writes before the frames in the `stack` of an `Error`, or null
+  // for any other value.
+  const headerOf = (value) => {
+    if (!isError(value)) return null;
+    const [name, message] = [dataOf(value, "name"), dataOf(value, "message")];
+    return { name, message, toString: writeError }.toString();
+  };
 
   const warned = new Set();
   const warnOnce = (text) => {
@@ -116,7 +133,7 @@ return (host, { check, callable, attempt, warn }) => {
       return notAsync(name, call());
     } catch (error) {
       const thrown = errorOf(error);
-      host.rowFailed(owner.number, thrown, isError(thrown));
+      host.rowFailed(owner.number, thrown, headerOf(thrown));
       return null;
     } finally {
       ({ card, inRow } = before);
@@ -219,7 +236,7 @@ return (host, { check, callable, attempt, warn }) => {
         return notAsync("draw", call());
       } catch (error) {
         const thrown = errorOf(error);
-        host.drawFailed(thrown, isError(thrown));
+        host.drawFailed(thrown, headerOf(thrown));
         throw thrown;
       } finally {
         card = null;

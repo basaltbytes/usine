@@ -629,42 +629,30 @@ fn text(ctx: &HostCtx<'_>, value: Val) -> String {
     ctx.as_str(value).unwrap_or_default()
 }
 
-/// Reads what a draw or a row threw, while the script still has the value.
-fn thrown(ctx: &mut HostCtx<'_>, value: Val, is_error: Val) -> Thrown {
-    // The engine writes an object as its `stack`, but not one in a list.
-    let list = ctx.new_array(1);
-    ctx.array_push(list, value);
-    let listed = ctx.format_val(list);
-    let inner = listed.strip_prefix('[').and_then(|it| it.strip_suffix(']'));
-    let written = inner.unwrap_or(&listed).to_owned();
-    let field = |name: &str| ctx.obj_get_str(value, name).and_then(|v| ctx.as_str(v));
-    if is_error.as_bool() == Some(true) {
-        let stack = field("stack").unwrap_or_default();
-        let header = field("name")
-            .zip(field("message"))
-            .map(|(name, message)| error_header(name, message));
-        // `written` starts the stack unless the engine cut it. A getter in the script can give the
-        // fields another text, because the engine calls none for either.
-        let is_header = stack
-            .strip_prefix(&*written)
-            .is_some_and(|rest| rest.starts_with('\n'));
-        let text = header.filter(|_| !is_header).unwrap_or(written);
+/// Reads what a draw or a row threw, while the script still has the value. `header` is the text
+/// before the frames in the `stack` of an `Error`, and null for any other value.
+fn thrown(ctx: &mut HostCtx<'_>, value: Val, header: Val) -> Thrown {
+    let field = |ctx: &HostCtx<'_>, name: &str| {
+        let field = ctx.obj_get_str(value, name);
+        field.and_then(|field| ctx.as_str(field))
+    };
+    if let Some(text) = ctx.as_str(header) {
+        let stack = field(ctx, "stack").unwrap_or_default();
         return Thrown::Error { text, stack };
     }
-    let message = || {
-        let message = ctx.is_object(value).then(|| field("message")).flatten();
-        message.filter(|message| !message.trim().is_empty())
-    };
-    Thrown::Value(ctx.as_str(value).or_else(message).unwrap_or(written))
-}
-
-/// What the engine writes before the frames in the `stack` of an `Error`.
-fn error_header(name: String, message: String) -> String {
-    match (&*name, &*message) {
-        (_, "") => name,
-        ("", _) => message,
-        _ => format!("{name}: {message}"),
+    if let Some(text) = ctx.as_str(value) {
+        return Thrown::Value(text);
     }
+    let message = ctx.is_object(value).then(|| field(ctx, "message"));
+    let message = message.flatten().filter(|it| !it.trim().is_empty());
+    Thrown::Value(message.unwrap_or_else(|| {
+        // The engine writes an object as its `stack`, but not one in a list.
+        let list = ctx.new_array(1);
+        ctx.array_push(list, value);
+        let listed = ctx.format_val(list);
+        let inner = listed.strip_prefix('[').and_then(|it| it.strip_suffix(']'));
+        inner.unwrap_or(&listed).to_owned()
+    }))
 }
 
 /// Why `value` can't be a `kind`, for the error that the script gets.
