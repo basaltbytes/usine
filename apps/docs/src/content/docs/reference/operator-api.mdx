@@ -191,7 +191,7 @@ The run detail includes `item` with an opaque key, source, stream, label, and nu
 
 The `issues` array lists issues the agent opened and reported. Each entry includes the GitHub number, URL, title, and creation time. The issue's task page returns `openedBy` with the run ID and source item, or `null` when usine has no recorded origin.
 
-A run that opened an issue is a run of that issue's task: `runs` and `runsTotal` include it. The `openings` array of the task lists each such run that worked on an item outside the task, with its ID, that source item, and its part of the usage. `comments` and `attemptChanges` cover only runs on the task's own items.
+A run that opened an issue is a run of that issue's task: `runs` and `runsTotal` include it. The `openings` array of the task lists each such run that worked on an item outside the task, with its ID, that source item, and its part of the usage. A failure of such a run sets `needsYou` only on the task of the run's own item. `comments` and `attemptChanges` cover only runs on the task's own items.
 
 ## Item text
 
