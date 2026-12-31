@@ -72,6 +72,27 @@ fn a_thrown_value_shows_the_words_of_the_script() {
     }
 }
 
+/// Catches an `Error` that loses its file and line because its message is longer than the text that
+/// the engine writes of a value.
+#[test]
+fn an_error_with_a_long_message_names_its_line() {
+    for (part, count) in [("x", 5_000), ("🚀", 1_100)] {
+        let throw = format!("throw new Error('Bad response: ' + '{part}'.repeat({count}));");
+        let row = format!("return ui.virtualList({{ count: 1, renderRow: () => {{ {throw} }} }});");
+        let start = "init.js:4: Bad response: ";
+        // The card shows 500 characters, and the last one is the ellipsis.
+        let problem = format!("{start}{}…", part.repeat(499 - start.len()));
+        for draw in [&throw, &row] {
+            let slots = format!(
+                "export default definePlugin({{ slots: {{ overview: {{ a: () => {{
+  {draw}
+}} }} }} }});"
+            );
+            check_error(draws(&["a"], &slots), &problem, draw);
+        }
+    }
+}
+
 /// Catches a callback of `ui.each` whose error the card shows in the words of the engine, or with
 /// the line that calls `ui.each`, and a script that catches something else than its callback threw.
 #[test]

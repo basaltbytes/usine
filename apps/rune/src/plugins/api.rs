@@ -639,8 +639,14 @@ fn thrown(ctx: &mut HostCtx<'_>, value: Val, is_error: Val) -> Thrown {
     let written = inner.unwrap_or(&listed).to_owned();
     let field = |name: &str| ctx.obj_get_str(value, name).and_then(|v| ctx.as_str(v));
     if is_error.as_bool() == Some(true) {
+        // The engine cuts a long text and ends it with dots, but writes all of it in the stack.
+        let whole = || {
+            let whole = format!("{}: {}", field("name")?, field("message")?);
+            let cut = written.ends_with("...");
+            (cut && whole.starts_with(written.trim_end_matches('.'))).then_some(whole)
+        };
         return Thrown::Error {
-            text: written,
+            text: whole().unwrap_or(written),
             stack: field("stack").unwrap_or_default(),
         };
     }
