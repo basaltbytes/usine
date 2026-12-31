@@ -73,16 +73,38 @@ fn a_thrown_value_shows_the_words_of_the_script() {
 }
 
 /// Catches an `Error` that loses its file and line because its message is longer than the text that
-/// the engine writes of a value.
+/// the engine writes of a value, or because its name or its message is empty or comes from a getter.
 #[test]
-fn an_error_with_a_long_message_names_its_line() {
-    for (part, count) in [("x", 5_000), ("🚀", 1_100)] {
-        let throw = format!("throw new Error('Bad response: ' + '{part}'.repeat({count}));");
-        let row = format!("return ui.virtualList({{ count: 1, renderRow: () => {{ {throw} }} }});");
+fn an_error_names_its_line_with_any_name_and_message() {
+    // The card shows 500 characters, and the last one is the ellipsis.
+    let long = |part: &str| {
         let start = "init.js:4: Bad response: ";
-        // The card shows 500 characters, and the last one is the ellipsis.
-        let problem = format!("{start}{}…", part.repeat(499 - start.len()));
-        for draw in [&throw, &row] {
+        format!("{start}{}…", part.repeat(499 - start.len()))
+    };
+    for (throw, problem) in [
+        (
+            "throw new Error('Bad response: ' + 'x'.repeat(5000));",
+            long("x"),
+        ),
+        (
+            "throw new Error('Bad response: ' + '🚀'.repeat(1100));",
+            long("🚀"),
+        ),
+        (
+            "const e = new Error('Bad response: ' + 'x'.repeat(5000)); e.name = ''; throw e;",
+            long("x"),
+        ),
+        (
+            "const e = new Error(''); e.name = 'Loading...'; throw e;",
+            "init.js:4: Loading..".to_owned(),
+        ),
+        (
+            "class BuildError extends Error { get name() { return 'BuildError'; } } throw new BuildError('broken');",
+            "init.js:4: broken".to_owned(),
+        ),
+    ] {
+        let row = format!("return ui.virtualList({{ count: 1, renderRow: () => {{ {throw} }} }});");
+        for draw in [throw, &row] {
             let slots = format!(
                 "export default definePlugin({{ slots: {{ overview: {{ a: () => {{
   {draw}

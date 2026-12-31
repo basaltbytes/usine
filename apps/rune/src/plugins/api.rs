@@ -639,22 +639,32 @@ fn thrown(ctx: &mut HostCtx<'_>, value: Val, is_error: Val) -> Thrown {
     let written = inner.unwrap_or(&listed).to_owned();
     let field = |name: &str| ctx.obj_get_str(value, name).and_then(|v| ctx.as_str(v));
     if is_error.as_bool() == Some(true) {
-        // The engine cuts a long text and ends it with dots, but writes all of it in the stack.
-        let whole = || {
-            let whole = format!("{}: {}", field("name")?, field("message")?);
-            let cut = written.ends_with("...");
-            (cut && whole.starts_with(written.trim_end_matches('.'))).then_some(whole)
-        };
-        return Thrown::Error {
-            text: whole().unwrap_or(written),
-            stack: field("stack").unwrap_or_default(),
-        };
+        let stack = field("stack").unwrap_or_default();
+        let header = field("name")
+            .zip(field("message"))
+            .map(|(name, message)| error_header(name, message));
+        // `written` starts the stack unless the engine cut it. A getter in the script can give the
+        // fields another text, because the engine calls none for either.
+        let is_header = stack
+            .strip_prefix(&*written)
+            .is_some_and(|rest| rest.starts_with('\n'));
+        let text = header.filter(|_| !is_header).unwrap_or(written);
+        return Thrown::Error { text, stack };
     }
     let message = || {
         let message = ctx.is_object(value).then(|| field("message")).flatten();
         message.filter(|message| !message.trim().is_empty())
     };
     Thrown::Value(ctx.as_str(value).or_else(message).unwrap_or(written))
+}
+
+/// What the engine writes before the frames in the `stack` of an `Error`.
+fn error_header(name: String, message: String) -> String {
+    match (&*name, &*message) {
+        (_, "") => name,
+        ("", _) => message,
+        _ => format!("{name}: {message}"),
+    }
 }
 
 /// Why `value` can't be a `kind`, for the error that the script gets.
