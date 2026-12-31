@@ -457,26 +457,31 @@ it.live.each(["pending", "applying"] as const)(
     ),
 );
 
-it.live("records binding refusals without delivering unbound arguments", () =>
+it.live("records binding refusals and delivers only the inline effects before them", () =>
   withInstance((directory) =>
     Effect.gen(function* () {
       const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
         Effect.fail(QuestionFailure.make({ question: "Which transport?" })),
       ]);
+      const unbound = {
+        ...notification("{{ run.handoff.fixRun }} failed"),
+        refusal: Option.some("Invalid template"),
+      };
+      const delivered: Array<unknown> = [];
       const host = Layer.succeed(LoopEffects)({
         ...LoopEffects.empty,
         declared: (_run, { moment }, deferred) =>
           Effect.succeedSome(
-            (moment === "question" && !deferred) || (moment === "failed" && deferred)
-              ? [
-                  {
-                    ...notification("{{ run.handoff.fixRun }} failed"),
-                    refusal: Option.some("Invalid template"),
-                  },
-                ]
-              : [],
+            moment === "question" && !deferred
+              ? [notification("before"), unbound, notification("after")]
+              : moment === "failed" && deferred
+                ? [unbound]
+                : [],
           ),
-        apply: () => Effect.die("Delivered an unbound effect"),
+        apply: ({ args }) =>
+          Effect.sync(() => {
+            delivered.push(args);
+          }),
       });
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;
@@ -505,6 +510,8 @@ it.live("records binding refusals without delivering unbound arguments", () =>
             ["failed", "Invalid template"],
           ],
         );
+        // Only an outcome applies nothing when one of its effects can't bind.
+        assert.deepStrictEqual(delivered, [{ text: "before" }]);
       }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
     }),
   ),

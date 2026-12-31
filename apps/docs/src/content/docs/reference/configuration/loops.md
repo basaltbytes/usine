@@ -336,7 +336,7 @@ For each item, usine applies closing changes in the order it records them. A new
 
 The `labels` block runs first. Entries in `effects` follow in file order on each of two paths.
 
-- `github.labels` takes `add` and `remove` lists, and a `target` that selects [what the labels change on](#label-targets). At a nonclosing moment, a refusal stops the remaining inline changes. A refused start prevents the agent from starting. A question or blocker still stands. An outcome can be picked again. CI retries a refused write on its next poll. If usine cannot prepare a change when it creates the wait, it records the error on the attempt. When CI passes, usine applies the changes it could prepare and reports the missing change in **Needs attention**.
+- `github.labels` takes `add` and `remove` lists, and a `target` that selects [what the labels change on](#label-targets). At a nonclosing moment, a refusal stops the remaining inline changes. If usine cannot prepare one of an outcome's inline changes, it applies none of them. A refused start prevents the agent from starting. A question or blocker still stands. An outcome can be picked again. CI retries a refused write on its next poll. If usine cannot prepare a change when it creates the wait, it records the error on the attempt. When CI passes, usine applies the changes it could prepare and reports the missing change in **Needs attention**.
 - All closing changes and all webhook deliveries run after usine records the moment. Each runs independently. A refusal leaves the run unchanged. In **Needs attention**, select **Send again** for a webhook or **Retry label change** for labels. Both actions reuse the saved arguments. If the retry fails, the need shows the new reason. If usine could not render the template or bind the arguments, it shows the error without **Send again**. The run page shows each attempt to apply it.
 
 If usine cannot read the saved context for a delivery, **Needs attention** shows the error. A retry uses the same context and fails without sending anything if it still cannot be read. If usine cannot prepare the effects for an entire moment, **Needs attention** lists the run, the moment, and the reason under **Loop effects skipped**. You can open the run or dismiss the entry. There are no saved deliveries to retry. In both cases, later changes on the same item continue in order.
@@ -369,7 +369,9 @@ effects:
 
 usine labels the issues that the agent [reports](/guides/follow-a-run/#issues-opened-by-the-agent) and that usine verifies, and tells the agent not to label them itself.
 
-If the run ends with the outcome but reported no issue, the run fails and keeps its report. **Needs attention** shows the reason, such as `Outcome real labels the issue that this run opened, and the run reported none.` Pick another outcome or retry the run. Picking the same outcome fails again, because usine uses the issues of the stored report.
+If the run ends with the outcome but reported no issue, the run fails and keeps its report. **Needs attention** shows the reason, such as `Outcome real labels the issue that this run opened, and the run reported none.` usine applies none of the outcome's inline changes, including those on the triggering item. Pick another outcome or retry the run. Picking the same outcome fails again, because usine uses the issues of the stored report.
+
+If GitHub refuses a label after the run opened issues, the failure lists those issues. Pick the same outcome to apply the remaining changes. Before you retry the run instead, check the issues on GitHub, because a new attempt can open duplicates.
 
 ### Outcomes and effects
 
