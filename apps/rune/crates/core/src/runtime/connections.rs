@@ -636,13 +636,16 @@ impl RuntimeActor {
         );
         self.bump_gen();
         self.stop_sse_nowait();
-        self.client = None;
+        let signed_in = self.client.take();
         self.cancel_pending_browser_auth_silent();
         self.snapshot.phase = ServerPhase::Idle;
         self.snapshot.error = None;
         self.emit_snapshot();
         self.sink.emit(BackendEvent::SseConnectionChanged(false));
-        self.set_version_gate(VersionGateState::Mismatched { server, client });
+        self.set_version_gate_for(
+            VersionGateState::Mismatched { server, client },
+            signed_in.as_deref(),
+        );
     }
 
     /// Fetches `GET /api/tokens` for an active remote session and emits

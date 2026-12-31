@@ -17,6 +17,8 @@ impl RuntimeActor {
                 self.crash_window.reset();
                 return self.boot_loop(0, cmd_rx).await;
             }
+            AppCommand::ReadInstanceUpgrade => self.read_instance_upgrade(),
+            AppCommand::UpgradeInstance => self.upgrade_instance(),
             AppCommand::EnterOverview => {
                 self.active_view.enter_overview();
                 self.navigate_slot(RefreshSlot::Desk, SlotOptions::default());

@@ -242,6 +242,9 @@ impl RuntimeActor {
             } if generation == current => {
                 self.handle_version_mismatch(server, client);
             }
+            InternalEvent::InstanceUpgradeStep { generation, step } if generation == current => {
+                return self.on_instance_upgrade_step(step, cmd_rx).await;
+            }
             InternalEvent::IncomingCallbackUrl { generation, url } if generation == current => {
                 self.handle_incoming_url(url.into_inner());
             }

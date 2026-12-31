@@ -71,6 +71,7 @@ impl RuntimeActor {
     /// Forgets the token of the running connection, also one from the command line. A stored token
     /// that another server issued stays.
     pub(super) fn forget_active_token(&mut self) {
+        self.end_instance_upgrade();
         let ActiveTarget::Remote {
             connection_id,
             origin,

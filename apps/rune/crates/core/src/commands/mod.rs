@@ -92,6 +92,40 @@ pub enum BrowserAuthState {
     },
 }
 
+/// What the app can do about an instance that is too old for it, or the upgrade that it asked for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum InstanceUpgrade {
+    /// The app has no sign-in that the instance accepts.
+    #[default]
+    NoSignIn,
+    Available,
+    /// Reads what an upgrade does.
+    Reading,
+    /// Waits for the operator, or for the answer to the request once it is `sent`.
+    Confirming {
+        version: String,
+        /// The server's sentence about the running attempts.
+        effect: Option<String>,
+        sent: bool,
+    },
+    Running {
+        phase: UpgradePhase,
+        message: Option<String>,
+    },
+    NotAdmin,
+    NoNewerRelease,
+    Failed {
+        message: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpgradePhase {
+    /// The upgrade starts when the running attempts finish.
+    Waiting,
+    Installing,
+}
+
 /// Progress state of cookie-free local GitHub App manifest creation (`POST /api/setup/manifest`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum SetupManifestState {

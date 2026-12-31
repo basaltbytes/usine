@@ -71,17 +71,19 @@ impl RuntimeActor {
                 .await;
         }
 
+        let signed_in = cli_token
+            .map(|token| public.with_device_token(token))
+            .transpose()
+            .map_err(PreflightError::Error)?;
         let result = self.boot_request(public.versions(), cmd_rx).await?;
-        let versions = self.apply_versions_result(origin, result)?;
+        let versions = self.apply_versions_result(origin, result, signed_in.as_ref())?;
         let public = public.with_client_version(self.effective_client_version(origin));
         match self.boot_request(public.auth_info(), cmd_rx).await? {
             Ok(info) => self.sink.emit(BackendEvent::AuthInfoLoaded(info)),
             Err(err) => debug!(%origin, error = %err, "Failed to fetch /api/auth/info"),
         }
-        let session = if let Some(token) = cli_token {
-            let client = public
-                .with_device_token(token)
-                .map_err(PreflightError::Error)?;
+        let session = if let Some(client) = signed_in {
+            let client = client.with_client_version(self.effective_client_version(origin));
             let result = self.boot_request(client.verify_session(), cmd_rx).await?;
             Some((client, result))
         } else {
@@ -130,7 +132,7 @@ impl RuntimeActor {
                 }
             }
         }, cmd_rx).await?;
-        let versions = self.apply_versions_result(origin, versions)?;
+        let versions = self.apply_versions_result(origin, versions, Some(&client))?;
         let negotiated = self.effective_client_version(origin);
         let changed = negotiated != header;
         let generation = self.generation.clone();
@@ -193,7 +195,7 @@ impl RuntimeActor {
 
         self.set_version_gate(VersionGateState::Checking);
         let versions_res = public_client.versions().await;
-        let versions = self.apply_versions_result(base_url, versions_res)?;
+        let versions = self.apply_versions_result(base_url, versions_res, None)?;
         let public_client =
             public_client.with_client_version(self.effective_client_version(base_url));
         match public_client.auth_info().await {
@@ -206,7 +208,17 @@ impl RuntimeActor {
         Ok(versions)
     }
 
-    pub(super) fn set_version_gate(&mut self, mut gate: VersionGateState) {
+    pub(super) fn set_version_gate(&mut self, gate: VersionGateState) {
+        self.set_version_gate_for(gate, None);
+    }
+
+    /// Sets the version gate. An instance that is too old can be upgraded with the sign-in of the
+    /// client `signed_in`.
+    pub(super) fn set_version_gate_for(
+        &mut self,
+        mut gate: VersionGateState,
+        signed_in: Option<&UsineClient>,
+    ) {
         if !gate.is_compatible() {
             self.verified_version = None;
         }
@@ -214,6 +226,7 @@ impl RuntimeActor {
         if let VersionGateState::Mismatched { client, .. } = &mut gate {
             client.clone_from(&self.client_version);
         }
+        self.offer_instance_upgrade(&gate, signed_in);
         self.sink.emit(BackendEvent::VersionGateChanged(gate));
     }
 
@@ -221,6 +234,7 @@ impl RuntimeActor {
         &mut self,
         origin: &str,
         res: Result<ApiVersions, ApiError>,
+        signed_in: Option<&UsineClient>,
     ) -> Result<Option<ApiVersions>, PreflightError> {
         match res {
             Ok(versions) => {
@@ -243,7 +257,7 @@ impl RuntimeActor {
                 );
                 self.sink
                     .emit(BackendEvent::VersionsLoaded(versions.clone()));
-                self.set_version_gate(gate.clone());
+                self.set_version_gate_for(gate.clone(), signed_in);
                 if gate.blocks_connection() {
                     Err(PreflightError::Blocked {
                         versions: Some(versions),
@@ -256,7 +270,7 @@ impl RuntimeActor {
             Err(ApiError::VersionMismatch { server, client, .. }) => {
                 let gate = VersionGateState::Mismatched { server, client };
                 warn!(gate = ?gate, "GET /api/versions rejected with 426 version mismatch");
-                self.set_version_gate(gate);
+                self.set_version_gate_for(gate, signed_in);
                 Err(PreflightError::Blocked { versions: None })
             }
             Err(ApiError::Http { status: 404, .. }) if self.options.allow_version_mismatch => {

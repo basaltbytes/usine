@@ -15,7 +15,7 @@ const FIRST_DELAY: Duration = Duration::from_secs(1);
 const LONGEST_DELAY: Duration = Duration::from_secs(10);
 
 /// How long after the first attempt the app stops: an upgrade takes up to five minutes.
-const PERIOD: Duration = Duration::from_secs(5 * 60);
+pub(super) const PERIOD: Duration = Duration::from_secs(5 * 60);
 
 /// The delay before `attempt`, which is 1 for the first one after a failure.
 fn delay_before(attempt: u32) -> Duration {

@@ -40,12 +40,12 @@ impl SecretStore for RecordingStore {
 }
 
 /// An app on the paused clock of its test, which moves only when the test calls `advance`.
-struct ClockedApp {
-    commands: mpsc::UnboundedSender<AppCommand>,
-    sink: Arc<EventRecorder>,
+pub(super) struct ClockedApp {
+    pub(super) commands: mpsc::UnboundedSender<AppCommand>,
+    pub(super) sink: Arc<EventRecorder>,
     store: Arc<RecordingStore>,
     /// The saved connections, in the order of the origins.
-    connections: Vec<String>,
+    pub(super) connections: Vec<String>,
     _tmp: TempDir,
     _clock: std::sync::mpsc::Sender<()>,
 }
@@ -53,7 +53,7 @@ struct ClockedApp {
 impl ClockedApp {
     /// Launches the app with a connection to each of `origins`, signed in with its `token`. The
     /// first connection is the active one.
-    fn launch(origins: &[&str]) -> Self {
+    pub(super) fn launch(origins: &[&str]) -> Self {
         let mut config = PersistedConfig::default();
         let connections: Vec<_> = origins
             .iter()
@@ -91,7 +91,7 @@ impl ClockedApp {
     }
 
     /// Moves the clock, and lets the app start what is due.
-    async fn advance(&self, seconds: u64) {
+    pub(super) async fn advance(&self, seconds: u64) {
         tokio::time::advance(Duration::from_secs(seconds)).await;
         for _ in 0..50 {
             tokio::task::yield_now().await;
@@ -105,7 +105,7 @@ impl ClockedApp {
         reads.iter().filter(|key| **key == item).count()
     }
 
-    async fn wait_for_phase(&self, from: usize, phase: ServerPhase) -> ServerSnapshot {
+    pub(super) async fn wait_for_phase(&self, from: usize, phase: ServerPhase) -> ServerSnapshot {
         wait_for_status(&self.sink, from, |snap| snap.phase == phase).await
     }
 
@@ -143,7 +143,7 @@ impl ClockedApp {
 }
 
 /// The saved token of the connection to origin `index`.
-fn token(index: usize) -> String {
+pub(super) fn token(index: usize) -> String {
     format!("saved-{index}")
 }
 

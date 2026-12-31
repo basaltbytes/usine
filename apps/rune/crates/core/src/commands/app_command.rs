@@ -35,6 +35,10 @@ pub enum AppCommand {
     SwitchInstance(PathBuf),
     RetryServer,
     RestartServer,
+    /// Reads what an upgrade does to an instance that is too old for the app.
+    ReadInstanceUpgrade,
+    /// Upgrades that instance, after the operator confirmed it.
+    UpgradeInstance,
     EnterOverview,
     RefreshAll,
     SelectProject(String),
