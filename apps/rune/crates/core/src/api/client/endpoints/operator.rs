@@ -1,7 +1,7 @@
 use super::*;
 use crate::api::types::{
     Attachment, ComputerView, ComputersView, MAX_ATTACHMENT_BYTES, MessageBody, PlaceChoice,
-    RenameComputerRequest, Uploads, draft_text,
+    RenameComputerRequest, UpgradeProgressView, Uploads, draft_text,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 
@@ -468,6 +468,19 @@ impl UsineClient {
     /// Requests a server upgrade (`timing: "idle" | "now"`, optional `version`).
     pub async fn start_upgrade(&self, req: &UpgradeRequest) -> Result<OkResponse, ApiError> {
         self.send_json(Method::POST, &["api", "upgrade"], req).await
+    }
+
+    /// Reads the upgrade progress of an instance of any release.
+    pub(crate) async fn upgrade_progress(&self) -> Result<UpgradeProgressView, ApiError> {
+        self.get_json(&["api", "upgrade"], &[]).await
+    }
+
+    /// Requests an upgrade to the available release from an instance of any release.
+    pub(crate) async fn upgrade_to_available(&self) -> Result<(), ApiError> {
+        let _: serde::de::IgnoredAny = self
+            .send_json(Method::POST, &["api", "upgrade"], &serde_json::json!({}))
+            .await?;
+        Ok(())
     }
 
     /// Cancels a pending upgrade waiting for running attempts to drain.

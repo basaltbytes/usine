@@ -188,7 +188,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read upgrade status")
         .annotate(
           OpenApi.Description,
-          "Returns the running release, the available release, the upgrade progress, and what a restart now does to each running attempt.",
+          "Returns the running release, the available release, the upgrade progress, and what a restart now does to each running attempt. `running`, `available`, `phase`, `message`, and the `now` field of `effect` keep their names in every release, so that a client that the instance is too old for can still show an upgrade.",
         ),
       checkUpgrade,
       HttpApiEndpoint.delete("cancelUpgrade", "/api/upgrade", {
@@ -234,7 +234,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Request an upgrade")
         .annotate(
           OpenApi.Description,
-          "Accepts an upgrade. With the timing `now`, the default, the server restarts after a short handover and running attempts resume. With `idle`, it first waits until they finish. Poll upgrade status for the outcome.",
+          "Accepts an upgrade. An empty body, `{}`, means `now`, to the available release. With the timing `now`, the server restarts after a short handover and running attempts resume. With `idle`, it first waits until they finish. Poll upgrade status for the outcome.",
         ),
       changesRead,
       workersRead,

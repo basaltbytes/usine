@@ -606,7 +606,8 @@ impl RuntimeActor {
         }
         match exchanged.outcome {
             BrowserAuthExchangeOutcome::VersionMismatch { server, client } => {
-                self.handle_version_mismatch(server, client);
+                // The running connection can be to another instance, which its sign-in would upgrade.
+                self.handle_version_mismatch(server, client, None);
                 self.sink.emit(BackendEvent::BrowserAuthStateChanged(
                     BrowserAuthState::Idle,
                 ));

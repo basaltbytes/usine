@@ -410,6 +410,19 @@ static SCENES: &[SceneEntry] = &[
         "version-mismatch-next-on-stable",
         desktop::scene_version_mismatch_next_on_stable,
     ),
+    ("version-gate-upgrade", desktop::scene_version_gate_upgrade),
+    (
+        "version-gate-upgrade-confirm",
+        desktop::scene_version_gate_upgrade_confirm,
+    ),
+    (
+        "version-gate-upgrading",
+        desktop::scene_version_gate_upgrading,
+    ),
+    (
+        "version-gate-no-sign-in",
+        desktop::scene_version_gate_no_sign_in,
+    ),
     ("first-launch", desktop::scene_first_launch),
     ("status-bar-script", plugins::status_bar),
     ("status-bar-script-hover", plugins::status_bar_hover),

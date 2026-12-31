@@ -2,11 +2,13 @@
 import { NodeCrypto, NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Operator } from "@usine/orchestrator/operator";
+import { UpgradeView } from "@usine/api/upgrade";
 import { Effect, FileSystem, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpRouter, HttpServerResponse } from "effect/http";
 import { serverLayer } from "../src/http.ts";
 import { startupListener } from "../src/listener.ts";
-import { authFixture } from "./auth/fixture.ts";
+import { ServerUpgrades } from "../src/upgrade/control.ts";
+import { authFixture, localSecret } from "./auth/fixture.ts";
 import { apiCatalogs } from "./streams.ts";
 import { testViewer } from "./support/viewer.ts";
 
@@ -25,7 +27,10 @@ const manifestVersion = (path: string) =>
  * Serves the routes of `usine up`, with a started listener and a webhook route that answers HTTP
  * 202, for the requests of `test`.
  */
-const served = <A, E, R>(test: Effect.Effect<A, E, R>) =>
+const served = <A, E, R>(
+  test: Effect.Effect<A, E, R>,
+  services: Layer.Layer<ServerUpgrades> | Layer.Layer<never> = Layer.empty,
+) =>
   Effect.gen(function* () {
     const listener = yield* startupListener("0.0.0-test");
     const auth = yield* authFixture();
@@ -42,7 +47,7 @@ const served = <A, E, R>(test: Effect.Effect<A, E, R>) =>
         "",
         listener,
         auth,
-        Layer.empty,
+        services,
         HttpRouter.add("POST", "/webhooks/:plugin", HttpServerResponse.empty({ status: 202 })),
       ).pipe(Layer.provide(apiCatalogs)),
     );
@@ -169,6 +174,56 @@ it.live("serves a request without the header, or with the server's release", () 
     }),
   ),
 );
+
+it.live("upgrades for an app that is too new, which names no version", () => {
+  const requested: Array<string> = [];
+  const upgrades = Layer.mock(ServerUpgrades)({
+    status: Effect.succeed(
+      UpgradeView.make({
+        running: "1.0.0",
+        channel: "next",
+        mode: "propose",
+        supported: true,
+        available: null,
+        phase: "idle",
+        message: null,
+        outcome: null,
+      }),
+    ),
+    request: ({ timing }) => Effect.sync(() => void requested.push(timing)),
+  });
+  return served(
+    Effect.gen(function* () {
+      const versions = yield* (yield* get("/api/versions")).json;
+      const { contract } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ contract: Schema.String }),
+      )(versions);
+      const other = (contract.startsWith("0") ? "1" : "0") + contract.slice(1);
+      const read = HttpClientRequest.get("/api/upgrade").pipe(
+        HttpClientRequest.bearerToken(localSecret),
+      );
+      const request = HttpClientRequest.post("/api/upgrade").pipe(
+        HttpClientRequest.bearerToken(localSecret),
+        HttpClientRequest.bodyJsonUnsafe({}),
+      );
+      for (const call of [read, request]) {
+        const refused = yield* HttpClient.execute(
+          HttpClientRequest.setHeader(call, "x-usine-api-version", other),
+        );
+        assert.strictEqual(refused.status, 426, call.method);
+      }
+      assert.deepStrictEqual(requested, []);
+
+      const status = yield* HttpClient.execute(read);
+      assert.strictEqual(status.status, 200);
+      const view = yield* status.json;
+      assert.propertyVal(view, "running", "1.0.0");
+      assert.strictEqual((yield* HttpClient.execute(request)).status, 200);
+      assert.deepStrictEqual(requested, ["now"]);
+    }),
+    upgrades,
+  );
+});
 
 it.live("refuses a malformed request target that names another version, without failing", () =>
   served(

@@ -6,6 +6,7 @@ mod computer;
 mod connections;
 mod fetch;
 mod freshness;
+mod instance_upgrade;
 mod invalidation;
 mod lifecycle;
 mod mutations;

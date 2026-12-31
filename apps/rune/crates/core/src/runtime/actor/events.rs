@@ -240,7 +240,19 @@ impl RuntimeActor {
                 server,
                 client,
             } if generation == current => {
-                self.handle_version_mismatch(server, client);
+                let signed_in = self.client.clone();
+                self.handle_version_mismatch(server, client, signed_in.as_deref());
+            }
+            InternalEvent::InstanceUpgradeStep { generation, step } if generation == current => {
+                return self.on_instance_upgrade_step(step, cmd_rx).await;
+            }
+            InternalEvent::InstanceUpgradeStep { generation, step } => {
+                info!(
+                    generation,
+                    current,
+                    ?step,
+                    "Dropped a step of an instance upgrade, because the app has connected again since"
+                );
             }
             InternalEvent::IncomingCallbackUrl { generation, url } if generation == current => {
                 self.handle_incoming_url(url.into_inner());

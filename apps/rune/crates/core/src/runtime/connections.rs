@@ -627,12 +627,19 @@ impl RuntimeActor {
         self.emit_connections_updated();
     }
 
-    /// Handles mid-session HTTP `426 api.version_mismatch` from SSE or API calls.
-    pub(super) fn handle_version_mismatch(&mut self, server: String, client: String) {
+    /// Handles HTTP `426 api.version_mismatch` from SSE, API calls, or a sign-in. `signed_in` is the
+    /// client of the running connection when its instance sent the 426, and `None` when another one
+    /// can have sent it.
+    pub(super) fn handle_version_mismatch(
+        &mut self,
+        server: String,
+        client: String,
+        signed_in: Option<&UsineClient>,
+    ) {
         warn!(
             server = %server,
             client = %client,
-            "Mid-session API version mismatch; stopping SSE and clearing client"
+            "API version mismatch; stopping SSE and clearing client"
         );
         self.bump_gen();
         self.stop_sse_nowait();
@@ -642,7 +649,7 @@ impl RuntimeActor {
         self.snapshot.error = None;
         self.emit_snapshot();
         self.sink.emit(BackendEvent::SseConnectionChanged(false));
-        self.set_version_gate(VersionGateState::Mismatched { server, client });
+        self.set_version_gate_for(VersionGateState::Mismatched { server, client }, signed_in);
     }
 
     /// Fetches `GET /api/tokens` for an active remote session and emits

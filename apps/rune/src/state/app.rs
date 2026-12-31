@@ -10,7 +10,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
     Action, ConfigurationCapabilitiesView, DeskView, NeedView, ProjectView,
 };
-use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerSnapshot, SetupManifestState};
+use usine_rune_core::commands::{
+    AppCommand, BrowserAuthState, InstanceUpgrade, ServerSnapshot, SetupManifestState,
+};
 use usine_rune_core::config::{Experimental, SavedConnection};
 use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
@@ -59,6 +61,7 @@ impl AppState {
             keychain_status: KeychainStatus::Available,
             auth_info: None,
             version_gate: VersionGateState::Compatible,
+            instance_upgrade: InstanceUpgrade::default(),
             browser_auth: BrowserAuthState::Idle,
             current_device_token: None,
             setup_manifest: SetupManifestState::Idle,
