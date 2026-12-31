@@ -366,3 +366,24 @@ fn a_list_that_a_draw_returns_scrolls_to_its_row() {
         assert_scrolled(&rt, "builds.a", "A 50");
     }
 }
+
+/// Catches a scroll that moves the list of another card, because the lists without a key have the
+/// same one in each card.
+#[test]
+fn two_cards_with_lists_without_a_key_scroll_their_own() {
+    let list = |name: &str, to: usize| {
+        format!(
+            "ui.virtualList({{ count: 200, h: 96, estimatedRowHeight: 24, scrollToIndex: {to},
+               renderRow: row('{name}') }})"
+        )
+    };
+    let (a, b) = (list("A", 50), list("B", 120));
+    for slots in [
+        format!("a: () => {a}, b: () => {b}"),
+        format!("a: () => ui.col([{a}]), b: () => ui.col([{b}])"),
+    ] {
+        let rt = with_scrolls(&["a", "b"], &slots);
+        assert_scrolled(&rt, "builds.a", "A 50");
+        assert_scrolled(&rt, "builds.b", "B 120");
+    }
+}
