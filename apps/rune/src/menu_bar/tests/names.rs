@@ -1,7 +1,7 @@
 //! The name and the elapsed time of the same work in the menu, the sidebar, and Overview.
 
 use usine_rune_core::api::types::{
-    BoardItemLink, BoardLaneView, FactoryOverview, RunStateView, TaskIdentityView,
+    BoardItemLink, BoardLaneView, FactoryOverview, ItemRef, RunStateView, TaskIdentityView,
 };
 
 use super::*;
@@ -84,6 +84,31 @@ fn a_run_on_a_pull_request_has_the_name_of_its_issue_and_one_time_everywhere() {
         let line = format!("#2006 {ISSUE} · {elapsed}");
         assert_eq!(group(&rt.state, "Running")[0], line);
     }
+}
+
+/// Catches a list that names a run by the label of its pull request, which comes with the run when the
+/// server has no link to the pull request, while the navigation knows its issue.
+#[test]
+fn a_run_on_a_pull_request_without_a_link_has_the_name_of_its_issue_everywhere() {
+    let (rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        set_needs(state, []);
+        link_to(state, 2006);
+        let running = &mut state.desk.running[0];
+        running.run.item_key = "acme/core#2034".to_owned();
+        running.item = None;
+        running.source = Some(ItemRef {
+            key: "acme/core#2034".to_owned(),
+            source: "github".to_owned(),
+            stream: "github.pr".to_owned(),
+            label: "acme/core#2034".to_owned(),
+            url: Some("https://github.com/acme/core/pull/2034".to_owned()),
+        });
+    });
+    let name = format!("#2006 {ISSUE}");
+    assert_eq!(texts(&rt, "nav-run-run-142")[0], name);
+    assert_eq!(texts(&rt, "running-run-142")[..2], ["#2006", ISSUE]);
+    let line = &group(&rt.state, "Running")[0];
+    assert_eq!(line.split_once(" · ").expect("elapsed time").0, name);
 }
 
 /// Catches a scheduled run that one of the lists names by its ID or leaves without a name.
