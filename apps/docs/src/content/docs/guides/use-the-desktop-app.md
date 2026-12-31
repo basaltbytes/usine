@@ -155,7 +155,7 @@ A token without the `workflow` scope can still sign in, but GitHub rejects pushe
 
 Under **Model connections**, sign in to providers or save API keys for your worker targets.
 
-Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select a suggested effort or enter another one, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
+Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, select a suggested model and effort or enter others, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
 
 ## Navigate the app
 
@@ -829,7 +829,7 @@ The first time you start a conversation with a signed-in agent while the switch 
 
 - **Name** is what the instance and your other apps call this computer. It follows a rename in the web UI or in another app.
 - **Path** is the program to run for an agent. Leave it empty to use the one that your login shell finds, which the empty field shows. If a path that you enter has no program, the app says so. The app never runs another program instead.
-- **Agent**, **Model**, and **Effort** are the defaults for new conversations. The models come from the agent's own list.
+- **Agent**, **Model**, and **Effort** are the defaults for new conversations. The models come from the agent's own list, and the efforts from the [model catalog](/reference/configuration/models/). Until you choose an effort, a new conversation has the default one of its model.
 - **Computers** lists all of your computers on this instance, with the agent and sign-in that a connected one uses, such as **Connected · Claude Code · Claude Max**, or the time that it was last seen. **Remove** takes a computer off the list and stops its connection. If you remove this computer, its switch turns off too.
 
 If you remove this computer in the web UI or in another app, the switch turns off, and **Supervisor** says that the instance removed it. The computer returns only when you turn the switch on again. It then has a new ID on that connection, and conversations that ran on it wait until you choose another place for them.
@@ -844,7 +844,7 @@ The app saves the switch, the name, and the defaults for each connection as `com
 
 ### Choose where a conversation runs
 
-Select **Runs on** below the message box, and choose **Instance**, **This computer**, or another of your computers. The line under each place names the agent and sign-in that it uses, or says why it can't run your message, such as **Not connected**. On a computer, you can also choose the agent, model, and effort.
+Select **Runs on** below the message box, and choose **Instance**, **This computer**, or another of your computers. The line under each place names the agent and sign-in that it uses, or says why it can't run your message, such as **Not connected**. On a computer, you can also choose the agent, model, and effort. The **Effort** list has the efforts of the model, and accepts another one that you type.
 
 A new conversation starts on **This computer** when the switch is on and an agent can run, also while the computer connects, and otherwise on **Instance**. After a start, the send button waits until the app has checked the agents, and the message box says **Checking this computer's agents…**. The first time that you turn on the switch, it also waits until this computer connects to the instance. To send sooner, choose another place. A conversation keeps its place until you choose another one. If you removed its computer, or if the instance can't run it, choose another place under **Runs on**.
 

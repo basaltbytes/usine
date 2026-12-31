@@ -29,7 +29,7 @@ Do not merge pull requests.
 
 ### Reasoning effort
 
-usine passes `effort` and `decision.effort` to the harness as written, without a list of allowed values. The values that work depend on the harness, its version, and the model, so a level that a new harness version adds works without a usine upgrade. The web and desktop apps suggest common values and accept any other.
+usine passes `effort` and `decision.effort` to the harness as written, without a list of allowed values. The values that work depend on the harness, its version, and the model, so a level that a new harness version adds works without a usine upgrade. The web and desktop apps suggest the values that the [model catalog](/reference/configuration/models/) lists for the model, and accept any other.
 
 usine gives one value a meaning: `off` turns thinking off for Claude Code.
 
