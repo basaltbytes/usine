@@ -104,6 +104,7 @@ export class CiFixRecheck extends Context.Service<
           recorded.prompt,
           resolved.success.loop,
           effects,
+          stream,
         );
         yield* Effect.logInfo("Queued CI fix takes its Loop's current settings", {
           ...ciFixLogFields(submission),

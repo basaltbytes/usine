@@ -116,6 +116,10 @@ export class StepResult extends Schema.Class<
   ),
 }) {}
 
+/** Returns the numbers of the verified issues that the attempt of `result` reported opening. */
+export const openedIssues = ({ facts }: StepResult): ReadonlyArray<IssueNumber> =>
+  facts.flatMap((fact) => (fact._tag === "Issue" ? [fact.number] : []));
+
 /** The executor completion persisted in durable storage before the engine commits it. */
 export class StepCompletion extends Schema.Class<
   StepCompletion,

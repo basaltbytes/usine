@@ -24,6 +24,7 @@ export interface TemplateRun {
   readonly event: Event;
   readonly pullRequest: BindingContext["pullRequest"];
   readonly handoff: BindingContext["handoff"];
+  readonly openedIssues: BindingContext["openedIssues"];
 }
 export interface PreparedEffect {
   readonly bound: BoundEffect;
@@ -44,6 +45,7 @@ export const effectContext = (
   item,
   workRepository: run.repository,
   pullRequest: run.pullRequest,
+  openedIssues: run.openedIssues,
   handoff: moment === "handed_off" ? run.handoff : Option.none(),
 });
 

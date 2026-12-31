@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { PluginName } from "@usine/core/plugin";
 import { LoopEffects } from "@usine/engine/effects";
 import { harnessesLive } from "@usine/agents/harness/node";
@@ -153,6 +154,27 @@ export const output = Effect.fn("test.gitOutput")(function* (
     includeStderr: true,
   });
 });
+
+const GITHUB_GH = fileURLToPath(new URL("../fixtures/github.mjs", import.meta.url));
+
+/** Replaces the machine's `gh` with the GitHub fixture, started with `flags` after its arguments. */
+export const gitHubFixture = (flags: ReadonlyArray<string> = []) =>
+  Layer.effect(
+    ChildProcessSpawner.ChildProcessSpawner,
+    Effect.map(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
+      ChildProcessSpawner.make((command) =>
+        command._tag === "StandardCommand" && command.command === "gh"
+          ? spawner.spawn(
+              ChildProcess.make(
+                process.execPath,
+                [GITHUB_GH, ...command.args, ...flags],
+                command.options,
+              ),
+            )
+          : spawner.spawn(command),
+      ),
+    ),
+  );
 
 /** Seeds `<root>/seed` with one commit on `main` pushed to the bare `<root>/origin.git`, and returns the remote path. */
 export const makeRemote = Effect.fn("test.makeRemote")(function* (root: string) {

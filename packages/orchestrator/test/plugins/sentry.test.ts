@@ -26,6 +26,7 @@ import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { triggerConditionLayer } from "../../src/trigger-condition.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
+import { parsedLoop } from "../support/loop-labels.ts";
 import { itemProjectionReaderLayer } from "../support/polling.ts";
 import { sentryIssue } from "../support/sentry.ts";
 import { instanceWith, pongLoop, repository, supervisedRuntime } from "./support.ts";
@@ -209,4 +210,40 @@ it.effect(
         );
       }).pipe(Effect.provide(services));
     }).pipe(Effect.scoped, Effect.provide(credentials)),
+);
+
+it.effect("tells the agent that usine labels the issues it opens, and nothing about the item", () =>
+  Effect.gen(function* () {
+    const opened = yield* parsedLoop(
+      "opened",
+      `---
+trigger: { on: sentry.issue, if: 'true' }
+repository: ${repository}
+agent: responder
+outcomes: { real: { when: You opened an issue for a defect. } }
+effects:
+  - use: github.labels
+    on: [outcome.real]
+    with: { target: opened_issue, add: [ready-for-agent] }
+---
+Investigate {{ item.title }}.`,
+    );
+    let listed = false;
+    const { services, recorded } = yield* runtime(
+      [opened],
+      HttpClient.make((request) =>
+        Effect.sync(() =>
+          HttpClientResponse.fromWeb(request, Response.json(listed ? [sentryIssue()] : [])),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      yield* start;
+      listed = true;
+      yield* TestClock.adjust("1 minute");
+      const task = recorded.submitted[0]?.task ?? "";
+      assert.include(task, "Don't add a label to an issue that you open: usine adds them.");
+      assert.notInclude(task, "this issue or pull request");
+    }).pipe(Effect.provide(services));
+  }).pipe(Effect.scoped, Effect.provide(credentials)),
 );

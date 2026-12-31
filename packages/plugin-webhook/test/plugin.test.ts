@@ -42,6 +42,7 @@ const context: EffectContext = {
     head: CommitSha.make("a".repeat(40)),
     reason: "CI failed",
   }),
+  openedIssues: [],
   outputs: Effect.succeed([]),
 };
 

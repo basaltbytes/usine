@@ -1,6 +1,7 @@
 import { ToolName } from "@usine/core/tool";
 import { EffectAppliedView, ToolActionView } from "@usine/api/run";
-import { GITHUB_LABELS } from "@usine/core/effect";
+import { type EffectMoment, GITHUB_LABELS } from "@usine/core/effect";
+import type { ItemKey } from "@usine/core/item";
 import { LoopLabelChange } from "@usine/core/loop";
 import { jsonKey } from "@usine/core/json-key";
 import type { AttemptSummary } from "@usine/engine/run-reader";
@@ -162,6 +163,18 @@ const loopLabelsView = (
     ),
   });
 
+/**
+ * Returns the number of an issue that the Run opened, or `target` for another item. At `outcome`,
+ * usine labels only the Run's Item and the issues that the Run opened.
+ */
+const labelTarget = (moment: EffectMoment, target: ItemKey, itemKey: ItemKey): string =>
+  moment === "outcome" && target !== itemKey
+    ? Option.match(Schema.decodeOption(GitHubItemKey)(target), {
+        onNone: () => target,
+        onSome: ([, , number]) => String(number),
+      })
+    : target;
+
 const moveView = (move: BoardMoveRecord) =>
   BoardMovedView.make({
     at: DateTime.formatIso(move.at),
@@ -264,7 +277,9 @@ const makeRunGitHubChanges = Effect.gen(function* () {
             };
             all.push(
               LoopLabelsChangedView.make(
-                Option.isNone(target) ? change : { ...change, target: target.value },
+                Option.isNone(target)
+                  ? change
+                  : { ...change, target: labelTarget(moment, target.value, snapshot.itemKey) },
               ),
             );
             continue;

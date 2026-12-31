@@ -274,3 +274,20 @@ it("adds the tool naming instruction only for loops with tools and strips it on 
   assert.include(listed.task, "Tools written as <plugin>.<tool>");
   assert.equal(recordedPrompt({ ...listed, ciPolicy: ci }).prompt, prompt);
 });
+
+it("keeps the item's label sentence beside the opened-issue one, and strips both from a recorded prompt", () => {
+  const generated = withGeneratedInstructions(prompt, {
+    ci: Option.none(),
+    labels: Option.none(),
+    effects: [
+      DeclaredEffect.make({
+        use: GITHUB_LABELS,
+        on: ["outcome.real"],
+        with: { target: "opened_issue", add: ["ready-for-agent"] },
+      }),
+    ],
+  });
+  assert.include(generated.task, LABEL_INSTRUCTIONS);
+  assert.include(generated.task, "Don't add a label to an issue that you open: usine adds them.");
+  assert.strictEqual(recordedPrompt({ ...generated, ciPolicy: Option.none() }).prompt, prompt);
+});
