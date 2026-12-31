@@ -95,6 +95,49 @@ fn a_run_without_an_item_has_the_name_of_its_loop_everywhere() {
     assert_eq!(group(&rt.state, "Running")[0], "implement · 5m");
 }
 
+/// Catches two runs of one loop on a plugin's items that a list names only by their loop, and a
+/// scheduled run or a failed one that loses its name beside them.
+#[test]
+fn a_run_on_a_plugins_item_has_the_name_of_the_item_everywhere() {
+    let (rt, _sent) = mount_scene("overview-running-plugin-item", (1360.0, 860.0), |_| {});
+    let running = group(&rt.state, "Running");
+    for (index, id, name) in [
+        (0, "run-triage-1", "CORE-M Error: write conflict"),
+        (
+            1,
+            "run-triage-2",
+            "CORE-N Error: request timed out while the import reads its first page",
+        ),
+        (3, "run-nightly", "nightly-audit"),
+    ] {
+        assert_eq!(texts(&rt, &format!("nav-run-{id}"))[0], name);
+        assert_eq!(texts(&rt, &format!("running-{id}"))[0], name);
+        // The menu cuts a long name.
+        let line = running[index].split(['…', '·']).next().expect("name");
+        assert!(name.starts_with(line.trim_end()), "{line}");
+    }
+    let failed = "CORE-P Error: the upload has no file";
+    assert_eq!(texts(&rt, "nav-run-run-triage-3")[0], failed);
+    assert_eq!(group(&rt.state, "Failed"), [failed]);
+}
+
+/// Catches a running run that loses the name of its item while it waits for background work, because
+/// the entry about the wait doesn't have the name.
+#[test]
+fn a_run_that_waits_for_background_work_keeps_the_name_of_a_plugins_item() {
+    let (rt, _sent) = mount_scene("overview-running-plugin-item", (1360.0, 860.0), |state| {
+        let wait = json!({
+            "_tag": "BackgroundWaitNeed", "id": "wait", "runId": "run-triage-1",
+            "repository": "acme/core", "loop": "core/triage",
+            "itemKey": state.desk.running[0].run.item_key,
+        });
+        set_needs(state, [wait]);
+    });
+    let name = "CORE-M Error: write conflict";
+    assert_eq!(texts(&rt, "nav-run-run-triage-1"), [name, "Waiting"]);
+    assert_eq!(group(&rt.state, "Needs attention"), [name]);
+}
+
 /// Catches an entry that names a pull request while the sidebar names its issue, and an approval
 /// whose number isn't the one on the line above it.
 #[test]

@@ -911,6 +911,7 @@ mod tests {
                     labels: Vec::new(),
                     conflicting: false,
                 }),
+                source: None,
                 last_activity_at: Some(
                     DateTime::from_timestamp_millis(now_ms - 12_000)
                         .expect("activity")

@@ -73,6 +73,10 @@ static SCENES: &[SceneEntry] = &[
         "overview-approval-plugin-item",
         attention::approval_plugin_item,
     ),
+    (
+        "overview-running-plugin-item",
+        attention::running_plugin_item,
+    ),
     ("discard-leftovers", attention::discard_leftovers),
     ("no-project-access", permissions::no_project_access),
     ("board", reads::board),
@@ -531,6 +535,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                 labels: vec!["working".to_owned()],
                 conflicting: false,
             }),
+            source: None,
             last_activity_at: Some("2026-12-08T21:45:40Z".to_owned()),
             current_call: Some(CurrentCallView {
                 tool: "read".to_owned(),
