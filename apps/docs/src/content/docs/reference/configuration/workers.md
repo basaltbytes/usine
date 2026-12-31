@@ -99,7 +99,7 @@ Use a full tag or a digest to keep the same tools in every attempt, or when the 
 
 ### Free disk space and older images
 
-Preflight and attempt startup check free space on `root`, which also holds the `/tmp` of each attempt container, and container image storage against `min_free_disk_gib` (default `10` GiB; `0` disables the check). Below the threshold (or on `ENOSPC`), **Needs attention** reports a `disk` error and blocks new attempts on that worker while retrying preflight (`1`, `2`, `5`, then every `10` minutes).
+Preflight and attempt startup check free space on `root`, which also holds the `/tmp` of each attempt container, and container image storage against `min_free_disk_gib` (default `10` GiB; `0` disables the check), which is **Min free disk (GiB, optional)** in the worker's form. Below the threshold (or on `ENOSPC`), **Needs attention** reports a `disk` error and blocks new attempts on that worker while retrying preflight (`1`, `2`, `5`, then every `10` minutes).
 
 After each image pull, usine prunes older tags in the attempt image repository, retaining the active image, the most recently built other image, and any image in use by a container.
 

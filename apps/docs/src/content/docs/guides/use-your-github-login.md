@@ -114,7 +114,7 @@ Run `usine status` in the instance folder. The `github` line names your account 
   github    octocat, personal identity, token from gh
 ```
 
-`GET /api/github` returns the same facts as JSON, without the token. See [GitHub identity](/reference/operator-api/#github-identity).
+**GitHub identity** in **Instance > Settings** shows **Personal**, your account, and the token's source. `GET /api/github` returns the same facts as JSON, without the token. See [GitHub identity](/reference/operator-api/#github-identity).
 
 ## Switch back to a GitHub App
 

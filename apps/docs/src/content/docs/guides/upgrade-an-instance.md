@@ -24,7 +24,7 @@ If your instance uses a gateway, upgrade the gateway first; see [Upgrade the gat
    usine upgrade --check
    ```
 
-   On a managed server, the CLI checks npm independently. To refresh **Instance > Settings** and `GET /api/upgrade` before the next five-minute check, send `POST /api/upgrade/check` with [instance admin access](/reference/operator-api/#authentication) and no request body. The response includes the newest verified release in `available`, or `null` if there is no upgrade. The request never starts an installation, even in automatic mode.
+   On a managed server, the CLI checks npm independently. To check before the next five-minute check, select **Check** under **Server upgrades** in **Instance > Settings**, or send `POST /api/upgrade/check` with [instance admin access](/reference/operator-api/#authentication) and no request body. The response includes the newest verified release in `available`, or `null` if there is no upgrade. The request never starts an installation, even in automatic mode.
 
    If a dependency is missing, the check returns HTTP 409 `usine.upgrade_refused` and the server keeps the last verified release. If upgrades are off or unsupported, the server skips the lookup and returns `available: null`.
 

@@ -19,4 +19,4 @@ Because the scheduler assigns new attempts to the first unpaused worker in `work
 
 ## Check the result
 
-Confirm that the worker page displays **Paused**, **Overview** lists the worker as taking no new attempts, and **Needs attention** shows a reminder until you unpause it. Active attempts on the worker finish normally, and reattaching attempts still use their existing worker while new runs wait for an unpaused slot.
+Confirm that the worker page displays **Paused**, **Overview** lists the worker as taking no new attempts, and **Needs attention** shows a reminder until you unpause it. The worker page lists the active attempts under **Attempts on this worker**; select one to open its run. They finish normally, and reattaching attempts still use their existing worker while new runs wait for an unpaused slot.
