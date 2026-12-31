@@ -29,7 +29,10 @@ pub(super) struct Cards {
 }
 
 struct Card {
+    /// What its nodes show, also those that the script kept from earlier draws.
     basis: Basis,
+    /// What only the last draw read.
+    own: Basis,
     /// How often the script drew it.
     draws: i64,
     /// How often it did because the data was other data.
@@ -139,18 +142,21 @@ impl Engine {
         if self.cards.news.get() || shared.has_news() || !shared.has_time() {
             self.wake();
         }
-        let mut basis = Basis::new(self.version(), theme.id(), reading, shared);
+        let own = Basis::new(self.version(), theme.id(), reading, shared);
+        let mut basis = own.clone();
         let mut held = self.cards.held.borrow_mut();
         match held.get(&card.number) {
             // Nodes that the script kept don't tell again what they read. Without a node, the card
             // follows only what this draw read.
             Some(earlier) if earlier.data == data && matches!(outcome, Outcome::Drawn) => {
                 basis.include(&earlier.basis);
+                shared.keep_rows(card.number);
             }
             _ => shared.forget_rows(card.number),
         }
         let now = Card {
             basis,
+            own,
             draws,
             data,
             outcome,
@@ -190,6 +196,9 @@ impl Engine {
             };
             let error = ScriptError::new(ErrorKind::Runtime, message.clone());
             card.outcome = Outcome::Failed(describe(&error, self.code()));
+            // The card shows none of its nodes any longer.
+            card.basis = card.own.clone();
+            self.shared().forget_earlier_rows(number);
             thrown.push(message);
             changed = true;
         }

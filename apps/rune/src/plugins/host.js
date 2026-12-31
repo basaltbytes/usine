@@ -353,7 +353,11 @@ return (host) => {
   }
 
   return {
-    globals: { ...globals, [host.notesThrown]: ui.noteThrown },
+    globals: {
+      ...globals,
+      [host.notesThrown]: ui.noteThrown,
+      [host.notesCaught]: ui.noteCaught,
+    },
     modules: {
       "@usine/desktop": Object.freeze(desktop),
       "@usine/desktop/ui": ui.nodes,

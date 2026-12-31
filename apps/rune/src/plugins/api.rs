@@ -22,7 +22,7 @@ use super::engine::TIME_LIMIT;
 use super::faults::HOST_FILE;
 use super::nodes::{self, Look};
 use super::snapshots::{Snapshots, View};
-use super::thrown::NOTES_THROWN;
+use super::thrown::{NOTES_CAUGHT, NOTES_THROWN};
 use super::version::UnknownFields;
 use crate::commands::CommandCall;
 use crate::state::{duration_label_web, group_digits, relative_time_at};
@@ -100,8 +100,17 @@ struct Rows {
     of: Cell<Option<u64>>,
     /// The card whose row the app takes from the script, also once the script has returned it.
     open: Cell<Option<u64>>,
-    ages: RefCell<BTreeMap<u64, Ages>>,
+    ages: RefCell<BTreeMap<u64, RowAges>>,
     failures: RefCell<BTreeMap<u64, String>>,
+}
+
+/// The ages that the rows of a card show.
+#[derive(Default)]
+struct RowAges {
+    /// Those in the rows that were built since the card last drew.
+    own: Ages,
+    /// Those in earlier rows, which the engine can still show.
+    earlier: Ages,
 }
 
 /// How long the script drew its cards and their rows since the last frame.
@@ -245,7 +254,8 @@ impl Shared {
     /// Whether an age that a row of the card `number` shows is another one now.
     pub fn has_old_rows(&self, number: u64) -> bool {
         let ages = self.rows.ages.borrow();
-        ages.get(&number).is_some_and(|ages| self.is_old(ages))
+        ages.get(&number)
+            .is_some_and(|rows| self.is_old(&rows.own) || self.is_old(&rows.earlier))
     }
 
     pub fn is_old(&self, ages: &Ages) -> bool {
@@ -256,12 +266,29 @@ impl Shared {
 
     pub fn row_ages(&self, number: u64) -> Ages {
         let ages = self.rows.ages.borrow();
-        ages.get(&number).cloned().unwrap_or_default()
+        let rows = ages.get(&number).into_iter();
+        rows.flat_map(|rows| rows.earlier.iter().chain(&rows.own))
+            .map(|(time, age)| (time.clone(), age.clone()))
+            .collect()
+    }
+
+    /// Notes that the card `number` drew again and can still show its rows from before.
+    pub fn keep_rows(&self, number: u64) {
+        if let Some(rows) = self.rows.ages.borrow_mut().get_mut(&number) {
+            rows.earlier.append(&mut rows.own);
+        }
     }
 
     /// Forgets the ages of the rows of a card whose rows are all built again.
     pub fn forget_rows(&self, number: u64) {
         self.rows.ages.borrow_mut().remove(&number);
+    }
+
+    /// Forgets the ages of the rows from before the last draw of a card, which it shows no longer.
+    pub fn forget_earlier_rows(&self, number: u64) {
+        if let Some(rows) = self.rows.ages.borrow_mut().get_mut(&number) {
+            rows.earlier.clear();
+        }
     }
 
     /// The cards whose rows threw, with the first error of each.
@@ -284,7 +311,7 @@ impl Shared {
             reading.ages.insert(time, age);
         } else if let Some(card) = self.rows.of.get() {
             let mut ages = self.rows.ages.borrow_mut();
-            ages.entry(card).or_default().insert(time, age);
+            ages.entry(card).or_default().own.insert(time, age);
         }
     }
 
@@ -350,8 +377,10 @@ pub(super) fn install(
     ctx.obj_set_str(functions, "engineNodes", engine_nodes);
     let is_strict = Val::bool(unknown == UnknownFields::Refuse);
     ctx.obj_set_str(functions, "isStrict", is_strict);
-    let notes_thrown = ctx.new_str(NOTES_THROWN);
-    ctx.obj_set_str(functions, "notesThrown", notes_thrown);
+    for (name, global) in [("notesThrown", NOTES_THROWN), ("notesCaught", NOTES_CAUGHT)] {
+        let global = ctx.new_str(global);
+        ctx.obj_set_str(functions, name, global);
+    }
     let shapes = nodes::shapes().map(|shape| {
         let fields = shape.fields.iter().map(|field| Value::from(field.name));
         (shape.name.to_owned(), fields.collect())

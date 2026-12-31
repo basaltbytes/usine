@@ -64,23 +64,53 @@ struct UiSource {
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 enum UiField {
-    /// Every field of the group with this name.
-    Group {
-        group: String,
-    },
+    Group(GroupSource),
     One(FieldSource),
 }
 
+/// Stands for every field of the group with this name.
 #[derive(Debug, Deserialize)]
-struct ShapeSource<F = FieldSource> {
-    name: String,
-    doc: Option<String>,
-    #[serde(flatten)]
-    content: Content<F>,
+#[serde(deny_unknown_fields)]
+struct GroupSource {
+    group: String,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(try_from = "ShapeFields<F>", bound = "F: Deserialize<'de>")]
+struct ShapeSource<F = FieldSource> {
+    name: String,
+    doc: Option<String>,
+    content: Content<F>,
+}
+
+/// A shape as the files write it, with exactly one of `type`, `values`, and `fields`. Serde can't
+/// refuse unknown names beside a flattened enum.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShapeFields<F> {
+    name: String,
+    doc: Option<String>,
+    r#type: Option<String>,
+    values: Option<Values>,
+    fields: Option<Vec<F>>,
+}
+
+impl<F> TryFrom<ShapeFields<F>> for ShapeSource<F> {
+    type Error = String;
+
+    fn try_from(shape: ShapeFields<F>) -> Result<Self, String> {
+        let ShapeFields { name, doc, .. } = shape;
+        let content = match (shape.r#type, shape.values, shape.fields) {
+            (Some(text), None, None) => Content::Type(text),
+            (None, Some(values), None) => Content::Values(values),
+            (None, None, Some(fields)) => Content::Fields(fields),
+            _ => return Err(format!("{name} needs one of type, values, and fields")),
+        };
+        Ok(Self { name, doc, content })
+    }
+}
+
+#[derive(Debug)]
 enum Content<F = FieldSource> {
     /// A type in TypeScript.
     Type(String),
@@ -131,7 +161,7 @@ impl UiSource {
                     for field in fields {
                         match field {
                             UiField::One(field) => all.push(field),
-                            UiField::Group { group } => {
+                            UiField::Group(GroupSource { group }) => {
                                 let group = groups.get(&group).ok_or_else(|| {
                                     format!("{name} uses the group {group}, which isn't there")
                                 })?;
@@ -183,4 +213,47 @@ pub fn files(contract: &Contract) -> Result<Vec<(&'static str, String)>, String>
         ("usine.schema.json", schema::write(contract)?),
         ("src/generated.rs", names::write(contract)?),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Catches a declaration in `ui.json` that the generated files leave out without a word.
+    #[test]
+    fn a_shape_with_what_nobody_reads_is_refused() {
+        let expand = |shape: &str| {
+            let text = format!(
+                r#"{{ "groups": {{ "identity": [{{ "name": "key", "type": "string" }}] }},
+                      "shapes": [{shape}] }}"#
+            );
+            let ui: UiSource = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+            ui.expand()
+        };
+        let with = |field: &str| expand(&format!(r#"{{ "name": "A", "fields": [{field}] }}"#));
+
+        let shapes = with(r#"{ "group": "identity" }, { "name": "w", "type": "number" }"#);
+        let shapes = shapes.expect("both forms");
+        let Content::Fields(fields) = &shapes[0].content else {
+            panic!("no fields");
+        };
+        let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
+        assert_eq!(names, ["key", "w"]);
+
+        for field in [
+            r#"{ "group": "identity", "name": "leftout", "type": "string" }"#,
+            r#"{ "group": "identity", "typo": "bad" }"#,
+            r#"{ "group": "missing" }"#,
+            r#"{ "name": "w", "type": "number", "typo": "bad" }"#,
+        ] {
+            assert!(with(field).is_err(), "{field}");
+        }
+        for shape in [
+            r#"{ "name": "A", "type": "string", "typo": "bad" }"#,
+            r#"{ "name": "A", "type": "string", "values": ["b"] }"#,
+            r#"{ "name": "A" }"#,
+        ] {
+            assert!(expand(shape).is_err(), "{shape}");
+        }
+    }
 }

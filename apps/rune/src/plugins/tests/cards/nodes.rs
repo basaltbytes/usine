@@ -69,12 +69,21 @@ fn texts_count(rt: &Runtime<AppState>) -> usize {
     texts(rt, "builds.a").len() - 1
 }
 
-/// Catches an empty state that the types offer and that a script can't draw.
+/// Catches an empty state that the types offer and that a script can't draw, and one that ignores
+/// what the script says about it.
 #[test]
 fn an_empty_state_takes_its_properties() {
-    let (rt, problem) = drawn("ui.row([ui.empty('No builds', { key: 'none', grow: 1 })])");
+    let (rt, problem) = drawn(
+        "ui.row({ w: 400 }, [
+  ui.empty('No builds', { key: 'none', grow: 1 }),
+  ui.box({ h: 20, grow: 3 }),
+])",
+    );
     assert_eq!(problem, None);
     assert_eq!(texts(&rt, "builds.a"), ["Card a", "No builds"]);
+    let mut nodes = inside(&rt, "builds.a").into_iter();
+    let empty = nodes.find(|e| e.key.as_deref() == Some("none"));
+    assert_eq!(empty.expect("the empty state").rect[2], 100.0);
 }
 
 /// Catches a text style that has the name of one of the app and looks like another.

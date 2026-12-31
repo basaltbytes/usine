@@ -81,6 +81,47 @@ export default definePlugin({ slots: { overview: { a: () => ui.col([
     }
 }
 
+/// Catches a list that builds its rows again although neither the data nor their versions changed,
+/// and one that builds more than the row whose version did.
+#[test]
+fn a_list_keeps_the_rows_whose_version_stays() {
+    let slots = r#"let presses = 0;
+const versions = [1, 1, 1];
+const row = (list) => (at) => {
+  console.log(`${list} ${at}`);
+  return ui.text(`${list} ${at} of ${versions[at]}`);
+};
+export default definePlugin({ slots: { overview: { a: () => {
+  const runs = data.overview()?.recentRuns.length;
+  return ui.col([
+    ui.button("Press", { key: "press", onPress: () => { presses += 1; } }),
+    ui.button("Change", { key: "change", onPress: () => { versions[1] += 1; } }),
+    ui.text(`${presses} presses, ${runs} runs`),
+    ui.virtualList({ count: 1, version: "same", renderRow: row("whole") }),
+    ui.virtualList({ count: 3, rowVersions: [...versions], renderRow: row("each") }),
+  ]);
+} } } });"#;
+    let (mut rt, _sent) = mount(vec![draws(&["a"], slots)], &[]);
+    let one = desk(&rt, 1);
+    apply(&mut rt, BackendEvent::DeskLoaded(one));
+    let mut built = |button: &str| {
+        rt.state.desktop_plugins.clear_log("builds");
+        rt.click(button);
+        frame(&mut rt);
+        (log(&rt, "builds"), texts(&rt, "builds.a")[3..].to_vec())
+    };
+    let nothing = Vec::<String>::new();
+    let rows = ["whole 0 of 1", "each 0 of 1", "each 1 of 1", "each 2 of 1"];
+    let (log, shown) = built("press");
+    assert_eq!(log, nothing);
+    assert_eq!(shown[0], "1 presses, 1 runs");
+    assert_eq!(shown[1..], rows);
+
+    let (log, shown) = built("change");
+    assert_eq!(log, ["each 1"]);
+    assert_eq!(shown[3], "each 1 of 2");
+}
+
 /// Catches a list that builds every row, and one that a script has to give a height.
 #[test]
 fn a_list_builds_only_the_rows_on_screen() {
@@ -223,4 +264,60 @@ fn a_row_that_fails_shows_the_error_of_the_card() {
     ] {
         assert_failed(with_list(&list), problem);
     }
+}
+
+/// Catches a card that fails for what its script or the app only writes to the log: an error or a
+/// warning in a row, and an error of a listener after the rows are built.
+#[test]
+fn a_line_in_the_log_fails_no_row() {
+    let slots = r#"data.onChange("overview", () => { missing(); });
+export default definePlugin({ slots: { overview: { a: () =>
+  ui.virtualList({ count: 2, renderRow: (at) => {
+    console.error("not fatal");
+    return ui.text(`Row ${at}`, { colour: "text" });
+  } }) } } });"#;
+    let (mut rt, _sent) = mount(vec![draws(&["a"], slots)], &[]);
+    let rows = ["Card a", "Row 0", "Row 1"];
+    assert_eq!(texts(&rt, "builds.a"), rows);
+    let lines = log(&rt, "builds");
+    let count = |words: &str| lines.iter().filter(|line| line.contains(words)).count();
+    assert_eq!(count("not fatal"), 2, "{lines:?}");
+    assert_eq!(count("ui.text has no property colour"), 1, "{lines:?}");
+
+    let three = desk(&rt, 3);
+    apply(&mut rt, BackendEvent::DeskLoaded(three));
+    frame(&mut rt);
+    assert_eq!(texts(&rt, "builds.a"), rows);
+    assert_eq!(status(&rt, "builds"), Status::On);
+    let lines = log(&rt, "builds");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("missing is not defined")),
+        "{lines:?}"
+    );
+}
+
+/// Catches the error of a draw that the log gets only a frame later, because the app takes it for
+/// one of a row whose key the list asked for during the draw.
+#[test]
+fn a_draw_that_fails_after_a_key_is_in_the_log_at_once() {
+    let slots = r#"export default definePlugin({ slots: { overview: { a: () => {
+  const { length } = data.overview()?.recentRuns ?? [];
+  const list = ui.virtualList({ count: 9, scrollToIndex: length, rowKey: (at) => {
+    console.log("key");
+    return at;
+  }, renderRow: (at) => ui.text(at) });
+  if (length === 3) missing();
+  return list;
+} } } });"#;
+    let (mut rt, _sent) = mount(vec![draws(&["a"], slots)], &[]);
+    rt.state.desktop_plugins.clear_log("builds");
+    let three = desk(&rt, 3);
+    rt.update(|state, tx| state.apply_backend_event(BackendEvent::DeskLoaded(three), tx));
+    rt.frame(FRAME);
+    let lines = log(&rt, "builds");
+    assert_eq!(lines[0], "key", "the list asks for no key");
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[1].contains("missing is not defined"), "{lines:?}");
 }

@@ -27,6 +27,7 @@ pub(super) struct Drawn {
 }
 
 /// What a script drew an entry from.
+#[derive(Clone)]
 pub(super) struct Basis {
     /// See [`Engine::version`](super::engine::Engine::version).
     version: u64,

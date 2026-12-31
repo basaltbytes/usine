@@ -9,7 +9,7 @@ mod registered;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use rune::ElementInfo;
 
 use super::versions::{compile, mount_held};
@@ -148,81 +148,191 @@ fn a_card_that_throws_shows_its_error_once() {
     assert_eq!(status(&rt, "builds"), Status::On);
 }
 
-/// Catches the error of a thrown value that isn't an `Error` and so has no stack, without the place
-/// where the script threw it.
+/// Catches the error of a thrown value that has no stack, without the place where the script threw
+/// it, with the place of another one, or with the code of the app in place of its words.
 #[test]
 fn a_thrown_value_says_where_it_was_thrown() {
     for (draw, problem) in [
-        ("\nthrow \"broken\";", "init.js:4: broken"),
-        ("\nreturn fails();", "init.js:4: from a function"),
+        ("\nthrow \"broken\";", "init.js:5: broken"),
+        ("\nthrow'broken';", "init.js:5: broken"),
+        ("\nreturn fails();", "init.js:3: from a function"),
         (
             "return ui.virtualList({ count: 1, renderRow: () => {\n\nthrow \"row broken\"; } });",
-            "init.js:5: row broken",
+            "init.js:6: row broken",
         ),
+        // The class has the name of an error and no stack.
+        (
+            "class BuildError {}\nthrow new BuildError();",
+            "init.js:5: {}",
+        ),
+        (
+            "class TypeError {}\nthrow new TypeError();",
+            "init.js:5: {}",
+        ),
+        ("\nthrow '';", "init.js:5: it threw an empty text"),
+        // Another value, or an equal one, is thrown and caught while the first is on its way.
+        (
+            "try {\nthrow 'broken'; } finally {\ntry { throw 'other'; } catch {} }",
+            "init.js:5: broken",
+        ),
+        (
+            "try {\nthrow 'broken'; } finally {\ntry { throw 'broken'; } catch (e) {} }",
+            "init.js:5: broken",
+        ),
+        // The script throws what it caught again, or another value in its place.
+        (
+            "try {\nthrow 'broken'; } catch (e) {\nthrow e; }",
+            "init.js:6: broken",
+        ),
+        (
+            "try {\nthrow 'broken'; } finally {\nthrow 'other'; }",
+            "init.js:6: other",
+        ),
+        ("\nthrow new Error('an error');", "init.js:5: an error"),
     ] {
         let slots = format!(
-            "export default definePlugin({{ slots: {{ overview: {{ a: () => {{ {draw}
+            "function fails() {{ throw \"from a function\"; }}
+export default definePlugin({{ slots: {{ overview: {{ a: () => {{ {draw}
 }} }} }} }});"
         );
-        let slots = match draw.contains("fails") {
-            true => slots.replacen(
-                "export",
-                "\nfunction fails() { throw \"from a function\"; }\nexport",
-                1,
-            ),
-            false => slots,
-        };
         let (mut rt, _sent) = mount(vec![draws(&["a"], &slots)], &[]);
         frame(&mut rt);
         let words = format!("Builds: {problem}");
-        assert_eq!(texts(&rt, "builds.a")[1], words);
+        assert_eq!(texts(&rt, "builds.a")[1], words, "{draw}");
         let clipboard = rune::clipboard::memory();
         rt.use_clipboard(&clipboard);
         rt.click("copy-error");
-        assert_eq!(clipboard.text().expect("a copy").as_str(), words);
+        assert_eq!(clipboard.text().expect("a copy").as_str(), words, "{draw}");
     }
 }
 
-/// Catches a card that fails again for data that only an earlier draw read, or for an age in a row
-/// of that one.
+/// Catches code that does something else in the app than in another engine, because the app adds
+/// calls to each `throw` and `catch`.
 #[test]
-fn a_failed_card_waits_only_for_what_its_own_draw_read() {
-    let slots = r#"let fails = false;
-export default definePlugin({ slots: { overview: { a: () => {
-  console.log("draws");
-  if (fails) missing();
-  const { length } = data.overview()?.recentRuns ?? [];
-  return ui.col([
-    ui.button(`${length} runs`, { key: "fail", onPress: () => { fails = true; } }),
-    ui.virtualList({ count: 1, renderRow: () => ui.text(format.relativeTime(START)) }),
-  ]);
-} } } });"#;
-    let start = Utc::now();
-    let slots = slots.replace("START", &format!("{:?}", start.to_rfc3339()));
+fn a_script_catches_what_it_threw() {
+    let init = r#"const caught = (run) => {
+  try { run(); } catch (error) { console.log(String(error)); }
+};
+caught(() => { throw'text' });
+caught(() => { throw"text", `other` });
+caught(() => { throw('in brackets') });
+caught(() => { throw{ toString: () => "object" } });
+caught(() => { throw[1, 2] });
+caught(() => { throw/a+/ });
+caught(() => { throw-1 });
+caught(() => { throw new Error("error") });
+caught(() => { throw (() => { try { throw 1 } catch { return "inner" } })() });
+try { throw { message: "taken apart" } } catch ({ message }) { console.log(message) }
+try { throw 1 } catch { console.log("no name") } finally { console.log("finally") }
+const thrown = {};
+caught(() => { try { throw thrown } catch (e) { if (e === thrown) throw"the same" } });"#;
+    let (rt, _sent) = mount(vec![user_script(init)], &[]);
+    let expected = [
+        "text",
+        "other",
+        "in brackets",
+        "object",
+        "1,2",
+        "/a+/",
+        "-1",
+        "Error: error",
+        "inner",
+        "taken apart",
+        "no name",
+        "finally",
+        "the same",
+    ];
+    assert_eq!(log(&rt, "user"), expected);
+}
+
+/// The plugin `builds` in a window whose time the test sets.
+fn mount_at(start: DateTime<Utc>, slots: &str) -> (Runtime<AppState>, Rc<Cell<DateTime<Utc>>>) {
     let now = Rc::new(Cell::new(start));
     let clock = Rc::clone(&now);
-    let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+    let (rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
         state.desk_loaded = true;
         let mut snapshots = Snapshots::default();
         snapshots.clock = Rc::new(move || clock.get());
         state.desktop_plugins.snapshots = Rc::new(snapshots);
-        state.take_plugin_files(all(vec![draws(&["a"], &slots)], &[]));
+        state.take_plugin_files(all(vec![draws(&["a"], slots)], &[]));
     });
-    let one = desk(&rt, 1);
-    apply(&mut rt, BackendEvent::DeskLoaded(one));
-    assert_eq!(texts(&rt, "builds.a"), ["Card a", "1 runs", "just now"]);
+    (rt, now)
+}
 
-    rt.state.desktop_plugins.clear_log("builds");
-    rt.click("fail");
-    frame(&mut rt);
-    assert_eq!(texts(&rt, "builds.a")[0], "Couldn't show Card a");
-    let failed = log(&rt, "builds");
-    assert_eq!(failed[0], "draws");
-    let three = desk(&rt, 3);
-    apply(&mut rt, BackendEvent::DeskLoaded(three));
-    now.set(start + chrono::Duration::minutes(5));
-    frame(&mut rt);
-    assert_eq!(log(&rt, "builds"), failed);
+/// Catches a card that fails again for data that only an earlier draw read, or for an age in a row
+/// of that one, whether the draw fails or a row after it.
+#[test]
+fn a_failed_card_waits_only_for_what_its_own_draw_read() {
+    let start = Utc::now();
+    for fails in [
+        "missing()",
+        "return ui.virtualList({ count: 1, renderRow: () => missing })",
+    ] {
+        let slots = format!(
+            r#"let fails = false;
+export default definePlugin({{ slots: {{ overview: {{ a: () => {{
+  console.log("draws");
+  if (fails) {fails};
+  const {{ length }} = data.overview()?.recentRuns ?? [];
+  return ui.col([
+    ui.button(`${{length}} runs`, {{ key: "fail", onPress: () => {{ fails = true; }} }}),
+    ui.virtualList({{ count: 1, renderRow: () => ui.text(format.relativeTime({:?})) }}),
+  ]);
+}} }} }} }});"#,
+            start.to_rfc3339()
+        );
+        let (mut rt, now) = mount_at(start, &slots);
+        let one = desk(&rt, 1);
+        apply(&mut rt, BackendEvent::DeskLoaded(one));
+        assert_eq!(texts(&rt, "builds.a"), ["Card a", "1 runs", "just now"]);
+
+        rt.state.desktop_plugins.clear_log("builds");
+        rt.click("fail");
+        frame(&mut rt);
+        frame(&mut rt);
+        assert_eq!(texts(&rt, "builds.a")[0], "Couldn't show Card a");
+        let failed = log(&rt, "builds");
+        assert_eq!(failed[0], "draws");
+        let three = desk(&rt, 3);
+        apply(&mut rt, BackendEvent::DeskLoaded(three));
+        frame(&mut rt);
+        assert_eq!(log(&rt, "builds"), failed, "new data after {fails}");
+        now.set(start + chrono::Duration::minutes(5));
+        frame(&mut rt);
+        frame(&mut rt);
+        assert_eq!(log(&rt, "builds"), failed, "a later time after {fails}");
+    }
+}
+
+/// Catches a card whose error stays although the data that its draw read, or the age that its row
+/// read, is another one now.
+#[test]
+fn a_failed_row_goes_when_what_it_read_changes() {
+    let start = Utc::now();
+    let slots = format!(
+        r#"export default definePlugin({{ slots: {{ overview: {{ a: () => {{
+  const {{ length }} = data.overview()?.recentRuns ?? [];
+  return ui.virtualList({{ count: 1, renderRow: () => {{
+    const age = format.relativeTime({:?});
+    if (length === 1 || age !== "just now") throw `${{length}} runs, ${{age}}`;
+    return ui.text(`${{length}} runs`);
+  }} }});
+}} }} }} }});"#,
+        start.to_rfc3339()
+    );
+    let (mut rt, now) = mount_at(start, &slots);
+    for (count, minutes, shown) in [
+        (1, 0, "Builds: init.js:7: 1 runs, just now"),
+        (2, 0, "2 runs"),
+        (2, 5, "Builds: init.js:7: 2 runs, 5m ago"),
+        (2, 0, "2 runs"),
+    ] {
+        let next = desk(&rt, count);
+        now.set(start + chrono::Duration::minutes(minutes));
+        apply(&mut rt, BackendEvent::DeskLoaded(next));
+        frame(&mut rt);
+        assert_eq!(texts(&rt, "builds.a")[1], shown);
+    }
 }
 
 /// Catches a card with nothing to show that leaves its heading or a gap, and one that stays away.
@@ -247,6 +357,30 @@ fn a_card_that_returns_null_leaves_nothing() {
     apply(&mut rt, BackendEvent::DeskLoaded(none));
     wait(&mut rt, 1.0);
     assert!(inside(&rt, "builds.a").is_empty());
+}
+
+/// Catches a card that shows an item from before the draw that returned `null`, although the data
+/// changed since.
+#[test]
+fn a_card_that_returned_null_builds_its_items_again() {
+    let slots = r#"let isAway = false;
+export default definePlugin({ slots: { overview: {
+  a: () => isAway ? null : ui.col(ui.each([1], (n) => n, (n) => n, () =>
+    ui.text(data.overview()?.recentRuns.length))),
+  b: () => ui.col([ui.button("Toggle", { key: "toggle", onPress: () => { isAway = !isAway; } })]),
+} } });"#;
+    let (mut rt, _sent) = mount(vec![draws(&["a", "b"], slots)], &[]);
+    let one = desk(&rt, 1);
+    apply(&mut rt, BackendEvent::DeskLoaded(one));
+    assert_eq!(texts(&rt, "builds.a"), ["Card a", "1"]);
+    rt.click("toggle");
+    wait(&mut rt, 1.0);
+    assert!(inside(&rt, "builds.a").is_empty());
+    let three = desk(&rt, 3);
+    apply(&mut rt, BackendEvent::DeskLoaded(three));
+    rt.click("toggle");
+    wait(&mut rt, 1.0);
+    assert_eq!(texts(&rt, "builds.a"), ["Card a", "3"]);
 }
 
 /// Catches a press whose effect shows a frame later, or only once the data changes, and an error of

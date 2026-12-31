@@ -8,19 +8,32 @@ return (host, { check, callable, attempt, warn }) => {
   // The app builds the rows on screen after the draw, so nothing notes what a row reads.
   let inRow = false;
 
-  // The last value that the script threw and that isn't an error. See `thrown.rs`.
-  let lastThrown = null;
+  // The values that the script threw since the card or the row began and hasn't caught, with their
+  // places. There can be several, because a `finally` can throw and catch others while one is on its
+  // way. See `thrown.rs`.
+  const thrown = [];
+  const MOST_THROWN = 100;
+  const lastOf = (value) => thrown.findLastIndex((noted) => Object.is(noted.value, value));
   const noteThrown = (value) => {
-    if (!(value instanceof Error)) lastThrown = { value, stack: new Error("thrown").stack };
+    if (card) {
+      if (thrown.length >= MOST_THROWN) thrown.shift();
+      thrown.push({ value, stack: new Error("thrown").stack });
+    }
     return value;
   };
-  // Turns such a value into an error with its place.
-  const errorOf = (thrown) => {
-    if (thrown instanceof Error) return thrown;
-    const words = host.shown(thrown);
-    const isKnown = lastThrown !== null && Object.is(lastThrown.value, thrown);
+  const noteCaught = (value) => {
+    const at = lastOf(value);
+    // The later ones ended before this one was caught.
+    if (at >= 0) thrown.length = at;
+  };
+  // Turns a value without a stack into an error with its place.
+  const errorOf = (value) => {
+    if (value instanceof Error && typeof value.stack === "string") return value;
+    const shown = host.shown(value);
+    const words = shown.trim() === "" ? "it threw an empty text" : shown;
+    const at = lastOf(value);
     const error = new Error(words);
-    error.stack = isKnown ? words + lastThrown.stack.slice("Error: thrown".length) : words;
+    error.stack = at < 0 ? words : words + thrown[at].stack.slice("Error: thrown".length);
     return error;
   };
 
@@ -120,9 +133,11 @@ return (host, { check, callable, attempt, warn }) => {
       return notAsync(name, call());
     } catch (error) {
       host.rowFailed(owner.number, errorOf(error));
+      noteCaught(error);
       return null;
     } finally {
       ({ card, inRow } = before);
+      if (!card) thrown.length = 0;
       host.row(inRow ? card.number : null);
     }
   };
@@ -186,6 +201,7 @@ return (host, { check, callable, attempt, warn }) => {
   return {
     nodes: Object.freeze(nodes),
     noteThrown,
+    noteCaught,
     draws: () => card !== null,
     drawsRow: () => inRow,
     draw(owner, call) {
@@ -196,6 +212,7 @@ return (host, { check, callable, attempt, warn }) => {
         throw errorOf(error);
       } finally {
         card = null;
+        thrown.length = 0;
       }
     },
   };
