@@ -1,4 +1,4 @@
-//! Generated from `contract.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
+//! Generated from `contract.json` and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
 
 use serde::Deserialize;
 
@@ -124,6 +124,46 @@ pub const SHAPES: &[Shape] = &[
             Field { name: "tooltip", optional: true },
             Field { name: "command", optional: true },
             Field { name: "target", optional: true },
+        ],
+    },
+    Shape {
+        name: "Plugin",
+        fields: &[
+            Field { name: "commands", optional: true },
+            Field { name: "slots", optional: true },
+        ],
+    },
+    Shape {
+        name: "InitCommand",
+        fields: &[
+            Field { name: "id", optional: false },
+            Field { name: "title", optional: false },
+            Field { name: "key", optional: true },
+            Field { name: "run", optional: false },
+        ],
+    },
+    Shape {
+        name: "InitEntry",
+        fields: &[
+            Field { name: "id", optional: false },
+            Field { name: "position", optional: true },
+            Field { name: "show", optional: false },
+        ],
+    },
+    Shape {
+        name: "InitCard",
+        fields: &[
+            Field { name: "id", optional: false },
+            Field { name: "title", optional: false },
+            Field { name: "position", optional: true },
+            Field { name: "draw", optional: false },
+        ],
+    },
+    Shape {
+        name: "InitEntries",
+        fields: &[
+            Field { name: "status_bar", optional: false },
+            Field { name: "overview", optional: false },
         ],
     },
     Shape {
@@ -354,46 +394,6 @@ pub const SHAPES: &[Shape] = &[
             Field { name: "onPress", optional: true },
             Field { name: "icon", optional: true },
             Field { name: "help", optional: true },
-        ],
-    },
-    Shape {
-        name: "Plugin",
-        fields: &[
-            Field { name: "commands", optional: true },
-            Field { name: "slots", optional: true },
-        ],
-    },
-    Shape {
-        name: "InitCommand",
-        fields: &[
-            Field { name: "id", optional: false },
-            Field { name: "title", optional: false },
-            Field { name: "key", optional: true },
-            Field { name: "run", optional: false },
-        ],
-    },
-    Shape {
-        name: "InitEntry",
-        fields: &[
-            Field { name: "id", optional: false },
-            Field { name: "position", optional: true },
-            Field { name: "show", optional: false },
-        ],
-    },
-    Shape {
-        name: "InitCard",
-        fields: &[
-            Field { name: "id", optional: false },
-            Field { name: "title", optional: false },
-            Field { name: "position", optional: true },
-            Field { name: "draw", optional: false },
-        ],
-    },
-    Shape {
-        name: "InitEntries",
-        fields: &[
-            Field { name: "status_bar", optional: false },
-            Field { name: "overview", optional: false },
         ],
     },
 ];

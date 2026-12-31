@@ -5,7 +5,7 @@ use super::{Content, Contract, FieldSource, ShapeSource};
 pub(super) fn write(contract: &Contract) -> Result<String, String> {
     let mut out = String::from(
         "\
-//! Generated from `contract.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
+//! Generated from `contract.json` and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
 
 use serde::Deserialize;
 

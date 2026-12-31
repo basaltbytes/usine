@@ -2,7 +2,7 @@
 
 What `init.js` and plugin folders of the desktop app can import, declare, and read. The contract doesn't depend on Rune.
 
-`contract.json` is the source. After you change it, write the files that follow from it:
+`contract.json` is the source, and `ui.json` has the properties of the nodes in `@usine/desktop/ui`. Its `groups` hold the properties that several nodes share. After you change one of the two files, write the files that follow from them:
 
 ```sh
 cargo run -p usine-rune-plugin-contract -- --write

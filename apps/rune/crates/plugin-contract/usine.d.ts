@@ -1,5 +1,5 @@
 // What scripts of the usine desktop app can import.
-// Generated from contract.json of usine-rune-plugin-contract.
+// Generated from contract.json and ui.json of usine-rune-plugin-contract.
 
 /** Calls `fn` once. A delay under 50 ms counts as 50 ms. A script has at most 100 timers. */
 declare function setTimeout(fn: (...args: any[]) => void, milliseconds?: number, ...args: any[]): number;
@@ -231,6 +231,46 @@ declare module "@usine/desktop" {
     command?: string;
     /** What the command acts on. */
     target?: string;
+  }
+
+  export interface Plugin {
+    commands?: Record<string, () => unknown>;
+    slots?: { status_bar?: Record<string, () => StatusItem | null | undefined>; overview?: Record<string, () => View | null | undefined> };
+  }
+
+  export interface InitCommand {
+    /** Lowercase letters, digits, and hyphens. */
+    id: string;
+    title: string;
+    /** A key chord, such as `mod+shift+u`. */
+    key?: string;
+    run: () => unknown;
+  }
+
+  export interface InitEntry {
+    /** Lowercase letters, digits, and hyphens. */
+    id: string;
+    /** The app's own entries are at 10, 20, 30, 40, 50, and 70. */
+    position?: number;
+    /** Returns `null` to show nothing. */
+    show: () => StatusItem | null | undefined;
+  }
+
+  export interface InitCard {
+    /** Lowercase letters, digits, and hyphens. */
+    id: string;
+    /** The heading over the card. */
+    title: string;
+    /** The app's own sections are at 10, 20, 30, 40, 50, 60, and 70. */
+    position?: number;
+    /** Draws the card under its heading. Returns `null` to show nothing, not even the heading. */
+    draw: () => View | null | undefined;
+  }
+
+  /** What each place takes. */
+  export interface InitEntries {
+    status_bar: InitEntry;
+    overview: InitCard;
   }
 
   /** A node, which the functions of `@usine/desktop/ui` return while a card is drawn. */
@@ -623,46 +663,6 @@ declare module "@usine/desktop" {
     icon?: Icon;
     /** The tooltip. */
     help?: string;
-  }
-
-  export interface Plugin {
-    commands?: Record<string, () => unknown>;
-    slots?: { status_bar?: Record<string, () => StatusItem | null | undefined>; overview?: Record<string, () => View | null | undefined> };
-  }
-
-  export interface InitCommand {
-    /** Lowercase letters, digits, and hyphens. */
-    id: string;
-    title: string;
-    /** A key chord, such as `mod+shift+u`. */
-    key?: string;
-    run: () => unknown;
-  }
-
-  export interface InitEntry {
-    /** Lowercase letters, digits, and hyphens. */
-    id: string;
-    /** The app's own entries are at 10, 20, 30, 40, 50, and 70. */
-    position?: number;
-    /** Returns `null` to show nothing. */
-    show: () => StatusItem | null | undefined;
-  }
-
-  export interface InitCard {
-    /** Lowercase letters, digits, and hyphens. */
-    id: string;
-    /** The heading over the card. */
-    title: string;
-    /** The app's own sections are at 10, 20, 30, 40, 50, 60, and 70. */
-    position?: number;
-    /** Draws the card under its heading. Returns `null` to show nothing, not even the heading. */
-    draw: () => View | null | undefined;
-  }
-
-  /** What each place takes. */
-  export interface InitEntries {
-    status_bar: InitEntry;
-    overview: InitCard;
   }
 
   /** Supplies the handlers of a plugin, one for each ID in its `plugin.json`. Export the result as the default export. */
