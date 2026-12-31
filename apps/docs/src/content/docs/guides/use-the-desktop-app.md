@@ -347,7 +347,7 @@ If no connected worker offers an agent's model, a warning mark follows the model
 
 The desktop app reads `settings.web_pages` from the connected instance and shows the same set of screens as the browser UI:
 
-- `essential` shows **Overview** (without **Statistics**), each project's **Board**, **Tasks**, and **Loops**, task and run pages, and **Conversations** while the supervisor is ready. Instance administration pages, project **Settings**, **Tokens**, and **Statistics** stay hidden.
+- `essential` shows **Overview** (without **Statistics**), each project's **Board**, **Tasks**, and **Loops**, task and run pages, and **Conversations** while the supervisor is ready. Instance administration pages, project **Settings**, **Tokens**, and **Statistics** stay hidden, except for the instance upgrade while an [update waits for it](#updates-that-need-an-instance-upgrade).
 - `all` shows every page permitted by your role bindings.
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).
@@ -894,7 +894,7 @@ On macOS and Linux, a helper installs the update after the app quits. It then st
 
 ### Updates that need an instance upgrade
 
-An update can use another API than the instance that you're connected to, so the new version couldn't connect to it. The app then doesn't install the update by itself, and the sidebar shows **Update needs an instance upgrade**. Select it to open the instance's **Settings** page, where an admin can [upgrade the instance](/guides/upgrade-an-instance/). Members who aren't admins can't open that page. The app never upgrades the instance as part of its own update.
+An update can use another API than the instance that you're connected to, so the new version couldn't connect to it. The app then doesn't install the update by itself, and the sidebar shows **Update needs an instance upgrade**. Select it to open the instance's **Settings** page, where an admin can [upgrade the instance](/guides/upgrade-an-instance/). In [essential mode](#visible-pages-and-essential-mode), that page shows only the upgrade. Members who aren't admins can't open that page. The app never upgrades the instance as part of its own update.
 
 The update continues once the instance has the same API, or when you disconnect or switch to an instance that doesn't hold it. A release that is marked as required doesn't wait. To install the update anyway, open **Updates…** and select **Download update**, then **Restart to update**.
 
