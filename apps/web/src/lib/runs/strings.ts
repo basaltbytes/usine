@@ -39,7 +39,6 @@ export const runActionLabel = {
   retryWithCurrentAgent: "Retry with current agent",
   runAgain: "Run again",
   cancel: "Cancel run",
-  applyCiLabels: "Apply CI labels",
   confirmCancel: "Confirm cancel",
   keepRunning: "Keep running",
 } as const;
@@ -200,8 +199,6 @@ export const runActionProgress = {
   retryWithCurrentAgent: "Retrying…",
   cancel: "Canceling…",
   resolveFailure: "Marking resolved…",
-  applyCiLabels: "Applying CI labels…",
-  pickOutcome: "Applying the outcome…",
 } as const satisfies Record<RunActionRequest["action"], string>;
 
 /**

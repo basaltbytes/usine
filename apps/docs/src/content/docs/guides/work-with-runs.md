@@ -46,7 +46,7 @@ The buttons beside the title are the ones that the state calls for. The **More a
 When a loop declares named [outcomes](/reference/configuration/loops/#outcomes), the agent selects one with `[usine:outcome <name>]` at the start of its final report. If the report omits a valid outcome marker or GitHub refuses the outcome's label changes, the run fails in **Needs attention** and lists the loop's outcomes under **Pick the outcome**.
 
 1. Open the run and read the agent's report under **Final report**.
-2. In **Needs attention**, select the outcome that matches the report (requires project operator access).
+2. Under the run's title, or in **Needs attention**, select **Pick \<outcome\>** for the outcome that matches the report (requires project operator access). The buttons stay on the run page and in the run drawer after someone dismisses the entry in **Needs attention**.
 
 usine applies that outcome's label changes, records it on the attempt, resolves the failure, and closes the run as succeeded.
 

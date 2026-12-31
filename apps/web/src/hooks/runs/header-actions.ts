@@ -11,6 +11,7 @@ import {
 } from "~/hooks/runs/actions";
 import { accessRefusal } from "~/lib/can";
 import { actionPlan, type RunAction } from "~/lib/runs/intervention/action-plan";
+import { failureOperations } from "~/lib/runs/intervention/failure-operations";
 import { runActionProgress, runAgainProgress } from "~/lib/runs/strings";
 
 type HeaderActionsOptions = {
@@ -39,10 +40,18 @@ export const useHeaderActions = ({ detail, onEdit, openRun }: HeaderActionsOptio
       Resolve: ({ attemptId }) => act({ action: "resolveFailure", attemptId }),
     });
   const plan = actionPlan(detail);
+  const operations = failureOperations(run);
+  // The operations show a refusal beside their buttons.
   const offersNothing =
-    plan.primary === null && plan.secondary === null && plan.more.length === 0 && !plan.cancelable;
+    plan.primary === null &&
+    plan.secondary === null &&
+    plan.more.length === 0 &&
+    !plan.cancelable &&
+    operations.length === 0;
   return {
     plan,
+    /** The buttons of a failure that keep the Run's work, also when the member may not act. */
+    operations,
     select,
     cancel: () => act({ action: "cancel" }),
     busy: again.isPending || pending !== undefined,

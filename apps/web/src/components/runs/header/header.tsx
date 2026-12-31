@@ -3,6 +3,7 @@ import type { RunDetailView } from "@usine/api/run";
 import type { RunId } from "@usine/core/run";
 import { type ReactNode, useRef, useState } from "react";
 import { usePageCommands } from "~/components/command-palette/context";
+import { ActionButton } from "~/components/display/action-button";
 import { ErrorAlert } from "~/components/error-alert";
 import { RefreshWarnings } from "~/components/refresh/status";
 import { placeActions, RunButtons } from "~/components/runs/header/buttons";
@@ -14,6 +15,7 @@ import { PersonalTokenLine } from "~/components/runs/personal-token";
 import { useIsMobile } from "~/hooks/use-mobile";
 import { useHeaderActions } from "~/hooks/runs/header-actions";
 import { useReconnection } from "~/hooks/runs/reconnection";
+import { useCallOperation } from "~/hooks/use-call-operation";
 import { useHarnessLabel } from "~/lib/configuration/capabilities";
 import { runHeaderFacts } from "~/lib/runs/header";
 import { actionLabel, type RunAction } from "~/lib/runs/intervention/action-plan";
@@ -59,11 +61,9 @@ export const RunHeader = ({
   const page = placement === "page";
   const harnessLabel = useHarnessLabel();
   const facts = runHeaderFacts(detail, overview, useReconnection(run) !== null, harnessLabel);
-  const { plan, select, cancel, busy, progress, refusal, cycleBlocked, errors } = useHeaderActions({
-    detail,
-    onEdit,
-    openRun,
-  });
+  const { plan, operations, select, cancel, busy, progress, refusal, cycleBlocked, errors } =
+    useHeaderActions({ detail, onEdit, openRun });
+  const call = useCallOperation();
   const [menu, setMenu] = useState<RunMenuState>({ open: false, asking: false });
   const menuTrigger = useRef<HTMLButtonElement>(null);
   usePageCommands(
@@ -158,6 +158,20 @@ export const RunHeader = ({
       />
       {buttonsUnder && hasButtonRow && (
         <div className="flex flex-wrap items-center gap-1.5">{buttons}</div>
+      )}
+      {operations.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {operations.map((action) => (
+            <ActionButton
+              key={action.label}
+              action={action}
+              variant="outline"
+              size={page ? "default" : "sm"}
+              call={call}
+              command={run.id}
+            />
+          ))}
+        </div>
       )}
       <RefreshWarnings />
       <PersonalTokenLine token={detail.personalToken} />

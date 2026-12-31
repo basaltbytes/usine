@@ -95,7 +95,7 @@ You can also use [`usine rerun-workflow`](/reference/cli/#usine-rerun-workflow) 
 
 After GitHub accepts the request, usine watches the recorded head again for the loop's CI timeout. When checks pass and the workflows finish successfully, usine applies the recorded `on_green` label changes and marks the failure resolved.
 
-If you rerun directly on GitHub or the wait times out, select **Apply CI labels** after CI passes. If a newer commit replaces the head or someone closes the pull request without merging it, mark the failure resolved instead.
+If you rerun directly on GitHub or the wait times out, select **Apply CI labels** after CI passes. The button is in **Needs attention**, on the run page, and in the run drawer. If a newer commit replaces the head or someone closes the pull request without merging it, mark the failure resolved instead.
 
 ## Add a walkthrough loop
 
