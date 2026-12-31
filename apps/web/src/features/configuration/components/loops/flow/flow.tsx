@@ -69,7 +69,6 @@ type LoopsFlowProps = {
  * Save writes entity by entity.
  */
 export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => {
-  const drafts = useLoopDrafts(project.id, configuration);
   const streams = useStreams();
   const inProject = projectLoops(configuration, project);
   const reads = useQueries({
@@ -87,6 +86,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
       return Result.isSuccess(loop) ? [{ read, loop: loop.success, view }] : [];
     },
   );
+  const drafts = useLoopDrafts(project.id, configuration, stored);
   const unreadable = inProject.flatMap((view, index): ReadonlyArray<QuarantinedNode> => {
     const query = reads[index];
     if (query?.isError === true)

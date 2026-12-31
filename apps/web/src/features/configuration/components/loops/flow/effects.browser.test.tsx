@@ -249,6 +249,68 @@ it("renames a start label that only another stream shows", async () => {
     .toBeVisible();
 });
 
+const blocked = (label: string) => ({
+  _tag: "Some",
+  value: {
+    ...objectValue(objectValue(dogfoodLoopValue("usine/review-pr").labels).value),
+    onBlocked: { add: [label], remove: [] },
+  },
+});
+
+// Catches a rename that looks for the label in the loop as it was before another member's change:
+// Save then deletes the declaration of a label that the loop still adds.
+it.each([
+  { form: "label changes", changed: (label: string) => ({ labels: blocked(label) }) },
+  {
+    form: "an effect",
+    changed: (label: string) => ({
+      effects: [{ use: "github.labels", on: ["blocked"], with: { add: [label] } }],
+    }),
+  },
+])("renames a label that another member added in $form", async ({ changed }) => {
+  await openSwitchable();
+  const review = await openDrawer("review-pr");
+  const wait = review.getByRole("checkbox", { name: waitForCi });
+  await wait.click();
+  await expect.element(page.getByText("Unsaved changes")).toBeVisible();
+  await wait.click();
+  await expect.element(page.getByText("Unsaved changes")).not.toBeInTheDocument();
+  const elsewhere = await fetch(
+    `/api/configuration/entities/loop/${encodeURIComponent("usine/review-pr")}`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        value: { ...reviewDrafts, ...changed("needs-design") },
+        expected: 7,
+      }),
+    },
+  );
+  expect(elsewhere.ok).toBe(true);
+  await userEvent.keyboard("{Escape}");
+  // Saving another loop reads every loop again.
+  const start = await openDrawer("start-dev");
+  await start.getByRole("spinbutton", { name: "Cycle limit" }).fill("5");
+  await saveOneLoop();
+  await userEvent.keyboard("{Escape}");
+  await expect
+    .element(node("review-pr").getByRole("listitem").filter({ hasText: "Blocked" }))
+    .toMatchTextContent(/needs-design/);
+  await page.getByRole("button", { name: "Fit the flow in view" }).click();
+  await page.getByRole("button", { name: /^needs-design/ }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("needs-plan");
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect
+    .element(page.getByRole("status").filter({ hasText: "Saved 2 loops and 1 label." }))
+    .toBeVisible();
+  const writes = await commands.loopFlowWrites();
+  expect(writes.filter(({ loop }) => loop === "usine/review-pr").at(-1)?.value).toEqual({
+    ...reviewDrafts,
+    ...changed("needs-plan"),
+  });
+});
+
 // Catches a look at another stream that erases which pull requests the loop runs on.
 it("keeps a loop's labels when the drawer switches its stream away and back", async () => {
   await openSwitchable();

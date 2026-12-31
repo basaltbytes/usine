@@ -11,6 +11,7 @@ import {
   isUnsaved,
   reloadedDraft,
   renameInDrafts,
+  supersededLoops,
   type DraftChange,
   type LoopDraft,
   type StoredLoop,
@@ -244,6 +245,27 @@ it("brings back what a stream refuses after the form was its read again", () => 
   const toPr = field("trigger.on", "github.pr");
   const check = { _tag: "Some", value: "example/check" };
   expect(editedFrom(issue, toPr, field("check", check), toIssue, toPr)?.value.check).toEqual(check);
+});
+
+// Catches hidden fields that go with any save, since each one gives every loop a new revision number,
+// and unsaved changes that go when another member changes the loop.
+it("supersedes only a draft with nothing to save, once its loop has another value", () => {
+  const ci = field("ci", { _tag: "Some", value: { fixLoop: review, timeoutSeconds: 1800 } });
+  const hidden = edited(ci, field("ci", { _tag: "None" }));
+  const unsaved = edited(addToFindings);
+  if (hidden === null || unsaved === null) throw new Error("The loop has no draft");
+  const name = stored.loop.name;
+  const changed = storedLoop({ ...dogfoodLoopValue(review), maxCycles: 5 });
+  const saved = {
+    ...stored,
+    read: ConfigurationEntityView.make({
+      ...stored.read,
+      number: ConfigurationRevisionNumber.make(8),
+    }),
+  };
+  expect(supersededLoops(new Map([[name, hidden]]), [changed])).toEqual([name]);
+  expect(supersededLoops(new Map([[name, hidden]]), [saved])).toEqual([]);
+  expect(supersededLoops(new Map([[name, unsaved]]), [changed])).toEqual([]);
 });
 
 // Catches a CI policy that stays in the save on a stream of items that refuses it, and one that

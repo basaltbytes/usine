@@ -9,6 +9,7 @@ import {
   isUnsaved,
   reloadedDraft,
   renameInDrafts,
+  supersededLoops,
   type DraftChange,
   type LoopDraft,
   type StoredLoop,
@@ -86,9 +87,14 @@ const countsOf = (
  * Holds the drafts of the Loops page's Flow view until Save writes them or Discard drops them: one
  * whole form per changed loop, one per changed label, and the project's lanes. An entity whose
  * save failed keeps its draft with the reason. Save leaves out the loops that `configuration` no
- * longer has, and the loops whose draft holds only fields that their stream refuses.
+ * longer has, and the loops whose draft holds only fields that their stream refuses. Such a draft
+ * is dropped when the loop in `stored`, the loops as the page reads them now, has changed.
  */
-export const useLoopDrafts = (project: ProjectId, configuration: ConfigurationView) => {
+export const useLoopDrafts = (
+  project: ProjectId,
+  configuration: ConfigurationView,
+  stored: ReadonlyArray<StoredLoop>,
+) => {
   const client = useQueryClient();
   const write = useSaveEntities();
   const [drafts, setDrafts] = useState<ReadonlyMap<LoopName, LoopDraft>>(new Map());
@@ -97,6 +103,10 @@ export const useLoopDrafts = (project: ProjectId, configuration: ConfigurationVi
   const [created, setCreated] = useState(0);
   const [summary, setSummary] = useState<string | null>(null);
   const streams = useStreams();
+  const superseded = supersededLoops(drafts, stored);
+  // React renders again with the remaining drafts before it shows this render.
+  if (superseded.length > 0)
+    setDrafts(superseded.reduce((kept, loop) => withDraft(kept, loop, null), drafts));
   const { loops: loaded, quarantinedLoops } = configuration;
   const existing = new Set<string>([...loaded, ...quarantinedLoops].map(({ name }) => name));
   const unsaved = unsavedOf(drafts);

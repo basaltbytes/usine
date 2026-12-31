@@ -127,6 +127,21 @@ export const isUnsaved = ({ value, read, failure }: LoopDraft): boolean =>
   failure !== null || !sameJson(value, read.value);
 
 /**
+ * Returns the loops in `drafts` whose draft has nothing to save and began from another value than
+ * the page has in `stored` now. Such a draft would hide the change from a rename and the next edit.
+ */
+export const supersededLoops = (
+  drafts: ReadonlyMap<LoopName, LoopDraft>,
+  stored: ReadonlyArray<StoredLoop>,
+): ReadonlyArray<LoopName> =>
+  stored.flatMap(({ read, loop: { name } }) => {
+    const draft = drafts.get(name);
+    return draft === undefined || isUnsaved(draft) || sameJson(draft.read.value, read.value)
+      ? []
+      : [name];
+  });
+
+/**
  * Returns the draft of `stored` after `change`, or `null` when what the member entered is the read
  * again. A form that no longer reads as a loop keeps the last loop that it read as, so that the
  * canvas and the label editors stay. A draft that a save found stale stays, with its failure, until
