@@ -480,6 +480,59 @@ fn losing_overview_access_limits_the_shell_to_tokens_and_connections() {
     assert!(!rt.state.connections_modal_open);
 }
 
+/// Catches a settings page with two refresh buttons or none, and a button that doesn't read the page
+/// again. Only a session without access to Overview has no toolbar.
+#[test]
+fn a_settings_page_has_one_refresh_button_for_each_session() {
+    let grant = |permission: &str, scope| PermissionGrant {
+        permission: permission.to_owned(),
+        scope,
+    };
+    let project = || PermissionScope::Project {
+        project: "core".to_owned(),
+    };
+    let admin = vec![grant("admin", PermissionScope::Instance)];
+    let reads = vec![grant("read", project())];
+    let operates = vec![grant("operate", project())];
+    let history = Route::ProjectHistory {
+        project: "core".to_owned(),
+    };
+    let in_toolbar = &["RefreshAll"][..];
+    let in_header = &["LoadTokens", "LoadPluginOperations"][..];
+    for (scene, route, grants, expected) in [
+        ("tokens", Route::Tokens, &admin, in_toolbar),
+        ("tokens", Route::Tokens, &reads, in_toolbar),
+        ("tokens", Route::Tokens, &operates, in_header),
+        ("tokens", Route::Tokens, &vec![], in_header),
+        ("plugins", Route::Plugins, &admin, in_toolbar),
+        ("history", Route::InstanceHistory, &admin, in_toolbar),
+        ("history", history, &reads, in_toolbar),
+    ] {
+        let (mut rt, mut rx) = build_scene_runtime(scene);
+        rt.state.session_loaded = true;
+        rt.state.session_permissions.clone_from(grants);
+        rt.state.route = route.clone();
+        refresh(&mut rt);
+        while rx.try_recv().is_ok() {}
+
+        let buttons: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.role == "button" && !e.disabled)
+            .filter(|e| e.accessible_name.as_deref() == Some("Refresh"))
+            .map(|e| e.path)
+            .collect();
+        let [button] = &buttons[..] else {
+            panic!("{route:?} with {grants:?}: {buttons:?}");
+        };
+        rt.click(button);
+        let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|command| format!("{command:?}"))
+            .collect();
+        assert_eq!(sent, expected, "{route:?} with {grants:?}");
+    }
+}
+
 /// Catches a parent in the trail that looks like a link and does nothing, on a page that the
 /// member can't open.
 #[test]

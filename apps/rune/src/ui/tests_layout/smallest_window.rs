@@ -108,6 +108,12 @@ fn table_buttons_are_in_reach_in_the_smallest_window() {
             false,
         ),
         (
+            "project-settings",
+            "project-repositories",
+            "project-repo-configure-core-acme_core",
+            false,
+        ),
+        (
             "workers",
             "workers-list",
             "list-preflight-btn-local-worker",

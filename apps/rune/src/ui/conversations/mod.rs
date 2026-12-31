@@ -218,7 +218,7 @@ pub fn scope_mark_el(
             .color(theme.colors.text_muted)
             .a11y_hidden()
     } else {
-        icon(&icons::OVERVIEW, size)
+        icon(&icons::CONVERSATIONS, size)
             .color(theme.colors.text_muted)
             .a11y_hidden()
     }

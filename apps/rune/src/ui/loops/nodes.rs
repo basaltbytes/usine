@@ -5,9 +5,9 @@ use usine_rune_core::api::types::{
     AgentConfigSummary, ConfigProblem, ConfigurationCapabilitiesView,
 };
 use usine_rune_core::flow::{
-    FLOW_SIZES, FlowLabel, FlowLoop, FlowRow, FlowStream, Focus, LabelEffect, LabelNote, Moment,
-    MomentRef, ProblemPlace, canonical_label_name, label_effects, node_rows, other_start_labels,
-    problem_place, same_label,
+    FLOW_SIZES, FlowLabel, FlowLoop, FlowRow, FlowStream, Focus, LabelChange, LabelEffect,
+    LabelNote, Moment, MomentRef, ProblemPlace, canonical_label_name, label_effects, node_rows,
+    other_start_labels, problem_place, same_label,
 };
 
 use crate::state::AppState;
@@ -483,6 +483,84 @@ fn chip_line(words: &str, names: &[String], labels: &[FlowLabel], theme: &UsineT
     line
 }
 
+const ROW_INSET: f32 = 12.0;
+const ROW_GAP: f32 = 8.0;
+const CHANGE_GAP: f32 = 12.0;
+const PROBLEM_MARK: f32 = 12.0;
+
+/// A label change of a moment, with the sign that stands before the name.
+struct SignedLabel<'a> {
+    sign: &'static str,
+    name: &'a str,
+    removed: bool,
+}
+
+impl SignedLabel<'_> {
+    fn words(&self) -> String {
+        format!("{}{}", self.sign, self.name)
+    }
+}
+
+fn signed_labels(change: &LabelChange) -> Vec<SignedLabel<'_>> {
+    let added = change.add.iter().map(|name| SignedLabel {
+        sign: "+ ",
+        name,
+        removed: false,
+    });
+    let removed = change.remove.iter().map(|name| SignedLabel {
+        sign: "− ",
+        name,
+        removed: true,
+    });
+    added.chain(removed).collect()
+}
+
+/// The changes that fit whole in `room`, then the number of the others, such as "+2".
+fn change_tokens(
+    changes: &[SignedLabel],
+    room: f32,
+    labels: &[FlowLabel],
+    theme: &UsineTheme,
+) -> El {
+    let font = theme.kit.ty.small;
+    let width = |words: &str| rune::text::measure(words, &[], font, None).0.ceil();
+    let more =
+        |shown: usize| (shown < changes.len()).then(|| format!("+{}", changes.len() - shown));
+    let fits = |shown: &usize| {
+        let names = changes[..*shown].iter().map(SignedLabel::words);
+        let widths = names
+            .chain(more(*shown))
+            .map(|words| width(&words) + CHANGE_GAP);
+        widths.sum::<f32>() - CHANGE_GAP <= room
+    };
+    // Only the single change of a row is ever cut: a count of one would say less than its start.
+    let shown = (1..=changes.len()).rev().find(fits);
+    let shown = shown.unwrap_or(usize::from(changes.len() == 1));
+
+    row()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(CHANGE_GAP)
+        .center_y()
+        .clip_soft(0.0)
+        .children(changes[..shown].iter().map(|change| {
+            label_token_el(
+                change.name,
+                Some(change.sign),
+                change.removed,
+                labels,
+                theme,
+            )
+        }))
+        .children(more(shown).map(|more| {
+            text(more)
+                .font(font)
+                .color(theme.control_ink(theme.colors.text_muted))
+                .shrink_by(0.0)
+        }))
+}
+
 fn moment_row(
     flow: &FlowLoop,
     moment: &Moment,
@@ -546,33 +624,32 @@ fn moment_row(
         );
     }
 
-    let mut tokens = row()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .gap(12.0)
-        .center_y()
-        .clip_soft(0.0);
-    for add in &moment.change.add {
-        tokens = tokens.child(label_token_el(add, Some("+ "), false, labels, theme));
+    let mut room = FLOW_SIZES.loop_width - 2.0 * ROW_INSET - lead_width - ROW_GAP;
+    if has_problem {
+        room -= ROW_GAP + PROBLEM_MARK;
     }
-    for rem in &moment.change.remove {
-        tokens = tokens.child(label_token_el(rem, Some("− "), true, labels, theme));
+    let changes = signed_labels(&moment.change);
+    let tokens = change_tokens(&changes, room, labels, theme);
+
+    let mut help = format!("{} {phrase}", flow.short_name);
+    if !changes.is_empty() {
+        let all: Vec<_> = changes.iter().map(SignedLabel::words).collect();
+        help = format!("{help}: {}", all.join(", "));
     }
 
     let mut btn = row()
         .key(anchor.clone())
         .w_full()
         .h(FLOW_SIZES.row_height)
-        .px(12.0)
-        .gap(8.0)
+        .px(ROW_INSET)
+        .gap(ROW_GAP)
         .center_y()
         .fill(if is_open {
             theme.colors.surface_hover.alpha(0.55)
         } else {
             Color::TRANSPARENT
         })
-        .help(format!("{} {phrase}", flow.short_name))
+        .help(help)
         .child(lead)
         .child(tokens);
 
@@ -590,7 +667,7 @@ fn moment_row(
     if has_problem {
         btn = btn
             .border(1.0, tone_border(theme.colors.run_failed))
-            .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed));
+            .child(icon(&icons::ALERT, PROBLEM_MARK).color(theme.colors.run_failed));
     }
     btn
 }

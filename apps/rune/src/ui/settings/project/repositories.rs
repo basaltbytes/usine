@@ -3,7 +3,8 @@ use crate::commands::{OpensPage, ids, repository_target};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    compact_empty_state, mono_chip, repository_mark_with_pixels, surface_card,
+    Column, DataTable, compact_empty_state, data_table, mono_chip, repository_mark_with_pixels,
+    surface_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -442,22 +443,122 @@ fn label_standing(repo: &RepositoryConfigView) -> (String, bool) {
     }
 }
 
-fn repository_row(identity: El, lanes: El, labels: El, loops: El, action: El) -> El {
-    row()
-        .w_full()
-        .px(8.0)
-        .gap(12.0)
+const REPOSITORIES: DataTable<5> = data_table(
+    "project-repositories",
+    [
+        Column::Flex("Repository", 160.0),
+        Column::Left("Lanes", 64.0),
+        Column::Flex("Labels", 104.0),
+        Column::Flex("Loops", 104.0),
+        Column::Right("Actions", 104.0),
+    ],
+)
+.nested();
+
+fn repository_row(
+    state: &AppState,
+    project: &str,
+    repo: &RepositoryConfigView,
+    theme: &UsineTheme,
+) -> El {
+    let safe_project = sanitize_key_segment(project);
+    let safe_repo = sanitize_key_segment(&repo.name);
+    let command = repository_target(Some(project), &repo.name);
+    let detail = |words: String| {
+        text(words)
+            .font(theme.body_sm())
+            .color(theme.colors.text_muted)
+            .wrap()
+    };
+
+    let mut tags_row = row().gap(4.0).flex_wrap().center_y();
+    if repo.tags.is_empty() {
+        tags_row = tags_row.child(
+            text("No tags")
+                .font(theme.body_sm())
+                .color(theme.detail_ink),
+        );
+    } else {
+        for tag in &repo.tags {
+            tags_row = tags_row.child(status_pill(tag, theme.colors.info, theme));
+        }
+    }
+
+    let identity = row()
+        .gap(8.0)
         .center_y()
-        .child(identity.grow(1.3).min_w(0.0))
-        .child(lanes.w(68.0))
-        .child(labels.grow(1.0).min_w(0.0))
-        .child(loops.grow(1.0).min_w(0.0))
-        .child(row().w(104.0).justify_end().child(action))
+        .child(repository_mark_with_pixels(
+            &repo.name,
+            20.0,
+            state.owner_avatar_pixels(&repo.name),
+            theme,
+        ))
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(repo.name.clone())
+                        .font(theme.body_sm())
+                        .color(theme.colors.text)
+                        .help_when_truncated(repo.name.clone())
+                        .truncate(),
+                )
+                .child(tags_row),
+        );
+    let lanes = if repo.lanes.is_empty() {
+        detail("Proposed".to_owned())
+    } else {
+        detail(repo.lanes.len().to_string()).color(theme.colors.text)
+    };
+    let (standing, problem) = label_standing(repo);
+    let mut labels = detail(standing);
+    if problem {
+        labels = labels.color(theme.ink(theme.colors.run_failed));
+    }
+    let loops = detail(if repo.loops.is_empty() {
+        "No loop".to_owned()
+    } else {
+        repo.loops.join(", ")
+    });
+    let action = Button::new(if state.is_admin() {
+        "Configure"
+    } else {
+        "View"
+    })
+    .icon(&icons::CHEVRON_RIGHT)
+    .variant(ButtonVariant::Ghost)
+    .control_size(ControlSize::Small)
+    .on_press({
+        let command = command.clone();
+        move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link(command.clone(), tx);
+        }
+    })
+    .build(&theme.kit)
+    .opens_page(command)
+    .key(format!("project-repo-configure-{safe_project}-{safe_repo}"));
+
+    REPOSITORIES.row(
+        row()
+            .key(format!("project-repo-summary-{safe_project}-{safe_repo}"))
+            .py(8.0)
+            .center_y()
+            .hover_fill(theme.colors.hover_subtle),
+        [
+            identity,
+            lanes,
+            labels,
+            loops,
+            row().justify_end().child(action),
+        ],
+    )
 }
 
 pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: &UsineTheme) -> El {
     let repos = project_repositories_from_config(state, project);
-    let safe_project = sanitize_key_segment(project);
     let count_badge = status_pill(
         &if repos.len() == 1 {
             "1 repository".to_owned()
@@ -476,114 +577,10 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
             theme,
         ));
     } else {
-        let heading = |name| {
-            text(name)
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text_muted)
-        };
-        body = body
-            .child(repository_row(
-                heading("Repository"),
-                heading("Lanes"),
-                heading("Labels"),
-                heading("Loops"),
-                row(),
-            ))
-            .child(field_divider(theme));
-        for (idx, repo) in repos.iter().enumerate() {
-            let safe_repo = sanitize_key_segment(&repo.name);
-            let command = repository_target(Some(project), &repo.name);
-
-            let mut tags_row = row().gap(4.0).flex_wrap().center_y();
-            if repo.tags.is_empty() {
-                tags_row = tags_row.child(
-                    text("No tags")
-                        .font(theme.kit.ty.small)
-                        .color(theme.detail_ink),
-                );
-            } else {
-                for tag in &repo.tags {
-                    tags_row = tags_row.child(status_pill(tag, theme.colors.info, theme));
-                }
-            }
-
-            let identity = row()
-                .gap(8.0)
-                .center_y()
-                .child(repository_mark_with_pixels(
-                    &repo.name,
-                    20.0,
-                    state.owner_avatar_pixels(&repo.name),
-                    theme,
-                ))
-                .child(
-                    col()
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(
-                            text(repo.name.clone())
-                                .font(theme.kit.ty.ui_medium)
-                                .color(theme.colors.text)
-                                .help_when_truncated(repo.name.clone())
-                                .truncate(),
-                        )
-                        .child(tags_row),
-                );
-            let lanes = if repo.lanes.is_empty() {
-                text("Proposed")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted)
-            } else {
-                text(repo.lanes.len().to_string())
-                    .font(theme.tabular_sm())
-                    .color(theme.colors.text)
-            };
-            let (standing, problem) = label_standing(repo);
-            let labels = text(standing)
-                .font(theme.kit.ty.small)
-                .color(if problem {
-                    theme.ink(theme.colors.run_failed)
-                } else {
-                    theme.colors.text_muted
-                })
-                .wrap();
-            let loops = text(if repo.loops.is_empty() {
-                "No loop".to_owned()
-            } else {
-                repo.loops.join(", ")
-            })
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted)
-            .wrap();
-            let action = Button::new(if state.is_admin() {
-                "Configure"
-            } else {
-                "View"
-            })
-            .icon(&icons::CHEVRON_RIGHT)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .on_press({
-                let command = command.clone();
-                move |s: &mut AppState, tx: &mut Tx| {
-                    s.follow_link(command.clone(), tx);
-                }
-            })
-            .build(&theme.kit)
-            .opens_page(command)
-            .key(format!("project-repo-configure-{safe_project}-{safe_repo}"));
-            let row_el = repository_row(identity, lanes, labels, loops, action)
-                .key(format!("project-repo-summary-{safe_project}-{safe_repo}"))
-                .py(8.0)
-                .radius(theme.kit.radius.sm)
-                .hover_fill(theme.colors.hover_subtle);
-            body = body.child(row_el);
-            if idx + 1 < repos.len() {
-                body = body.child(field_divider(theme));
-            }
-        }
+        let rows = repos
+            .iter()
+            .map(|repo| repository_row(state, project, repo, theme));
+        body = body.child(REPOSITORIES.build(rows, state, theme));
     }
 
     settings_card(

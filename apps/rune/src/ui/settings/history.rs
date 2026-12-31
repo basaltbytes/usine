@@ -481,18 +481,6 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         .unwrap_or_else(|| "instance".to_owned());
     let project_owned = project.map(ToOwned::to_owned);
 
-    let refresh_proj = project_owned.clone();
-    let refresh_btn = Button::new("Refresh")
-        .icon(&icons::REFRESH)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Regular)
-        .disabled(ui.loading)
-        .on_press(move |s: &mut AppState| {
-            dispatch_load_revisions(s, refresh_proj.clone(), None);
-        })
-        .build(&theme.kit)
-        .key(format!("history-refresh-{scope_slug}"));
-
     // Filter bar: kind switch + identifier text filter + Apply / Clear.
     let kind_defs = if project.is_some() {
         PROJECT_KIND_OPTIONS
@@ -574,13 +562,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         .key(format!("history-content-{scope_slug}"))
         .w_full()
         .gap(16.0)
-        .child(settings_page_header(
-            state,
-            "History",
-            None,
-            Some(refresh_btn),
-            theme,
-        ))
+        .child(settings_page_header(state, "History", None, None, theme))
         .child(match project {
             Some(project) => project_settings_tabs(state, project, theme),
             None => instance_settings_tabs(state, theme),

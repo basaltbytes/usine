@@ -162,19 +162,22 @@ fn is_forbidden_error(err: &str) -> bool {
 pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
     let ui = &state.tokens_ui;
 
-    let refresh_btn = Button::new("Refresh")
-        .icon(&icons::REFRESH)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Regular)
-        .disabled(ui.loading)
-        .on_press(|s: &mut AppState| {
-            s.tokens_ui.loading = true;
-            s.tokens_ui.error = None;
-            s.send(AppCommand::LoadTokens);
-            s.send(AppCommand::LoadPluginOperations);
-        })
-        .build(&theme.kit)
-        .key("tokens-refresh");
+    // Without access to Overview, the page has no toolbar to refresh it from.
+    let refresh_btn = (!state.can_read_overview()).then(|| {
+        Button::new("Refresh")
+            .icon(&icons::REFRESH)
+            .variant(ButtonVariant::Ghost)
+            .control_size(ControlSize::Regular)
+            .disabled(ui.loading)
+            .on_press(|s: &mut AppState| {
+                s.tokens_ui.loading = true;
+                s.tokens_ui.error = None;
+                s.send(AppCommand::LoadTokens);
+                s.send(AppCommand::LoadPluginOperations);
+            })
+            .build(&theme.kit)
+            .key("tokens-refresh")
+    });
 
     let mut body = col()
         .key("tokens-content")
@@ -184,7 +187,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
             state,
             "API tokens",
             Some("Personal device tokens and active browser sessions."),
-            Some(refresh_btn),
+            refresh_btn,
             theme,
         ));
 

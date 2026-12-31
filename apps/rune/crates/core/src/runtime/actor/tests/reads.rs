@@ -1081,3 +1081,63 @@ async fn a_merge_check_without_a_server_fails_for_its_pull_request() {
         "{events:?}"
     );
 }
+
+/// Catches a page without a Refresh button of its own that the refresh in the toolbar doesn't read
+/// again, or a history that it reads without the filter that the member applied last.
+#[tokio::test]
+async fn refresh_all_reads_the_open_settings_page_again() {
+    use crate::commands::ConfigSection;
+    let history = ConfigSection::History {
+        project: Some("core".into()),
+        kind: None,
+        identifier: Some("implement".into()),
+    };
+    let apply_filter = AppCommand::LoadConfigurationRevisions {
+        project: Some("core".into()),
+        kind: Some("loop".into()),
+        identifier: Some("review".into()),
+        before: None,
+    };
+    for (section, then, pages) in [
+        (
+            ConfigSection::Configuration,
+            None,
+            &["/api/configuration/plugins"][..],
+        ),
+        (
+            ConfigSection::Tokens,
+            None,
+            &["/api/tokens", "/api/operations"],
+        ),
+        (
+            history,
+            Some(apply_filter),
+            &["/api/configuration/revisions?project=core&kind=loop&identifier=review"],
+        ),
+    ] {
+        let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &json!({}))).await;
+        let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+        let mut commands = mpsc::unbounded_channel().1;
+        actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+        let enter = AppCommand::EnterConfigSection {
+            section: section.clone(),
+        };
+        for command in [Some(enter), then].into_iter().flatten() {
+            actor.handle_command(command, &mut commands).await;
+            finish_reads(&mut actor, &mut internal).await;
+        }
+        requests.lock().unwrap().clear();
+
+        actor
+            .handle_command(AppCommand::RefreshAll, &mut commands)
+            .await;
+        finish_reads(&mut actor, &mut internal).await;
+
+        let requests = requests.lock().unwrap();
+        let targets: Vec<_> = requests.iter().map(|r| r.target.as_str()).collect();
+        for page in pages {
+            let read = targets.iter().any(|target| target.starts_with(page));
+            assert!(read, "{section:?}: {targets:?}");
+        }
+    }
+}
