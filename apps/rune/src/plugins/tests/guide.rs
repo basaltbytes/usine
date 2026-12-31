@@ -35,10 +35,8 @@ fn examples() -> BTreeMap<String, String> {
     files
 }
 
-/// Catches an example that doesn't run as the guide has it, one that takes the key or the title of
-/// another one, a second shortcut that does nothing, and a clock that stands still.
-#[test]
-fn the_examples_of_the_guide_run_together() {
+/// `init.js` and the plugin of the guide.
+fn scripts() -> Vec<ScriptFiles> {
     let mut files = examples();
     let init = files.remove("init.js").expect("init.js");
     let manifest = files.remove("plugins/builds/plugin.json");
@@ -46,8 +44,17 @@ fn the_examples_of_the_guide_run_together() {
     let code = files.remove("plugins/builds/init.js").expect("the code");
     assert!(files.is_empty(), "nothing runs {:?}", files.keys());
 
-    let builds = plugin_from(PluginSource::LaunchOption, "builds", &manifest, &code);
-    let (mut rt, _sent) = mount(vec![user_script(&init), builds], &[]);
+    vec![
+        user_script(&init),
+        plugin_from(PluginSource::LaunchOption, "builds", &manifest, &code),
+    ]
+}
+
+/// Catches an example that doesn't run as the guide has it, one that takes the key or the title of
+/// another one, a second shortcut that does nothing, and a clock that stands still.
+#[test]
+fn the_examples_of_the_guide_run_together() {
+    let (mut rt, _sent) = mount(scripts(), &[]);
     let desk = desk(&rt, 2);
     apply(&mut rt, BackendEvent::DeskLoaded(desk));
     for id in ["user", "builds"] {
@@ -104,4 +111,37 @@ fn the_examples_of_the_guide_run_together() {
         inside.find_map(|e| e.text).expect("a row in the palette")
     });
     assert_ne!(titles[0], titles[1]);
+}
+
+/// Catches an example of an inspector section that draws nothing or throws.
+#[test]
+fn the_sections_of_the_guide_show_in_both_inspectors() {
+    let pages = [
+        (
+            "agent-detail",
+            ids::AGENT_OPEN.on("coding-agent"),
+            "/plugin-agent-section-user.agent-runs/",
+            "Succeeded",
+        ),
+        (
+            "worker-detail",
+            ids::WORKER_OPEN.on("local-worker"),
+            "/plugin-worker-section-user.load/",
+            "1 of 4 slots in use",
+        ),
+    ];
+    for (scene, open, section, last) in pages {
+        let (mut rt, _sent) = mount_in(scene, scripts(), &[]);
+        rt.update(|state, tx| {
+            state.run_command(open, tx);
+        });
+        frame(&mut rt);
+        frame(&mut rt);
+        let inside = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.path.contains(section));
+        let texts: Vec<String> = inside.filter_map(|e| e.text).collect();
+        assert_eq!(texts.last().map(String::as_str), Some(last), "{texts:?}");
+    }
 }

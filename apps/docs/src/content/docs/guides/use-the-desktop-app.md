@@ -690,7 +690,7 @@ Some entries show only at certain times, even when you list them. For example, `
 
 The `app_settings` key arranges the rows of [**App settings**](#change-app-settings). Each row stays in its section, and the first row of a section gives the section its place. If the list leaves no row to show, the app doesn't offer **Settings…**. If the list leaves out `supervisor`, `computer.toggle` and `computer.sign-in` still work but don't open the page, and `computer.install`, `computer.terminal-sign-in`, and `computer.remove` do nothing.
 
-The status bar, the sidebar, and **Overview** also have the entries of your [scripts](/guides/customize-the-desktop-app/). An entry of `init.js` has the ID `user.<entry>`, and an entry of a plugin has the ID `<plugin>.<entry>`, as in `["connection", "builds.failed", "..."]`. `plugins` shows while a script has an error.
+The status bar, the sidebar, both inspectors, and **Overview** also have the entries of your [scripts](/guides/customize-the-desktop-app/). An entry of `init.js` has the ID `user.<entry>`, and an entry of a plugin has the ID `<plugin>.<entry>`, as in `["connection", "builds.failed", "..."]`. `plugins` shows while a script has an error.
 
 The `menu_bar` key arranges the groups in the [menu of the icon](#use-usine-from-the-menu-bar-or-system-tray). **Open usine**, **Settings…**, and **Quit usine** always come last, and you can't hide them.
 
