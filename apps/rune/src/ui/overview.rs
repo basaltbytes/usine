@@ -2,6 +2,7 @@
 
 use crate::ui::components::read::DetailPrefetch;
 mod entries;
+pub(crate) mod plugin_card;
 mod recent;
 mod running;
 mod stalled;

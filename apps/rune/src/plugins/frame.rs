@@ -1,5 +1,6 @@
 //! The work of the script host at the start of each frame.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -7,9 +8,9 @@ use chrono::{DateTime, Utc};
 use rune::{Tx, WakeKey};
 use rune_psychoscript::{Data, LogLevel};
 
-use super::draw::{Decoded, Drawn, decode};
-use super::engine::{Cause, Engine};
-use super::faults::describe;
+use super::draw::{Basis, Decoded, Drawn, decode};
+use super::engine::{Cause, Compiler, Engine};
+use super::faults::{Limit, describe};
 use super::snapshots::View;
 use super::version::UnknownFields;
 use super::{AfterStop, HostedScript, ScriptState, Spent};
@@ -22,7 +23,7 @@ impl AppState {
     /// Starts the scripts that are ready, runs what is due in them, and has them draw the entries
     /// whose data changed. Returns whether something on screen can differ.
     pub(crate) fn poll_scripts(&mut self, now: f64, tx: &mut Tx) -> bool {
-        if !self.is_scene_fixture {
+        if !self.is_scene_fixture || matches!(self.desktop_plugins.compiler, Compiler::Held) {
             return self.poll_scripts_once(now, tx);
         }
         // A scene is one frame, so its scripts start and draw within it.
@@ -36,6 +37,16 @@ impl AppState {
                 return changed;
             }
         }
+    }
+
+    /// `App::on_rest` callback that frees what the scripts left behind. Never changes the screen.
+    pub fn on_rest(&mut self, _tx: &mut Tx) -> bool {
+        for script in &self.desktop_plugins.scripts {
+            if let Some(running) = script.running() {
+                running.engine.collect_garbage();
+            }
+        }
+        false
     }
 
     fn poll_scripts_once(&mut self, now: f64, tx: &mut Tx) -> bool {
@@ -69,6 +80,7 @@ impl AppState {
         let snapshots = Rc::clone(&self.desktop_plugins.snapshots);
         let before = View::ALL.map(|view| snapshots.revision(view));
         for id in &ids {
+            changed |= self.end_drawing(id, tx);
             changed |= self.tell_script(id, tx);
             changed |= self.poll_script(id, now, tx);
         }
@@ -84,6 +96,28 @@ impl AppState {
             tx.wake_after(Duration::ZERO);
         }
         self.wake_for_ages(tx);
+        changed
+    }
+
+    /// Takes in what `id` did while it drew its cards for the last frame, and stops it when that
+    /// took too long. Returns whether something on screen can differ.
+    fn end_drawing(&mut self, id: &str, tx: &mut Tx) -> bool {
+        let Some(script) = self.desktop_plugins.get(id) else {
+            return false;
+        };
+        let Some(running) = script.running() else {
+            return false;
+        };
+        let engine = &running.engine;
+        let had_time = engine.shared().end_frame();
+        let (changed, thrown) = engine.settle_cards();
+        for error in thrown {
+            script.note(LogLevel::Error, &error);
+        }
+        if !had_time {
+            self.stop_script(id, Limit::Time, tx);
+            return true;
+        }
         changed
     }
 
@@ -209,20 +243,21 @@ impl AppState {
         changed
     }
 
-    /// Has a script draw its entries that are on screen and can look different now. A plugin with
-    /// an entry on screen starts.
+    /// Has a script draw its status bar entries that are on screen and can look different now, and
+    /// checks its cards, which the view draws. A plugin with an entry or a card on screen starts.
     fn draw_script(&mut self, id: &str, tx: &mut Tx) -> bool {
         if !shell::shows_shell(self) {
             return false;
         }
         let mut entries = self.desktop_plugins.entry_names(id);
         entries.retain(|(_, full)| self.slots.status_bar.lists(full));
+        let has_card = !self.cards_on_screen(id).is_empty();
         let compiler = self.compiler();
         let host = &mut self.desktop_plugins;
         let Some(script) = host.get_mut(id) else {
             return false;
         };
-        if !entries.is_empty()
+        if (has_card || !entries.is_empty())
             && let ScriptState::Waiting(version, cause) = &script.state
         {
             let (version, cause) = (Rc::clone(version), *cause);
@@ -243,14 +278,14 @@ impl AppState {
             changed |= self.draw_entry(id, entry, full, tx);
             changed |= self.serve_script(id, tx);
         }
+        changed |= self.check_cards(id);
         changed | self.check_presses(id)
     }
 
     /// Has a script draw one entry when it can look different now. Returns whether it did.
     fn draw_entry(&mut self, id: &str, entry: &str, full: &str, tx: &mut Tx) -> bool {
-        let dark = self.theme.kit.dark;
+        let theme = self.theme.id();
         let host = &mut self.desktop_plugins;
-        let snapshots = Rc::clone(&host.snapshots);
         let Some(running) = host.get(id).and_then(HostedScript::running) else {
             return false;
         };
@@ -258,7 +293,7 @@ impl AppState {
         let version = engine.version();
         let place = running.drawn.iter().position(|(drawn, _)| drawn == entry);
         let old = place.map(|at| &running.drawn[at].1);
-        if old.is_some_and(|drawn| !drawn.is_stale(version, dark, &snapshots)) {
+        if old.is_some_and(|drawn| !drawn.basis.is_stale(version, theme, engine.shared())) {
             return false;
         }
         let refused = old.and_then(|drawn| drawn.refused.clone());
@@ -298,17 +333,11 @@ impl AppState {
             Ok((item, press)) => (Ok(item), press),
             Err(problem) => (Err(problem), None),
         };
-        let views = reading.views.iter();
         let drawn = Drawn {
             item,
             press,
             refused,
-            version,
-            dark,
-            views: views
-                .map(|view| (*view, snapshots.revision(*view)))
-                .collect(),
-            ages: reading.ages,
+            basis: Basis::new(version, theme, reading, engine.shared()),
         };
         match place {
             Some(at) => running.drawn[at].1 = drawn,
@@ -347,15 +376,22 @@ impl AppState {
         changed
     }
 
-    /// Wakes the window when an age that an entry shows changes.
+    /// Wakes the window when an age that an entry or a card on screen shows changes.
     fn wake_for_ages(&self, tx: &mut Tx) {
-        let running = self.desktop_plugins.scripts.iter();
-        let drawn = running
-            .filter_map(HostedScript::running)
-            .flat_map(|r| &r.drawn);
-        let ages = drawn.flat_map(|(_, drawn)| &drawn.ages);
         let now = self.desktop_plugins.snapshots.now();
-        let next = ages.filter_map(|(time, _)| next_age(time, now)).min();
+        let mut times = BTreeSet::new();
+        for script in &self.desktop_plugins.scripts {
+            let Some(running) = script.running() else {
+                continue;
+            };
+            for (_, drawn) in &running.drawn {
+                times.extend(drawn.basis.ages.keys().cloned());
+            }
+            for card in self.cards_on_screen(script.id()) {
+                times.extend(running.engine.card_ages(card.number).into_keys());
+            }
+        }
+        let next = times.iter().filter_map(|time| next_age(time, now)).min();
         match next.filter(|_| self.deterministic_now_ms.is_none()) {
             Some(secs) => tx.wake_after_key(AGE_WAKE, Duration::from_secs(secs)),
             None => tx.cancel_wake(AGE_WAKE),

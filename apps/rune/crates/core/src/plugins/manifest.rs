@@ -64,7 +64,7 @@ const APP_AREAS: &[&str] = &[
 
 /// The most commands of a plugin.
 const MAX_ITEMS: usize = 100;
-/// The most status bar entries of a plugin. The app asks each one what it shows within a frame.
+/// The most entries of a plugin in one slot. The app asks each one what it shows within a frame.
 const MAX_ENTRIES: usize = 32;
 /// The longest name or version that the app shows whole.
 const MAX_NAME: usize = 60;
@@ -110,15 +110,20 @@ pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
         });
     }
     let contributes = manifest.contributes;
-    if contributes.slots.status_bar.len() > MAX_ENTRIES {
-        return Err(format!(
-            "contributes.slots.status_bar has more than {MAX_ENTRIES} items"
-        ));
-    }
     let commands = contributes.commands.iter().map(|command| &command.id);
-    let entries = contributes.slots.status_bar.iter().map(|entry| &entry.id);
     check_full_ids(&id, "contributes.commands", commands)?;
-    check_full_ids(&id, "contributes.slots.status_bar", entries)?;
+    let entries = contributes.slots.status_bar.iter().map(|entry| &entry.id);
+    let cards = contributes.slots.overview.iter().map(|card| &card.id);
+    for (slot, ids) in [
+        ("status_bar", entries.collect::<Vec<_>>()),
+        ("overview", cards.collect()),
+    ] {
+        let path = format!("contributes.slots.{slot}");
+        if ids.len() > MAX_ENTRIES {
+            return Err(format!("{path} has more than {MAX_ENTRIES} items"));
+        }
+        check_full_ids(&id, &path, ids.into_iter())?;
+    }
     Ok(Checked::Ours {
         id,
         about,
@@ -232,10 +237,13 @@ mod tests {
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.1",
+        "contract": "0.2",
         "contributes": {
             "commands": [{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }],
-            "slots": { "status_bar": [{ "id": "failed", "position": 35 }] }
+            "slots": {
+                "status_bar": [{ "id": "failed", "position": 35 }],
+                "overview": [{ "id": "runs", "title": "CI builds" }]
+            }
         }
     }"#;
 
@@ -266,6 +274,36 @@ mod tests {
             ),
             "contributes.commands[0].id is too long: builds.a-name-that-has-too-many-letters"
         );
+        assert_eq!(
+            problem(r#", "title": "CI builds""#, ""),
+            "contributes.slots.overview[0].title is missing"
+        );
+    }
+
+    /// Catches a card that `config.json` can't name, and one that takes the place of another.
+    #[test]
+    fn the_id_of_a_card_is_short_and_its_own() {
+        let card = r#"{ "id": "runs", "title": "CI builds" }"#;
+        let overview = "contributes.slots.overview";
+        let long = "a-name-that-has-too-many-letters";
+        for (cards, expected) in [
+            (
+                card.replace("runs", "Runs"),
+                format!(
+                    "{overview}[0].id must be lowercase letters, digits, and hyphens, and start with a letter"
+                ),
+            ),
+            (
+                card.replace("runs", long),
+                format!("{overview}[0].id is too long: builds.{long}"),
+            ),
+            (
+                format!("{card}, {card}"),
+                format!("{overview}[1].id is used twice: runs"),
+            ),
+        ] {
+            assert_eq!(problem(card, &cards), expected);
+        }
     }
 
     /// Catches a manifest of a later version of usine that this one refuses, and a misspelled
@@ -301,6 +339,18 @@ mod tests {
         assert_eq!(
             commands(101).expect_err("too many"),
             "contributes.commands has more than 100 items"
+        );
+        let cards = |count: usize| {
+            let card = |at| format!(r#"{{ "id": "c{at}", "title": "C" }}"#);
+            let cards: Vec<_> = (0..count).map(card).collect();
+            let one = r#"{ "id": "runs", "title": "CI builds" }"#;
+            assert!(BUILDS.contains(one));
+            check(&BUILDS.replace(one, &cards.join(",")), "builds")
+        };
+        assert!(cards(32).is_ok());
+        assert_eq!(
+            cards(33).expect_err("too many"),
+            "contributes.slots.overview has more than 32 items"
         );
 
         let named = BUILDS.replace("Builds", &"Builds ".repeat(1_000));

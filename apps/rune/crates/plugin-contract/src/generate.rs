@@ -1,12 +1,16 @@
-//! Turns `contract.json` into the types for editors, the schema of `plugin.json`, and Rust names.
+//! Turns `contract.json` and `ui.json` into the types for editors, the schema of `plugin.json`, and Rust names.
 
 mod names;
 mod schema;
 mod types;
 
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::path::Path;
+
 use serde::Deserialize;
 
-/// `contract.json`.
+/// `contract.json`, with the shapes of `ui.json` once [`Contract::read`] has both.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Contract {
@@ -16,6 +20,10 @@ pub struct Contract {
     shapes: Vec<ShapeSource>,
     tones: Vec<String>,
     icons: Vec<String>,
+    colors: Vec<String>,
+    #[serde(rename = "textStyles")]
+    text_styles: Vec<String>,
+    roles: Vec<String>,
     slots: Vec<SlotSource>,
     manifest: Vec<ShapeSource>,
 }
@@ -44,33 +52,82 @@ struct Global {
     doc: Option<String>,
 }
 
+/// `ui.json`: the shapes that the nodes of `@usine/desktop/ui` take.
 #[derive(Debug, Deserialize)]
-struct ShapeSource {
-    name: String,
-    doc: Option<String>,
-    #[serde(flatten)]
-    content: Content,
+#[serde(deny_unknown_fields)]
+struct UiSource {
+    /// The fields that several nodes share.
+    groups: BTreeMap<String, Vec<FieldSource>>,
+    shapes: Vec<ShapeSource<UiField>>,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Content {
+#[serde(untagged)]
+enum UiField {
+    Group(GroupSource),
+    One(FieldSource),
+}
+
+/// Stands for every field of the group with this name.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupSource {
+    group: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(try_from = "ShapeFields<F>", bound = "F: Deserialize<'de>")]
+struct ShapeSource<F = FieldSource> {
+    name: String,
+    doc: Option<String>,
+    content: Content<F>,
+}
+
+/// A shape as the files write it, with exactly one of `type`, `values`, and `fields`. Serde can't
+/// refuse unknown names beside a flattened enum.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShapeFields<F> {
+    name: String,
+    doc: Option<String>,
+    r#type: Option<String>,
+    values: Option<Values>,
+    fields: Option<Vec<F>>,
+}
+
+impl<F> TryFrom<ShapeFields<F>> for ShapeSource<F> {
+    type Error = String;
+
+    fn try_from(shape: ShapeFields<F>) -> Result<Self, String> {
+        let ShapeFields { name, doc, .. } = shape;
+        let content = match (shape.r#type, shape.values, shape.fields) {
+            (Some(text), None, None) => Content::Type(text),
+            (None, Some(values), None) => Content::Values(values),
+            (None, None, Some(fields)) => Content::Fields(fields),
+            _ => return Err(format!("{name} needs one of type, values, and fields")),
+        };
+        Ok(Self { name, doc, content })
+    }
+}
+
+#[derive(Debug)]
+enum Content<F = FieldSource> {
     /// A type in TypeScript.
     Type(String),
     /// One of some words.
     Values(Values),
-    Fields(Vec<FieldSource>),
+    Fields(Vec<F>),
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 enum Values {
     Words(Vec<String>),
-    /// `tones`, `icons`, or `slots`: that list of the contract.
+    /// `tones`, `icons`, `colors`, `textStyles`, `roles`, or `slots`: that list of the contract.
     List(String),
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FieldSource {
     name: String,
@@ -90,12 +147,55 @@ struct SlotSource {
     closed: Option<String>,
 }
 
+impl UiSource {
+    /// The shapes with the fields of their groups.
+    fn expand(self) -> Result<Vec<ShapeSource>, String> {
+        let Self { groups, shapes } = self;
+        let expand = |shape: ShapeSource<UiField>| {
+            let ShapeSource { name, doc, content } = shape;
+            let content = match content {
+                Content::Type(text) => Content::Type(text),
+                Content::Values(values) => Content::Values(values),
+                Content::Fields(fields) => {
+                    let mut all = Vec::new();
+                    for field in fields {
+                        match field {
+                            UiField::One(field) => all.push(field),
+                            UiField::Group(GroupSource { group }) => {
+                                let group = groups.get(&group).ok_or_else(|| {
+                                    format!("{name} uses the group {group}, which isn't there")
+                                })?;
+                                all.extend(group.iter().cloned());
+                            }
+                        }
+                    }
+                    Content::Fields(all)
+                }
+            };
+            Ok(ShapeSource { name, doc, content })
+        };
+        shapes.into_iter().map(expand).collect()
+    }
+}
+
 impl Contract {
+    /// Reads the contract in `folder`.
+    pub fn read(folder: &Path) -> Result<Self, Box<dyn Error>> {
+        let text = |name: &str| std::fs::read_to_string(folder.join(name));
+        let mut contract: Self = serde_json::from_str(&text("contract.json")?)?;
+        let ui: UiSource = serde_json::from_str(&text("ui.json")?)?;
+        contract.shapes.extend(ui.expand()?);
+        Ok(contract)
+    }
+
     fn words<'a>(&'a self, values: &'a Values) -> Result<Vec<&'a str>, String> {
         let list = match values {
             Values::Words(words) => words,
             Values::List(name) if name == "tones" => &self.tones,
             Values::List(name) if name == "icons" => &self.icons,
+            Values::List(name) if name == "colors" => &self.colors,
+            Values::List(name) if name == "textStyles" => &self.text_styles,
+            Values::List(name) if name == "roles" => &self.roles,
             Values::List(name) if name == "slots" => {
                 let open = self.slots.iter().filter(|slot| slot.shape.is_some());
                 return Ok(open.map(|slot| slot.name.as_str()).collect());
@@ -113,4 +213,47 @@ pub fn files(contract: &Contract) -> Result<Vec<(&'static str, String)>, String>
         ("usine.schema.json", schema::write(contract)?),
         ("src/generated.rs", names::write(contract)?),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Catches a declaration in `ui.json` that the generated files leave out without a word.
+    #[test]
+    fn a_shape_with_what_nobody_reads_is_refused() {
+        let expand = |shape: &str| {
+            let text = format!(
+                r#"{{ "groups": {{ "identity": [{{ "name": "key", "type": "string" }}] }},
+                      "shapes": [{shape}] }}"#
+            );
+            let ui: UiSource = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+            ui.expand()
+        };
+        let with = |field: &str| expand(&format!(r#"{{ "name": "A", "fields": [{field}] }}"#));
+
+        let shapes = with(r#"{ "group": "identity" }, { "name": "w", "type": "number" }"#);
+        let shapes = shapes.expect("both forms");
+        let Content::Fields(fields) = &shapes[0].content else {
+            panic!("no fields");
+        };
+        let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
+        assert_eq!(names, ["key", "w"]);
+
+        for field in [
+            r#"{ "group": "identity", "name": "leftout", "type": "string" }"#,
+            r#"{ "group": "identity", "typo": "bad" }"#,
+            r#"{ "group": "missing" }"#,
+            r#"{ "name": "w", "type": "number", "typo": "bad" }"#,
+        ] {
+            assert!(with(field).is_err(), "{field}");
+        }
+        for shape in [
+            r#"{ "name": "A", "type": "string", "typo": "bad" }"#,
+            r#"{ "name": "A", "type": "string", "values": ["b"] }"#,
+            r#"{ "name": "A" }"#,
+        ] {
+            assert!(expand(shape).is_err(), "{shape}");
+        }
+    }
 }

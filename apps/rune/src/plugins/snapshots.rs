@@ -184,20 +184,34 @@ fn item(link: Option<&BoardItemLink>) -> Option<Value> {
     link.map(|link| json!({ "number": link.number, "title": link.title, "url": link.url }))
 }
 
-/// The contract's word for a run state. The API can rename its own.
+/// The API's name of each run state, and the contract's word for it. The API can rename its own.
+const RUN_STATES: [(&str, &str); 9] = [
+    ("Pending", "pending"),
+    ("Queued", "queued"),
+    ("Waiting", "waiting"),
+    ("Running", "running"),
+    ("AwaitingCi", "awaiting_ci"),
+    ("Succeeded", "succeeded"),
+    ("HandedOff", "handed_off"),
+    ("Failed", "failed"),
+    ("Canceled", "canceled"),
+];
+const UNKNOWN_STATE: &str = "unknown";
+
 fn run_state(tag: &str) -> &'static str {
-    match tag {
-        "Pending" => "pending",
-        "Queued" => "queued",
-        "Waiting" => "waiting",
-        "Running" => "running",
-        "AwaitingCi" => "awaiting_ci",
-        "Succeeded" => "succeeded",
-        "HandedOff" => "handed_off",
-        "Failed" => "failed",
-        "Canceled" => "canceled",
-        _ => "unknown",
+    let mut states = RUN_STATES.iter();
+    let state = states.find(|(of_api, _)| *of_api == tag);
+    state.map_or(UNKNOWN_STATE, |(_, word)| word)
+}
+
+/// The API's name of the run state that the contract calls `word`.
+pub(super) fn state_tag(word: &str) -> Option<&'static str> {
+    if word == UNKNOWN_STATE {
+        return Some("Unknown");
     }
+    let mut states = RUN_STATES.iter();
+    let state = states.find(|(_, of_contract)| *of_contract == word);
+    state.map(|(tag, _)| *tag)
 }
 
 /// The contract's word for what waits for the operator.

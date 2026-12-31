@@ -1,5 +1,5 @@
 {
-  "version": "0.1",
+  "version": "0.2",
   "modules": [
     {
       "name": "@usine/desktop",
@@ -12,7 +12,7 @@
         {
           "name": "commands.run",
           "signature": "(id: string, target?: string | null): Promise<RunResult>",
-          "doc": "Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry can't call this."
+          "doc": "Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry and the function that draws a card can't call this."
         },
         {
           "name": "data.overview",
@@ -52,7 +52,7 @@
         {
           "name": "format.relativeTime",
           "signature": "(time: string): string",
-          "doc": "An ISO 8601 time as an age, such as `5m ago`. A status bar entry that shows one stays current."
+          "doc": "An ISO 8601 time as an age, such as `5m ago`. A status bar entry or a card that shows one stays current."
         },
         {
           "name": "format.duration",
@@ -67,6 +67,97 @@
       ]
     },
     {
+      "name": "@usine/desktop/ui",
+      "doc": "The parts of a card, for the function that draws it.",
+      "functions": [
+        {
+          "name": "row",
+          "signature": "(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View",
+          "doc": "Puts its children side by side."
+        },
+        {
+          "name": "col",
+          "signature": "(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View",
+          "doc": "Puts its children under one another."
+        },
+        {
+          "name": "box",
+          "signature": "(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View",
+          "doc": "A container that neither lines up nor stacks its children."
+        },
+        {
+          "name": "spacer",
+          "signature": "(props?: BoxProps | null): View",
+          "doc": "Takes the room that is left in a `row` or a `col`."
+        },
+        {
+          "name": "text",
+          "signature": "(content: string | number, props?: TextProps | null): View",
+          "doc": "A text in one style."
+        },
+        {
+          "name": "rich",
+          "signature": "(parts: readonly (string | number | RichPart)[], props?: TextProps | null): View",
+          "doc": "A text whose parts look different."
+        },
+        {
+          "name": "each",
+          "signature": "<T>(items: readonly T[], key: keyof T | ((item: T, index: number) => string | number), version: keyof T | ((item: T, index: number) => Version), draw: (item: T, index: number) => View): View[]",
+          "doc": "Draws a node for each item, and keeps the nodes whose `version` is the same. Use `virtualList` for more than 200 items."
+        },
+        {
+          "name": "virtualList",
+          "signature": "(props: ListProps): View",
+          "doc": "A list of any length, which draws only the rows on screen."
+        },
+        {
+          "name": "icon",
+          "signature": "(name: Icon, props?: IconProps | null): View",
+          "doc": "An icon of the app."
+        },
+        {
+          "name": "pill",
+          "signature": "(label: string | number, props?: PillProps | null): View",
+          "doc": "A short label in a rounded frame."
+        },
+        {
+          "name": "status",
+          "signature": "(state: RunState, props?: StatusProps | null): View",
+          "doc": "The pill that the app shows for the state of a run."
+        },
+        {
+          "name": "heading",
+          "signature": "(title: string, props?: HeadingProps | null, children?: readonly Child[]): View",
+          "doc": "A heading inside a card, with its children at the end of the line."
+        },
+        {
+          "name": "callout",
+          "signature": "(text: string, props?: CalloutProps | null, children?: readonly Child[]): View",
+          "doc": "A notice in a frame. Its children are the buttons."
+        },
+        {
+          "name": "empty",
+          "signature": "(message: string, props?: EmptyProps | null): View",
+          "doc": "The line that the app shows in place of an empty list."
+        },
+        {
+          "name": "button",
+          "signature": "(label: string, props: ButtonProps): View",
+          "doc": "A button. The card is drawn again right after a press."
+        },
+        {
+          "name": "iconButton",
+          "signature": "(icon: Icon, props: IconButtonProps): View",
+          "doc": "A button that shows only an icon."
+        },
+        {
+          "name": "link",
+          "signature": "(label: string, props: LinkProps): View",
+          "doc": "A text to press, with either `href` or `onPress`."
+        }
+      ]
+    },
+    {
       "name": "@usine/desktop/init",
       "doc": "For `init.js` only. A plugin declares its commands and entries in `plugin.json`.",
       "functions": [
@@ -77,8 +168,8 @@
         },
         {
           "name": "addEntry",
-          "signature": "(slot: SlotName, entry: InitEntry): Remove",
-          "doc": "Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries."
+          "signature": "<S extends SlotName>(slot: S, entry: InitEntries[S]): Remove",
+          "doc": "Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries and 32 cards."
         },
         {
           "name": "bindKey",
@@ -346,7 +437,7 @@
         { "name": "commands", "type": "Record<string, () => unknown>", "optional": true },
         {
           "name": "slots",
-          "type": "{ status_bar?: Record<string, () => StatusItem | null | undefined> }",
+          "type": "{ status_bar?: Record<string, () => StatusItem | null | undefined>; overview?: Record<string, () => View | null | undefined> }",
           "optional": true
         }
       ]
@@ -380,6 +471,32 @@
           "type": "() => StatusItem | null | undefined",
           "doc": "Returns `null` to show nothing."
         }
+      ]
+    },
+    {
+      "name": "InitCard",
+      "fields": [
+        { "name": "id", "type": "string", "doc": "Lowercase letters, digits, and hyphens." },
+        { "name": "title", "type": "string", "doc": "The heading over the card." },
+        {
+          "name": "position",
+          "type": "number",
+          "optional": true,
+          "doc": "The app's own sections are at 10, 20, 30, 40, 50, 60, and 70."
+        },
+        {
+          "name": "draw",
+          "type": "() => View | null | undefined",
+          "doc": "Draws the card under its heading. Returns `null` to show nothing, not even the heading."
+        }
+      ]
+    },
+    {
+      "name": "InitEntries",
+      "doc": "What each place takes.",
+      "fields": [
+        { "name": "status_bar", "type": "InitEntry" },
+        { "name": "overview", "type": "InitCard" }
       ]
     }
   ],
@@ -426,12 +543,94 @@
     "user",
     "users"
   ],
+  "colors": [
+    "sunken",
+    "panel",
+    "canvas",
+    "surface",
+    "surface-hover",
+    "surface-active",
+    "text",
+    "text-secondary",
+    "text-muted",
+    "text-faint",
+    "ink-on-accent",
+    "accent",
+    "info",
+    "run-active",
+    "run-waiting",
+    "needs-you",
+    "run-failed",
+    "run-succeeded",
+    "run-canceled",
+    "warning",
+    "border-subtle",
+    "border-input",
+    "border-strong",
+    "border-overlay",
+    "hover-subtle",
+    "hover-strong",
+    "overlay-scrim",
+    "shadow",
+    "note-fill",
+    "brand-tile-bg",
+    "chart-series-1",
+    "chart-series-2",
+    "chart-series-3",
+    "chart-series-4",
+    "chart-series-5",
+    "chart-series-6"
+  ],
+  "textStyles": [
+    "heading-xl",
+    "heading-lg",
+    "document",
+    "body",
+    "body-medium",
+    "body-sm",
+    "ui",
+    "ui-medium",
+    "small",
+    "small-medium",
+    "mono-md",
+    "mono-sm",
+    "mono-table",
+    "tabular-sm",
+    "tabular-ui"
+  ],
+  "roles": [
+    "alert",
+    "article",
+    "blockquote",
+    "button",
+    "cell",
+    "code",
+    "columnheader",
+    "figure",
+    "grid",
+    "gridcell",
+    "group",
+    "heading",
+    "image",
+    "link",
+    "list",
+    "listitem",
+    "note",
+    "paragraph",
+    "region",
+    "row",
+    "rowheader",
+    "separator",
+    "status",
+    "table",
+    "text"
+  ],
   "slots": [
     { "name": "sidebar", "closed": "not yet" },
     { "name": "status_bar", "shape": "status" },
     { "name": "inspector.agent", "closed": "not yet" },
     { "name": "inspector.worker", "closed": "not yet" },
-    { "name": "overview", "closed": "not yet" },
+    { "name": "overview", "shape": "view" },
     { "name": "app_settings", "closed": "not yet" },
     { "name": "menu_bar", "closed": "not yet" }
   ],
@@ -453,8 +652,28 @@
       ]
     },
     {
+      "name": "CardDeclaration",
+      "fields": [
+        {
+          "name": "id",
+          "type": "id",
+          "doc": "The card's name, which the app puts after the plugin's own."
+        },
+        { "name": "title", "type": "text", "doc": "The heading over the card." },
+        {
+          "name": "position",
+          "type": "position",
+          "optional": true,
+          "doc": "Where the card shows, lowest first."
+        }
+      ]
+    },
+    {
       "name": "SlotDeclarations",
-      "fields": [{ "name": "status_bar", "type": "EntryDeclaration[]", "optional": true }]
+      "fields": [
+        { "name": "status_bar", "type": "EntryDeclaration[]", "optional": true },
+        { "name": "overview", "type": "CardDeclaration[]", "optional": true }
+      ]
     },
     {
       "name": "CommandDeclaration",

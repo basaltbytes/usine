@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::Tx;
+use rune::{Provided, Tx};
 use rune_psychoscript::{LogLevel, ScriptError};
 use tracing::{info, warn};
 use usine_rune_core::commands::AppCommand;
@@ -15,6 +15,7 @@ use super::version::Accepted;
 use super::watchdog::Watchdog;
 use super::{AfterStop, HostedScript, PluginHost, ScriptState, Stop};
 use crate::state::AppState;
+use crate::theme::UsineTheme;
 
 /// How long a script that a limit stopped stays stopped.
 const PAUSE_SECS: f64 = 2.0;
@@ -204,17 +205,16 @@ impl AppState {
 
     /// Where the scripts of this window get compiled.
     pub(super) fn compiler(&self) -> Compiler {
-        if self.is_scene_fixture {
-            Compiler::InFrame
-        } else {
-            self.desktop_plugins.compiler.clone()
+        match &self.desktop_plugins.compiler {
+            Compiler::Beside { .. } if self.is_scene_fixture => Compiler::InFrame,
+            compiler => compiler.clone(),
         }
     }
 
     /// Starts the version of `id` that is ready. Until then, the one before it goes on.
     pub(super) fn start_script(&mut self, id: &str, tx: &mut Tx) {
         let host = &mut self.desktop_plugins;
-        let kit = host.kit();
+        let kit = host.kit(self.theme.clone());
         let Some(script) = host.get_mut(id) else {
             return;
         };
@@ -342,7 +342,7 @@ impl AppState {
 }
 
 impl PluginHost {
-    pub(super) fn kit(&mut self) -> Kit {
+    pub(super) fn kit(&mut self, theme: Provided<UsineTheme>) -> Kit {
         let watchdog = &mut self.watchdog;
         if watchdog.is_none() {
             *watchdog = self.blocked_file.clone().map(Watchdog::new).map(Rc::new);
@@ -351,6 +351,7 @@ impl PluginHost {
             snapshots: Rc::clone(&self.snapshots),
             waker: self.waker.clone(),
             watchdog: watchdog.clone(),
+            theme,
         }
     }
 

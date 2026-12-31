@@ -1,5 +1,6 @@
 //! Tests of the script host in a window.
 
+mod cards;
 mod console;
 mod display;
 mod guide;
@@ -210,13 +211,18 @@ fn opens(id: &str, key: &str, code: &str) -> ScriptFiles {
     plugin(id, &name, contributes, code)
 }
 
-/// The plugin `builds` for the contract 0.2.
+/// The plugin `builds` for the contract 0.3.
 fn newer(code: &str) -> ScriptFiles {
+    for_contract("0.3", code)
+}
+
+/// The plugin `builds` for the contract `version`.
+fn for_contract(version: &str, code: &str) -> ScriptFiles {
     let manifest = json!({
         "id": "builds",
         "name": "Builds",
         "version": "0.2.0",
-        "contract": "0.2",
+        "contract": version,
         "contributes": declares("builds", "mod+shift+u"),
     });
     plugin_from(PluginSource::Installed, "builds", &manifest, code)
@@ -540,20 +546,23 @@ fn a_plugin_that_is_off_gives_back_what_it_covered() {
     }
 }
 
-/// Catches a plugin that runs against functions that this version doesn't have.
+/// Catches a plugin that runs against functions that this version doesn't have, or that it had
+/// before.
 #[test]
 fn a_plugin_for_another_contract_is_not_started() {
-    let newer = newer(&code("nav.board", "Builds"));
-    let (mut rt, _sent) = mount(vec![newer], &[]);
-    assert_eq!(status(&rt, "builds"), Status::NotCompatible);
-    assert_eq!(entry(&rt, "builds.item"), None);
-    rt.update(|state, tx| {
-        state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
-    });
-    frame(&mut rt);
-    let words = "Builds requires contract 0.2. This version of usine has 0.1.";
-    let mut shown = rt.elements().into_iter().filter_map(|e| e.text);
-    assert!(shown.any(|text| text == words));
+    for contract in ["0.1", "0.3"] {
+        let other = for_contract(contract, &code("nav.board", "Builds"));
+        let (mut rt, _sent) = mount(vec![other], &[]);
+        assert_eq!(status(&rt, "builds"), Status::NotCompatible, "{contract}");
+        assert_eq!(entry(&rt, "builds.item"), None);
+        rt.update(|state, tx| {
+            state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
+        });
+        frame(&mut rt);
+        let words = format!("Builds requires contract {contract}. This version of usine has 0.2.");
+        let mut shown = rt.elements().into_iter().filter_map(|e| e.text);
+        assert!(shown.any(|text| text == words), "{contract}");
+    }
 }
 
 /// Catches a script that is off without a word after it blocked the window.
@@ -586,8 +595,9 @@ fn every_slot_has_a_row_in_the_contract() {
     assert_eq!(named, rows);
     for (name, slot_use) in contract::SLOTS {
         match slot_use {
-            // `draw::decode` reads no other shape.
-            SlotUse::Shape(shape) => assert_eq!(*shape, "status", "{name}"),
+            // The app draws no other shape.
+            SlotUse::Shape("status" | "view") => {}
+            SlotUse::Shape(shape) => panic!("{name}: {shape}"),
             SlotUse::Closed(reason) => assert!(!reason.is_empty(), "{name}"),
         }
     }

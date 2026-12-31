@@ -10,6 +10,7 @@ pub(super) const HOST_FILE: &str = "usine:host";
 const ENGINE_FILE: &str = "=rune-psychoscript";
 
 const TRACE: &str = "\n    at ";
+const FIRST_FRAME: &str = "    at ";
 
 /// The longest text of a toast about a script, and of an error in **Desktop plugins**. The window
 /// lays out the whole of both.
@@ -58,6 +59,39 @@ pub(super) fn cut_problem(text: &str) -> String {
     one_line(text, MAX_PROBLEM)
 }
 
+/// What a script threw while it drew a card or a row.
+pub(super) enum Thrown {
+    /// An `Error`, with its class and its message as `text`. `header` is what the engine writes for
+    /// them before the frames in `stack`, and differs when the one or the other has a getter.
+    Error {
+        header: String,
+        text: String,
+        stack: String,
+    },
+    /// The text of any other value.
+    Value(String),
+}
+
+impl Thrown {
+    /// The words of the script, with the place in it that the stack of an `Error` names.
+    pub fn describe(&self, code: &ScriptCode) -> String {
+        let (header, text, stack) = match self {
+            Self::Error {
+                header,
+                text,
+                stack,
+            } => (header, text, stack),
+            Self::Value(text) => return cut_problem(text),
+        };
+        let place = own_trace(header, stack).and_then(|trace| place_in(trace, code));
+        let message = plain(text);
+        cut_problem(&match place {
+            Some((file, line)) => format!("{file}:{line}: {message}"),
+            None => message,
+        })
+    }
+}
+
 /// The error with its place in the script, such as `init.js:12: total is not defined`.
 pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     if let Some(limit) = Limit::of(error.kind) {
@@ -78,10 +112,10 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     let (file, message) = own_file.map_or((None, message), |(file, rest)| (Some(file), rest));
     let (message, line) = split_place(message.trim());
 
-    let frames = trace.into_iter().flat_map(|trace| trace.split(TRACE));
-    let in_trace = frames
-        .filter_map(frame)
-        .find(|(file, _)| code.files().contains_key(*file));
+    let in_trace = trace.and_then(|trace| place_in(trace, code));
+    let message = message
+        .split_once(". Code must be")
+        .map_or(message, |(message, _)| message);
     let message = plain(message);
     cut_problem(&match in_trace.or(file.zip(line)) {
         Some((file, line)) => format!("{file}:{line}: {message}"),
@@ -92,15 +126,63 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     })
 }
 
-/// The file and the line of `total (init.js:12:3)`. The lines of the source can follow the last
-/// frame.
-fn frame(frame: &str) -> Option<(&str, u32)> {
-    let frame = frame.trim().lines().next()?;
-    let frame = frame.strip_prefix("async ").unwrap_or(frame);
-    let place = frame.rsplit_once('(').map_or(frame, |(_, place)| place);
-    let (place, _column) = place.trim_end_matches(')').rsplit_once(':')?;
-    let (file, line) = place.rsplit_once(':')?;
-    Some((file, line.parse().ok()?))
+/// The frames of an `Error` that has `header` as its class and message.
+///
+/// The header comes first in the stack, and can quote the stack of another error. Once the script
+/// changed the one or the other, nothing tells the quoted frames from those of the error, so this
+/// returns `None`. A script can still leave out the header, as long as that quotes no stack.
+fn own_trace<'a>(header: &str, stack: &'a str) -> Option<&'a str> {
+    match stack.strip_prefix(header) {
+        Some(trace) => trace.strip_prefix(TRACE),
+        None if header.contains(TRACE) => None,
+        None => stack.strip_prefix(FIRST_FRAME),
+    }
+}
+
+/// The first place of `trace` that is in the script.
+fn place_in<'a>(trace: &str, code: &'a ScriptCode) -> Option<(&'a str, u32)> {
+    let mut frames = trace.split(TRACE).filter_map(Frame::read);
+    frames.find_map(|frame| {
+        let files = code.files().keys().map(String::as_str);
+        // The names of the function and of the file can both have parentheses.
+        let file = files
+            .filter(|file| frame.is_in(file))
+            .max_by_key(|f| f.len());
+        Some((file?, frame.line))
+    })
+}
+
+/// One line of a trace, such as `total (init.js:12:3)`, or `init.js:12:3` outside a function.
+struct Frame<'a> {
+    /// What is before the line, such as `total (init.js`.
+    head: &'a str,
+    has_function: bool,
+    line: u32,
+}
+
+impl<'a> Frame<'a> {
+    /// The lines of the source can follow the last frame.
+    fn read(frame: &'a str) -> Option<Self> {
+        let frame = frame.trim().lines().next()?;
+        let frame = frame.strip_prefix("async ").unwrap_or(frame);
+        let place = frame.strip_suffix(')');
+        let (head, _column) = place.unwrap_or(frame).rsplit_once(':')?;
+        let (head, line) = head.rsplit_once(':')?;
+        Some(Self {
+            head,
+            has_function: place.is_some(),
+            line: line.parse().ok()?,
+        })
+    }
+
+    fn is_in(&self, file: &str) -> bool {
+        if self.has_function {
+            let function = self.head.strip_suffix(file);
+            function.is_some_and(|function| function.ends_with(" ("))
+        } else {
+            self.head == file
+        }
+    }
 }
 
 /// Splits the place from `Unexpected token (12:3)`, or from `12:3: Unexpected token`.
@@ -128,9 +210,6 @@ fn plain(message: &str) -> String {
         Some((class, rest)) if is_class(class) => rest,
         _ => &message,
     };
-    let message = message
-        .split_once(". Code must be")
-        .map_or(message, |(message, _)| message);
     message.strip_suffix('.').unwrap_or(message).to_owned()
 }
 
@@ -164,8 +243,12 @@ pub(super) fn log_line(level: LogLevel, text: &str) -> Option<String> {
 /// them.
 pub(super) fn without_own_frames(text: &str) -> String {
     let is_ours = |line: &str| {
-        let place = line.trim_start().strip_prefix("at ").and_then(frame);
-        place.is_some_and(|(file, _)| [HOST_FILE, ENGINE_FILE].contains(&file))
+        let place = line.trim_start().strip_prefix("at ").and_then(Frame::read);
+        place.is_some_and(|frame| {
+            [HOST_FILE, ENGINE_FILE]
+                .iter()
+                .any(|file| frame.is_in(file))
+        })
     };
     let lines = text.split('\n').filter(|line| !is_ours(line));
     lines.collect::<Vec<_>>().join("\n")

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Local, TimeZone, Utc};
+use rune::ColorScheme;
 use usine_rune_core::commands::EventSink;
 use usine_rune_core::config::{DesktopPaths, LaunchOptions};
 use usine_rune_core::keychain::MemorySecretStore;
@@ -15,6 +16,7 @@ use super::super::log::Clock;
 use super::super::watchdog::Watchdog;
 use super::watch::{Events, eventually};
 use super::*;
+use crate::window::{MIN_WINDOW_SIZE, desktop_app};
 
 /// A command on mod+shift+u that keeps the processor busy for `milliseconds`.
 fn busy(milliseconds: u32) -> ScriptFiles {
@@ -446,7 +448,7 @@ fn each_frame_has_the_limit_for_itself() {
 /// Catches a script that registers more than a frame can call, one that doesn't start because of
 /// that, and a listener or an entry that still counts after its script removed it.
 #[test]
-fn a_script_has_at_most_64_listeners_and_32_entries() {
+fn a_script_has_at_most_64_listeners_and_32_entries_in_each_slot() {
     let init = r#"import { app, data } from "@usine/desktop";
 import { addEntry } from "@usine/desktop/init";
 let calls = 0;
@@ -459,6 +461,7 @@ for (let at = 0; at < 40; at += 1) {
 }
 const entry = (id, text) => addEntry("status_bar", { id, show: () => ({ text }) });
 const first = entry("e0", "Old");
+for (let at = 0; at < 33; at += 1) addEntry("overview", { id: `c${at}`, title: "C", draw: () => null });
 for (let at = 1; at < 40; at += 1) entry(`e${at}`, "A");
 console.log("goes on");
 entry("e1", "New");
@@ -470,6 +473,7 @@ app.onRoute(() => console.log(`${calls} calls, ${loads} loads`));"#;
     let too_many_listeners = "Left out: a script has at most 64 listeners";
     let too_many_entries = "Left out: a script has at most 32 status bar entries";
     let mut expected = vec![too_many_listeners; 56];
+    expected.push("Left out: a script has at most 32 cards");
     expected.extend([too_many_entries; 8]);
     expected.push("goes on");
     assert_eq!(log(&rt, "user"), expected);
@@ -587,4 +591,32 @@ fn a_script_that_blocks_the_window_is_off_after_a_relaunch() {
     assert_eq!(status(&rt, "user"), Status::Off);
     let words = "init.js is off because usine stopped responding while it ran";
     assert!(rt.state.has_toast(words));
+}
+
+/// Catches a window at rest that keeps what its scripts left behind, also because the app of a
+/// launch doesn't hear that its window rests.
+#[test]
+fn the_garbage_of_a_script_goes_when_the_window_rests() {
+    let init = r#"import { addCommand } from "@usine/desktop/init";
+addCommand({ id: "work", title: "Work", key: "mod+shift+u", run: () => {
+  const lines = [];
+  for (let at = 0; at < 2000; at += 1) lines.push({ text: `Line ${at}` });
+} });"#;
+    let app = desktop_app(MIN_WINDOW_SIZE, ColorScheme::Dark, || {
+        unreachable!("no window")
+    });
+    let at_rest = app.on_rest.expect("a callback");
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    let used = |rt: &Runtime<AppState>| {
+        let engine = rt.state.desktop_plugins.engine("user").expect("it runs");
+        engine.script.allocated_bytes().total()
+    };
+    rt.update_if(at_rest);
+    let before = used(&rt);
+    press(&mut rt, 'U');
+    let left = used(&rt) - before;
+    assert!(left > 200_000, "{left} bytes");
+    assert!(!rt.update_if(at_rest), "nothing to draw");
+    let kept = used(&rt) - before;
+    assert!(kept < left / 4, "{kept} of {left} bytes");
 }

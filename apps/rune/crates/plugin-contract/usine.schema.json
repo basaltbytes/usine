@@ -57,6 +57,31 @@
         }
       }
     },
+    "CardDeclaration": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "The card's name, which the app puts after the plugin's own."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The heading over the card."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "Where the card shows, lowest first."
+        }
+      }
+    },
     "SlotDeclarations": {
       "type": "object",
       "properties": {
@@ -64,6 +89,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/EntryDeclaration"
+          }
+        },
+        "overview": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardDeclaration"
           }
         }
       }

@@ -1,22 +1,28 @@
-//! The functions that a script can call. `host.js` builds the modules of the contract from them, and
-//! `console.js` the console.
+//! The functions that a script can call. `host.js` and `ui.js` build the modules of the contract from
+//! them, and `console.js` the console.
 //!
 //! A script calls these while the app waits for it, so none of them can reach
 //! [`AppState`](crate::state::AppState). They read [`Snapshots`] and put what the script asks for
 //! in a queue.
 
 use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::time::Duration;
 
 use rune::Chord;
+use rune::time::{Instant, now};
 use rune_psychoscript::{Completer, Data, Host, HostCtx, JsError, JsFn, JsResult, JsVal, Val};
 use serde_json::Value;
 use usine_rune_core::config::is_id_like;
 use usine_rune_core::plugins::contract::{self, SlotUse};
 use usine_rune_core::plugins::{ScriptId, is_script_id, one_line};
 
-use super::faults::HOST_FILE;
+use super::engine::TIME_LIMIT;
+use super::faults::{HOST_FILE, Thrown};
+use super::nodes::{self, Look};
 use super::snapshots::{Snapshots, View};
+use super::version::UnknownFields;
 use crate::commands::CommandCall;
 use crate::state::{duration_label_web, group_digits, relative_time_at};
 
@@ -75,12 +81,62 @@ pub(super) fn read_call(id: &str, target: Option<String>) -> Result<CommandCall,
     Ok(call)
 }
 
+/// The times that a script asked for, and the ages that it got for them.
+pub(super) type Ages = BTreeMap<String, String>;
+
 /// What a script read while it drew an entry.
 #[derive(Default)]
 pub(super) struct Reading {
     pub views: Vec<View>,
-    /// The times, and the ages that the script got for them.
-    pub ages: Vec<(String, String)>,
+    pub ages: Ages,
+}
+
+/// What the draw read that made a list. The rows of the list can hold it, also when the script has
+/// drawn the card again since.
+#[derive(Clone, Default)]
+pub(super) struct Origin {
+    pub views: Vec<View>,
+    pub times: BTreeSet<String>,
+}
+
+/// Why a row can't show.
+pub(super) struct RowFailure {
+    /// The error as the log shows it.
+    pub logged: String,
+    /// `None` when the engine can't show what the script returned.
+    pub thrown: Option<Thrown>,
+    pub origin: Origin,
+}
+
+/// What a script did in the rows of its lists, which the app builds after the draw. The numbers are
+/// those of the cards.
+#[derive(Default)]
+struct Rows {
+    /// The card whose row the script builds now.
+    of: Cell<Option<u64>>,
+    /// The card whose row the app takes from the script, also once the script has returned it.
+    open: Cell<Option<u64>>,
+    /// That of the list whose row the app took last.
+    origin: RefCell<Origin>,
+    ages: RefCell<BTreeMap<u64, RowAges>>,
+    failures: RefCell<BTreeMap<u64, RowFailure>>,
+}
+
+/// The ages that the rows of a card show.
+#[derive(Default)]
+struct RowAges {
+    /// Those in the rows that were built since the card last drew.
+    own: Ages,
+    /// Those in earlier rows, which the engine can still show.
+    earlier: Ages,
+}
+
+/// How long the script drew its cards and their rows since the last frame.
+#[derive(Default)]
+struct Drawing {
+    before: Cell<Duration>,
+    /// When the call began that draws now.
+    since: Cell<Option<Instant>>,
 }
 
 /// A copy of a view in the script's own memory.
@@ -91,7 +147,7 @@ struct Copy {
 
 /// What the functions of one script share with the host.
 pub(super) struct Shared {
-    snapshots: Rc<Snapshots>,
+    pub snapshots: Rc<Snapshots>,
     requests: RefCell<Vec<Request>>,
     /// Each run of a command adds one at the most, so these need no limit. They don't wait among
     /// `requests`, which can be full.
@@ -105,6 +161,11 @@ pub(super) struct Shared {
     /// The listeners for each view, in the order in which the script added them.
     listeners: [RefCell<Vec<u32>>; View::ALL.len()],
     reading: RefCell<Option<Reading>>,
+    /// What the last draw threw, until the host takes it.
+    thrown: RefCell<Option<Thrown>>,
+    rows: Rows,
+    drawing: Drawing,
+    pub look: Look,
     copies: RefCell<[Option<Copy>; View::ALL.len()]>,
     calls: RefCell<Option<Calls>>,
 }
@@ -115,12 +176,13 @@ pub(super) struct Calls {
     pub listed: JsFn,
     pub run: JsFn,
     pub show: JsFn,
+    pub draw: JsFn,
     pub notify: JsFn,
     pub adopt: JsFn,
 }
 
 impl Shared {
-    pub fn new(snapshots: Rc<Snapshots>) -> Self {
+    pub fn new(snapshots: Rc<Snapshots>, look: Look) -> Self {
         Self {
             snapshots,
             requests: RefCell::default(),
@@ -130,6 +192,10 @@ impl Shared {
             prints: Cell::default(),
             listeners: Default::default(),
             reading: RefCell::default(),
+            thrown: RefCell::default(),
+            rows: Rows::default(),
+            drawing: Drawing::default(),
+            look,
             copies: RefCell::default(),
             calls: RefCell::default(),
         }
@@ -162,6 +228,33 @@ impl Shared {
         self.failures.take()
     }
 
+    /// Makes a call that draws a card or a row, and counts its time.
+    pub fn while_drawing<T>(&self, call: impl FnOnce() -> T) -> T {
+        self.drawing.since.set(Some(now()));
+        let result = call();
+        self.drawing.before.set(self.time_drawn());
+        self.drawing.since.set(None);
+        self.rows.open.set(None);
+        result
+    }
+
+    fn time_drawn(&self) -> Duration {
+        let since = self.drawing.since.get();
+        self.drawing.before.get() + since.map_or(Duration::ZERO, |since| since.elapsed())
+    }
+
+    /// Whether the cards can still draw in this frame. The next one stops a script without time.
+    pub fn has_time(&self) -> bool {
+        self.time_drawn() <= TIME_LIMIT
+    }
+
+    /// Gives the cards the time of a new frame. Returns whether that of the last one was enough.
+    pub fn end_frame(&self) -> bool {
+        let had_time = self.has_time();
+        self.drawing.before.take();
+        had_time
+    }
+
     /// Notes what the script reads until [`Self::end_reading`].
     pub fn start_reading(&self) {
         self.reading.replace(Some(Reading::default()));
@@ -169,6 +262,91 @@ impl Shared {
 
     pub fn end_reading(&self) -> Reading {
         self.reading.take().unwrap_or_default()
+    }
+
+    /// Whether the host has something to do for the script in the next frame.
+    pub fn has_news(&self) -> bool {
+        self.changed.get()
+            || !self.requests.borrow().is_empty()
+            || !self.failures.borrow().is_empty()
+            || !self.rows.failures.borrow().is_empty()
+    }
+
+    /// Whether an age that a row of the card `number` shows is another one now.
+    pub fn has_old_rows(&self, number: u64) -> bool {
+        let ages = self.rows.ages.borrow();
+        ages.get(&number)
+            .is_some_and(|rows| self.is_old(&rows.own) || self.is_old(&rows.earlier))
+    }
+
+    pub fn is_old(&self, ages: &Ages) -> bool {
+        let now = self.snapshots.now();
+        ages.iter()
+            .any(|(time, age)| relative_time_at(time, now) != *age)
+    }
+
+    pub fn row_ages(&self, number: u64) -> Ages {
+        let ages = self.rows.ages.borrow();
+        let rows = ages.get(&number).into_iter();
+        rows.flat_map(|rows| rows.earlier.iter().chain(&rows.own))
+            .map(|(time, age)| (time.clone(), age.clone()))
+            .collect()
+    }
+
+    /// Notes that the card `number` drew again and can still show its rows from before.
+    pub fn keep_rows(&self, number: u64) {
+        if let Some(rows) = self.rows.ages.borrow_mut().get_mut(&number) {
+            rows.earlier.append(&mut rows.own);
+        }
+    }
+
+    /// Forgets the ages of the rows of a card whose rows are all built again.
+    pub fn forget_rows(&self, number: u64) {
+        self.rows.ages.borrow_mut().remove(&number);
+    }
+
+    /// Forgets the ages of the rows from before the last draw of a card, which it shows no longer.
+    pub fn forget_earlier_rows(&self, number: u64) {
+        if let Some(rows) = self.rows.ages.borrow_mut().get_mut(&number) {
+            rows.earlier.clear();
+        }
+    }
+
+    pub fn take_thrown(&self) -> Option<Thrown> {
+        self.thrown.take()
+    }
+
+    /// The cards whose rows threw, with the first error of each.
+    pub fn take_row_failures(&self) -> BTreeMap<u64, RowFailure> {
+        self.rows.failures.take()
+    }
+
+    /// Notes why the engine can't show the row that it takes now. Returns whether there is one.
+    pub fn fail_open_row(&self, problem: &str) -> bool {
+        let Some(card) = self.rows.open.get() else {
+            return false;
+        };
+        self.fail_row(card, problem.to_owned(), None);
+        true
+    }
+
+    /// Keeps the first error of the rows of `card`.
+    fn fail_row(&self, card: u64, logged: String, thrown: Option<Thrown>) {
+        let mut failures = self.rows.failures.borrow_mut();
+        failures.entry(card).or_insert_with(|| RowFailure {
+            logged,
+            thrown,
+            origin: self.rows.origin.borrow().clone(),
+        });
+    }
+
+    fn note_age(&self, time: String, age: String) {
+        if let Some(reading) = self.reading.borrow_mut().as_mut() {
+            reading.ages.insert(time, age);
+        } else if let Some(card) = self.rows.of.get() {
+            let mut ages = self.rows.ages.borrow_mut();
+            ages.entry(card).or_default().own.insert(time, age);
+        }
     }
 
     /// Returns the script's copy of `view`, which it can't change.
@@ -221,13 +399,35 @@ fn frozen(ctx: &mut HostCtx<'_>, value: &Value) -> Val {
 }
 
 /// Gives a new engine the modules and globals of the contract.
-pub(super) fn install(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResult<()> {
+pub(super) fn install(
+    host: &mut Host<'_>,
+    shared: &Rc<Shared>,
+    is_users: bool,
+    unknown: UnknownFields,
+) -> JsResult<()> {
     let functions = functions(host, shared, is_users)?;
+    let engine_nodes = host.get_module("@rune/ui").unwrap_or(Val::UNDEFINED);
     let ctx = host.ctx();
+    ctx.obj_set_str(functions, "engineNodes", engine_nodes);
+    let is_strict = Val::bool(unknown == UnknownFields::Refuse);
+    ctx.obj_set_str(functions, "isStrict", is_strict);
+    let shapes = nodes::shapes().map(|shape| {
+        let fields = shape.fields.iter().map(|field| Value::from(field.name));
+        (shape.name.to_owned(), fields.collect())
+    });
+    let props = frozen(ctx, &Value::Object(shapes.collect()));
+    ctx.obj_set_str(functions, "props", props);
+    // The engine reads a frozen style only once.
+    let styles = frozen(ctx, &nodes::text_styles(&shared.look.theme()));
+    ctx.obj_set_str(functions, "textStyles", styles);
     let made = ctx
         .eval_module(include_str!("console.js"), HOST_FILE)
         .and_then(|make| {
             ctx.obj_set_str(functions, "makeConsole", make);
+            ctx.eval_module(include_str!("ui.js"), HOST_FILE)
+        })
+        .and_then(|make| {
+            ctx.obj_set_str(functions, "makeUi", make);
             ctx.eval_module(include_str!("host.js"), HOST_FILE)
         })
         .and_then(|make| ctx.call_fn_val(make, Val::UNDEFINED, &[functions]))
@@ -241,6 +441,7 @@ pub(super) fn install(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) 
         listed: call("listed")?,
         run: call("run")?,
         show: call("show")?,
+        draw: call("draw")?,
         notify: call("notify")?,
         adopt: call("adopt")?,
     }));
@@ -339,10 +540,49 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         let time = text(ctx, args.get(0));
         let age = relative_time_at(&time, read.snapshots.now());
         let value = ctx.new_str(&age);
-        if let Some(reading) = read.reading.borrow_mut().as_mut() {
-            reading.ages.push((time, age));
-        }
+        read.note_age(time, age);
         Ok(value)
+    });
+    let of = Rc::clone(shared);
+    let row = ctx.new_local_fn("row", move |_, args| {
+        let card = args.get(0).as_u32().map(u64::from);
+        of.rows.of.set(card);
+        // A list can also ask for the key of a row while the card itself draws.
+        if card.is_some() && of.reading.borrow().is_none() {
+            of.rows.open.set(card);
+        }
+        Ok(Val::UNDEFINED)
+    });
+    let from = Rc::clone(shared);
+    let rows_of = ctx.new_local_fn("rowsOf", move |ctx, args| {
+        let texts = |list: Val| -> Vec<String> {
+            let count = ctx.array_len(list).unwrap_or(0);
+            let items = (0..count).filter_map(|at| ctx.array_get(list, at));
+            items.map(|item| text(ctx, item)).collect()
+        };
+        let views = texts(args.get(0));
+        from.rows.origin.replace(Origin {
+            views: views.iter().filter_map(|v| View::from_name(v)).collect(),
+            times: texts(args.get(1)).into_iter().collect(),
+        });
+        Ok(Val::UNDEFINED)
+    });
+    let timed = Rc::clone(shared);
+    let has_time = ctx.new_local_fn("hasTime", move |_, _| Ok(Val::bool(timed.has_time())));
+    let failures = Rc::clone(shared);
+    let row_failed = ctx.new_local_fn("rowFailed", move |ctx, args| {
+        if let Some(card) = args.get(0).as_u32() {
+            let logged = ctx.format_val(args.get(1));
+            let thrown = thrown(ctx, args.get(1), args.get(2), args.get(3));
+            failures.fail_row(card.into(), logged, Some(thrown));
+        }
+        Ok(Val::UNDEFINED)
+    });
+    let failures = Rc::clone(shared);
+    let draw_failed = ctx.new_local_fn("drawFailed", move |ctx, args| {
+        let thrown = thrown(ctx, args.get(0), args.get(1), args.get(2));
+        failures.thrown.replace(Some(thrown));
+        Ok(Val::UNDEFINED)
     });
     let duration = ctx.new_local_fn("duration", |ctx, args| {
         let milliseconds = args.get(0).as_f64().unwrap_or(0.0);
@@ -371,6 +611,11 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         ("ignores", ignores),
         ("view", view),
         ("relativeTime", relative),
+        ("row", row),
+        ("rowsOf", rows_of),
+        ("hasTime", has_time),
+        ("rowFailed", row_failed),
+        ("drawFailed", draw_failed),
         ("duration", duration),
         ("number", number),
         ("problem", problem),
@@ -382,6 +627,37 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
 
 fn text(ctx: &HostCtx<'_>, value: Val) -> String {
     ctx.as_str(value).unwrap_or_default()
+}
+
+/// Reads what a draw or a row threw, while the script still has the value. `header` is the text
+/// before the frames in the `stack` of an `Error`, and `shown` its text for the user. Both are
+/// undefined for any other value.
+fn thrown(ctx: &mut HostCtx<'_>, value: Val, header: Val, shown: Val) -> Thrown {
+    let field = |ctx: &HostCtx<'_>, name: &str| {
+        let field = ctx.obj_get_str(value, name);
+        field.and_then(|field| ctx.as_str(field))
+    };
+    if let (Some(header), Some(text)) = (ctx.as_str(header), ctx.as_str(shown)) {
+        let stack = field(ctx, "stack").unwrap_or_default();
+        return Thrown::Error {
+            header,
+            text,
+            stack,
+        };
+    }
+    if let Some(text) = ctx.as_str(value) {
+        return Thrown::Value(text);
+    }
+    let message = ctx.is_object(value).then(|| field(ctx, "message"));
+    let message = message.flatten().filter(|it| !it.trim().is_empty());
+    Thrown::Value(message.unwrap_or_else(|| {
+        // The engine writes an object as its `stack`, but not one in a list.
+        let list = ctx.new_array(1);
+        ctx.array_push(list, value);
+        let listed = ctx.format_val(list);
+        let inner = listed.strip_prefix('[').and_then(|it| it.strip_suffix(']'));
+        inner.unwrap_or(&listed).to_owned()
+    }))
 }
 
 /// Why `value` can't be a `kind`, for the error that the script gets.
@@ -433,9 +709,15 @@ fn problem(ctx: &HostCtx<'_>, kind: &str, value: Val) -> Option<String> {
             });
             (!fits).then(|| format!("{} isn't the ID of a command", shown()))
         }
-        "tone" => {
-            let fits = name.is_some_and(|tone| contract::TONES.contains(&tone));
-            (!fits).then(|| format!("There is no tone {}", shown()))
+        "tone" | "color" | "style" | "role" => {
+            let names = match kind {
+                "tone" => contract::TONES,
+                "color" => contract::COLORS,
+                "style" => contract::TEXT_STYLES,
+                _ => contract::ROLES,
+            };
+            let fits = name.is_some_and(|name| names.contains(&name));
+            (!fits).then(|| format!("There is no {kind} {}", shown()))
         }
         _ => {
             let view = name.and_then(View::from_name);

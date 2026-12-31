@@ -1,11 +1,12 @@
 //! Runs the user's scripts: `init.js` and the plugin folders.
 //!
 //! `usine_rune_core::plugins` reads the files. This module compiles and starts them, registers
-//! what they add to the app, and draws their status bar entries. A script never gets a reference
-//! to `AppState`: it reads copies ([`snapshots`]), and what it asks for waits in a queue that
-//! the host empties once the script has returned ([`requests`]).
+//! what they add to the app, and draws their status bar entries and cards. A script never gets a
+//! reference to `AppState`: it reads copies ([`snapshots`]), and what it asks for waits in a queue
+//! that the host empties once the script has returned ([`requests`]).
 
 mod api;
+mod cards;
 mod draw;
 mod engine;
 mod faults;
@@ -13,6 +14,7 @@ mod files;
 mod frame;
 mod imports;
 mod log;
+mod nodes;
 mod register;
 mod requests;
 mod snapshots;
@@ -304,11 +306,20 @@ impl HostedScript {
                 let mut drawn = running.drawn.iter();
                 let undrawn = drawn.find_map(|(_, drawn)| drawn.item.as_ref().err().cloned());
                 let problem = self.not_reloaded.as_ref().or(running.unlisted.as_ref());
-                problem.cloned().or(undrawn)
+                let card = || running.engine.cards.problem();
+                problem.cloned().or(undrawn).or_else(card)
             }
             ScriptState::Off | ScriptState::Waiting(..) | ScriptState::Starting => None,
         };
         problem.map(|problem| cut_problem(&problem))
+    }
+
+    /// `problem` with the name of the script, unless it starts with it.
+    fn names(&self, problem: &str) -> String {
+        if problem.starts_with(self.name()) {
+            return problem.to_owned();
+        }
+        format!("{}: {problem}", self.name())
     }
 
     pub(crate) fn log(&self) -> Vec<ScriptLine> {
@@ -359,6 +370,11 @@ impl PluginHost {
     pub(crate) fn settle(&mut self) {
         self.loaded = true;
         self.reported = true;
+    }
+
+    /// Leaves every script at its start, for a scene.
+    pub(crate) fn hold_starts(&mut self) {
+        self.compiler = Compiler::Held;
     }
 
     /// Tells the host that what scripts read can have changed.
