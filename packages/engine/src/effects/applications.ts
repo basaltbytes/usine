@@ -13,7 +13,7 @@ import { RunId } from "@usine/core/run";
 import { RepositoryName } from "@usine/core/repository";
 import { LoopName, OutcomeName, LoopLabelChange } from "@usine/core/loop";
 import { and, asc, eq, gt, gte, inArray, isNotNull, ne, notExists } from "drizzle-orm";
-import { Array as Arr, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { Array as Arr, Context, DateTime, Effect, Equal, Layer, Option, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { effectApplications as table, effectMoments, runs } from "../database/schema.ts";
 import { EnginePersistenceError } from "../engine/error.ts";
@@ -81,6 +81,18 @@ const decodeApplications = Schema.decodeUnknownEffect(Schema.Array(Application))
 const latestApplications = (rows: ReadonlyArray<Application>) => [
   ...new Map(rows.map((row) => [row.applicationKey, row])).values(),
 ];
+// Each try of an outcome prepares all its inline effects before it applies one. A newer inline row
+// of the outcome shows that a later try got past this refusal or stopped at another one. The refused
+// effect itself can lack a newer row, because a try skips an effect that was already applied.
+const isRetriedRefusal = (row: Application, rows: ReadonlyArray<Application>) =>
+  row.state === "unbound" &&
+  row.moment === "outcome" &&
+  rows.some(
+    (other) =>
+      other.applicationId > row.applicationId &&
+      other.attemptId === row.attemptId &&
+      Equal.equals(other.outcome, row.outcome),
+  );
 const labelRecord = Effect.fn("EffectApplications.labelRecord")(function* (row: Application) {
   if (row.moment === "tool" || Option.isNone(row.targetKey) || row.effect !== GITHUB_LABELS)
     return Option.none<LoopLabelRecord>();
@@ -197,7 +209,7 @@ const make = Effect.gen(function* () {
         .filter(
           (row): row is FailedApplication => row.state === "failed" || row.state === "unbound",
         )
-        .filter((row) => !row.deferred)
+        .filter((row) => !row.deferred && !isRetriedRefusal(row, rows))
         .sort((a, b) => DateTime.Order(a.startedAt, b.startedAt));
     }),
   };

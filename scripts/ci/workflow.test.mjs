@@ -5,13 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { ALLOWED_JOBS, parseRunnerLabel } from "../../infra/ci-runner/webhook/config.mjs";
-import {
-  buildInstanceBody,
-  renderExpectedEnv,
-  renderStartupScript,
-} from "../../infra/ci-runner/webhook/gce.mjs";
-import { readWorkflow, workflowFiles, workflowSteps } from "./workflow-steps.mjs";
+import { workflowFiles, workflowSteps } from "./workflow-steps.mjs";
 
 const workflowText = readFileSync(
   new URL("../../.github/workflows/ci.yml", import.meta.url),
@@ -22,6 +16,45 @@ const root = new URL("../../", import.meta.url);
 const macos = parse(readFileSync(new URL(".github/workflows/macos.yml", root), "utf8"));
 const testTasks = (plan) =>
   plan.tasks.filter(({ task }) => task === "test").map(({ taskId }) => taskId);
+
+// Evaluates a workflow value whose `${{ }}` expression uses only operators that JavaScript shares.
+const evaluate = (value, { blacksmith, hosted, matrix }) => {
+  const [, expression] = value.match(/^\$\{\{ (.+) \}\}$/u);
+  return new Function("vars", "inputs", "matrix", `return ${expression};`)(
+    { CI_BLACKSMITH: blacksmith },
+    { hosted },
+    matrix,
+  );
+};
+
+// Runs the shell of the step "Run tests" with stubs for the commands it calls, and returns the
+// Vitest worker limit and the arguments that pnpm gets.
+const runTestsStep = (context) => {
+  const step = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
+  const script = step.run.replaceAll(
+    /\$\{\{ matrix\.(\w+) \}\}/gu,
+    (_, key) => context.matrix[key],
+  );
+  const env = Object.fromEntries(
+    Object.entries(step.env).map(([name, value]) => [name, evaluate(value, context)]),
+  );
+  const bin = mkdtempSync(join(tmpdir(), "run-tests-"));
+  try {
+    const stub = (name, body) =>
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    stub("pnpm", `printf '%s\\n' "$VITEST_MAX_WORKERS" "$@"`);
+    stub("chown", "");
+    stub("runuser", 'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"');
+    const output = execFileSync("bash", ["-e", "-o", "pipefail", "-c", script], {
+      env: { ...process.env, ...env, GITHUB_WORKSPACE: bin, PATH: `${bin}:${process.env.PATH}` },
+      encoding: "utf8",
+    });
+    const [workers, ...args] = output.trimEnd().split("\n");
+    return { workers, args };
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
+};
 
 test("browser test jobs use preinstalled matching Playwright browsers and bounded execution", () => {
   const job = workflow.jobs.test;
@@ -333,24 +366,20 @@ test("the CI matrix runs every package test task exactly once", () => {
 });
 
 test("every test leg hashes its builds as the static job does, so the build cache applies", () => {
-  const run = workflow.jobs.test.steps.find(({ name }) => name === "Run tests").run;
-  // Arguments after `--` change the hash of every task in the run, builds included.
-  for (const command of run.match(/pnpm turbo run test[^\n]*/gu)) {
-    assert.match(
-      command,
-      /^pnpm turbo run test --concurrency=(?:1|"\$TURBO_CONCURRENCY") \$\{\{ matrix\.filters \}\}$/u,
-    );
-  }
-  const plan = (args) =>
+  const plan = (...args) =>
     JSON.parse(
-      execSync(`corepack pnpm turbo run ${args} --dry=json`, { cwd: root, encoding: "utf8" }),
+      execFileSync("corepack", ["pnpm", "turbo", "run", "--dry=json", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      }),
     );
   const builds = new Map(plan("build").tasks.map(({ taskId, hash }) => [taskId, hash]));
-  for (const leg of workflow.jobs.test.strategy.matrix.include) {
-    const concurrency = leg.gcp_concurrency ?? "1";
-    for (const { taskId, task, hash } of plan(`test --concurrency=${concurrency} ${leg.filters}`)
-      .tasks) {
-      if (task === "build") assert.equal(hash, builds.get(taskId), `${leg.leg}: ${taskId}`);
+  for (const matrix of workflow.jobs.test.strategy.matrix.include) {
+    // Arguments after `--` change the hash of every task in the run, builds included.
+    const [turbo, run, ...args] = runTestsStep({ blacksmith: "true", matrix }).args;
+    assert.deepEqual([turbo, run], ["turbo", "run"]);
+    for (const { taskId, task, hash } of plan(...args).tasks) {
+      if (task === "build") assert.equal(hash, builds.get(taskId), `${matrix.leg}: ${taskId}`);
     }
   }
 });
@@ -444,110 +473,64 @@ test("a change of the desktop app's script folders runs their tests on macOS", (
   assert.match(runs[tests], /^cargo test --profile dev --locked /u);
 });
 
-test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and decoupled from workflow secrets", () => {
-  assert.deepEqual(workflow.permissions, { contents: "read" });
+test("static and test run on ubuntu-latest unless CI_BLACKSMITH is true and hosted isn't set", () => {
   assert.equal(workflow.on.workflow_dispatch.inputs.hosted.type, "boolean");
   assert.equal(workflow.on.workflow_dispatch.inputs.hosted.default, false);
-  assert.equal(workflow.jobs.prepare, undefined, "prepare job is replaced by webhook provisioning");
-  assert.equal(
-    workflow.jobs.cleanup,
-    undefined,
-    "cleanup job is replaced by webhook/reaper deletion",
-  );
-  assert.doesNotMatch(workflowText, /id-token:\s*write/u);
+  const { static: staticJob, test: testJob } = workflow.jobs;
+  const staticConcurrency = ["pnpm build", "pnpm check"].map((command) => {
+    const step = staticJob.steps.find(({ run }) => run === command);
+    assert.ok(step?.env?.TURBO_CONCURRENCY, `${command} sets its concurrency`);
+    return step.env.TURBO_CONCURRENCY;
+  });
+  // Turbo concurrency and Vitest workers of each leg on Blacksmith's 8 vCPUs.
+  const onBlacksmith = {
+    web: ["1", "4"],
+    server: ["1", ""],
+    engine: ["2", "4"],
+    executor: ["1", "8"],
+    rest: ["2", "6"],
+  };
+  const legs = testJob.strategy.matrix.include;
+  assert.deepEqual(legs.map(({ leg }) => leg).sort(), Object.keys(onBlacksmith).sort());
 
-  // CI references no secrets other than GITHUB_TOKEN, and no workflow references runner/WIF credentials.
-  const ciSecrets = [...workflowText.matchAll(/\bsecrets\.([A-Z0-9_]+)/gu)].map(([, name]) => name);
-  assert.ok(
-    ciSecrets.every((name) => name === "GITHUB_TOKEN"),
-    `ci.yml must not reference custom secrets: ${ciSecrets.join(", ")}`,
-  );
-  for (const filename of workflowFiles()) {
-    const content = readWorkflow(filename);
-    assert.doesNotMatch(
-      content,
-      /RUNNER_JIT_TOKEN/u,
-      `${filename} must not reference RUNNER_JIT_TOKEN`,
+  // Only a manual dispatch has the input, and a variable that isn't set is empty.
+  for (const blacksmith of ["true", "false", ""]) {
+    for (const hosted of [undefined, false, true]) {
+      const context = { blacksmith, hosted };
+      const moved = blacksmith === "true" && hosted !== true;
+      const label = JSON.stringify(context);
+      const runner = moved ? "blacksmith-8vcpu-ubuntu-2404" : "ubuntu-latest";
+      assert.equal(evaluate(staticJob["runs-on"], context), runner, `static ${label}`);
+      assert.equal(evaluate(testJob["runs-on"], context), runner, `test ${label}`);
+      for (const value of staticConcurrency)
+        assert.equal(evaluate(value, context), moved ? "8" : "1", `static ${label}`);
+      for (const matrix of legs) {
+        const [concurrency, workers] = moved ? onBlacksmith[matrix.leg] : ["1", ""];
+        const filters = matrix.filters.replaceAll("'", "").split(" ");
+        assert.deepEqual(
+          runTestsStep({ ...context, matrix }),
+          { workers, args: ["turbo", "run", "test", `--concurrency=${concurrency}`, ...filters] },
+          `test (${matrix.leg}) ${label}`,
+        );
+      }
+    }
+  }
+});
+
+test("setup-node caches the pnpm store in static and in the jobs that share the test job's step", () => {
+  for (const name of ["static", "test", "podman", "flake"]) {
+    const setups = workflow.jobs[name].steps.filter(({ uses }) =>
+      uses?.startsWith("actions/setup-node@"),
     );
-    assert.doesNotMatch(
-      content,
-      /GCP_WIF_PROVIDER/u,
-      `${filename} must not reference GCP_WIF_PROVIDER`,
-    );
-    assert.doesNotMatch(
-      content,
-      /GCP_LAUNCHER_SA/u,
-      `${filename} must not reference GCP_LAUNCHER_SA`,
-    );
-    assert.doesNotMatch(
-      content,
-      /google-github-actions\/auth/u,
-      `${filename} must not authenticate via GCP WIF`,
+    assert.deepEqual(
+      setups.map((step) => step.with.cache),
+      ["pnpm"],
+      name,
     );
   }
+});
 
-  for (const [name, expression] of [
-    ["watchdog.if", workflow.jobs.watchdog.if],
-    ["static.runs-on", workflow.jobs.static["runs-on"]],
-    ["test.runs-on", workflow.jobs.test["runs-on"]],
-  ]) {
-    assert.ok(
-      expression.includes("vars.CI_EPHEMERAL_RUNNERS == 'true'"),
-      `${name} gates on CI_EPHEMERAL_RUNNERS`,
-    );
-    assert.ok(
-      expression.includes("github.run_attempt == '1'"),
-      `${name} falls back to ubuntu-latest on re-runs`,
-    );
-    assert.ok(
-      expression.includes("inputs.hosted != true"),
-      `${name} honors manual hosted dispatch fallback`,
-    );
-    assert.ok(
-      expression.includes("github.actor != 'dependabot[bot]'"),
-      `${name} excludes Dependabot actor`,
-    );
-    assert.ok(
-      expression.includes("github.triggering_actor != 'dependabot[bot]'"),
-      `${name} excludes Dependabot triggering_actor`,
-    );
-    assert.ok(
-      expression.includes("github.event_name == 'push' && github.ref == 'refs/heads/main'"),
-      `${name} restricts push runs to main`,
-    );
-    assert.ok(
-      expression.includes("github.event_name == 'workflow_dispatch'"),
-      `${name} allows workflow_dispatch`,
-    );
-    assert.ok(
-      expression.includes(
-        "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
-      ),
-      `${name} restricts pull_request runs to the same repository`,
-    );
-  }
-
-  assert.match(
-    workflow.jobs.static["runs-on"],
-    /format\('ci-\{0\}-\{1\}-static', github\.run_id, github\.run_attempt\) \|\| 'ubuntu-latest'/u,
-  );
-  assert.match(
-    workflow.jobs.test["runs-on"],
-    /format\('ci-\{0\}-\{1\}-\{2\}', github\.run_id, github\.run_attempt, matrix\.leg\) \|\| 'ubuntu-latest'/u,
-  );
-  const onBlacksmith = "(vars.CI_BLACKSMITH == 'true' && inputs.hosted != true)";
-  for (const name of ["static", "test"]) {
-    assert.ok(
-      workflow.jobs[name]["runs-on"].startsWith(
-        `\${{ ${onBlacksmith} && 'blacksmith-8vcpu-ubuntu-2404' || `,
-      ),
-      `${name} runs on Blacksmith when CI_BLACKSMITH is set, except in a hosted dispatch`,
-    );
-  }
-  assert.ok(
-    workflow.jobs.watchdog.if.startsWith("vars.CI_BLACKSMITH != 'true' && "),
-    "the watchdog waits for ephemeral runners only",
-  );
+test("CI_BLACKSMITH_DESKTOP selects the runners of the desktop jobs", () => {
   assert.equal(
     workflow.jobs["rune-windows"]["runs-on"],
     "${{ vars.CI_BLACKSMITH_DESKTOP == 'true' && 'blacksmith-16vcpu-windows-2025' || 'windows-2025' }}",
@@ -556,28 +539,22 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     workflow.jobs.rune["runs-on"],
     "${{ vars.CI_BLACKSMITH_DESKTOP == 'true' && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-latest' }}",
   );
-  assert.equal(workflow.jobs.static.needs, undefined, "static queues immediately without prepare");
-  assert.equal(
-    workflow.jobs.test.needs,
-    undefined,
-    "test matrix queues immediately without prepare",
+});
+
+test("CI has a read-only token by default and uses no custom secret", () => {
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.doesNotMatch(workflowText, /id-token:\s*write/u);
+  const secrets = [...workflowText.matchAll(/\bsecrets\.([A-Z0-9_]+)/gu)].map(([, name]) => name);
+  assert.deepEqual(
+    secrets.filter((name) => name !== "GITHUB_TOKEN"),
+    [],
   );
+});
 
-  // Every CI leg matches the webhook service's job allowlist and label parser.
-  const ciLegs = ["static", ...workflow.jobs.test.strategy.matrix.include.map(({ leg }) => leg)];
-  assert.deepEqual([...ALLOWED_JOBS].sort(), [...ciLegs].sort());
-  for (const leg of ciLegs) {
-    assert.deepEqual(parseRunnerLabel([`ci-98765-2-${leg}`]), {
-      label: `ci-98765-2-${leg}`,
-      runId: "98765",
-      runAttempt: "2",
-      job: leg,
-    });
-  }
-
-  const runTestsStep = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
+test("the sandbox's container tests run on Docker and on Podman", () => {
+  const testStep = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
   assert.match(
-    runTestsStep.env.USINE_SANDBOX_TEST_RUNTIME,
+    testStep.env.USINE_SANDBOX_TEST_RUNTIME,
     /matrix\.leg == 'executor' && 'docker'/u,
     "the executor leg runs sandbox container tests on Docker",
   );
@@ -586,298 +563,14 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   const [, podmanFile] = podmanTest.run.match(/vitest run (\S+)$/u);
   // The test skips without a runtime, and a file that doesn't exist would leave Podman untested.
   assert.ok(existsSync(new URL(`packages/executor/${podmanFile}`, root)), podmanFile);
+});
 
-  // Verify GCE instance template produced by the webhook service keeps all Spot isolation guarantees.
-  const instance = buildInstanceBody({
-    project: "example-project",
-    region: "europe-west1",
-    zone: "europe-west1-b",
-    machineType: "c3-standard-8",
-    runnerImage: "example-image",
-    network: "ci-runners",
-    subnet: "ci-runners-eu-west1",
-    vmName: "ci-98765-2-web",
-    labels: { "ci-runner": "true" },
-    jitConfig: "jit",
-    expectedEnv: renderExpectedEnv({ repository: "org/repo", runId: "98765", runAttempt: "2" }),
-    startupScript: renderStartupScript(),
-  });
-  assert.deepEqual(instance.serviceAccounts, []);
-  assert.equal(instance.scheduling.provisioningModel, "SPOT");
-  assert.equal(instance.scheduling.maxRunDuration.seconds, "1200");
-  assert.equal(instance.scheduling.instanceTerminationAction, "DELETE");
-  assert.match(instance.networkInterfaces[0].network, /\/networks\/ci-runners$/u);
-  assert.match(instance.networkInterfaces[0].subnetwork, /\/subnetworks\/ci-runners-eu-west1$/u);
-  const meta = new Map(instance.metadata.items.map(({ key, value }) => [key, value]));
-  assert.equal(meta.get("block-project-ssh-keys"), "true");
-  assert.equal(meta.get("enable-oslogin"), "false");
-  assert.ok(
-    meta
-      .get("startup-script")
-      .includes("ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/actions-runner/hooks/job-started.sh"),
-  );
-
-  const watchdog = workflow.jobs.watchdog;
-  assert.ok(watchdog, "watchdog job exists to bound queued runs");
-  assert.equal(watchdog.needs, undefined);
-  assert.deepEqual(workflow.jobs.ci.needs, [
-    "static",
-    "test",
-    "git-oldest",
-    "podman",
-    "macos-changes",
-    "macos",
-    "rune-macos",
-    "flake",
-    "packed",
-    "mutation",
-    "latency",
-    "desktop-changes",
-    "rune",
-    "windows-server",
-    "rune-windows",
-  ]);
-
+test("only main updates the worker image's build cache", () => {
   const workerImage = parse(
     readFileSync(new URL("../../.github/workflows/worker-image.yml", import.meta.url), "utf8"),
   );
   const pushStep = workerImage.jobs.build.steps.find(({ id }) => id === "push");
   assert.equal(pushStep.env.UPDATE_CACHE, "${{ github.ref == 'refs/heads/main' }}");
-});
-
-test("the watchdog retries a failed jobs poll and cancels only on evidence of queued jobs", () => {
-  const watchdog = workflow.jobs.watchdog;
-  const script = watchdog.steps[0].run;
-  // The last poll and the cancel must fit even if both time out.
-  const calls = script.split("\n").filter((line) => /\bgh api\b/u.test(line));
-  const limits = calls.map((line) => {
-    const [, kill, limit] = line.match(/\btimeout -k (\d+) (\d+) gh api /u) ?? [];
-    assert.ok(limit, `unbounded gh call: ${line}`);
-    return Number(kill) + Number(limit);
-  });
-  assert.equal(limits.length, 2);
-  const deadline = Number(script.match(/SECONDS >= (\d+)/u)[1]);
-  const interval = Number(script.match(/sleep (\d+)/u)[1]);
-  assert.ok(deadline + interval + limits[0] + limits[1] < watchdog["timeout-minutes"] * 60 - 30);
-
-  // The last response repeats once the list runs out.
-  const runWatchdog = (responses, pollSeconds = 0) => {
-    const dir = mkdtempSync(join(tmpdir(), "watchdog-"));
-    try {
-      const bin = join(dir, "bin");
-      mkdirSync(bin);
-      // Unsetting SECONDS turns off Bash's wall clock so polls advance time deterministically.
-      const clock = `unset SECONDS; SECONDS=0; sleep() { SECONDS=$((SECONDS + ${pollSeconds})); }\n`;
-      writeFileSync(
-        join(bin, "timeout"),
-        '#!/bin/sh\nwhile [ "$1" = -k ]; do shift 2; done\nshift\nexec "$@"\n',
-        { mode: 0o755 },
-      );
-      writeFileSync(
-        join(bin, "gh"),
-        `#!/usr/bin/env bash
-set -euo pipefail
-if [ "$2" = "-X" ]; then echo "$*" >>"${dir}/cancel"; exit 0; fi
-n=$(( $(cat "${dir}/count" 2>/dev/null || echo 0) + 1 ))
-echo "$n" >"${dir}/count"
-line=$(sed -n "\${n}p" "${dir}/responses")
-[ -n "$line" ] || line=$(tail -n 1 "${dir}/responses")
-if [ "$line" = fail ]; then
-  printf '2 1 test (ser'
-  echo "gh: Server Error (HTTP 502)" >&2
-  exit 1
-fi
-jq -r "$4" <<<"$line"
-`,
-        { mode: 0o755 },
-      );
-      const lines = responses.map((jobs) => (jobs === "fail" ? jobs : JSON.stringify({ jobs })));
-      writeFileSync(join(dir, "responses"), `${lines.join("\n")}\n`);
-      const result = spawnSync("bash", ["-c", clock + script], {
-        env: {
-          ...process.env,
-          PATH: `${bin}:${process.env.PATH}`,
-          GITHUB_REPOSITORY: "basaltbytes/usine",
-          GITHUB_RUN_ID: "1",
-          GITHUB_RUN_ATTEMPT: "1",
-        },
-        encoding: "utf8",
-      });
-      return {
-        status: result.status,
-        stdout: result.stdout,
-        polls: Number(readFileSync(join(dir, "count"), "utf8")),
-        cancelled: existsSync(join(dir, "cancel")),
-      };
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-
-  const active = { name: "test (web)", status: "in_progress", runner_id: 1 };
-  const finished = { ...active, status: "completed" };
-  const queued = [
-    { name: "static", status: "queued", runner_id: 0 },
-    { name: "test (server)", status: "queued", runner_id: null },
-  ];
-  const recovered = runWatchdog(["fail", "fail", [active]]);
-  assert.equal(recovered.status, 0);
-  assert.equal(recovered.polls, 3);
-  assert.equal(recovered.cancelled, false);
-  assert.match(recovered.stdout, /All jobs have started\./);
-
-  const unreachable = runWatchdog(["fail"]);
-  assert.equal(unreachable.status, 0);
-  assert.equal(unreachable.polls, 24);
-  assert.equal(unreachable.cancelled, false);
-  assert.match(unreachable.stdout, /^::warning::/m);
-
-  const stuck = runWatchdog([[...queued, finished, { name: "watchdog", status: "in_progress" }]]);
-  assert.equal(stuck.polls, 24);
-  assert.equal(stuck.cancelled, true);
-  assert.match(stuck.stdout, /^::notice::.*ubuntu-latest.*: static, test \(server\)$/m);
-
-  const draining = runWatchdog([...Array(24).fill([...queued, active]), [...queued, finished]]);
-  assert.equal(draining.cancelled, true);
-  assert.equal(draining.polls, 25);
-
-  const busy = [...queued, { name: "flake (node)", status: "in_progress", runner_id: 4 }];
-  const deadlineReached = runWatchdog([busy], 30);
-  assert.equal(deadlineReached.polls, 44);
-  assert.equal(deadlineReached.cancelled, true);
-  assert.match(deadlineReached.stdout, /^::notice::.*ubuntu-latest.*: static, test \(server\)$/m);
-
-  const lastPoll = runWatchdog([busy]);
-  assert.equal(lastPoll.polls, 88);
-  assert.equal(lastPoll.cancelled, true);
-
-  const failedAtDeadline = runWatchdog([...Array(43).fill(busy), "fail"], 30);
-  assert.equal(failedAtDeadline.status, 0);
-  assert.equal(failedAtDeadline.polls, 44);
-  assert.equal(failedAtDeadline.cancelled, false);
-
-  const hostedOnly = [{ name: "packed", status: "in_progress" }];
-  const missingAtDeadline = runWatchdog([...Array(43).fill(busy), hostedOnly], 30);
-  assert.equal(missingAtDeadline.status, 0);
-  assert.equal(missingAtDeadline.polls, 44);
-  assert.equal(missingAtDeadline.cancelled, false);
-
-  for (const [reason, jobs] of [
-    ["a hosted job is queued", [...queued, { name: "packed", status: "queued", runner_id: 0 }]],
-    ["a queued job has a runner", [...queued, { ...active, status: "queued" }]],
-    ["a job is waiting for approval", [...queued, { ...active, status: "waiting", runner_id: 0 }]],
-    ["no ephemeral jobs are listed", [{ name: "packed", status: "completed" }]],
-  ]) {
-    const result = runWatchdog([...Array(24).fill(jobs), [finished]]);
-    assert.equal(result.status, 0, reason);
-    assert.equal(result.cancelled, false, reason);
-    assert.equal(result.polls, 25, reason);
-  }
-
-  // A stale poll could cancel a job that picked up a runner in the meantime.
-  const started = runWatchdog([...Array(23).fill(queued), "fail", [active]]);
-  assert.equal(started.cancelled, false);
-  assert.equal(started.polls, 25);
-});
-
-test("only the watchdog's first cancellation retries failed CI jobs on hosted runners", () => {
-  const retry = parse(readFileSync(new URL(".github/workflows/ci-rerun.yml", root), "utf8"));
-  assert.deepEqual(retry.on, {
-    workflow_run: { workflows: [workflow.name], types: ["completed"] },
-  });
-  assert.deepEqual(retry.permissions, { actions: "write", checks: "read" });
-  const job = retry.jobs.rerun;
-  assert.match(job.if, /github\.event\.workflow_run\.conclusion == 'cancelled'/u);
-  assert.match(job.if, /github\.event\.workflow_run\.run_attempt == 1\b/u);
-  assert.match(
-    job.if,
-    /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/u,
-  );
-  assert.equal(job.steps.length, 1, "the privileged workflow runs without checking out PR code");
-  const [step] = job.steps;
-  assert.equal(step.env.GH_TOKEN, "${{ secrets.GITHUB_TOKEN }}");
-  assert.equal(step.env.RUN_ID, "${{ github.event.workflow_run.id }}");
-
-  const watchdog = { name: "watchdog", id: 8, conclusion: "cancelled" };
-  const jobs = [
-    watchdog,
-    { name: "test (server)", conclusion: "cancelled", runner_id: 0 },
-    { name: "static", conclusion: "success" },
-    { name: "latency", conclusion: "skipped" },
-    { name: "ci", conclusion: "failure" },
-  ];
-  const notice = workflow.jobs.watchdog.steps[0].run.match(/::notice::(.*)\$queued/u)[1];
-  const request = { message: notice + "test (server)" };
-  const bot = { message: "The run was canceled by @github-actions[bot]." };
-  const runRetry = ({
-    attempt = 1,
-    results = jobs,
-    annotations = [bot, request],
-    webAnnotationPages = [[bot]],
-  } = {}) => {
-    const stub = `
-      gh() {
-        case "$*" in
-          "api repos/org/repo/actions/runs/42/attempts/1/jobs?per_page=100") echo "$JOBS" ;;
-          "api repos/org/repo/check-runs/8/annotations") echo "$ANNOTATIONS" ;;
-          "api --paginate repos/org/repo/check-runs/9/annotations") echo '[]' ;;
-          "api --paginate repos/org/repo/check-runs/10/annotations") echo "$WEB_ANNOTATIONS" ;;
-          "api repos/org/repo/actions/runs/42") echo "$CURRENT" ;;
-          "run rerun "*) echo "$*" ;;
-          *) echo "Unexpected gh command: $*" >&2; return 1 ;;
-        esac
-      }
-    `;
-    const result = spawnSync("bash", ["-c", stub + step.run], {
-      env: {
-        ...process.env,
-        RUN_ID: "42",
-        GITHUB_REPOSITORY: "org/repo",
-        JOBS: JSON.stringify({ jobs: results }),
-        ANNOTATIONS: JSON.stringify(annotations),
-        WEB_ANNOTATIONS: webAnnotationPages.map((page) => JSON.stringify(page)).join("\n"),
-        CURRENT: JSON.stringify({ run_attempt: attempt, conclusion: "cancelled" }),
-      },
-      encoding: "utf8",
-    });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout;
-  };
-  const rerun = (options) =>
-    runRetry(options)
-      .split("\n")
-      .filter((line) => line.startsWith("run rerun "));
-
-  assert.deepEqual(rerun(), ["run rerun 42 --failed --repo org/repo"]);
-  assert.deepEqual(rerun({ attempt: 2 }), []);
-  assert.deepEqual(rerun({ annotations: [bot] }), []);
-  assert.deepEqual(
-    rerun({ annotations: [request, { message: "The run was canceled by @user." }] }),
-    [],
-  );
-  const missingWatchdog = runRetry({ results: jobs.slice(1) });
-  assert.match(missingWatchdog, /Skipping retry because the run has no watchdog job/);
-  assert.doesNotMatch(missingWatchdog, /^run rerun /m);
-  const interrupted = [
-    { name: "flake (node)", id: 9, conclusion: "cancelled", runner_id: 4 },
-    { name: "test (web)", id: 10, conclusion: "cancelled", runner_id: 5 },
-  ];
-  const atDeadline = [...jobs, ...interrupted];
-  assert.deepEqual(rerun({ results: atDeadline }), ["run rerun 42 --failed --repo org/repo"]);
-  const timeout = {
-    message: "The job running on runner 5 has exceeded the maximum execution time of 15 minutes.",
-  };
-  const warnings = Array(30).fill({ message: "Warning" });
-  assert.deepEqual(
-    rerun({ results: atDeadline, webAnnotationPages: [warnings, [timeout]] }),
-    [],
-    "a job timeout on the second annotation page blocks the retry",
-  );
-  assert.deepEqual(rerun({ results: [watchdog, ...interrupted] }), []);
-  assert.deepEqual(
-    rerun({ results: [...atDeadline, { name: "packed", conclusion: "failure" }] }),
-    [],
-  );
 });
 
 test("mutation testing checks the pull request diff before installing or building", () => {
@@ -894,6 +587,31 @@ test("mutation testing checks the pull request diff before installing or buildin
     "pnpm turbo run build --filter='@usine/config^...' --filter='@usine/core^...'",
     "node scripts/ci/mutation.mjs",
   ]);
+});
+
+test("CI has the listed jobs, and its gate job needs every other one", () => {
+  const jobs = [
+    "static",
+    "test",
+    "git-oldest",
+    "podman",
+    "macos-changes",
+    "macos",
+    "rune-macos",
+    "flake",
+    "packed",
+    "mutation",
+    "latency",
+    "desktop-changes",
+    "rune",
+    "windows-server",
+    "rune-windows",
+  ];
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), [...jobs, "ci"].sort());
+  assert.deepEqual([...workflow.jobs.ci.needs].sort(), jobs.sort());
+  // A job skips when a job it needs skips, and the gate accepts a skipped job.
+  for (const name of ["static", "test"])
+    assert.equal(workflow.jobs[name].needs, undefined, `${name} runs on every event`);
 });
 
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {

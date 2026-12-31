@@ -76,9 +76,8 @@ export class BoardMovedView extends Schema.TaggedClass<
 }) {}
 
 /**
- * The labels that usine changed on the Run's Item for its Loop's `labels`, at the start of the
- * Attempt or on its question or blocker. Lists only the labels that changed, with GitHub's current
- * label definitions.
+ * The labels that usine changed for the Run's Loop, on the Run's Item or on another GitHub item
+ * that the Run concerns. Lists only the labels that changed.
  */
 export class LoopLabelsChangedView extends Schema.TaggedClass<
   LoopLabelsChangedView,
@@ -89,6 +88,10 @@ export class LoopLabelsChangedView extends Schema.TaggedClass<
   /** When usine applied the change. */
   moment: EffectMoment,
   applicationId: Schema.optionalKey(Schema.Int),
+  /**
+   * What the labels changed on: the number of an issue that the Run opened, such as `42`, or the
+   * item key of the Run's Item or pull request.
+   */
   target: Schema.optionalKey(Schema.String),
   /** The labels that usine added. */
   added: Schema.Array(LabelView),

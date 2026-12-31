@@ -6,6 +6,7 @@ import type {
   EffectName,
   EffectRefusedError,
 } from "@usine/core/effect";
+import type { IssueNumber } from "@usine/core/item";
 import type { StreamName } from "@usine/core/plugin";
 import { Context, type Effect, Layer, type Option, type Result, type Schema } from "effect";
 
@@ -47,11 +48,21 @@ export interface EffectArgIssue {
 /** Pure operations available before the supervisor starts a plugin's layer. */
 export interface EffectPlan<Args = unknown> {
   check(args: Args, loop: EffectLoopFacts): ReadonlyArray<EffectArgIssue>;
-  /** A skipped binding explains why this moment needs no change. */
+  /**
+   * A skipped binding explains why this moment needs no change. `openedIssue` is set only when
+   * `openedIssueRefusal` returns a refusal for `args`.
+   */
   bind(
     args: Args,
     context: BindingContext,
+    openedIssue?: IssueNumber,
   ): Result.Result<BoundEffect, { readonly reason: string }>;
+  /**
+   * Returns the refusal for a run that opened no issue when `args` change the issues that the run
+   * opened, or `None` when they change something else. With a refusal, the host calls `bind` once
+   * for each issue in `context.openedIssues`, or refuses the effect when there is none.
+   */
+  openedIssueRefusal?(args: Args, context: BindingContext): Option.Option<string>;
 }
 export interface EffectDefinition<Args = unknown> extends EffectSpec<Args> {
   readonly plan: EffectPlan<Args>;

@@ -30,71 +30,20 @@ env:
 # The turbo cache holds build outputs only, so every check and test runs. The
 # static job on main saves its builds, and every job restores the latest save,
 # including the jobs of preview.yml, release.yml, and deploy-docs.yml.
-# When CI_EPHEMERAL_RUNNERS is enabled, first-attempt trusted same-repository
-# runs route jobs to single-use ephemeral runners provisioned from workflow_job
-# webhooks; re-runs, hosted dispatches, external pull requests, Dependabot, and
-# unconfigured forks fall back cleanly to ubuntu-latest.
-# When CI_BLACKSMITH is enabled, the static and test jobs run on Blacksmith
-# runners instead, in every attempt, and the watchdog doesn't run. A dispatch
-# with `hosted` still uses ubuntu-latest. CI_BLACKSMITH_DESKTOP moves the rune
-# and rune-windows jobs, which GitHub's runners run at no charge in a public
-# repository. infra/ci-runner/webhook/README.md has the commands.
+#
+# Jobs run on GitHub's runners. Two repository variables move some of them to
+# Blacksmith runners, which need the Blacksmith GitHub app on the repository:
+# - CI_BLACKSMITH moves static and test. A dispatch with `hosted` still runs them
+#   on ubuntu-latest.
+# - CI_BLACKSMITH_DESKTOP moves rune and rune-windows, which GitHub's runners run
+#   at no charge in a public repository.
+# To move the jobs, run `gh variable set CI_BLACKSMITH --body true`. To move them
+# back, set the variable to false. A change takes effect at the next workflow run.
+# On Blacksmith, the cache actions use Blacksmith's cache, which is separate from
+# the repository's cache on GitHub.
 jobs:
-  watchdog:
-    if: vars.CI_BLACKSMITH != 'true' && vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
-    runs-on: ubuntu-latest
-    timeout-minutes: 24
-    permissions:
-      actions: write
-    steps:
-      - name: Check for jobs waiting for ephemeral runners
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          # GitHub can only cancel the entire run. Give active jobs up to
-          # 22 minutes to finish if the queue hasn't cleared after six minutes.
-          # Leave time for the last poll and cancellation within the job timeout.
-          queued=
-          snapshot=
-          for poll in $(seq 1 88); do
-            if (( SECONDS >= 1320 )); then break; fi
-            sleep 15
-            if ! snapshot=$(timeout -k 5 20 gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
-              --jq '
-                def ephemeral: .name == "static" or (.name | startswith("test ("));
-                def waiting: ephemeral and .status == "queued" and (.runner_id // 0) == 0;
-                [.jobs[] | select(.name != "watchdog" and .name != "ci")] |
-                [(map(select(ephemeral)) | length),
-                 (map(select(.status != "completed" and (waiting | not))) | length),
-                 (map(select(waiting) | .name) | join(", "))] | join(" ")'); then
-              # Never cancel based on a previous poll if the last request failed.
-              snapshot=
-              if (( poll >= 24 )) && [[ -z "$queued" ]]; then break; fi
-              echo "Could not list the run's jobs. Polling again."
-              continue
-            fi
-            read -r total busy queued <<<"$snapshot"
-            if (( total > 0 )) && [[ -z "$queued" ]]; then
-              echo "All jobs have started."
-              exit 0
-            fi
-            if (( poll < 24 || total == 0 )); then continue; fi
-            if (( busy == 0 )); then break; fi
-            echo "Waiting for $busy other job(s) to finish before retrying $queued."
-          done
-          if [[ -z "$snapshot" || -z "$queued" ]]; then
-            echo "::warning::Could not confirm that jobs still need runners. Leaving the run in progress."
-            exit 0
-          fi
-          if (( busy > 0 )); then
-            echo "Watchdog deadline reached with $busy other job(s) still active."
-          fi
-          echo "::notice::Requesting ubuntu-latest for queued jobs after 6 minutes: $queued"
-          timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
-
   static:
-    runs-on: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && 'blacksmith-8vcpu-ubuntu-2404' || ((vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest') }}
+    runs-on: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,7 +54,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          cache: ${{ (runner.environment == 'self-hosted' && vars.CI_BLACKSMITH != 'true') && '' || 'pnpm' }}
+          cache: pnpm
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: turbo
         with:
@@ -114,12 +63,7 @@ jobs:
           restore-keys: |
             turbo-builds-${{ runner.os }}-
       - name: Install dependencies
-        run: |
-          work_root=$(dirname "$(dirname "$GITHUB_WORKSPACE")")
-          if [ -d "${work_root}/.pnpm-store" ]; then
-            export pnpm_config_store_dir="${work_root}/.pnpm-store"
-          fi
-          pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - name: Validate changesets
         if: github.event_name == 'pull_request' && hashFiles('.changeset/*.md') != ''
         run: |
@@ -136,10 +80,10 @@ jobs:
       - run: pnpm knip
       - run: pnpm build
         env:
-          TURBO_CONCURRENCY: ${{ (runner.environment == 'self-hosted' || (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true)) && '8' || '1' }}
+          TURBO_CONCURRENCY: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && '8' || '1' }}
       - run: pnpm check
         env:
-          TURBO_CONCURRENCY: ${{ (runner.environment == 'self-hosted' || (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true)) && '8' || '1' }}
+          TURBO_CONCURRENCY: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && '8' || '1' }}
       - run: node scripts/ci/turbo-cache.mjs verify
       # Compares the packed @usine/api's openapi.json and messages/en.json with the latest on npm.
       - run: node scripts/ci/api-compatibility.mjs
@@ -156,7 +100,7 @@ jobs:
 
   test:
     name: test (${{ matrix.leg }})
-    runs-on: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && 'blacksmith-8vcpu-ubuntu-2404' || ((vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.leg) || 'ubuntu-latest') }}
+    runs-on: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     timeout-minutes: 30
     container: ${{ matrix.container }}
     strategy:
@@ -171,27 +115,27 @@ jobs:
               image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
               options: --init
             filters: --filter=@usine/web
-            gcp_concurrency: "1"
+            blacksmith_concurrency: "1"
             # With 6 workers on a Blacksmith runner, one browser test file in about four runs
             # couldn't connect to the Vitest server within its 60 seconds.
-            gcp_vitest_workers: "4"
+            blacksmith_vitest_workers: "4"
           - leg: server
             container: *playwright-container
             filters: --filter=@usine/server
-            gcp_concurrency: "1"
-            gcp_vitest_workers: ""
+            blacksmith_concurrency: "1"
+            blacksmith_vitest_workers: ""
           - leg: engine
             filters: --filter=@usine/engine --filter=@usine/orchestrator --filter=@usine/durable
-            gcp_concurrency: "2"
-            gcp_vitest_workers: "4"
+            blacksmith_concurrency: "2"
+            blacksmith_vitest_workers: "4"
           - leg: executor
             filters: --filter=@usine/executor
-            gcp_concurrency: "1"
-            gcp_vitest_workers: "8"
+            blacksmith_concurrency: "1"
+            blacksmith_vitest_workers: "8"
           - leg: rest
             filters: --filter='!@usine/web' --filter='!@usine/server' --filter='!@usine/engine' --filter='!@usine/orchestrator' --filter='!@usine/durable' --filter='!@usine/executor'
-            gcp_concurrency: "2"
-            gcp_vitest_workers: "6"
+            blacksmith_concurrency: "2"
+            blacksmith_vitest_workers: "6"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - &pnpm
@@ -201,7 +145,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          cache: ${{ (runner.environment == 'self-hosted' && vars.CI_BLACKSMITH != 'true') && '' || 'pnpm' }}
+          cache: pnpm
       - &turbo-restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -211,12 +155,7 @@ jobs:
             turbo-builds-${{ runner.os }}-
       - &install
         name: Install dependencies
-        run: |
-          work_root=$(dirname "$(dirname "$GITHUB_WORKSPACE")")
-          if [ -d "${work_root}/.pnpm-store" ]; then
-            export pnpm_config_store_dir="${work_root}/.pnpm-store"
-          fi
-          pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile
       # A cache saved by a pull request run is scoped to that pull request, so the
       # first main run on a new image tag misses and downloads from the mirror
       # with the bounded retries below. Running this workflow on main with
@@ -290,8 +229,8 @@ jobs:
           # The executor leg runs on the runner itself, whose Docker runs the supervisor sandbox's
           # tests on a real container runtime.
           USINE_SANDBOX_TEST_RUNTIME: ${{ matrix.leg == 'executor' && 'docker' || '' }}
-          TURBO_CONCURRENCY: ${{ (runner.environment == 'self-hosted' || (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true)) && matrix.gcp_concurrency || '1' }}
-          VITEST_MAX_WORKERS: ${{ (runner.environment == 'self-hosted' || (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true)) && matrix.gcp_vitest_workers || '' }}
+          TURBO_CONCURRENCY: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && matrix.blacksmith_concurrency || '1' }}
+          VITEST_MAX_WORKERS: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && matrix.blacksmith_vitest_workers || '' }}
         run: |
           if [ "${{ matrix.leg }}" = server ]; then
             chown -R pwuser:pwuser "$GITHUB_WORKSPACE"

@@ -13,9 +13,10 @@ import {
   type EffectOrigin,
   EffectRefusedError,
 } from "@usine/core/effect";
-import { type ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
+import { IssueNumber, type ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { RunId } from "@usine/core/run";
+import { openedIssues } from "@usine/core/step/result";
 import { and, asc, desc, eq, ne, getColumns, inArray, isNull } from "drizzle-orm";
 import {
   Array as Arr,
@@ -83,6 +84,7 @@ export const templateRun = (snapshot: RunSnapshot, attempt: AttemptId): Template
             reason: state.reason,
           })
         : Option.none(),
+    openedIssues: Option.match(result, { onNone: () => [], onSome: openedIssues }),
   };
 };
 
@@ -99,6 +101,8 @@ const RecordedContext = Schema.Struct({
       reason: Schema.String,
     }),
   ),
+  // Contexts recorded before `openedIssues` existed lack the key.
+  openedIssues: Schema.Array(IssueNumber).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
 const interrupted = "Delivery was interrupted and may have applied";
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
@@ -689,14 +693,32 @@ const makeRunner = Effect.gen(function* () {
       const lock = yield* RcMap.get(locks, itemKey);
       yield* lock.takeScoped(1);
     }
-    for (const entry of effects) {
-      const data = yield* values(run.attempt, entry, context, origin, false);
+    const refusals =
+      context.moment === "outcome" ? effects.filter(({ refusal }) => Option.isSome(refusal)) : [];
+    if (refusals.length > 0)
+      yield* Effect.logInfo(
+        "Skipped the outcome's inline effects because usine can't prepare all",
+        {
+          runId: run.id,
+          attemptId: run.attempt,
+          outcome: context.outcome,
+          refused: refusals.map(({ bound }) => bound.effect),
+          skipped: effects.length - refusals.length,
+        },
+      );
+    for (const entry of refusals.length > 0 ? refusals : effects) {
+      let data = yield* values(run.attempt, entry, context, origin, false);
       const previous = yield* latest(data.applicationKey).pipe(asRefusal);
       if (Option.isSome(previous)) {
         const prior = previous.value;
         if (prior.state === "applied") {
-          yield* Effect.logInfo("Skipped an applied effect", { key: data.applicationKey });
-          continue;
+          if (refusals.length === 0) {
+            yield* Effect.logInfo("Skipped an applied effect", { key: data.applicationKey });
+            continue;
+          }
+          // An effect that binds its arguments unchanged has the same key when it's refused. A
+          // separate key records the refusal, and a later pick still skips the applied change.
+          data = { ...data, applicationKey: EffectKey.make(`unbound:${data.applicationKey}`) };
         }
         if (prior.state === "applying" && !prior.idempotent) {
           yield* end(prior, Option.some(interrupted)).pipe(asRefusal);
@@ -823,6 +845,11 @@ const makeRunner = Effect.gen(function* () {
 export class EffectRunner extends Context.Service<
   EffectRunner,
   {
+    /**
+     * Applies `effects` in order and stops at the first refusal. If an effect of an outcome is
+     * already refused in its preparation, applies none of them and fails with that refusal, even
+     * if an earlier call applied the effect.
+     */
     readonly apply: (
       effects: ReadonlyArray<PreparedEffect>,
       run: TemplateRun,

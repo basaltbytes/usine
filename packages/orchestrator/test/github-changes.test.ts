@@ -17,7 +17,8 @@ import * as RunState from "@usine/core/run/state";
 import { Step, StepName } from "@usine/core/step";
 import { BotLogin, WorkerName, type WriterLogin } from "@usine/core/worker";
 import { BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
-import { LoopLabelRecord, EffectApplications } from "@usine/engine/effects";
+import { type Application, LoopLabelRecord, EffectApplications } from "@usine/engine/effects";
+import { EffectKey, GITHUB_LABELS } from "@usine/core/effect";
 import { GitHubLabelName } from "@usine/core/label";
 import { RunReader, RunSnapshot, RunSummary } from "@usine/engine/run-reader";
 import { TranscriptEntry, TranscriptSequence } from "@usine/engine/transcript";
@@ -259,6 +260,7 @@ const testLayer = (
   ]),
   loopLabelChanges: ReadonlyArray<LoopLabelRecord> = [],
   identity: Layer.Layer<GitHubIdentity> = testAppLayer,
+  applications: ReadonlyArray<Application> = [],
 ) => {
   const reader = Layer.succeed(RunReader)({
     openingRuns: () => Effect.succeed(new Map()),
@@ -317,7 +319,7 @@ const testLayer = (
       ),
   });
   const loopLabels = Layer.succeed(EffectApplications)({
-    history: () => Effect.succeed([]),
+    history: () => Effect.succeed(applications),
     expansionFailures: Effect.succeed([]),
     failures: Effect.succeed([]),
     failed: () => Effect.die("unused"),
@@ -582,6 +584,45 @@ describe("RunGitHubChanges", () => {
           Effect.provide(testLayer(current, requests, new Map([[appActor, timeline]]), records)),
         );
       }),
+  );
+
+  it.effect("names the pull request, not an opened issue, for a label change at ci_green", () =>
+    Effect.gen(function* () {
+      const current = yield* Ref.make(snapshot([second]));
+      const requests = yield* Ref.make<ReadonlyArray<string>>([]);
+      const pullRequest = gitHubItemKey(repository, 300);
+      const green: Application = {
+        applicationId: 1,
+        applicationKey: EffectKey.make("green"),
+        runId,
+        attemptId: second.id,
+        loopName: LoopName.make("start-dev"),
+        repository,
+        moment: "ci_green",
+        outcome: Option.none(),
+        effect: GITHUB_LABELS,
+        origin: "ci",
+        targetKey: Option.some(pullRequest),
+        targetJson: Option.none(),
+        argsJson: { add: ["ready-for-review"], remove: [] },
+        reverts: Option.none(),
+        deferred: false,
+        startedAt: time("2026-10-16T09:48:17.500Z"),
+        state: "applied",
+        failure: null,
+        endedAt: time("2026-10-16T09:48:18.000Z"),
+      };
+      yield* time("2026-10-16T13:10:00Z").pipe(DateTime.toEpochMillis, TestClock.setTime);
+      const read = yield* Effect.flatMap(RunGitHubChanges, (changes) =>
+        changes.read(workers, runId),
+      ).pipe(Effect.provide(testLayer(current, requests, new Map(), [], testAppLayer, [green])));
+      assert.deepStrictEqual(
+        read.attempts.flatMap(({ changes }) =>
+          changes.flatMap((change) => (change._tag === "LoopLabelsChanged" ? [change.target] : [])),
+        ),
+        [pullRequest],
+      );
+    }),
   );
 
   it.effect(

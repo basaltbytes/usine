@@ -1,19 +1,33 @@
 // @module-tag timing
 import { assert, it } from "@effect/vitest";
-import { BoundEffect, EffectName } from "@usine/core/effect";
+import { BoundEffect, type EffectContext, EffectKey, EffectName } from "@usine/core/effect";
+import { InstanceId } from "@usine/core/instance";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Ref } from "effect";
 import { SqlClient } from "effect/sql";
+import { RunDatabase } from "../src/database/database.ts";
 import { localSqliteLayer } from "../src/database/local-sqlite.ts";
+import { effectApplications } from "../src/database/schema.ts";
 import {
   EffectApplications,
   EffectRunner,
   LoopEffects,
   templateRun,
 } from "../src/effects/effects.ts";
+import { RunEngine } from "../src/engine/engine.ts";
 import { RunStore } from "../src/store/store.ts";
-import { polling, submission, undeclaredPools, withInstance } from "./support.ts";
+import {
+  type AttemptPlan,
+  engineLayer,
+  executorLayer,
+  polling,
+  stepResult,
+  submission,
+  undeclaredPools,
+  waitFor,
+  withInstance,
+} from "./support.ts";
 
 it.live.each(["expansion", "claim", "result"] as const)(
   "resumes closing effects in order after the store fails during %s",
@@ -112,4 +126,59 @@ it.live.each(["expansion", "claim", "result"] as const)(
         ),
       );
     }),
+);
+
+it.live("delivers an effect whose context was saved before opened issues were recorded", () =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+        Effect.succeed(stepResult("Done")),
+      ]);
+      const instance = InstanceId.make("00000000-0000-4000-8000-000000000001");
+      const delivered: Array<Pick<EffectContext, "instance" | "openedIssues">> = [];
+      const host = Layer.succeed(LoopEffects)({
+        ...LoopEffects.empty,
+        apply: (_bound, context) =>
+          Effect.sync(() => {
+            delivered.push({ instance: context.instance, openedIssues: context.openedIssues });
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const accepted = yield* engine.submit(submission({ number: 1 }));
+        assert(accepted._tag === "Claimed");
+        const { runId } = accepted;
+        const done = yield* waitFor(engine, runId, ({ run }) => run.state._tag === "Succeeded");
+        const [attempt] = done.attempts;
+        assert(attempt !== undefined);
+        yield* (yield* RunDatabase)
+          .insert(effectApplications)
+          .values({
+            applicationKey: EffectKey.make("before-upgrade"),
+            runId,
+            attemptId: attempt.id,
+            moment: "succeeded",
+            loopName: done.run.loop,
+            repository: done.repository,
+            effect: EffectName.make("fixture.post"),
+            argsJson: { text: "done" },
+            contextJson: { instance },
+            origin: "driver",
+            state: "pending",
+            startedAt: "2026-12-01T00:00:00.000Z",
+            deferred: true,
+          })
+          .execute();
+        yield* (yield* EffectRunner).schedule;
+        const [row] = yield* (yield* EffectApplications).history([attempt.id]).pipe(
+          Effect.repeat({
+            until: (rows) => rows.some(({ endedAt }) => endedAt !== null),
+            schedule: polling,
+          }),
+        );
+        assert.strictEqual(row?.state, "applied");
+        assert.deepStrictEqual(delivered, [{ instance, openedIssues: [] }]);
+      }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), undefined, host)));
+    }),
+  ),
 );

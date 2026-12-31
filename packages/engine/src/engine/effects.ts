@@ -1,8 +1,15 @@
 import { EffectMoment } from "@usine/core/effect";
 import type { Attempt, AttemptId } from "@usine/core/attempt";
-import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
+import {
+  AgentFailure,
+  type AttemptFailure,
+  InfraFailure,
+  messageAfterIssues,
+} from "@usine/core/attempt/failure";
+import { CiMissingLoopLabels } from "@usine/core/ci";
+import { PullRequestNumber } from "@usine/core/item";
 import type { OutcomeName } from "@usine/core/loop";
-import { StepResult } from "@usine/core/step/result";
+import { openedIssues, type StepCompletion, StepResult } from "@usine/core/step/result";
 import { Effect, Exit, Option, Result } from "effect";
 import type { EffectRunner, LoopEffects, TemplateRun } from "../effects/effects.ts";
 import type { AppliedEffects } from "../effects/runner.ts";
@@ -10,6 +17,7 @@ import type { RunStore } from "../store/store.ts";
 import type { RunStoreError } from "./error.ts";
 import {
   type AttemptResult,
+  type CiGreenLabels,
   type PickedOutcome,
   discardedSuccess,
   type FinishDecision,
@@ -27,6 +35,25 @@ const STOP_MOMENTS = {
   question: "question",
   blocker: "blocked",
 } as const satisfies Record<OperatorStop, EffectMoment>;
+
+/** A moment whose effects the driver prepares, with the facts that its effects need. */
+type PreparedMoment =
+  | {
+      readonly moment: "start";
+      /** The Attempt that keys the effects and that their templates read. */
+      readonly owner: AttemptId;
+    }
+  | { readonly moment: (typeof STOP_MOMENTS)[OperatorStop] }
+  | {
+      readonly moment: "outcome";
+      readonly outcome: OutcomeName;
+      readonly openedIssues: TemplateRun["openedIssues"];
+    }
+  | {
+      readonly moment: "ci_green";
+      readonly pullRequest: PullRequestNumber;
+      readonly openedIssues: TemplateRun["openedIssues"];
+    };
 
 /**
  * Records the result of an Attempt and returns the decision. `suppression` is the rule for a
@@ -46,23 +73,25 @@ export const effectsFor = (
   runner: EffectRunner["Service"],
   store: RunStore["Service"],
 ) => {
-  /** `owner` is the Attempt that keys the effects and that their templates read. */
   const prepare = Effect.fn("RunDriver.prepareEffects")(function* (
-    moment: EffectMoment,
+    at: PreparedMoment,
     attempt: Attempt,
     submission: Submission,
-    outcome: Option.Option<OutcomeName> = Option.none(),
-    pullRequest: TemplateRun["pullRequest"] = Option.none(),
-    owner: AttemptId = attempt.id,
   ) {
     const run: TemplateRun = {
       ...submission,
       id: attempt.runId,
       attempt: attempt.id,
-      pullRequest,
+      pullRequest: at.moment === "ci_green" ? Option.some(at.pullRequest) : Option.none(),
       handoff: Option.none(),
+      // An Attempt that starts or stops has no result to report issues in.
+      openedIssues: at.moment === "outcome" || at.moment === "ci_green" ? at.openedIssues : [],
     };
-    const context = yield* writer.context({ ...run, attempt: owner }, moment, outcome);
+    const context = yield* writer.context(
+      at.moment === "start" ? { ...run, attempt: at.owner } : run,
+      at.moment,
+      at.moment === "outcome" ? Option.some(at.outcome) : Option.none(),
+    );
     const declared = yield* writer.declared(run, context, false);
     const entries = Option.getOrElse(declared, () => []);
     const applied: AppliedEffects = [];
@@ -81,14 +110,7 @@ export const effectsFor = (
     owner: AttemptId,
   ) {
     yield* Effect.annotateCurrentSpan({ runId: attempt.runId, attemptId: attempt.id, owner });
-    const prepared = yield* prepare(
-      "start",
-      attempt,
-      submission,
-      Option.none(),
-      Option.none(),
-      owner,
-    );
+    const prepared = yield* prepare({ moment: "start", owner }, attempt, submission);
     yield* prepared.apply.pipe(
       Effect.mapError((error) =>
         InfraFailure.make({
@@ -97,6 +119,59 @@ export const effectsFor = (
         }),
       ),
     );
+  });
+
+  /**
+   * Returns the label changes for when CI passes on the pull request that `completion` pushed.
+   * Records and logs each change that can't bind, and marks the loop's labels as missing.
+   */
+  const greenLabels = Effect.fn("RunDriver.greenLabels")(function* (
+    attempt: Attempt,
+    completion: Result.Result<StepCompletion, AttemptFailure>,
+    submission: Submission,
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId: attempt.runId, attemptId: attempt.id });
+    const inherited = {
+      inherited: submission.ciOnGreen,
+      inheritedMissing: submission.ciInheritedMissingLabels,
+      loop: Option.none(),
+    } satisfies CiGreenLabels;
+    if (Result.isFailure(completion) || Option.isNone(submission.ciPolicy)) return inherited;
+    const { result } = completion.success;
+    const pushed = result.facts.find(
+      (fact) => fact._tag === "PullRequest" && Option.isSome(fact.head),
+    );
+    if (pushed?._tag !== "PullRequest") return inherited;
+    const prepared = yield* prepare(
+      {
+        moment: "ci_green",
+        pullRequest: PullRequestNumber.make(pushed.number),
+        openedIssues: openedIssues(result),
+      },
+      attempt,
+      submission,
+    );
+    const refusals = prepared.entries.filter((entry) => Option.isSome(entry.refusal));
+    for (const entry of refusals)
+      yield* runner.apply([entry], prepared.run, prepared.context, "driver").pipe(
+        Effect.catch(({ message }) =>
+          Effect.logWarning("Could not bind CI effect", {
+            runId: attempt.runId,
+            effect: entry.bound.effect,
+            message,
+          }),
+        ),
+      );
+    return {
+      inherited: submission.ciOnGreen,
+      inheritedMissing:
+        refusals.length === 0
+          ? submission.ciInheritedMissingLabels
+          : Option.some(CiMissingLoopLabels.make({ loop: submission.loop, reason: "unbound" })),
+      loop: Option.map(prepared.declared, (effects) =>
+        effects.filter((entry) => Option.isNone(entry.refusal)).map((entry) => entry.bound),
+      ),
+    } satisfies CiGreenLabels;
   });
 
   /** Reads the Run of `attempt` and returns why it doesn't record the Attempt's result, or `None`. */
@@ -144,7 +219,7 @@ export const effectsFor = (
     commit: Commit,
   ) {
     const moment = STOP_MOMENTS[stop];
-    const prepared = yield* prepare(moment, attempt, submission);
+    const prepared = yield* prepare({ moment }, attempt, submission);
     if (prepared.entries.length === 0) return yield* commit(result, "UnlessUnmatched");
     const reason = yield* discarded(
       attempt,
@@ -192,6 +267,7 @@ export const effectsFor = (
     };
     yield* Effect.annotateCurrentSpan(fields);
     const succeeded = Result.succeed(result);
+    const issues = openedIssues(result);
     const reason = yield* discarded(attempt, "read the run before applying the outcome's labels");
     if (Option.isSome(reason)) {
       yield* Effect.logInfo("Skipped outcome effects because the run dropped the result", {
@@ -201,7 +277,11 @@ export const effectsFor = (
       return yield* commit(succeeded, "UnlessUnmatched");
     }
     // The write and the commit share one guard, so a cancel during the write also reverts it.
-    const prepared = yield* prepare("outcome", attempt, submission, Option.some(picked.name));
+    const prepared = yield* prepare(
+      { moment: "outcome", outcome: picked.name, openedIssues: issues },
+      attempt,
+      submission,
+    );
     const written = yield* commitAfter(
       prepared,
       attempt,
@@ -220,7 +300,10 @@ export const effectsFor = (
           Result.fail(
             new RejectedCompletion({
               failure: AgentFailure.make({
-                message: `usine couldn't apply the labels of outcome ${picked.name}: ${applied.failure.message}`,
+                message: messageAfterIssues(
+                  `usine couldn't apply the labels of outcome ${picked.name}: ${applied.failure.message}`,
+                  issues,
+                ),
               }),
               result: StepResult.make({ ...result, outcome: Option.some(picked.name) }),
               outcomes: picked.outcomes,
@@ -255,5 +338,5 @@ export const effectsFor = (
     return yield* commit(result, "UnlessUnmatched");
   });
 
-  return { start, finish, prepare } as const;
+  return { start, finish, greenLabels } as const;
 };

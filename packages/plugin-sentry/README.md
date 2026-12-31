@@ -54,6 +54,13 @@ tools:
   - sentry.get_event
   - use: sentry.archive
     with: { projects: [api] }
+outcomes:
+  real: { when: "You opened a GitHub issue for a defect" }
+  noise: { when: "No change is needed" }
+effects:
+  - use: github.labels
+    on: [outcome.real]
+    with: { target: opened_issue, add: [ready-for-agent] }
 ---
 
 Read the latest event for {{ item.shortId }} with sentry.get_event.

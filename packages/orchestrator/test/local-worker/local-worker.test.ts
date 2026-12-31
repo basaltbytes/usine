@@ -58,7 +58,6 @@ import {
   Schema,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { fileURLToPath } from "node:url";
 import { type HarnessProbe, layer as localExecutorLayer } from "@usine/executor/local";
 import { AttemptReport } from "@usine/durable/attempt-runtime";
 import { layer as localLayer } from "../../src/local.ts";
@@ -83,6 +82,7 @@ import {
   TOKEN,
   config,
   credentialLayer,
+  gitHubFixture,
   harnessReady,
   makeRemote,
   output,
@@ -97,7 +97,6 @@ import {
 import { catalogPools } from "../support/pools.ts";
 import { schedulerTestLayer } from "../support/sources.ts";
 
-const GITHUB_GH = fileURLToPath(new URL("../fixtures/github.mjs", import.meta.url));
 const REVIEW_URL = "https://github.com/acme/demo/pull/71#pullrequestreview-81";
 
 const harnessUnavailable: HarnessProbe = (brain) =>
@@ -215,21 +214,9 @@ const withGitHubEngine = <A, E, R>(
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usine-local-pr-" });
     const instance = InstanceDirectory.make(root);
     const remote = yield* makeRemote(root);
-    const github = ChildProcessSpawner.make((command) =>
-      command._tag === "StandardCommand" && command.command === "gh"
-        ? spawner.spawn(
-            ChildProcess.make(
-              process.execPath,
-              [GITHUB_GH, ...command.args, ...(lookup === "fails" ? ["--lookup-fails"] : [])],
-              command.options,
-            ),
-          )
-        : spawner.spawn(command),
-    );
     const executor = localExecutorLayer({
       instanceDirectory: instance,
       repositoryUrl: () => remote,
@@ -239,7 +226,7 @@ const withGitHubEngine = <A, E, R>(
       Layer.provide(credentialLayer),
       Layer.provide(stubAttemptRuntime(new StubStorage(), parent)),
       Layer.provide(hostLoginLockLayer),
-      Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, github)),
+      Layer.provide(gitHubFixture(lookup === "fails" ? ["--lookup-fails"] : [])),
       Layer.provide([NodeServices.layer, NodeCrypto.layer]),
     );
     const decodedValue2 = yield* config;
