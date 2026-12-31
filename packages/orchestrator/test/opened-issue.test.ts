@@ -1,10 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
+import { AgentFailure } from "@usine/core/attempt/failure";
+import { AttemptFailed } from "@usine/core/attempt/outcome";
 import { SessionTokensUpdated, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { sourceItemKey } from "@usine/core/item";
 import { PluginName, StreamName } from "@usine/core/plugin";
-import { RunId } from "@usine/core/run";
+import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
-import { StepResult } from "@usine/core/step/result";
+import { PullRequest, StepResult } from "@usine/core/step/result";
 import {
   ItemContentHash,
   ItemProjection,
@@ -30,6 +32,7 @@ import {
   issue,
   openedIssue,
   pullRequest,
+  pullUrl,
   repository,
   succeeded,
   summary,
@@ -145,6 +148,56 @@ const ownRun = (id: string, item: number, day: string, issues: ReadonlyArray<num
       }),
     ),
   );
+
+/** A Run on issue `item` whose CI failed after it opened pull request `pr` and `issues`. */
+const failedRun = (
+  id: string,
+  item: number,
+  day: string,
+  pr: number,
+  issues: ReadonlyArray<number> = [],
+) =>
+  summary(
+    id,
+    item,
+    "implement",
+    RunState.Failed.make(),
+    `${day}T09:00:00.000Z`,
+    (runId) => [
+      attempt(
+        runId,
+        1,
+        `${day}T09:00:00.000Z`,
+        Option.some(AttemptFailed.make({ failure: AgentFailure.make({ message: "CI failed" }) })),
+        Option.some(`${day}T09:05:00.000Z`),
+      ),
+    ],
+    Option.some(
+      StepResult.make({
+        message: "Opened a pull request.",
+        facts: [
+          PullRequest.make({
+            number: pr,
+            base: Option.none(),
+            url: new URL(pullUrl(pr)),
+            head: Option.none(),
+          }),
+          ...issues.map((number) => openedIssue(number, `Issue ${number}`)),
+        ],
+      }),
+    ),
+  );
+
+const closed = (item: ItemProjection) =>
+  ItemProjection.make({
+    ...item,
+    payload: {
+      ...Object(item.payload),
+      state: "CLOSED",
+      stateReason: "COMPLETED",
+      closedAt: "2026-12-31T12:00:00Z",
+    },
+  });
 
 /** Reads the operator's views of `runs` and `items`. Each Attempt used 5,000 tokens for $0.75. */
 const reads = <A, E>(
@@ -379,6 +432,140 @@ describe("An issue that a Run opened", () => {
         assert.strictEqual(task.usage.tokens, 15_000);
         assert.strictEqual(task.usage.cost?.usd, 2.25);
       }),
+  );
+});
+
+describe("A failure of the Run that opened an issue", () => {
+  /** Issue #10 with the pull request of its failed Run, which also opened `followUp`. */
+  const itemsWith = (followUp: ItemProjection) => [
+    issue(10, "Import the orders"),
+    pullRequest(11, "Import the orders", { merged: false, mergeable: "MERGEABLE" }),
+    followUp,
+  ];
+  const opener = failedRun("on-10", 10, "2026-12-30", 11, [162]);
+  const followUp = issue(162, "Follow up");
+
+  /** Reads both cards, and whether the page of #162 says that it needs the operator. */
+  const readCards = (runs: ReadonlyArray<RunSnapshot>, items: ReadonlyArray<ItemProjection>) =>
+    reads(runs, items, (operator) =>
+      Effect.gen(function* () {
+        const { projects, needsYou } = yield* operator.overview;
+        const tasks = projects.flatMap(({ board }) => board.lanes.flatMap(({ items }) => items));
+        const cardOf = (number: number) =>
+          tasks.find(({ items }) => items.some((item) => item.number === number));
+        const source = cardOf(10);
+        const opened = cardOf(162);
+        assert(source !== undefined && opened !== undefined);
+        const page = yield* operator.task(repository, GitHubItemNumber.make(162));
+        return { needsYou, source, opened, page };
+      }),
+    );
+
+  for (const [state, item] of [
+    ["open", followUp],
+    ["closed", closed(followUp)],
+  ] as const) {
+    // Catches a failure on #10 that marks #162, which closing #162 doesn't clear.
+    it.effect(`marks the task of the Run's own Item, not the ${state} issue that it opened`, () =>
+      Effect.gen(function* () {
+        const { needsYou, source, opened, page } = yield* readCards(
+          [opener, ownRun("on-162", 162, "2026-12-31")],
+          itemsWith(item),
+        );
+        assert.strictEqual(opened.state, state === "open" ? "issue-open" : "issue-closed");
+        assert.isFalse(opened.needsYou);
+        assert.isFalse(page.needsYou);
+        assert.strictEqual(opened.run?.id, "on-162");
+        assert.deepStrictEqual(
+          opened.runContext.map(({ id }) => id),
+          [],
+        );
+        // The Run stays in the history and the counts of #162.
+        assert.strictEqual(opened.runCount, 2);
+        assert.deepStrictEqual(
+          page.runs.map(({ id }) => id),
+          ["on-162", "on-10"],
+        );
+        assert.isTrue(source.needsYou);
+        assert.strictEqual(source.run?.id, "on-10");
+        assert.deepStrictEqual(
+          needsYou.map(({ _tag }) => _tag),
+          ["RunFailureNeed"],
+        );
+      }),
+    );
+
+    // Catches a mark that comes from the opening Run as the card's only Run.
+    it.effect(`leaves the ${state} issue unmarked when the opening Run is its only Run`, () =>
+      Effect.gen(function* () {
+        const { source, opened, page } = yield* readCards([opener], itemsWith(item));
+        assert.strictEqual(opened.run?.id, "on-10");
+        assert.isFalse(opened.needsYou);
+        assert.isFalse(page.needsYou);
+        assert.isTrue(source.needsYou);
+      }),
+    );
+  }
+
+  // Catches a card that shows the failure of #10 because the opening Run is the task's newest.
+  it.effect("stays off the card of a task whose newest Run opened its second issue", () =>
+    Effect.gen(function* () {
+      const { opened } = yield* readCards(
+        [ownRun("on-162", 162, "2026-12-29"), failedRun("on-10", 10, "2026-12-30", 11, [163])],
+        [
+          issue(10, "Import the orders"),
+          pullRequest(11, "Import the orders", { merged: false, mergeable: "MERGEABLE" }),
+          pullRequest(170, "Follow up", { merged: false, mergeable: "MERGEABLE" }),
+          issue(162, "First", [170]),
+          issue(163, "Second", [170]),
+        ],
+      );
+      assert.isFalse(opened.needsYou);
+      assert.deepStrictEqual(
+        opened.openings.map(({ runId }) => runId),
+        [RunId.make("on-10")],
+      );
+      assert.strictEqual(opened.run?.id, "on-162");
+      assert.deepStrictEqual(
+        opened.runContext.map(({ id }) => id),
+        [],
+      );
+    }),
+  );
+
+  // Catches a rule that leaves out every need of a task that a Run opened.
+  it.effect("doesn't hide a failure of a Run on the opened issue", () =>
+    Effect.gen(function* () {
+      const { opened, page } = yield* readCards(
+        [opener, failedRun("on-162", 162, "2026-12-31", 170)],
+        itemsWith(followUp),
+      );
+      assert.isTrue(opened.needsYou);
+      assert.isTrue(page.needsYou);
+      assert.strictEqual(opened.run?.id, "on-162");
+    }),
+  );
+
+  // Catches a card that drops a retried opening Run, so that its task no longer reads as in flight.
+  it.effect("keeps the opening Run on the card while it runs again", () =>
+    Effect.gen(function* () {
+      const running = RunSnapshot.make({
+        ...opener,
+        run: Run.make({ ...opener.run, state: RunState.Running.make() }),
+        attempts: [
+          ...opener.attempts,
+          attempt(opener.run.id, 2, "2026-12-31T10:00:00.000Z", Option.none(), Option.none()),
+        ],
+      });
+      const { opened } = yield* readCards(
+        [running, ownRun("on-162", 162, "2026-12-31")],
+        itemsWith(followUp),
+      );
+      assert.deepStrictEqual(
+        opened.runContext.map(({ id, state }) => [id, state._tag]),
+        [["on-10", "Running"]],
+      );
+    }),
   );
 });
 
