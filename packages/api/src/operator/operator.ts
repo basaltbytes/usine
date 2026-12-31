@@ -188,7 +188,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read upgrade status")
         .annotate(
           OpenApi.Description,
-          "Returns the running release, the available release, the upgrade progress, and what a restart now does to each running attempt. `running`, `available`, `phase`, `message`, and `effect.now` keep their names in every release, so that a client that the instance is too old for can still show an upgrade.",
+          "Returns the running release, the available release, the upgrade progress, and what a restart now does to each running attempt. `running`, `available`, `phase`, `message`, and the `now` field of `effect` keep their names in every release, so that a client that the instance is too old for can still show an upgrade.",
         ),
       checkUpgrade,
       HttpApiEndpoint.delete("cancelUpgrade", "/api/upgrade", {
