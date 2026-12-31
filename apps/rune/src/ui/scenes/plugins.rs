@@ -4,8 +4,7 @@ use serde_json::json;
 use usine_rune_core::plugins::{Place, PluginFiles, PluginSource, RawScript, ScriptFiles};
 
 use super::desktop::SCENE_NOW_MS;
-use super::sidebar;
-use super::{sample_run_summary, seed_ready_base};
+use super::{full, sample_run_summary, seed_ready_base, sidebar};
 use crate::state::{AppState, Route};
 
 /// An entry between **running** and **needs you**.
@@ -264,6 +263,99 @@ pub(crate) fn section(state: &mut AppState) {
 pub(crate) fn section_folded(state: &mut AppState) {
     section(state);
     state.set_sidebar_open("shipping.release", false);
+}
+
+/// A section between **Used by** and **History** of an agent, and one between **Harness logins** and
+/// **History** of a worker.
+const RECORD: &str = r#"
+import { commands, data, definePlugin } from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
+
+const line = (run) =>
+  ui.row({ align: "center", gap: 8, h: 28 }, [
+    ui.icon("play"),
+    ui.text(run.item?.title ?? run.loop, {
+      style: "ui",
+      color: "text-secondary",
+      grow: 1,
+      truncate: true,
+    }),
+    ui.status(run.state),
+  ]);
+
+const fact = (label, value) =>
+  ui.row({ align: "center", gap: 16, py: 5 }, [
+    ui.text(label, { style: "small", color: "text-muted" }),
+    ui.spacer(),
+    value,
+  ]);
+
+export default definePlugin({
+  slots: {
+    "inspector.agent": {
+      runs: ({ agent }) => {
+        const recent = data.overview()?.recentRuns ?? [];
+        const runs = recent.filter((run) => run.agent === agent.id);
+        return ui.col({ gap: 8 }, [
+          ui.col(ui.each(runs, "id", "state", line)),
+          ui.row([
+            ui.button("Open Overview", {
+              key: "open-overview",
+              icon: "overview",
+              size: "small",
+              onPress: () => commands.run("nav.overview"),
+            }),
+          ]),
+        ]);
+      },
+    },
+    "inspector.worker": {
+      load: ({ worker }) => {
+        const found = data.overview()?.workers.find(({ name }) => name === worker.id);
+        if (!found) return null;
+        const { used, capacity } = found;
+        return ui.col({ gap: 4 }, [
+          fact("Slots in use", ui.text(`${used} of ${capacity}`, { style: "tabular-sm" })),
+          fact("Load", ui.pill(`${Math.round((used / capacity) * 100)}%`, { tone: "good" })),
+        ]);
+      },
+    },
+  },
+});
+"#;
+
+fn seed_record(state: &mut AppState, code: &str) {
+    state.desk_loaded = true;
+    let runs = json!({ "id": "runs", "title": "Track record" });
+    let load = json!({ "id": "load", "title": "Load" });
+    let slots = json!({ "inspector.agent": [runs], "inspector.worker": [load] });
+    let contributes = json!({ "slots": slots });
+    let scripts = vec![plugin("reports", "Reports", contributes, code)];
+    state.take_plugin_files(all(scripts, &[]));
+    // Without the forms above them, a small window has room for the sections.
+    let agent = ["used-by", "reports.runs", "history", "delete"];
+    let worker = ["logins", "reports.load", "history", "delete"];
+    let layout = json!({ "inspector.agent": agent, "inspector.worker": worker });
+    state.slots.set_layout(&layout);
+}
+
+pub(crate) fn agent_section(state: &mut AppState) {
+    full::scene_agent_detail(state);
+    seed_record(state, RECORD);
+}
+
+pub(crate) fn agent_section_error(state: &mut AppState) {
+    full::scene_agent_detail(state);
+    seed_record(state, &RECORD.replace("recent.filter(", "history.filter("));
+}
+
+pub(crate) fn worker_section(state: &mut AppState) {
+    full::scene_worker_detail(state);
+    if let Some(worker) = state.desk.workers.first_mut() {
+        worker.name = "eu-hetzner-1".to_owned();
+        (worker.slots.leased, worker.slots.capacity) = (2, 6);
+    }
+    seed_record(state, RECORD);
 }
 
 /// Fourteen entries, of which a narrow window has no room for the last ones. The first one also has
