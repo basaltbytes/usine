@@ -523,11 +523,20 @@ fn a_held_update_leads_to_the_upgrade_and_still_installs_by_hand() {
         if let Some(button) = button {
             rt.click(button);
         }
+        // The app asks before a restart that interrupts the runs of this scene.
+        let restarts = button == Some("updates-restart-btn");
+        assert_eq!(rt.state.asks_to_quit(), restarts, "{name}");
+        if restarts {
+            draw(&mut rt);
+            rt.click("quit-confirm-btn");
+        }
         let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
         let sends = |wanted: fn(&AppCommand) -> bool| sent.iter().any(wanted);
-        // The app asks before a restart that interrupts the runs of this scene.
-        let installs = sends(|c| matches!(c, AppCommand::DownloadUpdate));
-        assert_eq!(installs || rt.state.asks_to_quit(), button.is_some());
+        let downloads = button == Some("updates-download-btn");
+        let sends_download = sends(|c| matches!(c, AppCommand::DownloadUpdate));
+        assert_eq!(sends_download, downloads, "{name}");
+        let sends_restart = sends(|c| matches!(c, AppCommand::RestartToUpdate));
+        assert_eq!(sends_restart, restarts, "{name}");
         assert!(!sends(|c| matches!(c, AppCommand::StartUpgrade { .. })));
     }
 }

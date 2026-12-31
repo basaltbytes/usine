@@ -347,7 +347,7 @@ If no connected worker offers an agent's model, a warning mark follows the model
 
 The desktop app reads `settings.web_pages` from the connected instance and shows the same set of screens as the browser UI:
 
-- `essential` shows **Overview** (without **Statistics**), each project's **Board**, **Tasks**, and **Loops**, task and run pages, and **Conversations** while the supervisor is ready. Instance administration pages, project **Settings**, **Tokens**, and **Statistics** stay hidden, except for the instance upgrade while an [update waits for it](#updates-that-need-an-instance-upgrade).
+- `essential` shows **Overview** (without **Statistics**), each project's **Board**, **Tasks**, and **Loops**, task and run pages, and **Conversations** while the supervisor is ready. Instance administration pages, project **Settings**, **Tokens**, and **Statistics** stay hidden. The exception is the instance upgrade: while an [update waits for it](#updates-that-need-an-instance-upgrade), the sidebar opens it for an admin, and it stays open until you leave the page.
 - `all` shows every page permitted by your role bindings.
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).

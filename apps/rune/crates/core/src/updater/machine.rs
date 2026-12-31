@@ -927,16 +927,8 @@ mod tests {
 
     /// `state` after a background check that finds 0.11.0, which needs the API `needed`.
     fn offered(state: MachineState, needed: Option<&str>) -> (MachineState, Vec<UpdaterEffect>) {
-        decided(state, offer("0.11.0"), needed)
-    }
-
-    fn decided(
-        state: MachineState,
-        decision: UpdateDecision,
-        needed: Option<&str>,
-    ) -> (MachineState, Vec<UpdaterEffect>) {
         let (state, _) = step(state, UpdaterEvent::CheckRequested { manual: false });
-        let mut finished = check_finished(&state, decision);
+        let mut finished = check_finished(&state, offer("0.11.0"));
         if let UpdaterEvent::CheckFinished {
             needed_contract, ..
         } = &mut finished
@@ -985,32 +977,6 @@ mod tests {
             let (state, effects) = offered(state, needed);
             assert_eq!(state.snapshot().held, waits, "{name}");
             assert_eq!(downloads(&effects), !waits, "{name}");
-        }
-    }
-
-    /// Catches an installation that the app doesn't update itself, and that offers the new version
-    /// without a word about the instance.
-    #[test]
-    fn an_update_that_the_operator_installs_waits_too() {
-        let version = || "0.11.0".to_owned();
-        for decision in [
-            UpdateDecision::DownloadOnly {
-                version: version(),
-                url: "https://releases.usine.dev/Usine.dmg".to_owned(),
-                notes_url: None,
-            },
-            UpdateDecision::PackageManaged {
-                version: version(),
-                command: None,
-                notes_url: None,
-            },
-        ] {
-            let (state, _) = connect(direct_state(true), Some(OLD_API));
-            let (state, _) = decided(state, decision, Some(NEW_API));
-            assert!(state.snapshot().held, "{:?}", state.status);
-            let (state, effects) = connect(state, Some(NEW_API));
-            assert!(!state.snapshot().held, "{:?}", state.status);
-            assert_eq!(effects, [UpdaterEffect::EmitSnapshot]);
         }
     }
 
@@ -1081,20 +1047,27 @@ mod tests {
         ));
     }
 
-    /// Catches a badge that blinks at each background check, or that an offline check removes.
+    /// Catches a badge that blinks at each background check, and an offline check that removes a
+    /// held update or one that is ready to restart.
     #[test]
-    fn a_background_check_keeps_a_held_update_on_screen() {
-        let held = held();
-        let (checking, effects) =
-            step(held.clone(), UpdaterEvent::CheckRequested { manual: false });
-        assert_eq!(checking.snapshot(), held.snapshot());
-        assert!(!effects.contains(&UpdaterEffect::EmitSnapshot));
-        let failed = UpdaterEvent::CheckFailed {
-            attempt: checking.attempt,
-            message: "offline".to_owned(),
-        };
-        let (failed, _) = step(checking, failed);
-        assert_eq!(failed.snapshot(), held.snapshot());
+    fn a_background_check_keeps_the_update_on_screen() {
+        let ready = staged(offered(direct_state(true), Some(NEW_API)).0);
+        assert!(!ready.is_held());
+        assert!(matches!(ready.status, UpdaterStatus::ReadyToRestart { .. }));
+        for before in [held(), ready] {
+            let (checking, effects) = step(
+                before.clone(),
+                UpdaterEvent::CheckRequested { manual: false },
+            );
+            assert_eq!(checking.snapshot(), before.snapshot());
+            assert!(!effects.contains(&UpdaterEffect::EmitSnapshot));
+            let failed = UpdaterEvent::CheckFailed {
+                attempt: checking.attempt,
+                message: "offline".to_owned(),
+            };
+            let (failed, _) = step(checking, failed);
+            assert_eq!(failed.snapshot(), before.snapshot());
+        }
     }
 
     /// Catches a switch under an update that the app is already installing.

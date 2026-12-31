@@ -46,8 +46,8 @@ async fn spawn_releases(required: bool) -> String {
         .0
 }
 
-fn start(base_url: &str, tmp: &TempDir, backend: &Arc<RecordingStageBackend>) -> UpdaterService {
-    let config = UpdaterConfig {
+fn config(base_url: &str, tmp: &TempDir) -> UpdaterConfig {
+    UpdaterConfig {
         initial_channel: UpdateChannel::Next,
         ..test_config(
             base_url.to_owned(),
@@ -55,14 +55,18 @@ fn start(base_url: &str, tmp: &TempDir, backend: &Arc<RecordingStageBackend>) ->
             STABLE_VERSION,
             UpdateChannel::Stable,
         )
-    };
-    UpdaterService::with_backend(config, backend.clone()).expect("service")
+    }
+}
+
+fn start(base_url: &str, tmp: &TempDir, backend: &Arc<RecordingStageBackend>) -> UpdaterService {
+    UpdaterService::with_backend(config(base_url, tmp), backend.clone()).expect("service")
 }
 
 fn connect(
     service: &Arc<UpdaterService>,
+    contract: &str,
 ) -> impl Future<Output = UpdaterSnapshot> + Send + 'static {
-    let contract = ApiContract::parse(OLD_API);
+    let contract = ApiContract::parse(contract);
     Arc::clone(service).follow_instance(Some(ConnectedInstance { contract }))
 }
 
@@ -80,7 +84,7 @@ async fn a_staged_update_still_waits_for_the_instance_after_a_relaunch() {
 
     let relaunched = Arc::new(start(&base_url, &tmp, &backend));
     assert!(!relaunched.snapshot().held);
-    let snapshot = connect(&relaunched).await;
+    let snapshot = connect(&relaunched, OLD_API).await;
     assert_eq!(ready(&snapshot), Some(NEXT_VERSION));
     assert!(snapshot.held);
 }
@@ -93,10 +97,43 @@ async fn only_an_optional_release_of_the_manifest_waits() {
         let base_url = spawn_releases(required).await;
         let backend = Arc::new(RecordingStageBackend::new());
         let service = Arc::new(start(&base_url, &tmp, &backend));
-        connect(&service).await;
+        connect(&service, OLD_API).await;
         let snapshot = service.check_background().await;
         assert_eq!(snapshot.held, !required);
         assert_eq!(ready(&snapshot).is_some(), required);
+    }
+}
+
+/// Catches an installation that the app doesn't update itself, and that offers the new version
+/// without a word about the instance, or still warns after the upgrade.
+#[tokio::test]
+async fn an_update_that_the_operator_installs_waits_too() {
+    let base_url = spawn_releases(false).await;
+    for install_source in [
+        InstallSource::DownloadOnly {
+            reason: "The app is on a read-only volume.".to_owned(),
+        },
+        InstallSource::PackageManager {
+            kind: "brew".to_owned(),
+            display_name: "Homebrew".to_owned(),
+            update_command: None,
+        },
+    ] {
+        let tmp = TempDir::new().expect("tempdir");
+        let config = UpdaterConfig {
+            install_source: install_source.clone(),
+            ..config(&base_url, &tmp)
+        };
+        let backend = Arc::new(RecordingStageBackend::new());
+        let service = Arc::new(UpdaterService::with_backend(config, backend).expect("service"));
+        connect(&service, OLD_API).await;
+        let offer = service.check_background().await;
+        assert!(offer.status.is_actionable(), "{:?}", offer.status);
+        assert!(offer.held, "{install_source:?}");
+
+        let released = connect(&service, NEW_API).await;
+        assert!(!released.held, "{install_source:?}");
+        assert_eq!(released.status, offer.status);
     }
 }
 
@@ -184,7 +221,7 @@ async fn an_instance_that_connects_ends_the_installation_at_each_step() {
             if moment == Moment::ArchiveEnd && downloaded_bytes == total_bytes {
                 let service = in_callback.get().and_then(std::sync::Weak::upgrade);
                 // The instance counts from the call on.
-                drop(connect(&service.expect("service")));
+                drop(connect(&service.expect("service"), OLD_API));
             }
         });
         service.config.signature_target = Some("macos-arm64-sig".to_owned());
@@ -199,7 +236,7 @@ async fn an_instance_that_connects_ends_the_installation_at_each_step() {
                 () = gate.reached.notified() => {}
                 ended = &mut installs => panic!("{moment:?}: ended before: {ended:?}"),
             }
-            assert!(connect(&service).await.held, "{moment:?}");
+            assert!(connect(&service, OLD_API).await.held, "{moment:?}");
             gate.connected.notify_one();
         }
         let ended = installs.await.expect("check");
