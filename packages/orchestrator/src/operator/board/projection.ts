@@ -6,8 +6,9 @@ import { BoardItemLink, isTaskItemRun } from "@usine/api/board";
 
 /**
  * Summarizes task history while retaining runs that affect current actions and status. A run on an
- * item outside `items`, which opened one of the task's issues, is retained only while it is open or
- * as `preferred`: the task of its own item shows its failure.
+ * item outside `items`, which opened one of the task's issues, is retained in three cases: while it
+ * is open, as `preferred`, or if it handed off to another retained run. The task of its own item
+ * shows its failure.
  */
 export const boardRunSummary = (
   runs: ReadonlyArray<RunSummaryView>,
