@@ -51,24 +51,6 @@ fn dispatch_add_member(state: &mut AppState) {
 
 /// Renders `Route::Members`.
 pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
-    let ui = &state.members_ui;
-
-    // The refresh in the toolbar doesn't read the role bindings on this page.
-    let refresh_btn = Button::new("Refresh")
-        .icon(&icons::REFRESH)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Regular)
-        .disabled(ui.loading)
-        .on_press(|s: &mut AppState| {
-            s.members_ui.loading = true;
-            s.members_ui.error = None;
-            s.send(AppCommand::LoadMembers);
-            s.send(AppCommand::LoadGitHubIdentity);
-            s.send(AppCommand::LoadConfiguration);
-        })
-        .build(&theme.kit)
-        .key("members-refresh");
-
     let body = col()
         .key("members-content")
         .w_full()
@@ -77,7 +59,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
             state,
             "Members",
             Some("Role bindings control access to the instance and projects."),
-            Some(refresh_btn),
+            None,
             theme,
         ))
         .child(add_member_card(state, theme))
