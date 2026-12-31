@@ -8,9 +8,10 @@ import type {
   ReviewedView,
 } from "@usine/api/run";
 import { Match } from "effect";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, use } from "react";
 import { ItemMark } from "~/components/item/mark";
 import { LabelBadge } from "~/components/label-badge";
+import { ReferenceScopeContext } from "~/components/references/scope";
 import { effectMoments, effectStateLabel, timestampLabel } from "~/lib/strings";
 import type { GitHubChangeRow, LabelChanges } from "~/lib/runs/transcript/document/model";
 import { TextTooltip } from "~/components/text-tooltip";
@@ -79,11 +80,36 @@ const Labels = ({ change }: LabelsProps) => {
   );
 };
 
+type OpenedIssueProps = { readonly number: number };
+
+/** An issue that the run opened, which links to GitHub where the run's repository is known. */
+const OpenedIssue = ({ number }: OpenedIssueProps) => {
+  const repository = use(ReferenceScopeContext)?.repository;
+  return (
+    <ItemMark
+      item={{
+        kind: "issue",
+        number,
+        url: `https://github.com/${repository ?? ""}/issues/${number}`,
+        state: null,
+      }}
+      linked={repository !== undefined}
+    />
+  );
+};
+
+/** Returns the number of the opened issue that `target` names, or `null` for an item key. */
+const openedIssue = (target: string | undefined): number | null =>
+  target !== undefined && /^\d+$/u.test(target) ? Number(target) : null;
+
 type LoopLabelsLineProps = {
   readonly change: LoopLabelsChangedView | EffectAppliedView | ToolActionView;
 };
 
-/** Renders the labels that usine changed for the loop's `labels`, apart from the agent's changes. */
+/**
+ * Renders the labels that usine changed for the loop, apart from the agent's changes, and names the
+ * issue when the run opened it.
+ */
 export const LoopLabelsLine = ({ change }: LoopLabelsLineProps) => {
   if (change._tag === "ToolAction")
     return (
@@ -101,6 +127,7 @@ export const LoopLabelsLine = ({ change }: LoopLabelsLineProps) => {
       </p>
     );
   const removed = change.removed.length > 0;
+  const issue = openedIssue(change.target);
   return (
     <p className="text-xs leading-reader wrap-anywhere text-muted-foreground">
       usine{" "}
@@ -115,6 +142,11 @@ export const LoopLabelsLine = ({ change }: LoopLabelsLineProps) => {
           <Chips labels={change.added} />
         </>
       )}{" "}
+      {issue !== null && (
+        <>
+          to <OpenedIssue number={issue} />{" "}
+        </>
+      )}
       {effectMoments[change.moment]}, as the loop declares
     </p>
   );
