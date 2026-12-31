@@ -11,6 +11,7 @@ use rune_psychoscript::{Data, LogLevel};
 use super::draw::{Basis, Decoded, Drawn, Shows, Status};
 use super::engine::{Cause, Compiler, Engine};
 use super::faults::{Limit, describe};
+use super::register::EntryNames;
 use super::sections::Section;
 use super::snapshots::View;
 use super::version::UnknownFields;
@@ -251,9 +252,11 @@ impl AppState {
         if !shell::shows_shell(self) {
             return false;
         }
-        let mut entries = self.desktop_plugins.entry_names(id);
+        let EntryNames {
+            status_bar: mut entries,
+            sidebar: mut sections,
+        } = self.desktop_plugins.entry_names(id);
         entries.retain(|(_, full)| self.slots.status_bar.lists(full));
-        let mut sections = self.desktop_plugins.section_names(id);
         sections.retain(|(_, full)| shell::sidebar::shows(self, full));
         let has_card = !self.cards_on_screen(id).is_empty();
         let compiler = self.compiler();

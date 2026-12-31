@@ -36,6 +36,14 @@ struct Additions {
     keys: Vec<ListedKey>,
 }
 
+/// The entries of a script that the app draws from plain data, by slot. Each has the ID that the
+/// script uses and the full one.
+#[derive(Default)]
+pub(super) struct EntryNames {
+    pub status_bar: Vec<(String, String)>,
+    pub sidebar: Vec<(String, String)>,
+}
+
 /// A section of a script in the sidebar.
 #[derive(Clone)]
 pub(super) struct AddedSection {
@@ -173,36 +181,29 @@ impl PluginHost {
 
     /// The full IDs of a script's status bar entries, also while it is off.
     pub(crate) fn entries_of(&self, id: &str) -> Vec<String> {
-        let entries = self.entry_names(id).into_iter();
+        let entries = self.entry_names(id).status_bar.into_iter();
         entries.map(|(_, full)| full).collect()
     }
 
-    /// A script's status bar entries, each with the ID that the script uses and the full one.
-    pub(super) fn entry_names(&self, id: &str) -> Vec<(String, String)> {
+    /// The status bar entries and sidebar sections of a script.
+    pub(super) fn entry_names(&self, id: &str) -> EntryNames {
         let Some(added) = self.get(id).and_then(HostedScript::declared) else {
-            return Vec::new();
+            return EntryNames::default();
         };
-        let entries = added.entries.into_iter();
-        entries
-            .map(|(entry, _)| {
-                let full = added.script.full(&entry);
-                (entry, full)
-            })
-            .collect()
-    }
-
-    /// A script's sidebar sections, each with the ID that the script uses and the full one.
-    pub(super) fn section_names(&self, id: &str) -> Vec<(String, String)> {
-        let Some(added) = self.get(id).and_then(HostedScript::declared) else {
-            return Vec::new();
+        let Additions {
+            script,
+            entries,
+            sections,
+            ..
+        } = added;
+        let names = |own: String| {
+            let full = script.full(&own);
+            (own, full)
         };
-        let sections = added.sections.into_iter();
-        sections
-            .map(|section| {
-                let full = added.script.full(&section.id);
-                (section.id, full)
-            })
-            .collect()
+        EntryNames {
+            status_bar: entries.into_iter().map(|(entry, _)| names(entry)).collect(),
+            sidebar: sections.into_iter().map(|s| names(s.id)).collect(),
+        }
     }
 
     /// A script's cards, each with its full ID.
