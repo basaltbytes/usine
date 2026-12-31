@@ -1,5 +1,5 @@
 import { ConversationStatusView } from "@usine/api/conversation";
-import { Harness } from "@usine/core/agent/brain";
+import { Effort, Harness } from "@usine/core/agent/brain";
 import { modelCatalog } from "@usine/core/agent/model-catalog";
 import { instancePlace, type Place, RanOn } from "@usine/core/computer";
 import { TurnState } from "@usine/core/conversation";
@@ -8,6 +8,8 @@ import { assert, expect, it } from "vitest";
 // oxlint-disable-next-line usine/web-import-direction -- Both apps read the cases of the package that owns the sentences.
 import cases from "../../../../../packages/api/test/fixtures/computer-sentences.json" with { type: "json" };
 import {
+  type BrainChoice,
+  changedBrain,
   computerDetail,
   firstPlace,
   onComputer,
@@ -62,6 +64,28 @@ it("runs only the agents that the server calls available", () => {
     brain: { harness: "codex" },
   });
   expect(onComputer(modelCatalog, { ...computerView, harnesses: [refused] })).toBeUndefined();
+});
+
+// Catches a model that the member entered and that a computer replaces with one of its report, and
+// a model of another agent.
+it("keeps a model that the report doesn't list with its agent only", () => {
+  const typed = { harness: "codex", model: "gpt-next" };
+  const place = onComputer(modelCatalog, computerView, typed);
+  assert(place !== undefined);
+  expect(place).toMatchObject({ brain: typed });
+  const change = (next: BrainChoice) =>
+    onComputer(modelCatalog, computerView, changedBrain(place, next));
+  expect(change({ effort: Effort.make("high") })).toMatchObject({
+    brain: { ...typed, effort: "high" },
+  });
+  expect(change({ harness: "claude" })).toMatchObject({
+    brain: { harness: "claude", model: "claude-opus-5-6" },
+  });
+  const [claude] = computerView.harnesses;
+  assert(claude !== undefined);
+  expect(onComputer(modelCatalog, { ...computerView, harnesses: [claude] }, typed)).toMatchObject({
+    brain: { harness: "claude", model: "claude-opus-5-6" },
+  });
 });
 
 it.each(cases.instance)(

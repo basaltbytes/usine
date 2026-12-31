@@ -1301,6 +1301,15 @@ it("returns at GET /templates/:kind/:identifier the draft that a new entity star
           problems: [],
         },
       });
+      const agent = yield* request("GET", "/templates/agent/beta");
+      expect(agent).toMatchObject({
+        status: 200,
+        body: {
+          value: { harness: "codex", model: "gpt-6-astra", effort: "low" },
+          text: expect.stringContaining("effort: low"),
+          problems: [],
+        },
+      });
       const worker = yield* request("GET", "/templates/worker/spare");
       expect(worker).toMatchObject({
         status: 200,

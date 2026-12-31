@@ -7,6 +7,7 @@ import type {
 } from "@usine/core/configuration";
 import type { ConfigurationEntityView } from "@usine/api/configuration";
 import { isApiError } from "@usine/api/errors";
+import type { EffortMode } from "@usine/core/agent/model-catalog";
 import { Schema } from "effect";
 import { CommandButton } from "~/components/command-palette/button";
 import { ErrorAlert } from "~/components/error-alert";
@@ -19,6 +20,7 @@ import {
   draftPayload,
   useDraftCheck,
 } from "~/features/configuration/hooks/entity-draft";
+import { withBrainEffort } from "~/features/configuration/lib/brain";
 import type { FormProblem } from "~/features/configuration/lib/forms";
 import { sameJson } from "~/features/configuration/lib/flow/save";
 import {
@@ -29,6 +31,7 @@ import {
 import { editorCopy, formCopy } from "~/features/configuration/strings";
 import { rejectionMessage } from "~/lib/api";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
 import { Conflict } from "./conflict";
 import { WriteFailure } from "./failure";
 import { SaveProgress } from "./save-progress";
@@ -108,9 +111,14 @@ const EditorForm = ({
 }: ConfigurationEditorFormProps & { readonly hasForm: boolean }) => {
   const client = useQueryClient();
   const [base, setBase] = useState<EditorBase>(hasForm ? initial : { ...initial, value: null });
-  const [editor, setEditor] = useState<EditorDraft>(() => startDraft(base));
-  /** Whether the draft is new and its member has only seen it in the form. */
-  const [fresh, setFresh] = useState(creating);
+  const [edited, setEdited] = useState<EditorDraft>(() => startDraft(base));
+  /** Who chooses the effort of the draft's brain. A stored entity has the one of its member. */
+  const [effort, setEffort] = useState<EffortMode>(creating ? "automatic" : "explicit");
+  const catalog = useQuery(modelCatalogQuery()).data;
+  const editor: EditorDraft =
+    edited.mode === "form" && catalog !== undefined
+      ? { mode: "form", value: withBrainEffort(catalog, entity.kind, edited.value, effort) }
+      : edited;
   const [draft, setDraft] = useState<string | null>(null);
   /** The problems that stopped the last switch to the form. */
   const [switchProblems, setSwitchProblems] = useState<readonly FormProblem[]>([]);
@@ -125,8 +133,7 @@ const EditorForm = ({
     hasForm && changed && !(editor.mode === "form" && entity.kind === "loop"),
   );
   const changeDraft = (next: EditorDraft) => {
-    setEditor(next);
-    if (next.mode === "text") setFresh(false);
+    setEdited(next);
     setSwitchProblems([]);
     if (isApiError(write.error, "configuration.invalid")) write.reset();
     onEdit?.();
@@ -196,7 +203,11 @@ const EditorForm = ({
         {editor.mode === "text" ? (
           <SourceEditor
             value={editor.text}
-            onChange={(text) => changeDraft({ mode: "text", text })}
+            onChange={(text) => {
+              // The member sees the effort in the text that they edit.
+              setEffort("explicit");
+              changeDraft({ mode: "text", text });
+            }}
             disabled={write.isPending}
           />
         ) : (
@@ -204,9 +215,11 @@ const EditorForm = ({
             key={base.number}
             entity={entity}
             value={editor.value}
-            onChange={(value) => changeDraft({ mode: "form", value })}
+            onChange={(value, mode = effort) => {
+              setEffort(mode);
+              changeDraft({ mode: "form", value });
+            }}
             problems={[...problems, ...refused]}
-            fresh={fresh}
           />
         )}
       </fieldset>
@@ -225,8 +238,8 @@ const EditorForm = ({
               setDraftFailure(null);
               if (editor.mode === "text") setDraft(editor.text);
               else void readDraft(editor).then(({ text }) => setDraft(text), failDraft);
-              setEditor(startDraft(next));
-              setFresh(false);
+              setEdited(startDraft(next));
+              setEffort("explicit");
               setBase(next);
               setSwitchProblems([]);
               write.reset();

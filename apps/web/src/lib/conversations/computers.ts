@@ -2,7 +2,7 @@ import type { ComputerView } from "@usine/api/computer";
 import type { AvailabilityView } from "@usine/api/computer/agents";
 import { sentence } from "@usine/api/computer/sentences";
 import type { ConversationStatusView, PlacePayload } from "@usine/api/conversation";
-import { BrainSpec, type Effort, type Harness } from "@usine/core/agent/brain";
+import { BrainSpec, type Effort, type Harness, ModelId } from "@usine/core/agent/brain";
 import { defaultEffort, type ModelCatalog } from "@usine/core/agent/model-catalog";
 import {
   type ComputerId,
@@ -66,17 +66,26 @@ export type BrainChoice = {
   readonly effort?: Effort;
 };
 
-/** Returns what the member chose of the brain at `place`. */
-export const chosenBrain = (place: PlaceChoice): BrainChoice => {
-  if (place._tag === "Instance") return {};
+/**
+ * Returns what the member chose of the brain at `place`, with `change`. A model stays only with its
+ * agent.
+ */
+export const changedBrain = (place: PlaceChoice, change: BrainChoice): BrainChoice => {
+  if (place._tag === "Instance") return change;
   const { harness, model, effort } = place.brain;
-  return { harness, model, ...(place.effortUnset !== true && { effort }) };
+  return {
+    harness,
+    ...((change.harness ?? harness) === harness && { model }),
+    ...(place.effortUnset !== true && { effort }),
+    ...change,
+  };
 };
 
 /**
- * Returns `brain` as far as `computer` can run it: its agent and model when the computer has them,
- * or the first that it has, and the default effort of that model in `catalog` when `brain` has no
- * effort. Returns `undefined` when no agent there can run.
+ * Returns `brain` as far as `computer` can run it. Its agent stays when it can run there, with any
+ * model, since an agent can run one that its report doesn't list. Otherwise, it's the first agent
+ * that can run, with a model that it reports. Without an effort, `brain` gets the default one of
+ * the model in `catalog`. Returns `undefined` when no agent there can run.
  */
 const brainOn = (
   catalog: ModelCatalog,
@@ -84,13 +93,17 @@ const brainOn = (
   brain: BrainChoice,
 ): BrainSpec | undefined => {
   const agents = runnableAgents(computer);
-  const agent = agents.find(({ harness }) => harness === brain.harness) ?? agents[0];
-  const model = agent?.models.find(({ id }) => id === brain.model) ?? agent?.models[0];
-  if (agent === undefined || model === undefined) return undefined;
+  const chosen = agents.find(({ harness }) => harness === brain.harness);
+  const agent = chosen ?? agents[0];
+  if (agent === undefined) return undefined;
+  const { harness, models } = agent;
+  const reported = models.find(({ id }) => id === brain.model) ?? models[0];
+  const model = (chosen && brain.model) ?? reported?.id;
+  if (model === undefined) return undefined;
   return BrainSpec.make({
-    harness: agent.harness,
-    model: model.id,
-    effort: brain.effort ?? defaultEffort(catalog, { harness: agent.harness, model: model.id }),
+    harness,
+    model: ModelId.make(model),
+    effort: brain.effort ?? defaultEffort(catalog, { harness, model }),
   });
 };
 

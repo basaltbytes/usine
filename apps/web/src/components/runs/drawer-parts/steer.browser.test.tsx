@@ -23,7 +23,7 @@ import {
   encodedResponse,
   queued,
 } from "~/lib/conversations/fixture";
-import { computersQuery } from "~/lib/conversations/queries";
+import { computersQuery, conversationStatusQuery } from "~/lib/conversations/queries";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { liveAttempt, runView } from "~/lib/runs/transcript/fixture";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
@@ -96,10 +96,15 @@ it.each([
   const statusShown = new Promise<void>((resolve) => {
     showStatus = resolve;
   });
+  let showModels = () => {};
+  const modelsShown = new Promise<void>((resolve) => {
+    showModels = resolve;
+  });
   browser.intercept((next) => async (input, init) => {
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
     if (pathname === "/api/conversations/status") await statusShown;
+    if (pathname === "/api/configuration/models") await modelsShown;
     if (pathname !== "/api/conversations" || request.method !== "POST") return next(input, init);
     started.push(await request.json());
     server.conversations.set(record.conversation.id, record);
@@ -112,6 +117,11 @@ it.each([
   const send = drawer.getByRole("button", { name: "Send" });
   await expect.element(send, { message: "no place is known yet" }).toBeDisabled();
   showStatus();
+  await expect
+    .poll(() => browser.queryClient.getQueryData(conversationStatusQuery().queryKey))
+    .toBeDefined();
+  await expect.element(send, { message: "no default effort is known yet" }).toBeDisabled();
+  showModels();
   await expect.element(send).toBeEnabled();
   await box.click();
   await userEvent.keyboard("{Enter}");

@@ -1,5 +1,13 @@
 import { acknowledged, checkUpgrade, ciActions, createIssue } from "./actions.ts";
 import { activityRead, commitChecksRead } from "./activity.ts";
+import {
+  configurationHeadRead,
+  configurationWritesRead,
+  configurationCapabilitiesRead,
+  configurationModelsRead,
+  configurationPluginsRead,
+  configurationTemplateRead,
+} from "./configuration.ts";
 import { StaleOn, staleOn, staleOnAndDaily } from "../changes.ts";
 import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
 import { RunAgainResult } from "@usine/core/run/again";
@@ -33,13 +41,11 @@ import {
   workerParams,
 } from "./requests.ts";
 import { WorkerPreflightView } from "../configuration/view.ts";
-import { PluginPreflightView, PluginsView } from "../configuration/plugins.ts";
+import { PluginPreflightView } from "../configuration/plugins.ts";
 import { GitHubAccessView } from "../github/access.ts";
-import { ModelCatalog } from "@usine/core/agent/model-catalog";
 import { ProjectId } from "@usine/core/project";
 import { LoopDraft, LoopCheck, LoopPreviewRequest, LoopPreview } from "../configuration/loops.ts";
 import { RepositoryLabel } from "@usine/core/label";
-import { ConfigurationCapabilitiesView } from "../configuration/capabilities.ts";
 import {
   ConfigurationDraft,
   ConfigurationDraftView,
@@ -68,8 +74,6 @@ import { WalkthroughReviewState } from "./walkthrough.ts";
 
 import { Effect, Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
-
-import { ConfigurationWriteProgress } from "../configuration/instance.ts";
 
 import { CycleBudgetResetView } from "../needs/needs.ts";
 import { OverviewSummaryView, ProjectSummaryView } from "../overview.ts";
@@ -737,64 +741,12 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Evaluates the proposed loop against stored GitHub items without making GitHub requests or saving a revision.",
         ),
-      HttpApiEndpoint.get("configurationHead", "/api/configuration/head", {
-        error: configurationErrors,
-        success: Schema.Struct({ number: ConfigurationRevisionNumber }),
-      })
-        .annotate(StaleOn, "never")
-        .annotate(OpenApi.Summary, "Read the current configuration revision")
-        .annotate(
-          OpenApi.Description,
-          "Returns the revision number used to detect stale configuration writes.",
-        ),
-      HttpApiEndpoint.get("configurationWrites", "/api/configuration/writes", {
-        error: configurationErrors,
-        success: Schema.Array(ConfigurationWriteProgress),
-      })
-        .annotate(StaleOn, staleOn({ kind: "configuration" }))
-        .annotate(OpenApi.Summary, "List running configuration saves")
-        .annotate(
-          OpenApi.Description,
-          "Returns each configuration save that runs now, by the `save` ID that its client sent with the write and the revision it expects, with the step it runs: `wait` while another configuration change runs, then `read`, `parse`, `restart`, `worker-preflight`, `store`, and `apply`.",
-        ),
-      HttpApiEndpoint.get("configurationCapabilities", "/api/configuration/capabilities", {
-        success: ConfigurationCapabilitiesView,
-      })
-        .annotate(StaleOn, "never")
-        .annotate(OpenApi.Summary, "List configuration capabilities")
-        .annotate(
-          OpenApi.Description,
-          "Returns supported harnesses, the harnesses that can run the supervisor, the billing pools that the harnesses declare, the entity kinds that have a form, the streams that a loop can listen to with their settings and CEL environment, the worker kinds, and the providers that take an API key.",
-        ),
-      HttpApiEndpoint.get("configurationModels", "/api/configuration/models", {
-        success: ModelCatalog,
-      })
-        .annotate(StaleOn, "never")
-        .annotate(OpenApi.Summary, "List the models to suggest")
-        .annotate(
-          OpenApi.Description,
-          "Returns the model catalog of this usine version, by harness: the models to suggest with the options of each, and the options of a model that the catalog doesn't list. An option has the values to suggest, with a label, a description, and the default. The catalog only suggests: an agent can have any other model and effort.",
-        ),
-      HttpApiEndpoint.get("configurationPlugins", "/api/configuration/plugins", {
-        success: PluginsView,
-      })
-        .annotate(StaleOn, staleOn({ kind: "configuration" }, { kind: "attention" }))
-        .annotate(OpenApi.Summary, "List plugins")
-        .annotate(
-          OpenApi.Description,
-          "Returns each plugin that ships with the server or that the instance declares, in load order: whether it is bundled, its package and version, its contract level and the adapter that serves it, how the server loaded it (`Loaded`, `Refused` with the reason, or `Failed`), whether it runs, and its last preflight. For a plugin whose manifest the server read, returns the manifest: the settings schema, each secret with the variable that the plugin's entry maps it to and whether that variable is set (never its value), the hosts it can reach, its streams with their settings schemas, the host services and factory events it uses with a sentence for each, and its operations with the right that each requires. A member who isn't instance admin gets no plugin.",
-        ),
-      HttpApiEndpoint.get(
-        "configurationTemplate",
-        "/api/configuration/templates/:kind/:identifier",
-        { error: configurationErrors, params: entityParams, success: ConfigurationDraftView },
-      )
-        .annotate(StaleOn, "never")
-        .annotate(OpenApi.Summary, "Read a new entity's template")
-        .annotate(
-          OpenApi.Description,
-          "Returns the draft that a new entity of the kind starts from, named identifier, as form JSON and text. It stores nothing; create the entity with replaceConfigurationEntity.",
-        ),
+      configurationHeadRead,
+      configurationWritesRead,
+      configurationCapabilitiesRead,
+      configurationModelsRead,
+      configurationPluginsRead,
+      configurationTemplateRead,
       HttpApiEndpoint.get("configurationRepositories", "/api/configuration/repositories", {
         error: configurationChoiceErrors,
         success: Schema.Array(RepositoryName),

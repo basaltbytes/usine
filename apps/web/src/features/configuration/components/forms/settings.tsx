@@ -1,20 +1,14 @@
-import { useState } from "react";
 import { SupervisorFields, supervisorProblems } from "~/components/configuration/supervisor-fields";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Label } from "~/components/ui/label";
-import {
-  type FormFieldsProps,
-  fieldValue,
-  stringValue,
-  withField,
-} from "~/features/configuration/lib/forms";
+import { brainOf, SUPERVISOR } from "~/features/configuration/lib/brain";
+import { type FormFieldsProps, fieldValue, withField } from "~/features/configuration/lib/forms";
 import { settingsFormFields } from "~/features/configuration/lib/settings-form";
 import { formCopy, settingsExtraCopy } from "~/features/configuration/strings";
 import { Fields, FormField } from "./fields";
 
 export const SettingsFields = (fields: FormFieldsProps) => {
-  /** Whether the member turned the supervisor on in this form. */
-  const [supervisorAdded, setSupervisorAdded] = useState(false);
+  const supervisor = fieldValue(fields.value, SUPERVISOR);
   return (
     <div className="flex flex-col gap-4">
       <Fields
@@ -37,30 +31,27 @@ export const SettingsFields = (fields: FormFieldsProps) => {
       </Label>
       <Label>
         <Checkbox
-          checked={fieldValue(fields.value, "settings.supervisor") !== undefined}
-          onCheckedChange={(checked) => {
-            setSupervisorAdded(checked);
+          checked={supervisor !== undefined}
+          onCheckedChange={(checked) =>
             fields.onChange(
               withField(
                 fields.value,
-                "settings.supervisor",
+                SUPERVISOR,
                 checked ? { harness: "", model: "", effort: "medium" } : undefined,
               ),
-            );
-          }}
+              "automatic",
+            )
+          }
         />
         {settingsExtraCopy.supervisor}
       </Label>
-      {fieldValue(fields.value, "settings.supervisor") !== undefined && (
+      {supervisor !== undefined && (
         <SupervisorFields
-          value={{
-            harness: stringValue(fieldValue(fields.value, "settings.supervisor.harness")),
-            model: stringValue(fieldValue(fields.value, "settings.supervisor.model")),
-            effort: stringValue(fieldValue(fields.value, "settings.supervisor.effort")),
-          }}
-          onChange={(next) => fields.onChange(withField(fields.value, "settings.supervisor", next))}
+          value={brainOf(supervisor)}
+          onChange={(next, effort) =>
+            fields.onChange(withField(fields.value, SUPERVISOR, next), effort)
+          }
           problems={supervisorProblems(fields.problems)}
-          fresh={supervisorAdded}
         />
       )}
       <FormField

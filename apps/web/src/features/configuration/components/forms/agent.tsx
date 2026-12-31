@@ -1,48 +1,34 @@
 import { useQuery } from "@tanstack/react-query";
-import { type BrainDraft, defaultEffort, suggestedModels } from "@usine/core/agent/model-catalog";
-import type { Schema } from "effect";
+import { suggestedModels } from "@usine/core/agent/model-catalog";
 import { useId, useState } from "react";
 import { EffortSelect } from "~/components/configuration/effort-select";
 import { LabeledField } from "~/components/configuration/labeled-field";
 import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";
 import { Markdown } from "~/components/markdown";
+import { brainOf } from "~/features/configuration/lib/brain";
 import { type FormFieldsProps, stringValue, withField } from "~/features/configuration/lib/forms";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
-import { useModelCatalog } from "~/lib/configuration/model-catalog";
+import { uniqueSuggestions, useModelCatalog } from "~/lib/configuration/model-catalog";
 import { formCopy, workerTargetsCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { Fields, FormField } from "./fields";
 import { WorkersField } from "./workers-field";
 import { harnessChoices } from "~/components/configuration/harness-choices";
 
-const brainOf = (value: Schema.JsonObject): BrainDraft => ({
-  harness: stringValue(value.harness),
-  model: stringValue(value.model),
-  effort: stringValue(value.effort),
-});
-
 export const AgentFields = (fields: FormFieldsProps) => {
   const catalog = useModelCatalog();
-  // An agent that exists has an effort that a member chose.
-  const [effortSet, setEffortSet] = useState(fields.fresh !== true);
   const effort = useId();
   const brain = brainOf(fields.value);
   const capabilities = useQuery(capabilitiesQuery());
   const configuration = useQuery(configurationQuery());
   const [preview, setPreview] = useState(false);
-  const listed = suggestedModels(catalog, brain.harness);
-  const configured = new Set(
-    configuration.data?.agents
-      .filter(({ harness }) => harness === brain.harness)
-      .map(({ model }) => model),
-  );
-  const models = [
-    ...listed,
-    ...[...configured]
-      .filter((model) => !listed.some(({ id }) => id === model))
-      .map((model) => ({ id: model })),
-  ];
+  const agents = configuration.data?.agents ?? [];
+  const configured = agents.filter(({ harness }) => harness === brain.harness);
+  const models = uniqueSuggestions([
+    ...suggestedModels(catalog, brain.harness),
+    ...configured.map(({ model }) => ({ id: model })),
+  ]);
   const effortErrors = fields.problems.filter(({ path }) => path.join(".") === "effort");
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -50,11 +36,6 @@ export const AgentFields = (fields: FormFieldsProps) => {
       {capabilities.isError && <ErrorAlert message={capabilities.error.message} />}
       <Fields
         {...fields}
-        onChange={(next) =>
-          fields.onChange(
-            effortSet ? next : withField(next, "effort", defaultEffort(catalog, brainOf(next))),
-          )
-        }
         definitions={[
           { path: "name", label: formCopy.name, readOnly: true, description: formCopy.identity },
           {
@@ -80,10 +61,9 @@ export const AgentFields = (fields: FormFieldsProps) => {
             brain={brain}
             aria-invalid={effortErrors.length > 0}
             aria-describedby={`${effort}-help`}
-            onChange={(next) => {
-              setEffortSet(true);
-              fields.onChange(withField(fields.value, "effort", next));
-            }}
+            onChange={(next) =>
+              fields.onChange(withField(fields.value, "effort", next), "explicit")
+            }
           />
         </LabeledField>
       </Fields>

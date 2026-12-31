@@ -1,5 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isApiError } from "@usine/api/errors";
+import { type EffortMode, withEffort } from "@usine/core/agent/model-catalog";
 import { type Ref, useState } from "react";
 import {
   type SupervisorDraft,
@@ -12,13 +13,14 @@ import { Button } from "~/components/ui/button";
 import { saveSupervisor } from "~/features/setup/queries";
 import { supervisorCopy } from "~/features/setup/strings";
 import { rejectionMessage } from "~/lib/api";
+import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 
 type SupervisorFormProps = {
   readonly initial: SupervisorDraft;
-  /** Whether `initial` has no brain that a member chose. */
-  readonly fresh?: boolean;
+  /** Who chooses the effort until the member sets one. `explicit` keeps the one of `initial`. */
+  readonly initialEffort?: EffortMode;
   /** Called once the saved supervisor has been read again. */
   readonly saved: () => void;
   /** Closes the form without saving, for a supervisor that is already set. */
@@ -34,13 +36,16 @@ type SupervisorFormProps = {
  */
 export const SupervisorForm = ({
   initial,
-  fresh = false,
+  initialEffort = "explicit",
   saved,
   cancel,
   harnessRef,
 }: SupervisorFormProps) => {
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState(initial);
+  const [edited, setEdited] = useState(initial);
+  const [effort, setEffort] = useState(initialEffort);
+  const catalog = useQuery(modelCatalogQuery()).data;
+  const draft = catalog === undefined ? edited : withEffort(catalog, edited, effort);
   const [unchosen, setUnchosen] = useState(false);
   const save = useMutation({
     mutationFn: () => saveSupervisor(draft),
@@ -74,13 +79,13 @@ export const SupervisorForm = ({
     >
       <SupervisorFields
         value={draft}
-        onChange={(next) => {
-          setDraft(next);
+        onChange={(next, mode = effort) => {
+          setEdited(next);
+          setEffort(mode);
           setUnchosen(false);
           if (invalid !== undefined) save.reset();
         }}
         problems={problems}
-        fresh={fresh}
         disabled={save.isPending}
         layout="row"
         harnessRef={harnessRef}

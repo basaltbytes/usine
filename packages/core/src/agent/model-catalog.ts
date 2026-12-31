@@ -1,6 +1,9 @@
-import { Option, Record, Schema } from "effect";
+import { Option, Record, Result, Schema } from "effect";
 import { Effort, Harness, ModelId } from "./brain.ts";
 import entries from "./model-catalog.json" with { type: "json" };
+
+/** The ID of the option that a brain stores as its effort. */
+const EFFORT = "effort";
 
 /** A value that a `select` option suggests. */
 export const ModelOptionChoice = Schema.Struct({
@@ -25,6 +28,8 @@ const unique = <A>(key: (item: A) => string, message: string) =>
     (items: ReadonlyArray<A>) => new Set(items.map(key)).size === items.length || message,
   );
 
+const isEffort = Schema.is(Effort);
+
 /** An option with suggested values. It accepts any other text. */
 export const SelectModelOption = Schema.Struct({
   ...optionFields,
@@ -37,7 +42,15 @@ export const SelectModelOption = Schema.Struct({
         "Expected at most one default choice",
     ),
   ),
-});
+}).check(
+  Schema.makeFilter(({ id, choices }) =>
+    choices.flatMap((choice, index) =>
+      id !== EFFORT || isEffort(choice.id)
+        ? []
+        : [{ path: ["choices", index, "id"], issue: "Expected an effort that an agent can have" }],
+    ),
+  ),
+);
 export type SelectModelOption = typeof SelectModelOption.Type;
 
 /** An option that is on or off. */
@@ -79,10 +92,15 @@ export const ModelCatalog = Schema.Record(Harness, HarnessModels).annotate(
 );
 export type ModelCatalog = typeof ModelCatalog.Type;
 
+/** Decodes a catalog that usine maintains, and refuses a key that the schema doesn't have. */
+export const decodeModelCatalog = /* @__PURE__ */ Schema.decodeUnknownResult(ModelCatalog, {
+  onExcessProperty: "error",
+});
+
 /** The catalog of `model-catalog.json`, which usine maintains. */
-export const modelCatalog: ModelCatalog =
-  // @effect-diagnostics-next-line schemaSync:off -- The file ships with this module, and a test decodes it.
-  /* @__PURE__ */ Schema.decodeUnknownSync(ModelCatalog)(entries);
+export const modelCatalog: ModelCatalog = /* @__PURE__ */ Result.getOrThrow(
+  decodeModelCatalog(entries),
+);
 
 /** A harness, a model, and an effort as typed in a form, valid or not. */
 export type BrainDraft = {
@@ -113,7 +131,7 @@ export const effortChoices = (
     onNone: () => [],
     onSome: ({ models, options }) =>
       (models.find(({ id }) => id === model.trim())?.options ?? options).flatMap((option) =>
-        option.id === "effort" && option.kind === "select" ? option.choices : [],
+        option.id === EFFORT && option.kind === "select" ? option.choices : [],
       ),
   });
 
@@ -128,22 +146,13 @@ export const defaultEffort = (
   return choice === undefined ? OTHER_EFFORT : Effort.make(choice.id);
 };
 
-/** Returns the label of `effort` among `choices`, or `effort` as it is if they don't list it. */
-export const effortLabel = (choices: ReadonlyArray<ModelOptionChoice>, effort: string): string =>
-  choices.find(({ id }) => id === effort)?.label ?? effort;
+/** Who chooses the effort of a brain: its model, by its default one, or the member. */
+export type EffortMode = "automatic" | "explicit";
 
-/**
- * Returns `brain` with `change`. Until the member sets an effort, a new brain has the default one
- * of its model. An effort that the member set, `effortSet`, stays when the model changes.
- */
-export const changeBrain = <Draft extends BrainDraft>(
+/** Returns `brain` as its form shows and saves it: with the default effort of its model, or its own. */
+export const withEffort = (
   catalog: ModelCatalog,
-  brain: Draft,
-  change: Partial<BrainDraft>,
-  effortSet: boolean,
-): Draft => {
-  const next = { ...brain, ...change };
-  return effortSet || change.effort !== undefined
-    ? next
-    : { ...next, effort: defaultEffort(catalog, next) };
-};
+  brain: BrainDraft,
+  mode: EffortMode,
+): BrainDraft =>
+  mode === "automatic" ? { ...brain, effort: defaultEffort(catalog, brain) } : brain;

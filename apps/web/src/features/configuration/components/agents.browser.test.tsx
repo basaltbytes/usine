@@ -2,13 +2,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { AgentFileView, ConfigurationView } from "@usine/api/configuration";
-import { modelCatalog } from "@usine/core/agent/model-catalog";
+import { AgentName } from "@usine/core/agent";
+import { ModelId } from "@usine/core/agent/brain";
+import { modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
 import { coreMessage } from "@usine/api/messages";
 import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
-import { commands, page } from "vitest/browser";
+import { afterEach, assert, beforeEach, expect, it } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
 import { seedViews } from "~/features/projects/views-fixture";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
@@ -21,6 +23,7 @@ import { configurationQuery } from "~/lib/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { enterEffort } from "~/lib/testing/effort";
+import { suggestionsOf } from "~/lib/testing/suggestions";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -151,13 +154,17 @@ it("saves an effort that isn't suggested, and shows it in the agents list and in
   await expect.element(effort()).toHaveTextContent("experimental");
 });
 
-// Catches a new agent that keeps the default effort of the template's model.
-it("gives a new agent the default effort of its model until the member sets one", async () => {
+const startAgent = async () => {
   await mount("/configuration/agents");
   await page.getByRole("button", { name: "New agent" }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("beta");
   await page.getByRole("button", { name: "Continue" }).click();
-  await model().fill("gpt-6-astra");
+};
+
+// Catches a new agent that keeps the default effort of the template's model.
+it("gives a new agent the default effort of its model until the member sets one", async () => {
+  await startAgent();
+  await expect.element(effort()).toHaveTextContent("Low");
   await model().fill("gpt-6-sol");
   await expect.element(effort()).toHaveTextContent("Medium");
   await model().fill("gpt-6-astra");
@@ -166,6 +173,95 @@ it("gives a new agent the default effort of its model until the member sets one"
   await page.getByRole("option", { name: /^Extra high/u }).click();
   await model().fill("gpt-6-sol");
   await expect.element(effort()).toHaveTextContent("Extra high");
+});
+
+// Catches a look at the text that counts as a choice of the effort, and an edit of it that doesn't.
+it("keeps the effort of a new agent on its model's default until the member edits its text", async () => {
+  await startAgent();
+  await model().fill("gpt-6-sol");
+  await expect.element(effort()).toHaveTextContent("Medium");
+  const text = page.getByRole("textbox", { name: "Configuration text" });
+  await page.getByRole("button", { name: "Edit as text" }).click();
+  await expect.element(text).toBeVisible();
+  const source = text.element();
+  assert(source instanceof HTMLTextAreaElement);
+  const sol = source.value;
+  await page.getByRole("button", { name: "Edit as form" }).click();
+  await model().fill("gpt-6-astra");
+  await expect.element(effort()).toHaveTextContent("Low");
+
+  await page.getByRole("button", { name: "Edit as text" }).click();
+  await text.fill(sol);
+  await page.getByRole("button", { name: "Edit as form" }).click();
+  await expect.element(model()).toHaveValue("gpt-6-sol");
+  await model().fill("gpt-6-astra");
+  await expect.element(effort()).toHaveTextContent("Medium");
+});
+
+// Catches a new agent that keeps the effort of another model when the catalog loads after an edit.
+it.each([
+  { chosen: undefined, shown: "Low", saved: "low" },
+  { chosen: "high", shown: "High", saved: "high" },
+])("shows $shown once the catalog loads", async ({ chosen, shown, saved }) => {
+  queryClient.removeQueries({ queryKey: modelCatalogQuery().queryKey });
+  const { fetch } = globalThis;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  globalThis.fetch = async (input, init) => {
+    const { pathname } = new URL(new Request(input, init).url);
+    if (pathname !== "/api/configuration/models") return fetch(input, init);
+    await held;
+    return Response.json(modelCatalog);
+  };
+  try {
+    await startAgent();
+    await model().fill("gpt-6-sol");
+    if (chosen !== undefined) await enterEffort(effort(), chosen);
+    await model().fill("gpt-6.3-astra");
+    release();
+    await effort().click();
+    await expect.element(page.getByRole("option", { name: /^Persistent/u })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(effort()).toHaveTextContent(shown);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
+    expect((await commands.configurationEditorRequests())[0]?.payload).toMatchObject({
+      value: { model: "gpt-6.3-astra", effort: saved },
+    });
+  } finally {
+    globalThis.fetch = fetch;
+  }
+});
+
+// Catches a field that lost the models of the catalog or of the configured agents, or that offers
+// one twice or for another harness.
+it("suggests the harness's models of the catalog, then the ones of its other agents", async () => {
+  const configuration = warned();
+  const [developer] = configuration.agents;
+  assert(developer !== undefined);
+  const tuned = AgentFileView.make({
+    ...developer,
+    name: AgentName.make("tuned"),
+    model: ModelId.make("gpt-tuned"),
+  });
+  queryClient.setQueryData(
+    configurationQuery().queryKey,
+    ConfigurationView.make({
+      ...configuration,
+      agents: [
+        ...configuration.agents,
+        tuned,
+        AgentFileView.make({ ...tuned, name: AgentName.make("again") }),
+      ],
+    }),
+  );
+  await mount("/configuration/agents/developer");
+  await expect.element(model()).toBeVisible();
+  const listed = suggestedModels(modelCatalog, "codex").map(({ id }) => id);
+  expect(listed).toContain(developer.model);
+  expect(suggestionsOf(model().element())).toEqual([...listed, "gpt-tuned"]);
 });
 
 // Catches a form that replaces the stored effort when only the model changes.

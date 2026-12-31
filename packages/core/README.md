@@ -49,7 +49,7 @@ const retryable = shouldAutoRetry({
 
 ## Exports
 
-`@usine/core` exposes 61 platform-free subpath exports grouped by domain.
+`@usine/core` exposes 62 platform-free subpath exports grouped by domain.
 
 | Subpaths | Description |
 | --- | --- |
@@ -57,7 +57,7 @@ const retryable = shouldAutoRetry({
 | `./run`, `./run/*` (`state`, `approval`, `again`, `submission`) | `Run`, `RunId`, `CiFixRun`, typestate `RunState` transitions, approval sources, run-again records, and `SubmissionResult`. |
 | `./step`, `./step/*` (`result`, `harvest`, `output`) | `Step`, `StepName`, `StepResult` (`Commit`, `PullRequest`, `Comment`), checkout/comment harvesting, and step output metadata. |
 | `./attempt`, `./attempt/*` (`channel`, `failure`, `outcome`, `salvage`, `start`) | `Attempt`, automatic retry rules, versioned channel envelopes, `AttemptFailure` taxonomy, outcomes, salvage records, and start reasons. |
-| `./agent`, `./agent/*` (`brain`, `capability`, `mark`, `pool`, `provider`, `session`) | `Agent`, `BrainSpec`, `Harness`, harness capabilities, brand marks, billing pools, model provider catalog, and session events. |
+| `./agent`, `./agent/*` (`brain`, `capability`, `mark`, `model-catalog`, `pool`, `provider`, `session`) | `Agent`, `BrainSpec`, `Harness`, harness capabilities, brand marks, the models and efforts to suggest for each harness, billing pools, model provider catalog, and session events. |
 | `./loop`, `./trigger`, `./expression`, `./tool`, `./effect`, `./ci`, `./merge`, `./check-run` | Loop definitions, schedule triggers, CEL expression sources, agent tools, effect records, CI handoff policies, merge refusals, and check runs. |
 | `./instance`, `./project`, `./repository`, `./item`, `./label`, `./pull-request`, `./files`, `./worker`, `./computer`, `./configuration`, `./plugin` | Core identities and schemas for instances, projects, repositories, items, labels, pull requests, files, workers, computers, configuration, and plugins. |
 | `./activity`, `./attention`, `./changes`, `./conversation`, `./permission-request`, `./cycle-budget`, `./factory-event`, `./retry`, `./upgrade`, `./cursor` | Activity log entries, attention keys, change bus, conversations, permission requests, cycle budgets, factory events, retry utilities, upgrade versions, and cursors. |

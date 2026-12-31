@@ -1,16 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Exit, Schema } from "effect";
+import { Result } from "effect";
 import {
-  changeBrain,
+  decodeModelCatalog,
   effortChoices,
-  effortLabel,
-  ModelCatalog,
   modelCatalog,
   suggestedModels,
+  withEffort,
 } from "../src/agent/model-catalog.ts";
 import cases from "./fixtures/model-options.json" with { type: "json" };
-
-const decode = Schema.decodeUnknownExit(ModelCatalog);
 
 const effort = (choices: ReadonlyArray<object>) => ({
   id: "effort",
@@ -68,19 +65,34 @@ describe("ModelCatalog", () => {
       { options: [], models: [model([]), model([])] },
       "Expected each model once",
     ],
+    [
+      "a misspelled key",
+      { options: [effort([{ id: "low", label: "Low", descripton: "Fast" }])], models: [] },
+      '["choices"][0]["descripton"]',
+    ],
+    [
+      "an effort that no agent can have",
+      { options: [effort([low, { id: "a".repeat(65), label: "Long" }])], models: [] },
+      '["choices"][1]["id"]',
+    ],
   ])("refuses %s", (_, codex, reason) => {
-    const exit = decode({ codex });
-    assert(Exit.isFailure(exit));
-    assert.include(Cause.pretty(exit.cause), reason);
+    const decoded = decodeModelCatalog({ codex });
+    assert(Result.isFailure(decoded));
+    assert.include(decoded.failure.message, reason);
+  });
+
+  // Catches a limit of efforts that the values of another option get.
+  it("takes a choice of another option that no effort can be", () => {
+    const style = { ...effort([{ id: "a".repeat(65), label: "Long" }]), id: "style" };
+    const decoded = decodeModelCatalog({ codex: { options: [style], models: [] } });
+    assert(Result.isSuccess(decoded));
   });
 });
 
 describe("the shared cases of the effort and model controls", () => {
-  const exit = decode(cases.catalog);
-  assert(Exit.isSuccess(exit));
-  const catalog = exit.value;
+  const catalog = Result.getOrThrow(decodeModelCatalog(cases.catalog));
 
-  it.each(cases.controls)("offers the choices of $name", ({ brain, models, shown, choices }) => {
+  it.each(cases.controls)("offers the choices of $name", ({ brain, models, choices }) => {
     const offered = effortChoices(catalog, brain);
     assert.deepStrictEqual(
       offered.map((choice) => ({
@@ -91,7 +103,6 @@ describe("the shared cases of the effort and model controls", () => {
       })),
       choices,
     );
-    assert.strictEqual(effortLabel(offered, brain.effort), shown);
     assert.deepStrictEqual(
       suggestedModels(catalog, brain.harness).map(({ id }) => id),
       models,
@@ -99,10 +110,8 @@ describe("the shared cases of the effort and model controls", () => {
   });
 
   it.each(cases.changes)("$name", ({ brain, change, effortSet, effort }) => {
-    assert.deepStrictEqual(changeBrain(catalog, brain, change, effortSet), {
-      ...brain,
-      ...change,
-      effort,
-    });
+    const mode = effortSet || change.effort !== undefined ? "explicit" : "automatic";
+    const changed = { ...brain, ...change };
+    assert.deepStrictEqual(withEffort(catalog, changed, mode), { ...changed, effort });
   });
 });

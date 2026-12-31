@@ -1,6 +1,7 @@
 import { PencilSimpleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
+import type { EffortMode } from "@usine/core/agent/model-catalog";
 import type { ConfigurationView } from "@usine/api/configuration";
 import { type ReactNode, useRef, useState } from "react";
 import { BrandMarkIcon } from "~/components/brand-mark";
@@ -27,18 +28,18 @@ import { conversationStatusQuery } from "~/lib/conversations/queries";
 
 /**
  * Returns what the supervisor's fields start from: the brain of the first agent whose harness is
- * one of `harnesses`, or a fresh one with effort `medium`.
+ * one of `harnesses`, whose effort stays, or an empty one whose effort follows its model.
  */
 const startingBrain = (
   configuration: ConfigurationView,
   harnesses: ReadonlyArray<Harness>,
-): { readonly initial: SupervisorDraft; readonly fresh: boolean } => {
+): { readonly initial: SupervisorDraft; readonly initialEffort: EffortMode } => {
   const agent = configuration.agents.find(({ harness }) => harnesses.includes(harness));
   return agent === undefined
-    ? { initial: { harness: "", model: "", effort: "medium" }, fresh: true }
+    ? { initial: { harness: "", model: "", effort: "medium" }, initialEffort: "automatic" }
     : {
         initial: { harness: agent.harness, model: agent.model, effort: agent.effort },
-        fresh: false,
+        initialEffort: "explicit",
       };
 };
 

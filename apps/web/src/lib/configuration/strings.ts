@@ -3,12 +3,18 @@ import type { SupervisorPlacementKind } from "@usine/core/agent";
 /** The empty choice of a choice field. */
 export const chooseLabel = "Choose…";
 
-/** The control that chooses an effort. */
+/** The control that chooses one of the suggested values, or another. */
+export const valueSelectCopy = {
+  default: "Default",
+  use: (value: string) => `Use "${value}"`,
+};
+
 export const effortSelectCopy = {
   search: "Search or enter an effort",
-  default: "Default",
-  use: (effort: string) => `Use "${effort}"`,
+  tooLong: "An effort can have at most 64 characters.",
 };
+
+export const modelSelectCopy = { search: "Search or enter a model" };
 
 export const supervisorFieldsCopy = {
   harness: "Supervisor harness",

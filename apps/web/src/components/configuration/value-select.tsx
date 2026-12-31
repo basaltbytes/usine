@@ -1,0 +1,129 @@
+import type { ModelOptionChoice } from "@usine/core/agent/model-catalog";
+import { useId, useState } from "react";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+} from "~/components/ui/combobox";
+import { valueSelectCopy } from "~/lib/configuration/strings";
+import { cn } from "~/lib/utils";
+
+/** Whether `choice` answers to `text`, by its label or its value. */
+const matches = ({ id, label }: ModelOptionChoice, text: string) =>
+  [id, label].some((name) => name.toLowerCase().includes(text.toLowerCase()));
+
+type ValueChoiceProps = { readonly choice: ModelOptionChoice };
+
+const ValueChoice = ({ choice }: ValueChoiceProps) => (
+  <span className="flex min-w-0 flex-col pr-5">
+    <span className="flex items-center gap-1.5">
+      {choice.label}
+      {choice.default === true && <Badge variant="secondary">{valueSelectCopy.default}</Badge>}
+    </span>
+    {choice.description !== undefined && (
+      <span className="text-muted-foreground">{choice.description}</span>
+    )}
+  </span>
+);
+
+export type ValueSelectProps = {
+  readonly choices: ReadonlyArray<ModelOptionChoice>;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  /** The name and the placeholder of the box that takes the typed text. */
+  readonly search: string;
+  /** Returns why the typed text can't be a value, or `undefined` when it can. */
+  readonly refusal?: (typed: string) => string | undefined;
+  readonly disabled?: boolean | undefined;
+  /** `compact` is a control of a toolbar, and `field`, the default, fills its form field. */
+  readonly size?: "field" | "compact";
+  readonly id?: string;
+  readonly "aria-label"?: string;
+  readonly "aria-describedby"?: string;
+  readonly "aria-invalid"?: boolean;
+};
+
+/** Chooses one of `choices`, or any other text. A value that `choices` don't list shows as it is. */
+export const ValueSelect = ({
+  choices,
+  value,
+  onChange,
+  search,
+  refusal,
+  disabled = false,
+  size = "field",
+  ...trigger
+}: ValueSelectProps) => {
+  const [query, setQuery] = useState("");
+  const refusalId = useId();
+  const typed = query.trim();
+  const found = choices.filter((choice) => matches(choice, typed)).map(({ id }) => id);
+  const listed = choices.some(({ id }) => id === typed);
+  const refused = typed === "" || listed ? undefined : refusal?.(typed);
+  const labelOf = (id: string) => choices.find((choice) => choice.id === id)?.label ?? id;
+  return (
+    <Combobox<string>
+      items={choices.map(({ id }) => id)}
+      filteredItems={typed === "" || listed || refused !== undefined ? found : [...found, typed]}
+      autoHighlight
+      value={value === "" ? null : value}
+      itemToStringLabel={labelOf}
+      disabled={disabled}
+      inputValue={query}
+      onInputValueChange={setQuery}
+      onOpenChange={() => setQuery("")}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+    >
+      <ComboboxTrigger
+        {...trigger}
+        render={
+          <Button
+            variant="outline"
+            size={size === "field" ? "disclosure" : "sm"}
+            className={cn(
+              "min-w-0 justify-between",
+              size === "field" ? "w-full" : "max-w-44 max-sm:h-11 pointer-coarse:h-11",
+            )}
+          />
+        }
+      >
+        <span className="truncate">{labelOf(value)}</span>
+      </ComboboxTrigger>
+      <ComboboxContent align={size === "field" ? "start" : "end"} className="min-w-64">
+        <ComboboxInput
+          showTrigger={false}
+          aria-label={search}
+          placeholder={search}
+          aria-invalid={refused !== undefined}
+          aria-describedby={refused === undefined ? undefined : refusalId}
+        />
+        {refused !== undefined && (
+          <p id={refusalId} role="alert" className="px-3 py-2 text-xs text-destructive">
+            {refused}
+          </p>
+        )}
+        <ComboboxList>
+          {(id: string) => {
+            const choice = choices.find((choice) => choice.id === id);
+            return (
+              <ComboboxItem key={id} value={id}>
+                {choice === undefined ? (
+                  <span className="min-w-0 pr-5 wrap-anywhere">{valueSelectCopy.use(id)}</span>
+                ) : (
+                  <ValueChoice choice={choice} />
+                )}
+              </ComboboxItem>
+            );
+          }}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  );
+};

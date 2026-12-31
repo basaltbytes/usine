@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { type BrainDraft, changeBrain, suggestedModels } from "@usine/core/agent/model-catalog";
-import { type Ref, useId, useState } from "react";
+import { type BrainDraft, type EffortMode, suggestedModels } from "@usine/core/agent/model-catalog";
+import { type Ref, useId } from "react";
 import { ChoiceSelect } from "~/components/configuration/choice-select";
 import { EffortSelect } from "~/components/configuration/effort-select";
 import { harnessChoices } from "~/components/configuration/harness-choices";
@@ -41,13 +41,9 @@ export const supervisorProblems = (
 
 type SupervisorFieldsProps = {
   readonly value: SupervisorDraft;
-  readonly onChange: (value: SupervisorDraft) => void;
+  /** Receives the new brain, and `explicit` when the member set its effort. */
+  readonly onChange: (value: SupervisorDraft, effort?: EffortMode) => void;
   readonly problems: ReadonlyArray<SupervisorProblem>;
-  /**
-   * Whether `value` has no brain that a member chose. Its effort is then the default one of the
-   * chosen model, until the member sets one.
-   */
-  readonly fresh?: boolean;
   readonly disabled?: boolean;
   /**
    * `row` puts the three fields on one line under a heading that names the supervisor, with short
@@ -68,14 +64,12 @@ export const SupervisorFields = ({
   value,
   onChange,
   problems,
-  fresh = false,
   disabled,
   layout = "grid",
   harnessRef,
 }: SupervisorFieldsProps) => {
   const { data } = useQuery(capabilitiesQuery());
   const catalog = useModelCatalog();
-  const [effortSet, setEffortSet] = useState(!fresh);
   const placement = useQuery(configurationQuery()).data?.settings.supervisorPlacement;
   const ownToolsShort =
     placement === undefined ? null : supervisorFieldsCopy.ownToolsShort[placement];
@@ -85,7 +79,7 @@ export const SupervisorFields = ({
   const errors = (field: SupervisorField) =>
     problems.filter((problem) => problem.field === field).map(({ message }) => message);
   const change = (field: SupervisorField) => (next: string) =>
-    onChange(changeBrain(catalog, value, { [field]: next }, effortSet));
+    onChange({ ...value, [field]: next }, field === "effort" ? "explicit" : undefined);
   const ownTools = data?.harnessDetails.find(({ id }) => id === value.harness)?.ownTools ?? null;
   const row = layout === "row";
   const labels = row ? supervisorFieldsCopy.short : supervisorFieldsCopy;
@@ -144,10 +138,7 @@ export const SupervisorFields = ({
             disabled={disabled}
             aria-invalid={errors("effort").length > 0}
             aria-describedby={`${ids.effort}-help`}
-            onChange={(next) => {
-              setEffortSet(true);
-              change("effort")(next);
-            }}
+            onChange={change("effort")}
           />
         </LabeledField>
       </div>
