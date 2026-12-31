@@ -20,7 +20,7 @@ use super::imports::Reach;
 use super::log::ScriptLog;
 use super::nodes::{Look, host_nodes};
 use super::snapshots::{Snapshots, View};
-use super::thrown::note_places;
+use super::thrown::{Names, note_places};
 use super::trial::try_script;
 use super::version::{Accepted, UnknownFields};
 use super::watchdog::{Entered, Watchdog};
@@ -87,6 +87,8 @@ impl Default for Compiler {
 
 /// Code that is compiled and can start.
 pub(super) struct Ready {
+    /// The names that the app added to it.
+    names: Names,
     sources: Sources,
     compiled: Compiled,
 }
@@ -156,17 +158,24 @@ impl Job {
 
 /// Compiles the files of `code` that it reaches, so that an error in another one stops nothing.
 fn compile(code: &ScriptCode, reach: Reach) -> Outcome {
+    let reached = || {
+        let files = reach.paths().iter();
+        files.filter_map(|path| Some((path, code.files().get(path)?)))
+    };
+    let names = Names::new(reached().map(|(_, text)| text.as_str()));
     let mut sources = Sources::new();
-    for path in reach.paths() {
-        if let Some(text) = code.files().get(path) {
-            sources.insert(path, note_places(path, text));
-        }
+    for (path, text) in reached() {
+        sources.insert(path, note_places(path, text, &names));
     }
     let sources = sources.entry(code.entry());
     let compiled = sources.compile_parallel();
     Outcome::Tried {
         reach,
-        compiled: compiled.map(|compiled| Ready { sources, compiled }),
+        compiled: compiled.map(|compiled| Ready {
+            names,
+            sources,
+            compiled,
+        }),
     }
 }
 
@@ -253,7 +262,6 @@ impl Engine {
         tx: &mut Tx,
     ) -> Result<(Self, Listed), ScriptError> {
         let id = version.id().as_str();
-        let is_users = version.declared().is_none();
         let look = Look::new(kit.theme.clone());
         let shared = Rc::new(Shared::new(Rc::clone(&kit.snapshots), look.clone()));
         let speaks = Rc::new(Cell::new(false));
@@ -308,8 +316,9 @@ impl Engine {
                 }
             })
             .setup({
-                let shared = Rc::clone(&shared);
-                move |host| api::install(host, &shared, is_users, unknown)
+                let (shared, version) = (Rc::clone(&shared), Rc::clone(version));
+                let names = ready.names;
+                move |host| api::install(host, &shared, &version, &names)
             })
             .start(adopt(version, &shared));
 

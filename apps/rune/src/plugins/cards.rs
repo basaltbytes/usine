@@ -190,16 +190,18 @@ impl Engine {
         let mut changed = self.cards.news.take();
         let mut thrown = Vec::new();
         let mut held = self.cards.held.borrow_mut();
-        for (number, message) in self.shared().take_row_failures() {
+        for (number, failure) in self.shared().take_row_failures() {
             let Some(card) = held.get_mut(&number) else {
                 continue;
             };
-            let error = ScriptError::new(ErrorKind::Runtime, message.clone());
+            let error = ScriptError::new(ErrorKind::Runtime, failure.problem.clone());
             card.outcome = Outcome::Failed(describe(&error, self.code()));
-            // The card shows none of its nodes any longer.
-            card.basis = card.own.clone();
+            // The card shows none of its nodes any longer. The list of the row can be one that the
+            // script kept from an earlier draw, and then follows what that one read.
+            let earlier = std::mem::replace(&mut card.basis, card.own.clone());
+            card.basis.include(&earlier.only(&failure.origin));
             self.shared().forget_earlier_rows(number);
-            thrown.push(message);
+            thrown.push(failure.problem);
             changed = true;
         }
         (changed, thrown)

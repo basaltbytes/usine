@@ -154,6 +154,7 @@ return (host) => {
   const ui = host.makeUi(host, { check, callable, attempt, warn: engine.console.warn });
   const read = (view) => {
     if (ui.drawsRow()) throw new Error("Read data before the list");
+    ui.noteView(view);
     return host.view(view);
   };
 
@@ -220,7 +221,11 @@ return (host) => {
       connection: () => read("connection"),
     }),
     format: Object.freeze({
-      relativeTime: (time) => host.relativeTime(String(time)),
+      relativeTime(time) {
+        const written = String(time);
+        ui.noteTime(written);
+        return host.relativeTime(written);
+      },
       duration: (milliseconds) => host.duration(Number(milliseconds)),
       number: (value) => host.number(Number(value)),
     }),

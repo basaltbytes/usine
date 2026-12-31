@@ -12,9 +12,11 @@ use std::rc::Rc;
 use chrono::{DateTime, Utc};
 use rune::ElementInfo;
 
+use self::lists::turn_wheel_over;
 use super::versions::{compile, mount_held};
 use super::*;
 use crate::plugins::snapshots::Snapshots;
+use crate::plugins::thrown::Names;
 
 /// The plugin `builds` with cards of the IDs `ids`, above the sections of the app. `slots` is the
 /// code of its handlers.
@@ -179,6 +181,15 @@ fn a_thrown_value_says_where_it_was_thrown() {
             "try {\nthrow 'broken'; } finally {\ntry { throw 'broken'; } catch (e) {} }",
             "init.js:5: broken",
         ),
+        // The same without a name for what is caught, and more often than the app keeps places.
+        (
+            "const issue = {}; try {\nthrow issue; } finally {\ntry { throw issue; } catch ({ message }) {} }",
+            "init.js:5: {}",
+        ),
+        (
+            "try {\nthrow 'broken'; } finally { for (let at = 0; at < 200; at += 1) {\ntry { throw 'other'; } catch ([first]) {} } }",
+            "init.js:5: broken",
+        ),
         // The script throws what it caught again, or another value in its place.
         (
             "try {\nthrow 'broken'; } catch (e) {\nthrow e; }",
@@ -189,6 +200,15 @@ fn a_thrown_value_says_where_it_was_thrown() {
             "init.js:6: other",
         ),
         ("\nthrow new Error('an error');", "init.js:5: an error"),
+        // An error whose stack names no place, or that of its making.
+        (
+            "const error = new Error('no stack'); error.stack = '';\nthrow error;",
+            "init.js:5: no stack",
+        ),
+        (
+            "const error = new Error('made before');\nthrow error;",
+            "init.js:4: made before",
+        ),
     ] {
         let slots = format!(
             "function fails() {{ throw \"from a function\"; }}
@@ -224,6 +244,9 @@ caught(() => { throw new Error("error") });
 caught(() => { throw (() => { try { throw 1 } catch { return "inner" } })() });
 try { throw { message: "taken apart" } } catch ({ message }) { console.log(message) }
 try { throw 1 } catch { console.log("no name") } finally { console.log("finally") }
+const name = "outside";
+try { throw {} } catch ({ message = name }) { const name = "inside"; console.log(message, name) }
+try { throw [1, [2]] } catch ([, [last]]) { var kept = last } console.log(kept)
 const thrown = {};
 caught(() => { try { throw thrown } catch (e) { if (e === thrown) throw"the same" } });"#;
     let (rt, _sent) = mount(vec![user_script(init)], &[]);
@@ -240,9 +263,37 @@ caught(() => { try { throw thrown } catch (e) { if (e === thrown) throw"the same
         "taken apart",
         "no name",
         "finally",
+        "outside inside",
+        "2",
         "the same",
     ];
     assert_eq!(log(&rt, "user"), expected);
+}
+
+/// Catches a name that the app adds to a script and that the script has itself, which then stands
+/// for something else.
+#[test]
+fn a_script_can_have_the_names_that_the_app_adds() {
+    let own = |[thrown, caught, value]: [&str; 3]| {
+        format!(
+            "const {thrown} = 'thrown', {caught} = 'caught', {value} = 'value';
+try {{ throw 1 }} catch {{ console.log({thrown}, {caught}, {value}) }}
+try {{ throw 2 }} catch (error) {{ console.log(error, {value}) }}
+try {{ throw {{ a: 3 }} }} catch ({{ a }}) {{ console.log(a, {value}) }}"
+        )
+    };
+    let plain = own(["__usineThrown", "__usineCaught", "__usineValue"]);
+    let Names {
+        thrown,
+        caught,
+        value,
+    } = Names::new([plain.as_str()].into_iter());
+    let added = own([&thrown, &caught, &value]);
+    for init in [plain, added] {
+        let (rt, _sent) = mount(vec![user_script(&init)], &[]);
+        let expected = ["thrown caught value", "2 value", "3 value"];
+        assert_eq!(log(&rt, "user"), expected, "{init}");
+    }
 }
 
 /// The plugin `builds` in a window whose time the test sets.
@@ -332,6 +383,84 @@ fn a_failed_row_goes_when_what_it_read_changes() {
         apply(&mut rt, BackendEvent::DeskLoaded(next));
         frame(&mut rt);
         assert_eq!(texts(&rt, "builds.a")[1], shown);
+    }
+}
+
+/// Catches a card whose error stays although the data that its list holds is other data now, because
+/// the script kept the list from an earlier draw than the last one. What a draw between them read
+/// doesn't bring the card back.
+#[test]
+fn a_failed_row_of_a_kept_list_goes_when_what_the_list_holds_changes() {
+    let start = Utc::now();
+    let slots = format!(
+        r#"let presses = 0, made = 0;
+export default definePlugin({{ slots: {{ overview: {{ a: () => {{
+  console.log("draws");
+  if (presses === 1) app.connection();
+  return ui.col([
+    ui.button("Press", {{ key: "press", onPress: () => {{ presses += 1; }} }}),
+    ...ui.each([1], (n) => n, (n) => n, () => {{
+      made += 1;
+      let count, age;
+      const list = ui.virtualList({{ h: 96, count: 100, estimatedRowHeight: 24, scrollToIndex: made,
+        rowKey: (at) => {{ console.log("key"); return at; }},
+        renderRow: (at) => {{
+          if (count === 1 && age === "just now" && at >= 30) throw "missing";
+          return ui.box({{ h: 24 }}, [ui.text(`${{count}} runs, ${{age}}, row ${{at}}`)]);
+        }} }});
+      console.log("reads");
+      count = data.overview()?.recentRuns.length;
+      age = format.relativeTime({:?});
+      return list;
+    }}),
+  ]);
+}} }} }} }});"#,
+        start.to_rfc3339()
+    );
+    let missing = "Builds: init.js:15: missing";
+    for (change, shown) in [
+        ("data", "3 runs, just now, row 2"),
+        ("time", "1 runs, 5m ago, row 2"),
+        ("connection", missing),
+    ] {
+        let (mut rt, now) = mount_at(start, &slots);
+        rt.state.desktop_plugins.clear_log("builds");
+        let one = desk(&rt, 1);
+        apply(&mut rt, BackendEvent::DeskLoaded(one));
+        // The list asks for the key of a row before the draw reads what the rows hold.
+        assert_eq!(log(&rt, "builds")[..3], ["draws", "key", "reads"]);
+        for _ in 0..2 {
+            rt.click("press");
+            frame(&mut rt);
+        }
+        let row = inside(&rt, "builds.a").into_iter();
+        let row = row.filter(|e| e.key.as_deref() == Some("1"));
+        let row = row.map(|e| e.rect).next().expect("a row");
+        turn_wheel_over(&mut rt, row);
+        frame(&mut rt);
+        assert_eq!(texts(&rt, "builds.a")[1], missing);
+
+        rt.state.desktop_plugins.clear_log("builds");
+        match change {
+            "data" => {
+                let three = desk(&rt, 3);
+                apply(&mut rt, BackendEvent::DeskLoaded(three));
+            }
+            "time" => now.set(start + chrono::Duration::minutes(5)),
+            _ => rt.update(|state, _| {
+                state.server.url = Some("https://other.example.com".to_owned());
+                state.desktop_plugins.stale = true;
+            }),
+        }
+        frame(&mut rt);
+        frame(&mut rt);
+        let texts = texts(&rt, "builds.a");
+        assert!(
+            texts.iter().any(|text| text == shown),
+            "{change}: {texts:?}"
+        );
+        let has_drawn = !log(&rt, "builds").is_empty();
+        assert_eq!(has_drawn, shown != missing, "{change}");
     }
 }
 

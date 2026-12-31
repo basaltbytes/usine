@@ -6,7 +6,7 @@
 //! in a queue.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -19,11 +19,11 @@ use usine_rune_core::plugins::contract::{self, SlotUse};
 use usine_rune_core::plugins::{ScriptId, is_script_id, one_line};
 
 use super::engine::TIME_LIMIT;
-use super::faults::HOST_FILE;
+use super::faults::{HOST_FILE, has_place};
 use super::nodes::{self, Look};
 use super::snapshots::{Snapshots, View};
-use super::thrown::{NOTES_CAUGHT, NOTES_THROWN};
-use super::version::UnknownFields;
+use super::thrown::Names;
+use super::version::{Accepted, UnknownFields};
 use crate::commands::CommandCall;
 use crate::state::{duration_label_web, group_digits, relative_time_at};
 
@@ -92,6 +92,20 @@ pub(super) struct Reading {
     pub ages: Ages,
 }
 
+/// What the draw read that made a list. The rows of the list can hold it, also when the script has
+/// drawn the card again since.
+#[derive(Clone, Default)]
+pub(super) struct Origin {
+    pub views: Vec<View>,
+    pub times: BTreeSet<String>,
+}
+
+/// Why a row can't show.
+pub(super) struct RowFailure {
+    pub problem: String,
+    pub origin: Origin,
+}
+
 /// What a script did in the rows of its lists, which the app builds after the draw. The numbers are
 /// those of the cards.
 #[derive(Default)]
@@ -100,8 +114,10 @@ struct Rows {
     of: Cell<Option<u64>>,
     /// The card whose row the app takes from the script, also once the script has returned it.
     open: Cell<Option<u64>>,
+    /// That of the list whose row the app took last.
+    origin: RefCell<Origin>,
     ages: RefCell<BTreeMap<u64, RowAges>>,
-    failures: RefCell<BTreeMap<u64, String>>,
+    failures: RefCell<BTreeMap<u64, RowFailure>>,
 }
 
 /// The ages that the rows of a card show.
@@ -292,7 +308,7 @@ impl Shared {
     }
 
     /// The cards whose rows threw, with the first error of each.
-    pub fn take_row_failures(&self) -> BTreeMap<u64, String> {
+    pub fn take_row_failures(&self) -> BTreeMap<u64, RowFailure> {
         self.rows.failures.take()
     }
 
@@ -301,9 +317,17 @@ impl Shared {
         let Some(card) = self.rows.open.get() else {
             return false;
         };
-        let mut failures = self.rows.failures.borrow_mut();
-        failures.entry(card).or_insert_with(|| problem.to_owned());
+        self.fail_row(card, || problem.to_owned());
         true
+    }
+
+    /// Keeps the first error of the rows of `card`.
+    fn fail_row(&self, card: u64, problem: impl FnOnce() -> String) {
+        let mut failures = self.rows.failures.borrow_mut();
+        failures.entry(card).or_insert_with(|| RowFailure {
+            problem: problem(),
+            origin: self.rows.origin.borrow().clone(),
+        });
     }
 
     fn note_age(&self, time: String, age: String) {
@@ -368,16 +392,19 @@ fn frozen(ctx: &mut HostCtx<'_>, value: &Value) -> Val {
 pub(super) fn install(
     host: &mut Host<'_>,
     shared: &Rc<Shared>,
-    is_users: bool,
-    unknown: UnknownFields,
+    version: &Rc<Accepted>,
+    names: &Names,
 ) -> JsResult<()> {
-    let functions = functions(host, shared, is_users)?;
+    let functions = functions(host, shared, version)?;
     let engine_nodes = host.get_module("@rune/ui").unwrap_or(Val::UNDEFINED);
     let ctx = host.ctx();
     ctx.obj_set_str(functions, "engineNodes", engine_nodes);
-    let is_strict = Val::bool(unknown == UnknownFields::Refuse);
+    let is_strict = Val::bool(version.unknown_fields() == UnknownFields::Refuse);
     ctx.obj_set_str(functions, "isStrict", is_strict);
-    for (name, global) in [("notesThrown", NOTES_THROWN), ("notesCaught", NOTES_CAUGHT)] {
+    for (name, global) in [
+        ("notesThrown", &names.thrown),
+        ("notesCaught", &names.caught),
+    ] {
         let global = ctx.new_str(global);
         ctx.obj_set_str(functions, name, global);
     }
@@ -434,7 +461,7 @@ fn fields(ctx: &HostCtx<'_>, object: Val, name: &str) -> Vec<(String, Val)> {
     fields
 }
 
-fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResult<Val> {
+fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, version: &Rc<Accepted>) -> JsResult<Val> {
     let queue = Rc::clone(shared);
     let run = host.async_function("run", move |ctx, args, done| {
         let argument = |at: usize| args.get(at).and_then(|value| ctx.as_str(*value));
@@ -446,7 +473,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     let ctx = host.ctx();
     let object = ctx.new_object(16);
     ctx.obj_set_str(object, "run", run);
-    ctx.obj_set_str(object, "isUsers", Val::bool(is_users));
+    ctx.obj_set_str(object, "isUsers", Val::bool(version.declared().is_none()));
 
     let queue = Rc::clone(shared);
     let toast = ctx.new_local_fn("toast", move |ctx, args| {
@@ -482,6 +509,11 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     let shown = ctx.new_local_fn("shown", |ctx, args| {
         let shown = ctx.format_val(args.get(0));
         Ok(ctx.new_str(&shown))
+    });
+    let version = Rc::clone(version);
+    let has_place = ctx.new_local_fn("hasPlace", move |ctx, args| {
+        let stack = text(ctx, args.get(0));
+        Ok(Val::bool(has_place(&stack, version.code())))
     });
     let added = Rc::clone(shared);
     let listens = ctx.new_local_fn("listens", move |ctx, args| {
@@ -523,14 +555,26 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         }
         Ok(Val::UNDEFINED)
     });
+    let from = Rc::clone(shared);
+    let rows_of = ctx.new_local_fn("rowsOf", move |ctx, args| {
+        let texts = |list: Val| -> Vec<String> {
+            let count = ctx.array_len(list).unwrap_or(0);
+            let items = (0..count).filter_map(|at| ctx.array_get(list, at));
+            items.map(|item| text(ctx, item)).collect()
+        };
+        let views = texts(args.get(0));
+        from.rows.origin.replace(Origin {
+            views: views.iter().filter_map(|v| View::from_name(v)).collect(),
+            times: texts(args.get(1)).into_iter().collect(),
+        });
+        Ok(Val::UNDEFINED)
+    });
     let timed = Rc::clone(shared);
     let has_time = ctx.new_local_fn("hasTime", move |_, _| Ok(Val::bool(timed.has_time())));
     let failures = Rc::clone(shared);
     let row_failed = ctx.new_local_fn("rowFailed", move |ctx, args| {
         if let Some(card) = args.get(0).as_u32() {
-            let mut failures = failures.rows.failures.borrow_mut();
-            let error = || ctx.format_val(args.get(1));
-            failures.entry(card.into()).or_insert_with(error);
+            failures.fail_row(card.into(), || ctx.format_val(args.get(1)));
         }
         Ok(Val::UNDEFINED)
     });
@@ -557,11 +601,13 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         ("changed", changed),
         ("prints", prints),
         ("shown", shown),
+        ("hasPlace", has_place),
         ("listens", listens),
         ("ignores", ignores),
         ("view", view),
         ("relativeTime", relative),
         ("row", row),
+        ("rowsOf", rows_of),
         ("hasTime", has_time),
         ("rowFailed", row_failed),
         ("duration", duration),

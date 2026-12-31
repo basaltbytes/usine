@@ -7,6 +7,8 @@ return (host, { check, callable, attempt, warn }) => {
   let card = null;
   // The app builds the rows on screen after the draw, so nothing notes what a row reads.
   let inRow = false;
+  // The card with the draw that made the list whose row the app took last.
+  let opened = null;
 
   // The values that the script threw since the card or the row began and hasn't caught, with their
   // places. There can be several, because a `finally` can throw and catch others while one is on its
@@ -26,12 +28,14 @@ return (host, { check, callable, attempt, warn }) => {
     // The later ones ended before this one was caught.
     if (at >= 0) thrown.length = at;
   };
-  // Turns a value without a stack into an error with its place.
+  // Turns a value whose stack names no place in the script into an error with its place.
   const errorOf = (value) => {
-    if (value instanceof Error && typeof value.stack === "string") return value;
+    const isError = value instanceof Error;
+    if (isError && host.hasPlace(value.stack)) return value;
+    const at = lastOf(value);
+    if (isError && at < 0) return value;
     const shown = host.shown(value);
     const words = shown.trim() === "" ? "it threw an empty text" : shown;
-    const at = lastOf(value);
     const error = new Error(words);
     error.stack = at < 0 ? words : words + thrown[at].stack.slice("Error: thrown".length);
     return error;
@@ -129,6 +133,10 @@ return (host, { check, callable, attempt, warn }) => {
     card = owner;
     inRow = true;
     host.row(owner.number);
+    if (opened !== owner) {
+      opened = owner;
+      host.rowsOf([...owner.views], [...owner.times]);
+    }
     try {
       return notAsync(name, call());
     } catch (error) {
@@ -204,14 +212,21 @@ return (host, { check, callable, attempt, warn }) => {
     noteCaught,
     draws: () => card !== null,
     drawsRow: () => inRow,
-    draw(owner, call) {
-      card = owner;
+    // Notes what the draw reads, because the rows of its lists can hold that.
+    noteView: (view) => card?.views.add(view),
+    noteTime(time) {
+      if (!inRow) card?.times.add(time);
+    },
+    draw(drawn, call) {
+      card = { ...drawn, views: new Set(), times: new Set() };
       try {
         return notAsync("draw", call());
       } catch (error) {
         throw errorOf(error);
       } finally {
         card = null;
+        // The draw can have read more since a list asked for the key of a row.
+        opened = null;
         thrown.length = 0;
       }
     },

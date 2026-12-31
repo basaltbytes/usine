@@ -4,7 +4,7 @@ use rune::Icon;
 use rune_psychoscript::Data;
 use usine_rune_core::plugins::{contract, one_line};
 
-use super::api::{Ages, Reading, Shared, read_call};
+use super::api::{Ages, Origin, Reading, Shared, read_call};
 use super::snapshots::View;
 use crate::commands::{CommandCall, ids};
 use crate::slots::{InNarrowBar, Mark, StatusItem, Tone};
@@ -59,6 +59,13 @@ impl Basis {
     pub fn has_other_data(&self, theme: u64, shared: &Shared) -> bool {
         let moved = |(view, revision): &(View, u64)| shared.snapshots.revision(*view) != *revision;
         self.theme != theme || self.views.iter().any(moved) || shared.is_old(&self.ages)
+    }
+
+    /// Leaves only what the draw of `origin` read.
+    pub fn only(mut self, origin: &Origin) -> Self {
+        self.views.retain(|(view, _)| origin.views.contains(view));
+        self.ages.retain(|time, _| origin.times.contains(time));
+        self
     }
 
     /// Adds what an earlier draw read, whose nodes the script can still show.

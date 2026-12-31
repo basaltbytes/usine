@@ -174,7 +174,7 @@ fn a_list_with_a_height_scrolls_by_itself() {
 }
 
 /// Turns the wheel 24 times over the middle of `rect`.
-fn turn_wheel_over(rt: &mut Runtime<AppState>, [x, y, w, h]: [f32; 4]) {
+pub(super) fn turn_wheel_over(rt: &mut Runtime<AppState>, [x, y, w, h]: [f32; 4]) {
     for _ in 0..24 {
         rt.wheel(x + w / 2.0, y + h / 2.0, -200.0);
         rt.frame(FRAME);

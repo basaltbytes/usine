@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{BindingIdentifier, CatchClause, Expression, ThrowStatement};
@@ -15,12 +16,30 @@ use oxc_span::GetSpan;
 
 use super::imports::{parse_options, source_type};
 
-/// The global that notes a value and returns it. `ui.js` has the function.
-pub(super) const NOTES_THROWN: &str = "__usineThrown";
-/// The global that forgets a value, because the script caught it. `ui.js` has the function.
-pub(super) const NOTES_CAUGHT: &str = "__usineCaught";
-/// The name of a caught value to which the script gives none.
-const UNNAMED: &str = "__usineValue";
+/// The names that the app adds to the code of a script.
+pub(super) struct Names {
+    /// The global that notes a value and returns it. `ui.js` has the function.
+    pub thrown: String,
+    /// The global that forgets a value, because the script caught it. `ui.js` has the function.
+    pub caught: String,
+    /// A caught value to which the script gives no name.
+    pub value: String,
+}
+
+impl Names {
+    /// Names that the script with the files `texts` doesn't use, in whatever way it writes its own:
+    /// they contain a hash of its code.
+    pub fn new<'a>(texts: impl Iterator<Item = &'a str>) -> Self {
+        let mut hasher = DefaultHasher::new();
+        texts.for_each(|text| text.hash(&mut hasher));
+        let hash = hasher.finish();
+        Self {
+            thrown: format!("__usineThrown{hash:016x}"),
+            caught: format!("__usineCaught{hash:016x}"),
+            value: format!("__usineValue{hash:016x}"),
+        }
+    }
+}
 
 /// The errors of the language, which have a stack.
 const ERRORS: [&str; 8] = [
@@ -36,7 +55,7 @@ const ERRORS: [&str; 8] = [
 
 /// The code of the file `path`, in which each `throw` notes its place. Code that doesn't parse
 /// stays as it is, because the compiler names what is wrong with it.
-pub(super) fn note_places<'a>(path: &str, text: &'a str) -> Cow<'a, str> {
+pub(super) fn note_places<'a>(path: &str, text: &'a str, names: &Names) -> Cow<'a, str> {
     if path.ends_with(".json") || !(text.contains("throw") || text.contains("catch")) {
         return text.into();
     }
@@ -47,7 +66,12 @@ pub(super) fn note_places<'a>(path: &str, text: &'a str) -> Cow<'a, str> {
     if !parsed.diagnostics.is_empty() {
         return text.into();
     }
-    let mut throws = Throws::default();
+    let mut throws = Throws {
+        names,
+        thrown: Vec::new(),
+        declared: BTreeSet::new(),
+        edits: Vec::new(),
+    };
     throws.visit_program(&parsed.program);
     let mut edits = throws.edits;
     for (class, [start, end]) in throws.thrown {
@@ -56,7 +80,7 @@ pub(super) fn note_places<'a>(path: &str, text: &'a str) -> Cow<'a, str> {
             continue;
         }
         // The space is for `throw"a"`, and the second pair for `throw a, b`.
-        edits.push((start, format!(" {NOTES_THROWN}((")));
+        edits.push((start, format!(" {}((", names.thrown)));
         edits.push((end, "))".to_owned()));
     }
     if edits.is_empty() {
@@ -64,7 +88,7 @@ pub(super) fn note_places<'a>(path: &str, text: &'a str) -> Cow<'a, str> {
     }
     // A `throw` can be inside the value of another one.
     edits.sort_by_key(|(at, _)| *at);
-    let mut noted = String::with_capacity(text.len() + edits.len() * 2 * NOTES_THROWN.len());
+    let mut noted = String::with_capacity(text.len() + edits.len() * 2 * names.thrown.len());
     let mut done = 0;
     for (at, edit) in edits {
         noted.push_str(&text[done..at]);
@@ -76,8 +100,8 @@ pub(super) fn note_places<'a>(path: &str, text: &'a str) -> Cow<'a, str> {
 }
 
 /// What a file throws and catches.
-#[derive(Default)]
-struct Throws {
+struct Throws<'n> {
+    names: &'n Names,
     /// The start and the end of each thrown value, with the name of its class when that is one of
     /// [`ERRORS`].
     thrown: Vec<(Option<&'static str>, [usize; 2])>,
@@ -87,7 +111,7 @@ struct Throws {
     edits: Vec<(usize, String)>,
 }
 
-impl<'a> Visit<'a> for Throws {
+impl<'a> Visit<'a> for Throws<'_> {
     fn visit_throw_statement(&mut self, throw: &ThrowStatement<'a>) {
         let span = throw.argument.span();
         let place = [span.start as usize, span.end as usize];
@@ -96,22 +120,28 @@ impl<'a> Visit<'a> for Throws {
     }
 
     fn visit_catch_clause(&mut self, catch: &CatchClause<'a>) {
-        let body = catch.body.span.start as usize;
-        let name = match &catch.param {
-            None => {
-                self.edits.push((body, format!("({UNNAMED})")));
-                Some(UNNAMED)
-            }
-            // The place of a value that the script takes apart stays until the card is drawn. The
-            // error names that place only when an equal value was on its way meanwhile.
-            Some(param) => param
-                .pattern
-                .get_identifier_name()
-                .map(|name| name.as_str()),
+        let body = catch.body.span;
+        let [start, end] = [body.start as usize, body.end as usize];
+        let Names { caught, value, .. } = self.names;
+        let Some(param) = &catch.param else {
+            self.edits.push((start, format!("({value})")));
+            self.edits.push((start + 1, format!("{caught}({value});")));
+            return walk::walk_catch_clause(self, catch);
         };
-        if let Some(name) = name {
-            self.edits
-                .push((body + 1, format!("{NOTES_CAUGHT}({name});")));
+        if let Some(name) = param.pattern.get_identifier_name() {
+            self.edits.push((start + 1, format!("{caught}({name});")));
+        } else {
+            // `catch ({ a }) {}` becomes `catch (value){caught(value);let { a }=(value);{}}`. The
+            // block of the script stays one of its own, because it can declare a name that the
+            // pattern reads from outside.
+            let pattern = param.pattern.span();
+            let written = param.type_annotation.as_ref().map(|written| written.span);
+            let before = format!("{value}){{{caught}({value});let ");
+            self.edits.push((pattern.start as usize, before));
+            let after = written.unwrap_or(pattern).end as usize;
+            self.edits.push((after, format!("=({value}")));
+            self.edits.push((start, ";".to_owned()));
+            self.edits.push((end, "}".to_owned()));
         }
         walk::walk_catch_clause(self, catch);
     }
@@ -141,31 +171,36 @@ mod tests {
     /// isn't that of the user's file.
     #[test]
     fn a_throw_notes_its_value_on_the_same_line() {
+        let names = Names {
+            thrown: "THROWN".to_owned(),
+            caught: "CAUGHT".to_owned(),
+            value: "VALUE".to_owned(),
+        };
         for (path, code, expected) in [
             (
                 "init.js",
                 "throw a, b;\nthrow new TypeError('c');",
-                "throw  __usineThrown((a, b));\nthrow new TypeError('c');",
+                "throw  THROWN((a, b));\nthrow new TypeError('c');",
             ),
             (
                 "init.js",
                 "class TypeError {}\nthrow new TypeError('c');",
-                "class TypeError {}\nthrow  __usineThrown((new TypeError('c')));",
+                "class TypeError {}\nthrow  THROWN((new TypeError('c')));",
             ),
             (
                 "init.js",
                 "throw f(() => {\n  throw 1;\n});",
-                "throw  __usineThrown((f(() => {\n  throw  __usineThrown((1));\n})));",
+                "throw  THROWN((f(() => {\n  throw  THROWN((1));\n})));",
             ),
             (
                 "init.ts",
                 "throw 'é' as string;",
-                "throw  __usineThrown(('é' as string));",
+                "throw  THROWN(('é' as string));",
             ),
             (
                 "init.js",
                 "try {} catch (e) {\n}\ntry {} catch {}",
-                "try {} catch (e) {__usineCaught(e);\n}\ntry {} catch (__usineValue){__usineCaught(__usineValue);}",
+                "try {} catch (e) {CAUGHT(e);\n}\ntry {} catch (VALUE){CAUGHT(VALUE);}",
             ),
             (
                 "init.jsx",
@@ -175,7 +210,7 @@ mod tests {
             ("init.js", "throw;", "throw;"),
             ("a.json", "\"throw 1\"", "\"throw 1\""),
         ] {
-            assert_eq!(note_places(path, code), expected, "{code}");
+            assert_eq!(note_places(path, code, &names), expected, "{code}");
         }
     }
 }
