@@ -6,6 +6,7 @@ import { Option } from "effect";
 import { FillCell } from "~/components/fill-cell";
 import { ItemHeading } from "~/components/item/heading";
 import { itemIdentity, useOverview } from "~/components/item/identity";
+import { SourceItem } from "~/components/item/source";
 import {
   Table,
   TableBody,
@@ -41,15 +42,19 @@ type RunningRowProps = {
 };
 
 const RunningRow = ({ running, overview, now }: RunningRowProps) => {
-  const { run, attempt, item, lastActivityAt, warnings } = running;
+  const { run, attempt, item, source, lastActivityAt, warnings } = running;
   const origin = item === null ? null : itemIdentity(overview, item).origin;
   const reconnection = useReconnection(run);
   const ask = approvalAskLine(run.approvalDecision);
   return (
     <RunRow run={run}>
       <FillCell size="roomy" className="whitespace-normal align-top">
-        <RunPageLink run={run} title={origin?.title}>
-          {origin === null ? (
+        <RunPageLink run={run} title={origin?.title ?? source?.label}>
+          {origin === null && source !== null ? (
+            <span className="block truncate text-sm font-medium">
+              <SourceItem item={source} linked={false} />
+            </span>
+          ) : origin === null ? (
             <span className="block truncate text-sm font-medium">
               Run <span className="font-mono text-xs">{run.id.slice(0, 8)}</span>
             </span>
