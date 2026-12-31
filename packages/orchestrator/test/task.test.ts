@@ -175,7 +175,13 @@ describe("Task view", () => {
       };
       const opened = yield* readTask(50);
       assert.deepStrictEqual(results(opened), { pullRequest: null, comments: 0, pushes: 0 });
-      const own = yield* readTask(40);
+      // PR #41 also closes #39, so the Run's own Item, #40, isn't the first Item of its task.
+      const linked = [...items, issue(39, "Slow reader", [41])];
+      const own = yield* readTask(40, repository, [], undefined, linked);
+      assert.deepStrictEqual(
+        own.task.items.map(({ number }) => number),
+        [39, 40, 41, 42],
+      );
       assert.deepStrictEqual(results(own), { pullRequest: pullUrl(41), comments: 1, pushes: 1 });
       // The pages after the first come from the summary read.
       const { task: paged } = yield* readTaskSummary(50);

@@ -1,7 +1,8 @@
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
-import { ItemKey, PullRequestNumber } from "@usine/core/item";
+import { ItemKey, ItemRef, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import { RunId } from "@usine/core/run";
 import {
   AwaitingPollView,
@@ -30,6 +31,7 @@ import {
   boardStalled,
   changeTasks,
   openedIssueOverview,
+  taskUsageOf,
 } from "~/lib/projects/fixture";
 import { fullTask } from "~/lib/tasks/fixture";
 import { runState } from "~/lib/testing/run-state";
@@ -298,13 +300,14 @@ describe("Tasks list model", () => {
         items: card.items.map((item) => ({ ...item, itemKey })),
       });
     });
+    const now = Date.now();
     const totalsOf = (tasks: ReadonlyArray<BoardTaskView>) =>
       taskTotals(
         taskRows(
           lanes().map((lane, index) => ({ ...lane, items: index === 0 ? tasks : [] })),
           [],
         ),
-        Date.now(),
+        now,
       );
     const once = {
       runs: 1,
@@ -316,22 +319,15 @@ describe("Tasks list model", () => {
     };
     assert.deepStrictEqual(totalsOf(opened.slice(0, 1)), once);
     assert.deepStrictEqual(totalsOf(opened), once);
-    // The Run's own Item has a listed Task, which counts the Run too.
-    const [opening] = card.openings;
-    assert(opening !== undefined);
-    const source = BoardTaskView.make({
-      ...card,
-      itemKey: opening.item.key,
-      items: card.items.map((item) => ({ ...item, itemKey: opening.item.key })),
-      openings: [],
-    });
-    assert.deepStrictEqual(totalsOf([source, ...opened]), once);
     // Another Run on the same source Item is a Run of its own.
     const [first, second] = opened;
-    assert(first !== undefined && second !== undefined);
+    const [opening] = card.openings;
+    assert(first?.run && second?.run && opening);
+    const triageAgain = RunSummaryView.make({ ...second.run, id: RunId.make("triage-again") });
     const again = BoardTaskView.make({
       ...second,
-      openings: [TaskOpeningView.make({ ...opening, runId: RunId.make("triage-again") })],
+      ...cardRuns([triageAgain], triageAgain),
+      openings: [TaskOpeningView.make({ ...opening, runId: triageAgain.id })],
     });
     assert.deepStrictEqual(totalsOf([first, again]), {
       ...once,
@@ -340,6 +336,38 @@ describe("Tasks list model", () => {
       tokens: 3_000,
       usd: 1.5,
     });
+
+    // The plan Run on #9 opened #162. #9 has a listed Task, whose current Item is its pull request
+    // #31, and that Task counts the Run too.
+    const redesign = taskOf(31);
+    const [plan] = boardTaskRuns(redesign);
+    const [source] = redesign.items;
+    assert(plan && source);
+    assert.strictEqual(plan.itemKey, source.itemKey);
+    assert.notStrictEqual(redesign.itemKey, source.itemKey);
+    const usage = taskUsageOf([plan], card.usage.pools);
+    const planned = BoardTaskView.make({
+      ...first,
+      ...cardRuns([plan], plan),
+      usage,
+      openings: [
+        TaskOpeningView.make({
+          runId: plan.id,
+          item: ItemRef.make({
+            key: source.itemKey,
+            source: PluginName.make("github"),
+            stream: StreamName.make("github.issue"),
+            label: `${redesign.repository}#${source.number}`,
+            url: Option.some(new URL(source.url)),
+          }),
+          usage,
+        }),
+      ],
+    });
+    const listed = totalsOf([redesign, planned]);
+    assert.deepStrictEqual(listed, totalsOf([redesign]));
+    assert.strictEqual(listed.runs, 2);
+    assert.strictEqual(listed.usd, 2.4);
   });
 
   it("explains a queued Run with the stall that names it, not an older stall on another Item", () => {

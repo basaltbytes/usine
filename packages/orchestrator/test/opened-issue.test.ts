@@ -292,6 +292,63 @@ describe("An issue that a Run opened", () => {
     }),
   );
 
+  it.effect("lists each opening Run once on the page of a task of several issues", () =>
+    Effect.gen(function* () {
+      const task = yield* reads(
+        [
+          triage("79", [162, 163]),
+          // The Run on #162 that opened #164 is among the Runs of the task's own Items.
+          ownRun("on-162", 162, "2026-12-31", [164]),
+          triage("80", [165]),
+        ],
+        [
+          pullRequest(170, "Fix the conflicts", { merged: false, mergeable: "MERGEABLE" }),
+          issue(165, "Fourth", [170]),
+          issue(164, "Third", [170]),
+          issue(163, "Second", [170]),
+          issue(162, "First", [170]),
+          yield* sentryIssue("79"),
+          yield* sentryIssue("80"),
+        ],
+        (operator) => operator.task(repository, GitHubItemNumber.make(170)),
+      );
+      assert.deepStrictEqual(
+        task.runs.map(({ id }) => id),
+        ["on-162", "triage-80", "triage-79"],
+      );
+      assert.strictEqual(task.runsTotal, 3);
+      assert.sameDeepMembers(
+        task.openings.map(({ runId, usage }) => [runId, usage.cost?.usd]),
+        [
+          [RunId.make("triage-79"), UsdAmount.make(0.75)],
+          [RunId.make("triage-80"), UsdAmount.make(0.75)],
+        ],
+      );
+    }),
+  );
+
+  it.effect("counts both Runs on one Item that opened issues of the same task", () =>
+    Effect.gen(function* () {
+      const { tasks } = yield* readProject(
+        [ownRun("first", 159, "2026-12-30", [162]), ownRun("second", 159, "2026-12-31", [163])],
+        [
+          pullRequest(170, "Fix the conflicts", { merged: false, mergeable: "MERGEABLE" }),
+          issue(163, "Second", [170]),
+          issue(162, "First", [170]),
+          issue(159, "Look for conflicts"),
+        ],
+      );
+      const task = tasks.find(({ number }) => number === 170);
+      assert(task !== undefined);
+      assert.sameMembers(
+        task.openings.map(({ runId }) => runId),
+        [RunId.make("first"), RunId.make("second")],
+      );
+      assert.strictEqual(task.runCount, 2);
+      assert.strictEqual(task.usage.cost?.usd, 1.5);
+    }),
+  );
+
   it.effect(
     "counts a member's opening Run once, and leads with the newest Run of the members",
     () =>

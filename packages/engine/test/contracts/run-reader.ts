@@ -313,11 +313,17 @@ export const runReaderContract = (adapter: PersistenceAdapter) => {
           const elsewhere = yield* opening(other, [7, 9]);
           const unopened = yield* opening(usine, [8]);
           const none = yield* opening(usine, []);
+          const both = yield* opening(usine, [7, 9]);
           assert.deepStrictEqual(requested, [[7, "opens-7", "opens-7-item", 1]]);
           assert.deepStrictEqual(inOtherCase, requested);
           assert.deepStrictEqual(elsewhere, [[7, "opens-other-7", "opens-other-7-item", 1]]);
           assert.deepStrictEqual(unopened, []);
           assert.deepStrictEqual(none, []);
+          // Each issue has its own Run when one read finds several.
+          assert.sameDeepMembers(both, [
+            [7, "opens-7", "opens-7-item", 1],
+            [9, "opens-9", "opens-9-item", 1],
+          ]);
         }),
       ),
     );

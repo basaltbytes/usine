@@ -413,13 +413,35 @@ fn a_task_that_a_run_opened_lists_that_run_and_names_the_item_it_came_from() {
     assert!(!texts.iter().any(|text| text.contains("CORE-N")));
 }
 
+/// Returns the texts of the totals line on **Tasks** when the project has only `tasks`.
+fn rendered_totals(tasks: Vec<BoardTaskView>) -> Vec<String> {
+    let mut rt = build_tasks_runtime();
+    let project = rt.state.projects_full.get_mut("core").expect("project");
+    project.board.lanes.truncate(1);
+    let Some(BoardLaneView::WritableBoardLane {
+        items, total_items, ..
+    }) = project.board.lanes.first_mut()
+    else {
+        panic!("the first lane should be writable");
+    };
+    *total_items = Some(tasks.len() as u64);
+    *items = tasks;
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.elements()
+        .into_iter()
+        .filter(|el| el.path.contains("tasks-totals-line"))
+        .filter_map(|el| el.text)
+        .filter(|text| text != "·")
+        .collect()
+}
+
 /// Catches totals that count a run once for each issue that it opened, or again beside the task
-/// of the run's own item, and totals that keep the dollars of such a run.
+/// of the run's own item, and totals that count two runs on one item as one.
 #[test]
-fn totals_count_a_run_that_several_tasks_list_once() {
+fn totals_count_each_run_once_whichever_tasks_list_it() {
     let usage = UsageSummary {
         duration_millis: 60_000,
-        unmeasured: 1,
         tokens: 1_000,
         cost: Some(CostView {
             usd: 0.75,
@@ -444,35 +466,45 @@ fn totals_count_a_run_that_several_tasks_list_once() {
         }],
         ..task(number, run)
     };
-    let totals = |tasks: &[BoardTaskView]| {
-        let rows: Vec<TaskRow<'_>> = tasks
-            .iter()
-            .map(|task| TaskRow {
-                lane_name: "Ready",
-                task,
-                last: task.run.as_ref(),
-                status: TaskStatus::Ended(task.run.as_ref()),
-            })
-            .collect();
-        let totals = compute_totals(&rows, 0);
-        assert_eq!(totals.duration_millis, totals.runs * 60_000);
-        assert_eq!(totals.unmeasured, totals.runs);
-        assert_eq!(totals.tokens, totals.runs * 1_000);
-        (totals.tasks, totals.runs, totals.usd)
-    };
+    let one_run = [
+        "2 tasks",
+        "1 run",
+        "1 min elapsed",
+        "1.0k tokens",
+        "$0.75 estimated",
+    ];
+    let two_runs = [
+        "2 tasks",
+        "2 runs",
+        "2 min elapsed",
+        "2.0k tokens",
+        "$1.50 estimated",
+    ];
 
-    // No row lists the Sentry issue that the triage worked on.
+    // One triage of a Sentry issue, which has no task, opened both issues.
     let triage = run("r-triage", "sentry.issue:7");
-    let unlisted = [opened(20, &triage), opened(21, &triage)];
-    assert_eq!(totals(&unlisted), (2, 1, Some(0.75)));
+    let shared = vec![opened(20, &triage), opened(21, &triage)];
+    assert_eq!(rendered_totals(shared), one_run);
 
-    // The task of #30 lists its own run, which also opened #31.
-    let implement = run("r-implement", "acme/core#30");
-    let listed = [task(30, &implement), opened(31, &implement)];
-    assert_eq!(totals(&listed), (2, 1, Some(0.75)));
+    // Two triages of the same Sentry issue opened one issue each.
+    let again = run("r-triage-again", "sentry.issue:7");
+    let distinct = vec![opened(20, &triage), opened(21, &again)];
+    assert_eq!(rendered_totals(distinct), two_runs);
 
-    let every: Vec<BoardTaskView> = unlisted.into_iter().chain(listed).collect();
-    assert_eq!(totals(&every), (4, 2, Some(1.5)));
+    // The plan run on #30 opened #20. The task of #30 lists that run too, and its current item is
+    // the pull request #31.
+    let plan = run("r-plan", "acme/core#30");
+    let issue = task(30, &plan);
+    let pull_request = make_task("acme/core", 31, "pr-open", None);
+    let linked = BoardTaskView {
+        items: [issue.items.clone(), pull_request.items.clone()].concat(),
+        run: issue.run.clone(),
+        run_count: 1,
+        attempt_count: 1,
+        usage: usage.clone(),
+        ..pull_request
+    };
+    assert_eq!(rendered_totals(vec![linked, opened(20, &plan)]), one_run);
 }
 
 #[test]

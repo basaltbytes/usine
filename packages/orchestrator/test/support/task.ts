@@ -585,6 +585,7 @@ const readTaskWith =
     project: RepositoryName = repository,
     runEvents: ReadonlyArray<RunEvent> = [],
     loaded?: LoadedInstance,
+    fixtureItems: ReadonlyArray<ItemProjection> = items,
   ) =>
     Effect.gen(function* () {
       const fixtureInstance = loaded ?? (yield* instance);
@@ -595,7 +596,7 @@ const readTaskWith =
         return yield* read(operator, project, GitHubItemNumber.make(number));
       }).pipe(
         Effect.provide(
-          observation(requested, runEvents, inspected).pipe(
+          observation(requested, runEvents, inspected, noStepOutputs, runs, fixtureItems).pipe(
             Layer.provide(fixedInstanceLayer(fixtureInstance)),
           ),
         ),
