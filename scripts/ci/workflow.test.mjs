@@ -17,6 +17,45 @@ const macos = parse(readFileSync(new URL(".github/workflows/macos.yml", root), "
 const testTasks = (plan) =>
   plan.tasks.filter(({ task }) => task === "test").map(({ taskId }) => taskId);
 
+// Evaluates a workflow value whose `${{ }}` expression uses only operators that JavaScript shares.
+const evaluate = (value, { blacksmith, hosted, matrix }) => {
+  const [, expression] = value.match(/^\$\{\{ (.+) \}\}$/u);
+  return new Function("vars", "inputs", "matrix", `return ${expression};`)(
+    { CI_BLACKSMITH: blacksmith },
+    { hosted },
+    matrix,
+  );
+};
+
+// Runs the shell of the step "Run tests" with stubs for the commands it calls, and returns the
+// Vitest worker limit and the arguments that pnpm gets.
+const runTestsStep = (context) => {
+  const step = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
+  const script = step.run.replaceAll(
+    /\$\{\{ matrix\.(\w+) \}\}/gu,
+    (_, key) => context.matrix[key],
+  );
+  const env = Object.fromEntries(
+    Object.entries(step.env).map(([name, value]) => [name, evaluate(value, context)]),
+  );
+  const bin = mkdtempSync(join(tmpdir(), "run-tests-"));
+  try {
+    const stub = (name, body) =>
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    stub("pnpm", `printf '%s\\n' "$VITEST_MAX_WORKERS" "$@"`);
+    stub("chown", "");
+    stub("runuser", 'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"');
+    const output = execFileSync("bash", ["-e", "-o", "pipefail", "-c", script], {
+      env: { ...process.env, ...env, GITHUB_WORKSPACE: bin, PATH: `${bin}:${process.env.PATH}` },
+      encoding: "utf8",
+    });
+    const [workers, ...args] = output.trimEnd().split("\n");
+    return { workers, args };
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
+};
+
 test("browser test jobs use preinstalled matching Playwright browsers and bounded execution", () => {
   const job = workflow.jobs.test;
   assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 30);
@@ -327,24 +366,20 @@ test("the CI matrix runs every package test task exactly once", () => {
 });
 
 test("every test leg hashes its builds as the static job does, so the build cache applies", () => {
-  const run = workflow.jobs.test.steps.find(({ name }) => name === "Run tests").run;
-  // Arguments after `--` change the hash of every task in the run, builds included.
-  for (const command of run.match(/pnpm turbo run test[^\n]*/gu)) {
-    assert.match(
-      command,
-      /^pnpm turbo run test --concurrency=(?:1|"\$TURBO_CONCURRENCY") \$\{\{ matrix\.filters \}\}$/u,
-    );
-  }
-  const plan = (args) =>
+  const plan = (...args) =>
     JSON.parse(
-      execSync(`corepack pnpm turbo run ${args} --dry=json`, { cwd: root, encoding: "utf8" }),
+      execFileSync("corepack", ["pnpm", "turbo", "run", "--dry=json", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      }),
     );
   const builds = new Map(plan("build").tasks.map(({ taskId, hash }) => [taskId, hash]));
-  for (const leg of workflow.jobs.test.strategy.matrix.include) {
-    const concurrency = leg.blacksmith_concurrency;
-    for (const { taskId, task, hash } of plan(`test --concurrency=${concurrency} ${leg.filters}`)
-      .tasks) {
-      if (task === "build") assert.equal(hash, builds.get(taskId), `${leg.leg}: ${taskId}`);
+  for (const matrix of workflow.jobs.test.strategy.matrix.include) {
+    // Arguments after `--` change the hash of every task in the run, builds included.
+    const [turbo, run, ...args] = runTestsStep({ blacksmith: "true", matrix }).args;
+    assert.deepEqual([turbo, run], ["turbo", "run"]);
+    for (const { taskId, task, hash } of plan(...args).tasks) {
+      if (task === "build") assert.equal(hash, builds.get(taskId), `${matrix.leg}: ${taskId}`);
     }
   }
 });
@@ -438,23 +473,15 @@ test("a change of the desktop app's script folders runs their tests on macOS", (
   assert.match(runs[tests], /^cargo test --profile dev --locked /u);
 });
 
-// Evaluates a workflow value whose `${{ }}` expression uses only operators that JavaScript shares.
-const evaluate = (value, { blacksmith, hosted, matrix }) => {
-  const [, expression] = value.match(/^\$\{\{ (.+) \}\}$/u);
-  return new Function("vars", "inputs", "matrix", `return ${expression};`)(
-    { CI_BLACKSMITH: blacksmith },
-    { hosted },
-    matrix,
-  );
-};
-
 test("static and test run on ubuntu-latest unless CI_BLACKSMITH is true and hosted isn't set", () => {
   assert.equal(workflow.on.workflow_dispatch.inputs.hosted.type, "boolean");
   assert.equal(workflow.on.workflow_dispatch.inputs.hosted.default, false);
   const { static: staticJob, test: testJob } = workflow.jobs;
-  const staticConcurrency = staticJob.steps.flatMap(({ env }) => env?.TURBO_CONCURRENCY ?? []);
-  assert.equal(staticConcurrency.length, 2, "the build and the check set their concurrency");
-  const { env } = testJob.steps.find(({ name }) => name === "Run tests");
+  const staticConcurrency = ["pnpm build", "pnpm check"].map((command) => {
+    const step = staticJob.steps.find(({ run }) => run === command);
+    assert.ok(step?.env?.TURBO_CONCURRENCY, `${command} sets its concurrency`);
+    return step.env.TURBO_CONCURRENCY;
+  });
   // Turbo concurrency and Vitest workers of each leg on Blacksmith's 8 vCPUs.
   const onBlacksmith = {
     web: ["1", "4"],
@@ -478,15 +505,28 @@ test("static and test run on ubuntu-latest unless CI_BLACKSMITH is true and host
       for (const value of staticConcurrency)
         assert.equal(evaluate(value, context), moved ? "8" : "1", `static ${label}`);
       for (const matrix of legs) {
+        const [concurrency, workers] = moved ? onBlacksmith[matrix.leg] : ["1", ""];
+        const filters = matrix.filters.replaceAll("'", "").split(" ");
         assert.deepEqual(
-          [env.TURBO_CONCURRENCY, env.VITEST_MAX_WORKERS].map((value) =>
-            evaluate(value, { ...context, matrix }),
-          ),
-          moved ? onBlacksmith[matrix.leg] : ["1", ""],
+          runTestsStep({ ...context, matrix }),
+          { workers, args: ["turbo", "run", "test", `--concurrency=${concurrency}`, ...filters] },
           `test (${matrix.leg}) ${label}`,
         );
       }
     }
+  }
+});
+
+test("setup-node caches the pnpm store in static and in the jobs that share the test job's step", () => {
+  for (const name of ["static", "test", "podman", "flake"]) {
+    const setups = workflow.jobs[name].steps.filter(({ uses }) =>
+      uses?.startsWith("actions/setup-node@"),
+    );
+    assert.deepEqual(
+      setups.map((step) => step.with.cache),
+      ["pnpm"],
+      name,
+    );
   }
 });
 
@@ -512,9 +552,9 @@ test("CI has a read-only token by default and uses no custom secret", () => {
 });
 
 test("the sandbox's container tests run on Docker and on Podman", () => {
-  const runTestsStep = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
+  const testStep = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
   assert.match(
-    runTestsStep.env.USINE_SANDBOX_TEST_RUNTIME,
+    testStep.env.USINE_SANDBOX_TEST_RUNTIME,
     /matrix\.leg == 'executor' && 'docker'/u,
     "the executor leg runs sandbox container tests on Docker",
   );
@@ -569,6 +609,9 @@ test("CI has the listed jobs, and its gate job needs every other one", () => {
   ];
   assert.deepEqual(Object.keys(workflow.jobs).sort(), [...jobs, "ci"].sort());
   assert.deepEqual([...workflow.jobs.ci.needs].sort(), jobs.sort());
+  // A job skips when a job it needs skips, and the gate accepts a skipped job.
+  for (const name of ["static", "test"])
+    assert.equal(workflow.jobs[name].needs, undefined, `${name} runs on every event`);
 });
 
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {

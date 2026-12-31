@@ -210,7 +210,7 @@ const canceledRunJobs = [
   // GitHub cuts long job names short.
   runJob("cancelled", "flake (web, mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b...", 23),
   runJob("success", "macos / build", 24),
-  runJob("cancelled", "watchdog", 25),
+  runJob("cancelled", "monitor", 25),
   runJob("failure", "ci", 26),
 ];
 const stalledRunJobs = canceledRunJobs.map((job) =>
