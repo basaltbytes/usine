@@ -38,6 +38,12 @@
           "options": [
             { "id": "fast", "label": "Fast mode", "kind": "boolean" },
             {
+              "id": "verbosity",
+              "label": "Verbosity",
+              "kind": "select",
+              "choices": [{ "id": "brief", "label": "Brief", "default": true }]
+            },
+            {
               "id": "effort",
               "label": "Effort",
               "kind": "select",
@@ -64,6 +70,10 @@
           ]
         }
       ],
+      "models": []
+    },
+    "opencode": {
+      "options": [{ "id": "effort", "label": "Effort", "kind": "boolean" }],
       "models": []
     }
   },
@@ -101,7 +111,7 @@
       ]
     },
     {
-      "name": "a model with another option beside its effort",
+      "name": "a model with other options beside its effort",
       "brain": { "harness": "codex", "model": " gpt-deep ", "effort": "xhigh" },
       "models": ["gpt-quick", "gpt-deep"],
       "shown": "Extra high",
@@ -135,6 +145,13 @@
         { "id": "off", "label": "Off", "description": null, "default": false },
         { "id": "high", "label": "High", "description": null, "default": false }
       ]
+    },
+    {
+      "name": "a harness whose effort is on or off",
+      "brain": { "harness": "opencode", "model": "any", "effort": "high" },
+      "models": [],
+      "shown": "high",
+      "choices": []
     },
     {
       "name": "a harness that the catalog doesn't list",

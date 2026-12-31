@@ -73,9 +73,10 @@ export type HarnessModels = typeof HarnessModels.Type;
  * The models and options to suggest, by harness. A client suggests them and accepts any other text:
  * nothing is checked against the catalog.
  */
-export const ModelCatalog = Schema.Record(Harness, HarnessModels).annotate({
-  title: "ModelCatalog",
-});
+export const ModelCatalog = Schema.Record(Harness, HarnessModels).annotate(
+  // Stryker disable next-line ObjectLiteral,StringLiteral: The title names the schema in API documents, not in its values.
+  { title: "ModelCatalog" },
+);
 export type ModelCatalog = typeof ModelCatalog.Type;
 
 /** The catalog of `model-catalog.json`, which usine maintains. */

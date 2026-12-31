@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Exit, Schema } from "effect";
+import { Cause, Exit, Schema } from "effect";
 import {
   changeBrain,
   effortChoices,
@@ -12,7 +12,7 @@ import cases from "./fixtures/model-options.json" with { type: "json" };
 
 const decode = Schema.decodeUnknownExit(ModelCatalog);
 
-const effort = (choices: ReadonlyArray<{ id: string; label: string; default?: boolean }>) => ({
+const effort = (choices: ReadonlyArray<object>) => ({
   id: "effort",
   label: "Effort",
   kind: "select",
@@ -39,18 +39,39 @@ describe("ModelCatalog", () => {
     }
   });
 
-  // Catches a schema that lets a later data change through with an ambiguous model or default.
+  // Catches a schema that lets a later data change through with an ambiguous model or default, or
+  // that refuses it without naming the mistake.
   it.each([
-    ["two defaults", { options: [], models: [model([effort([low, high])])] }],
+    [
+      "two defaults",
+      { options: [], models: [model([effort([low, high])])] },
+      "Expected at most one default choice",
+    ],
     [
       "the same choice twice",
       { options: [effort([low, { id: "low", label: "Low" }])], models: [] },
+      "Expected each choice once",
     ],
-    ["a select without choices", { options: [effort([])], models: [] }],
-    ["the same option twice", { options: [effort([low]), effort([high])], models: [] }],
-    ["the same model twice", { options: [], models: [model([]), model([])] }],
-  ])("refuses %s", (_, codex) => {
-    assert.isTrue(Exit.isFailure(decode({ codex })));
+    ["a select without choices", { options: [effort([])], models: [] }, '["choices"]'],
+    [
+      "a choice without a label",
+      { options: [effort([{ id: "low" }])], models: [] },
+      '["choices"][0]["label"]',
+    ],
+    [
+      "the same option twice",
+      { options: [effort([low]), effort([high])], models: [] },
+      "Expected each option once",
+    ],
+    [
+      "the same model twice",
+      { options: [], models: [model([]), model([])] },
+      "Expected each model once",
+    ],
+  ])("refuses %s", (_, codex, reason) => {
+    const exit = decode({ codex });
+    assert(Exit.isFailure(exit));
+    assert.include(Cause.pretty(exit.cause), reason);
   });
 });
 
