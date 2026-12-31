@@ -3,7 +3,7 @@ import { runHistoryLoading, runHistoryFailed } from "~/features/projects/strings
 import { taskHistoryQuery } from "~/lib/tasks/queries";
 import { ArrowSquareOutIcon, DotsThreeIcon } from "@phosphor-icons/react";
 import type { RunId } from "@usine/core/run";
-import type { BoardLaneView, BoardTaskView } from "@usine/api/board";
+import { type BoardLaneView, type BoardTaskView, isTaskItemRun } from "@usine/api/board";
 import type { RunSummaryView } from "@usine/api/run";
 import { Fragment, type ReactNode, useState } from "react";
 import { ItemMark, itemName } from "~/components/item/mark";
@@ -101,7 +101,10 @@ type CardMenuProps = {
   readonly className?: string;
 };
 
-/** Renders only the actions that currently apply. */
+/**
+ * Renders only the actions that currently apply. A Run that opened the Task's issue from another
+ * Item can be opened here, and its actions are on the Task of its own Item.
+ */
 export const CardMenu = ({
   readOnly,
   item,
@@ -116,8 +119,10 @@ export const CardMenu = ({
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const subject = itemName(item);
   const pastCount = item.runCount - (run === null ? 0 : 1);
+  const actionable = run !== null && isTaskItemRun(item, run) ? run : null;
   // If the latest Run succeeded or was canceled, there is no Run line, so Run again shows the Loop.
-  const ended = item.run?.can.runAgain.allowed === true ? item.run : null;
+  const ended =
+    item.run?.can.runAgain.allowed === true && isTaskItemRun(item, item.run) ? item.run : null;
   const groups: Array<{ readonly key: string; readonly content: ReactNode }> = [
     {
       key: "links",
@@ -151,23 +156,30 @@ export const CardMenu = ({
   const sending = action.isPending || again.isPending;
   const offered =
     ended !== null ||
-    (run !== null && (run.can.approve.allowed || run.can.retry.allowed || run.can.cancel.allowed));
+    (actionable !== null &&
+      (actionable.can.approve.allowed ||
+        actionable.can.retry.allowed ||
+        actionable.can.cancel.allowed));
   if (!readOnly && !sending && offered)
     groups.push({
       key: "actions",
       content: (
         <>
-          {run?.can.approve.allowed === true && (
+          {actionable?.can.approve.allowed === true && (
             <DropdownMenuItem
-              onClick={() => action.mutate({ runId: run.id, request: { action: "approve" } })}
+              onClick={() =>
+                action.mutate({ runId: actionable.id, request: { action: "approve" } })
+              }
             >
               {runActionLabel.approve}
             </DropdownMenuItem>
           )}
-          {run?.can.retry.allowed === true && (
-            <TextTooltip text={retryDescription(run.agentBrain, harnessLabel)}>
+          {actionable?.can.retry.allowed === true && (
+            <TextTooltip text={retryDescription(actionable.agentBrain, harnessLabel)}>
               <DropdownMenuItem
-                onClick={() => action.mutate({ runId: run.id, request: { action: "retry" } })}
+                onClick={() =>
+                  action.mutate({ runId: actionable.id, request: { action: "retry" } })
+                }
               >
                 {runActionLabel.retry}
               </DropdownMenuItem>
@@ -181,7 +193,7 @@ export const CardMenu = ({
               </span>
             </DropdownMenuItem>
           )}
-          {run?.can.cancel.allowed === true && (
+          {actionable?.can.cancel.allowed === true && (
             <DropdownMenuItem variant="destructive" onClick={() => setConfirmingCancel(true)}>
               {runActionLabel.cancel}
             </DropdownMenuItem>
@@ -231,11 +243,11 @@ export const CardMenu = ({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      {run !== null && (
+      {actionable !== null && (
         <AlertDialog open={confirmingCancel} onOpenChange={setConfirmingCancel}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Cancel {run.loop}?</AlertDialogTitle>
+              <AlertDialogTitle>Cancel {actionable.loop}?</AlertDialogTitle>
               <AlertDialogDescription>
                 The run on {subject} stops, including any attempt in progress.
               </AlertDialogDescription>
@@ -246,7 +258,7 @@ export const CardMenu = ({
                 variant="destructive"
                 onClick={() => {
                   setConfirmingCancel(false);
-                  action.mutate({ runId: run.id, request: { action: "cancel" } });
+                  action.mutate({ runId: actionable.id, request: { action: "cancel" } });
                 }}
               >
                 {runActionLabel.confirmCancel}

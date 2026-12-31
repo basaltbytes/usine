@@ -1,5 +1,5 @@
 // @module-tag timing
-import { rawItemRef } from "@usine/core/item";
+import { ItemKey, rawItemRef } from "@usine/core/item";
 import { adminAccess } from "~/lib/testing/access";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
@@ -45,6 +45,8 @@ import {
   changeTasks,
 } from "~/lib/projects/fixture";
 import { memoryRouter } from "~/lib/testing/memory-router";
+import { runCan } from "~/lib/testing/run-can";
+import { runState } from "~/lib/testing/run-state";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { keyboardTooltipText, tooltipText } from "~/lib/testing/tooltip";
 import "~/index.css";
@@ -660,6 +662,31 @@ it("keeps board links available while hiding the moves and runs that the server 
   await expect
     .element(menu.getByRole("menuitem", { name: "Run history", exact: true }))
     .toBeVisible();
+});
+
+// Catches a menu that acts on the Run on another Item that opened the card's issue.
+it("opens the Run that opened the issue from the card menu, and offers no action on it", async () => {
+  const showOpener = (state: "Failed" | "Running") => {
+    const changed = changeTasks(boardOverview(), (task) => {
+      if (task.number !== 18 || task.run === null) return task;
+      const opener = RunSummaryView.make({
+        ...task.run,
+        itemKey: ItemKey.make("github:board/test-repo:10"),
+        state: runState(state),
+        failureUnresolved: state === "Failed",
+        can: runCan({ retry: true, resolveFailure: true, cancel: true, runAgain: true }),
+      });
+      return BoardTaskView.make({ ...task, run: opener, runContext: [], runCount: 1 });
+    });
+    flushSync(() => seedViews(queryClient, changed));
+  };
+  showOpener("Failed");
+  await actions(18).click();
+  expect((await menuContents()).items).toEqual(["Open #18 on GitHub", "Run history", "Move to"]);
+  await userEvent.keyboard("{Escape}");
+  showOpener("Running");
+  await actions(18).click();
+  expect((await menuContents()).items).toEqual(["Open #18 on GitHub", "Open run", "Move to"]);
 });
 
 it("loads older runs only when Run history opens and opens the selected run", async () => {

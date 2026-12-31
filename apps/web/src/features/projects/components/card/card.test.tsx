@@ -569,6 +569,24 @@ describe("Board card stall note", () => {
     assert.notInclude(markup, ">Retry<");
   });
 
+  // Catches a card that retries the Run on another Item that opened its issue, which can open a
+  // second issue.
+  it("shows no failure and no Retry for the failed Run that opened the issue from another Item", () => {
+    const opener = RunSummaryView.make({
+      ...runOnItem("Failed", [attempt(1, "Checks failed")]),
+      itemKey: issueLink(10, "Import the orders").itemKey,
+    });
+    const card = BoardTaskView.make({
+      ...suppressed,
+      ...cardRuns([opener], opener),
+      needsYou: false,
+    });
+    const markup = render(false, [card], []);
+    assert.include(markup, "Board lanes");
+    assert.notInclude(markup, "Checks failed");
+    assert.notInclude(markup, ">Retry<");
+  });
+
   it("offers Retry on a failed Run whose agent didn't change", () => {
     const markup = render(
       false,
