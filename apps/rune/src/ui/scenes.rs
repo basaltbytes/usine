@@ -389,6 +389,7 @@ static SCENES: &[SceneEntry] = &[
     ),
     ("conversations-runs-on", computers::composer_open),
     ("conversations-effort", computers::effort_open),
+    ("conversations-model", computers::model_open),
     ("conversations-checking-agents", computers::checking_agents),
     ("conversations-computer-offer", computers::offer),
     ("conversations-turn-waiting", computers::waiting),

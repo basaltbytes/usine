@@ -205,15 +205,25 @@ pub(super) fn composer_open(state: &mut AppState) {
     state.computers.menu = Some((ControlHost::Page, PlaceControl::RunsOn));
 }
 
+/// Opens the list of `control`, whose chosen entry is the first one.
+fn open_values(state: &mut AppState, control: PlaceControl) {
+    let list = state.computers.value_list_mut(ControlHost::Page, control);
+    list.step(ComboboxEvent::Toggle { current: Some("0") });
+}
+
+/// The models that the computer reports, and then the other ones of the catalog.
+pub(super) fn model_open(state: &mut AppState) {
+    new_conversation(state);
+    on_remote(state, true, vec![codex()]);
+    open_values(state, PlaceControl::Model);
+}
+
 /// The efforts of a model of the catalog.
 pub(super) fn effort_open(state: &mut AppState) {
     new_conversation(state);
     let models = [("gpt-6.3-astra", "GPT-6.3-Astra")];
     on_remote(state, true, vec![report("codex", &models)]);
-    let efforts = state
-        .computers
-        .value_list_mut(ControlHost::Page, PlaceControl::Effort);
-    efforts.step(ComboboxEvent::Toggle { current: Some("0") });
+    open_values(state, PlaceControl::Effort);
 }
 
 /// The app started a moment ago, and the member wrote a message meanwhile.
