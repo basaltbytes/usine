@@ -177,52 +177,100 @@ fn the_links_of_a_run_that_opened_many_issues_stay_clear_of_its_state() {
     }
 }
 
+/// Changes the card of #162, which another run opened, then opens its menu. Returns the keys of the
+/// run's failure and actions that the card and the menu show.
+fn offered_on_opened_issue(
+    rt: &mut Runtime<AppState>,
+    change: impl FnOnce(&mut BoardTaskView),
+) -> Vec<&'static str> {
+    let project = rt.state.projects.get_mut("core").expect("the project");
+    let mut cards = project
+        .board
+        .lanes
+        .iter_mut()
+        .filter_map(|lane| match lane {
+            BoardLaneView::WritableBoardLane { items, .. } => {
+                items.iter_mut().find(|card| card.number == 162)
+            }
+            _ => None,
+        });
+    change(cards.next().expect("the opened issue"));
+    rt.state.row_menu = None;
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    click_key(rt, "card-menu-btn-acme/core#162");
+    assert!(rt.find("copy-number").is_some());
+    let mut keys = vec![
+        "card-failure-note-acme/core#162",
+        "card-retry-btn-triage-opened",
+        "card-retry-btn-run-162",
+        "retry",
+        "cancel-run",
+        "run-again",
+        "open-run",
+    ];
+    keys.retain(|key| rt.find(key).is_some());
+    keys
+}
+
+/// Returns a run whose attempt failed if `state` is `Failed`.
+fn run_in(state: &str, id: &str, item_key: &str, loop_name: &str) -> RunSummaryView {
+    let mut run = make_run(id, item_key, loop_name, state);
+    run.attempts[0].outcome = (state == "Failed").then(|| AttemptOutcomeView::Failed {
+        failure: FailureView::AgentFailure {
+            message: "CI failed".to_owned(),
+        },
+        report: None,
+        outcome: None,
+    });
+    run
+}
+
 /// Catches a card that retries or cancels the run on another item that opened its issue. A retry can
 /// open a second issue.
 #[test]
 fn a_card_offers_no_action_on_the_run_that_opened_its_issue() {
     let (mut rt, _rx) = build_scene("board-opened-by-run", (1440.0, 900.0));
     let mut offered = |state: &str| {
-        let project = rt.state.projects.get_mut("core").expect("the project");
-        let mut cards = project
-            .board
-            .lanes
-            .iter_mut()
-            .filter_map(|lane| match lane {
-                BoardLaneView::WritableBoardLane { items, .. } => {
-                    items.iter_mut().find(|card| card.number == 162)
-                }
-                _ => None,
-            });
-        let card = cards.next().expect("the opened issue");
-        let opener = card.run.as_ref().expect("the opening run");
-        let mut run = make_run(&opener.id, &opener.item_key, "core/triage", state);
-        run.attempts[0].outcome = (state == "Failed").then(|| AttemptOutcomeView::Failed {
-            failure: FailureView::AgentFailure {
-                message: "CI failed".to_owned(),
-            },
-            report: None,
-            outcome: None,
-        });
-        card.run = Some(run);
-        rt.state.row_menu = None;
-        rt.invalidate();
-        rt.frame(1.0 / 60.0);
-        click_key(&mut rt, "card-menu-btn-acme/core#162");
-        assert!(rt.find("copy-number").is_some());
-        let mut keys = vec![
-            "card-failure-note-acme/core#162",
-            "card-retry-btn-triage-opened",
-            "retry",
-            "cancel-run",
-            "run-again",
-            "open-run",
-        ];
-        keys.retain(|key| rt.find(key).is_some());
-        keys
+        offered_on_opened_issue(&mut rt, |card| {
+            let opener = card.run.as_ref().expect("the opening run");
+            card.run = Some(run_in(state, &opener.id, &opener.item_key, "core/triage"));
+        })
     };
 
     assert!(offered("Failed").is_empty());
     assert_eq!(offered("Running"), ["open-run"]);
     assert!(offered("Succeeded").is_empty());
+}
+
+/// Catches a card that hides every failure of an issue that a run opened, or that keeps a failure
+/// after the issue closes.
+#[test]
+fn a_card_shows_the_failure_of_an_opened_issues_own_run_until_the_issue_closes() {
+    let (mut rt, _rx) = build_scene("board-opened-by-run", (1440.0, 900.0));
+    let mut offered = |state: &str| {
+        offered_on_opened_issue(&mut rt, |card| {
+            assert_eq!(card.openings[0].run_id, "triage-opened");
+            card.run = Some(run_in(
+                "Failed",
+                "run-162",
+                "acme/core#162",
+                "core/implement",
+            ));
+            card.run_count = 2;
+            card.state = state.to_owned();
+            card.items[0].state = state.to_owned();
+        })
+    };
+
+    assert_eq!(
+        offered("issue-open"),
+        [
+            "card-failure-note-acme/core#162",
+            "card-retry-btn-run-162",
+            "retry",
+            "open-run",
+        ]
+    );
+    assert!(offered("issue-closed").is_empty());
 }
