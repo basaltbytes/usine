@@ -119,6 +119,14 @@ impl Instance {
         self.remote.lock().unwrap().versions["release"] = json!(release);
     }
 
+    /// Names `CURRENT` in the read of the versions, whatever release refuses the other requests.
+    fn advertise_current(&self) {
+        let mut versions = self.remote.lock().unwrap().versions.clone();
+        versions["release"] = json!(CURRENT);
+        versions["api"] = json!(CURRENT);
+        self.answer_versions(Some((200, versions)));
+    }
+
     /// Returns the sign-ins that the upgrade calls had.
     fn upgraders(&self) -> Vec<String> {
         let calls = self.upgrade_calls().into_iter();
@@ -450,10 +458,7 @@ async fn a_refused_read_of_the_versions_keeps_the_sign_in() {
 #[tokio::test(start_paused = true)]
 async fn an_instance_that_the_session_check_finds_too_old_can_be_upgraded() {
     let instance = Instance::start().await;
-    let mut newer = instance.remote.lock().unwrap().versions.clone();
-    newer["release"] = json!(CURRENT);
-    newer["api"] = json!(CURRENT);
-    instance.answer_versions(Some((200, newer)));
+    instance.advertise_current();
     let app = ClockedApp::launch(&[&instance.origin]);
     assert_eq!(app.next_upgrade(0).await, InstanceUpgrade::Available);
     let asked = app.after(AppCommand::ReadInstanceUpgrade).await;
@@ -535,27 +540,53 @@ fn cli_token(folder: &TempDir, origin: &str) -> LaunchOptions {
     }
 }
 
-/// Catches a command-line token that leads the upgrade, or the refusal of its sign-in, to the
-/// active connection of the file instead of the one that the command line names.
+/// The request that tells the app that the instance is too old.
+#[derive(Clone, Copy, Debug)]
+enum FoundBy {
+    VersionRead,
+    SessionCheck,
+    LaterRequest,
+}
+
+/// Catches an upgrade, or the refusal of its sign-in, that goes to the active connection of the file
+/// instead of the one that the command line names. This includes the saved sign-in of one instance
+/// that the app sends to the other.
 #[tokio::test(start_paused = true)]
 async fn a_command_line_token_keeps_the_upgrade_on_its_own_connection() {
-    let active = Instance::start().await;
-    let named = Instance::start_for(&token(1)).await;
-    let refusal = error("auth.unauthenticated", "Sign in");
-    *named.request.lock().unwrap() = (401, refusal, Value::Null);
-    let folder = TempDir::new().unwrap();
-    let options = cli_token(&folder, &named.origin);
-    let app = ClockedApp::launch_with(&[&active.origin, &named.origin], options);
-    let kept = app.saved_item(0);
-    assert!(kept.is_some());
+    for found_by in [
+        FoundBy::VersionRead,
+        FoundBy::SessionCheck,
+        FoundBy::LaterRequest,
+    ] {
+        let active = Instance::start().await;
+        let named = Instance::start_for("cli").await;
+        let refusal = error("auth.unauthenticated", "Sign in");
+        *named.request.lock().unwrap() = (401, refusal, Value::Null);
+        match found_by {
+            FoundBy::VersionRead => {}
+            FoundBy::SessionCheck => named.advertise_current(),
+            FoundBy::LaterRequest => named.run_release(CURRENT),
+        }
+        let folder = TempDir::new().unwrap();
+        let options = cli_token(&folder, &named.origin);
+        let app = ClockedApp::launch_with(&[&active.origin, &named.origin], options);
+        let kept = app.saved_item(0);
+        assert!(kept.is_some());
+        if matches!(found_by, FoundBy::LaterRequest) {
+            app.wait_for_phase(0, ServerPhase::Ready).await;
+            named.run_release(BEHIND);
+            app.commands.send(AppCommand::RefreshAll).unwrap();
+        }
 
-    assert_eq!(app.confirmed().await, InstanceUpgrade::NoSignIn);
-    let own = format!("Bearer {}", token(1));
-    assert_eq!(named.upgraders(), [own.clone(), own]);
-    assert!(active.upgrade_calls().is_empty());
-    let_requests_arrive().await;
-    assert_eq!(app.saved_item(0), kept);
-    assert_eq!(app.saved_item(1), None);
+        let refused = app.confirmed().await;
+        assert_eq!(refused, InstanceUpgrade::NoSignIn, "{found_by:?}");
+        let own = format!("Bearer {}", token(1));
+        assert_eq!(named.upgraders(), [own.clone(), own], "{found_by:?}");
+        assert!(active.upgrade_calls().is_empty(), "{found_by:?}");
+        let_requests_arrive().await;
+        assert_eq!(app.saved_item(0), kept, "{found_by:?}");
+        assert_eq!(app.saved_item(1), None, "{found_by:?}");
+    }
 }
 
 async fn next_offer(sink: &EventRecorder, from: usize) -> InstanceUpgrade {
