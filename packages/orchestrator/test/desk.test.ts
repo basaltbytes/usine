@@ -100,7 +100,11 @@ describe("Operator desk", () => {
   it.effect("shows the open tool call of the session that worked last, with its strings cut", () =>
     Effect.gen(function* () {
       const event = (sequence: number, sessionEvent: AgentSessionEvent) =>
-        outbound(sequence, "11:50:00", AttemptChannel.SessionEvent.make({ event: sessionEvent }));
+        outbound(
+          sequence,
+          time("11:50:00"),
+          AttemptChannel.SessionEvent.make({ event: sessionEvent }),
+        );
       const delegating = event(
         1,
         ToolStarted.make({ session: parent, callId: "1", tool: "Agent", input: {} }),

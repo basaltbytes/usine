@@ -24,7 +24,6 @@ import {
   ItemProjectionReader,
 } from "@usine/engine/item-projection";
 import { BoardRunHistory, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
-import { TranscriptEntry, TranscriptSequence } from "@usine/engine/transcript";
 import { WorkerName } from "@usine/core/worker";
 import { GitHubItemNumber } from "@usine/github/item";
 import { SecretId } from "@usine/plugin/host";
@@ -36,6 +35,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { TriggerSources } from "../src/plugins/supervisor.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
+import { outbound } from "./support/desk.ts";
 import { parent, sessionEntry } from "./support/operator.ts";
 import { sentryIssue as sentryResponse } from "./support/sentry.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
@@ -215,25 +215,17 @@ const closed = (item: ItemProjection) =>
 /** The notice that the worker of `attemptId` left three probes unanswered. */
 const unanswered = (attemptId: AttemptId) => {
   const at = DateTime.makeUnsafe("2026-12-31T10:05:00.000Z");
-  const sequence = AttemptChannel.Sequence.make(2);
-  return TranscriptEntry.make({
-    sequence: TranscriptSequence.make(2),
-    attemptId,
-    direction: "outbound",
-    receivedAt: at,
-    envelope: AttemptChannel.OutboundEnvelope.make({
-      version: AttemptChannel.PROTOCOL_VERSION,
-      attemptId,
-      sequence,
-      sentAt: at,
-      payload: AttemptChannel.WorkerUnresponsive.make({
-        worker: WorkerName.make("local"),
-        lastAnsweredAt: at,
-        reason: "SSH timed out",
-        unansweredProbes: 3,
-      }),
+  return outbound(
+    2,
+    at,
+    AttemptChannel.WorkerUnresponsive.make({
+      worker: WorkerName.make("local"),
+      lastAnsweredAt: at,
+      reason: "SSH timed out",
+      unansweredProbes: 3,
     }),
-  });
+    attemptId,
+  );
 };
 
 /** What the engine knows about Attempts besides the stored Runs. */
