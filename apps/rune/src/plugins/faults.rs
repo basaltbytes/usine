@@ -61,8 +61,13 @@ pub(super) fn cut_problem(text: &str) -> String {
 
 /// What a script threw while it drew a card or a row.
 pub(super) enum Thrown {
-    /// An `Error`, with its class and its message as `text`.
-    Error { text: String, stack: String },
+    /// An `Error`, with its class and its message as `text`. `header` is what the engine writes for
+    /// them before the frames in `stack`, and differs when the one or the other has a getter.
+    Error {
+        header: String,
+        text: String,
+        stack: String,
+    },
     /// The text of any other value.
     Value(String),
 }
@@ -70,11 +75,15 @@ pub(super) enum Thrown {
 impl Thrown {
     /// The words of the script, with the place in it that the stack of an `Error` names.
     pub fn describe(&self, code: &ScriptCode) -> String {
-        let (text, stack) = match self {
-            Self::Error { text, stack } => (text, stack),
+        let (header, text, stack) = match self {
+            Self::Error {
+                header,
+                text,
+                stack,
+            } => (header, text, stack),
             Self::Value(text) => return cut_problem(text),
         };
-        let place = own_trace(text, stack).and_then(|trace| place_in(trace, code));
+        let place = own_trace(header, stack).and_then(|trace| place_in(trace, code));
         let message = plain(text);
         cut_problem(&match place {
             Some((file, line)) => format!("{file}:{line}: {message}"),
@@ -117,15 +126,15 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     })
 }
 
-/// The frames of an `Error` that has `text` as its class and message.
+/// The frames of an `Error` that has `header` as its class and message.
 ///
-/// The text comes first in the stack, and can quote the stack of another error. Once the script
+/// The header comes first in the stack, and can quote the stack of another error. Once the script
 /// changed the one or the other, nothing tells the quoted frames from those of the error, so this
-/// returns `None`. A script can still leave out the text, as long as that quotes no stack.
-fn own_trace<'a>(text: &str, stack: &'a str) -> Option<&'a str> {
-    match stack.strip_prefix(text) {
+/// returns `None`. A script can still leave out the header, as long as that quotes no stack.
+fn own_trace<'a>(header: &str, stack: &'a str) -> Option<&'a str> {
+    match stack.strip_prefix(header) {
         Some(trace) => trace.strip_prefix(TRACE),
-        None if text.contains(TRACE) => None,
+        None if header.contains(TRACE) => None,
         None => stack.strip_prefix(FIRST_FRAME),
     }
 }

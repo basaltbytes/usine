@@ -25,12 +25,17 @@ return (host, { check, callable, attempt, warn }) => {
       if (property) return property.value;
     }
   };
-  // The whole text that the engine writes before the frames in the `stack` of an `Error`, or null
-  // for any other value.
-  const headerOf = (value) => {
-    if (!isError(value)) return null;
-    const [name, message] = [dataOf(value, "name"), dataOf(value, "message")];
-    return { name, message, toString: writeError }.toString();
+  const written = (name, message) => ({ name, message, toString: writeError }).toString();
+  // The whole text that the engine writes before the frames in the `stack` of an `Error`, then the
+  // text to show, which can come from getters. Empty for any other value.
+  const textsOf = (value) => {
+    if (!isError(value)) return [];
+    const header = written(dataOf(value, "name"), dataOf(value, "message"));
+    try {
+      return [header, written(value.name, value.message)];
+    } catch {
+      return [header, header];
+    }
   };
 
   const warned = new Set();
@@ -133,7 +138,7 @@ return (host, { check, callable, attempt, warn }) => {
       return notAsync(name, call());
     } catch (error) {
       const thrown = errorOf(error);
-      host.rowFailed(owner.number, thrown, headerOf(thrown));
+      host.rowFailed(owner.number, thrown, ...textsOf(thrown));
       return null;
     } finally {
       ({ card, inRow } = before);
@@ -236,7 +241,7 @@ return (host, { check, callable, attempt, warn }) => {
         return notAsync("draw", call());
       } catch (error) {
         const thrown = errorOf(error);
-        host.drawFailed(thrown, headerOf(thrown));
+        host.drawFailed(thrown, ...textsOf(thrown));
         throw thrown;
       } finally {
         card = null;

@@ -74,7 +74,8 @@ fn a_thrown_value_shows_the_words_of_the_script() {
 
 /// Catches an `Error` that loses its file and line, or gets those of a stack that its message quotes,
 /// because its message is longer than the text that the engine writes of a value, or because its name
-/// or its message is empty or isn't a text, or its name comes from a getter.
+/// or its message is empty or isn't a text, or its name comes from a getter. Also catches one that
+/// loses the message of a getter, or all its text when that getter throws.
 #[test]
 fn an_error_names_its_line_with_any_name_and_message() {
     // The card shows 500 characters, and the last one is the ellipsis.
@@ -114,6 +115,18 @@ fn an_error_names_its_line_with_any_name_and_message() {
         (
             "const e = new Error(); e.message = 404; throw e;",
             "init.js:4: 404".to_owned(),
+        ),
+        (
+            "class BuildError extends Error { get message() { return 'network unavailable'; } } throw new BuildError();",
+            "init.js:4: network unavailable".to_owned(),
+        ),
+        (
+            "class BuildError extends Error { get message() { return 'network unavailable'; } } const e = new BuildError(); e.stack = ''; throw e;",
+            "network unavailable".to_owned(),
+        ),
+        (
+            "class BuildError extends Error { get message() { throw 'unreadable'; } } throw new BuildError();",
+            "init.js:4: Error".to_owned(),
         ),
         // The engine cuts these two where their own dots start.
         (

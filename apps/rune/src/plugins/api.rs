@@ -573,14 +573,14 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     let row_failed = ctx.new_local_fn("rowFailed", move |ctx, args| {
         if let Some(card) = args.get(0).as_u32() {
             let logged = ctx.format_val(args.get(1));
-            let thrown = thrown(ctx, args.get(1), args.get(2));
+            let thrown = thrown(ctx, args.get(1), args.get(2), args.get(3));
             failures.fail_row(card.into(), logged, Some(thrown));
         }
         Ok(Val::UNDEFINED)
     });
     let failures = Rc::clone(shared);
     let draw_failed = ctx.new_local_fn("drawFailed", move |ctx, args| {
-        let thrown = thrown(ctx, args.get(0), args.get(1));
+        let thrown = thrown(ctx, args.get(0), args.get(1), args.get(2));
         failures.thrown.replace(Some(thrown));
         Ok(Val::UNDEFINED)
     });
@@ -630,15 +630,20 @@ fn text(ctx: &HostCtx<'_>, value: Val) -> String {
 }
 
 /// Reads what a draw or a row threw, while the script still has the value. `header` is the text
-/// before the frames in the `stack` of an `Error`, and null for any other value.
-fn thrown(ctx: &mut HostCtx<'_>, value: Val, header: Val) -> Thrown {
+/// before the frames in the `stack` of an `Error`, and `shown` its text for the user. Both are
+/// undefined for any other value.
+fn thrown(ctx: &mut HostCtx<'_>, value: Val, header: Val, shown: Val) -> Thrown {
     let field = |ctx: &HostCtx<'_>, name: &str| {
         let field = ctx.obj_get_str(value, name);
         field.and_then(|field| ctx.as_str(field))
     };
-    if let Some(text) = ctx.as_str(header) {
+    if let (Some(header), Some(text)) = (ctx.as_str(header), ctx.as_str(shown)) {
         let stack = field(ctx, "stack").unwrap_or_default();
-        return Thrown::Error { text, stack };
+        return Thrown::Error {
+            header,
+            text,
+            stack,
+        };
     }
     if let Some(text) = ctx.as_str(value) {
         return Thrown::Value(text);
