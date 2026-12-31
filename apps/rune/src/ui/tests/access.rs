@@ -473,6 +473,9 @@ fn losing_overview_access_limits_the_shell_to_tokens_and_connections() {
     click(&mut rt, "no-access-tokens");
     assert_eq!(rt.state.route, Route::Tokens);
     assert!(rt.find("tokens-content").is_some());
+    // Without a toolbar, the page needs a button of its own to read the tokens again.
+    assert!(rt.find("toolbar-refresh").is_none());
+    assert!(rt.find("tokens-refresh").is_some());
     click(&mut rt, "sidebar-connections-btn");
     assert!(rt.state.connections_modal_open);
     rt.key(KeyEvent::from(Key::Escape));

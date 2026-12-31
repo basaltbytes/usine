@@ -53,6 +53,7 @@ fn dispatch_add_member(state: &mut AppState) {
 pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
     let ui = &state.members_ui;
 
+    // The refresh in the toolbar doesn't read the role bindings on this page.
     let refresh_btn = Button::new("Refresh")
         .icon(&icons::REFRESH)
         .variant(ButtonVariant::Ghost)

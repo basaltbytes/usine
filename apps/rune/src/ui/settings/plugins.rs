@@ -450,24 +450,9 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         1 => "1 plugin".to_owned(),
         n => format!("{n} plugins"),
     });
-    let mut actions = row().gap(8.0).center_y().child(
-        Button::new("Refresh")
-            .icon(&icons::REFRESH)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
-            .disabled(state.plugins_loading)
-            .on_press(|s: &mut AppState| {
-                s.plugins_loading = true;
-                s.plugins_error = None;
-                s.send(AppCommand::LoadPlugins);
-                s.send(AppCommand::LoadPluginOperations);
-            })
-            .build(&theme.kit)
-            .key("plugins-refresh"),
-    );
-    if state.is_admin() {
-        actions = actions.child(add_plugin_button("plugins-add-button", theme));
-    }
+    let add = state
+        .is_admin()
+        .then(|| add_plugin_button("plugins-add-button", theme));
 
     let mut content =
         col()
@@ -478,7 +463,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 state,
                 "Plugins",
                 subtitle.as_deref(),
-                Some(actions),
+                add,
                 theme,
             ));
     if let Some(view) = &state.plugins {

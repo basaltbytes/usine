@@ -1081,3 +1081,41 @@ async fn a_merge_check_without_a_server_fails_for_its_pull_request() {
         "{events:?}"
     );
 }
+
+/// Catches a page without a Refresh button of its own that the refresh in the toolbar doesn't read
+/// again, or a history that it reads without the filter on screen.
+#[tokio::test]
+async fn refresh_all_reads_the_open_settings_page_again() {
+    use crate::commands::ConfigSection;
+    let history = ConfigSection::History {
+        project: Some("core".into()),
+        kind: Some("loop".into()),
+        identifier: Some("review".into()),
+    };
+    for (section, pages) in [
+        (
+            ConfigSection::Configuration,
+            &["/api/configuration/plugins"][..],
+        ),
+        (ConfigSection::Tokens, &["/api/tokens", "/api/operations"]),
+        (
+            history,
+            &["/api/configuration/revisions?project=core&kind=loop&identifier=review"],
+        ),
+    ] {
+        let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &json!({}))).await;
+        let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+        actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+        actor.active_view.enter_config_section(section.clone());
+
+        actor.refresh_all_active();
+        finish_reads(&mut actor, &mut internal).await;
+
+        let requests = requests.lock().unwrap();
+        let targets: Vec<_> = requests.iter().map(|r| r.target.as_str()).collect();
+        for page in pages {
+            let read = targets.iter().any(|target| target.starts_with(page));
+            assert!(read, "{section:?}: {targets:?}");
+        }
+    }
+}
