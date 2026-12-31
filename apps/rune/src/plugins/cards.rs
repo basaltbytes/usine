@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use rune::{El, Provided};
+use rune::{El, Provided, col};
 use rune_psychoscript::{Data, ErrorKind, ScriptError};
 
 use super::api::Ages;
@@ -94,7 +94,8 @@ impl Engine {
         }
         let version = (self.calls.draw.vm_id(), card.number, draws);
         let body = rune::memo::memo(format!("{key}-body"), version, || {
-            self.draw(card, draws, data, theme)
+            // The memo replaces the key of what it holds, and a scroll names a list by its key.
+            col().w_full().child(self.draw(card, draws, data, theme))
         });
         let held = self.cards.held.borrow();
         match &held.get(&card.number)?.outcome {

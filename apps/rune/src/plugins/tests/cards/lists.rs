@@ -321,3 +321,48 @@ fn a_draw_that_fails_after_a_key_is_in_the_log_at_once() {
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(lines[1].contains("missing is not defined"), "{lines:?}");
 }
+
+/// Mounts the cards `ids` with the code `slots`, and returns the window once it rests.
+fn with_scrolls(ids: &[&str], slots: &str) -> Runtime<AppState> {
+    let code = format!(
+        "const row = (list) => (at) => ui.box({{ h: 24 }}, [ui.text(`${{list}} ${{at}}`)]);
+export default definePlugin({{ slots: {{ overview: {{ {slots} }} }} }});"
+    );
+    let (mut rt, _sent) = mount(vec![draws(ids, &code)], &[]);
+    wait(&mut rt, 1.0);
+    rt
+}
+
+/// Checks that the list of `card` shows the row `text`, and no longer its first one.
+#[track_caller]
+fn assert_scrolled(rt: &Runtime<AppState>, card: &str, text: &str) {
+    let first = text.split_once(' ').map(|(list, _)| format!("{list} 0"));
+    let first = first.expect("the name of a list");
+    let elements = inside(rt, card);
+    let place = |text: &str| {
+        let mut found = elements.iter().filter(|e| e.text.as_deref() == Some(text));
+        found.next().map(|e| e.rect)
+    };
+    let list = elements.iter().map(|e| e.rect).find(|rect| rect[3] == 96.0);
+    let [_, top, _, height] = list.expect("the list");
+    let shows = |[_, y, _, h]: [f32; 4]| y >= top && y + h <= top + height;
+    let shown = texts(rt, card);
+    assert!(place(text).is_some_and(shows), "no {text}: {shown:?}");
+    assert!(!place(&first).is_some_and(shows), "{first}: {shown:?}");
+}
+
+/// Catches a list that stays at its first row because the card gives another key to what its draw
+/// returns, so that nothing has the key that the scroll names.
+#[test]
+fn a_list_that_a_draw_returns_scrolls_to_its_row() {
+    for key in ["", "key: 'list',"] {
+        let rt = with_scrolls(
+            &["a"],
+            &format!(
+                "a: () => ui.virtualList({{ {key} count: 200, h: 96, estimatedRowHeight: 24,
+               scrollToIndex: 50, renderRow: row('A') }})"
+            ),
+        );
+        assert_scrolled(&rt, "builds.a", "A 50");
+    }
+}
