@@ -387,7 +387,14 @@ describe("the first Run with a Worker slot in a capacity group", () => {
           // The first Run's fiber fails once its store retries are used up. Its reads take real time,
           // so no number of clock steps is enough, and the store fails for this test until then.
           yield* Effect.raceFirst(
-            Deferred.await(freeing).pipe(Effect.timeout(progressTimeout), TestClock.withLive),
+            Deferred.await(freeing).pipe(
+              Effect.timeoutOrElse({
+                duration: progressTimeout,
+                orElse: () =>
+                  Effect.die(`The first Run did not give its slot back in ${progressTimeout}`),
+              }),
+              TestClock.withLive,
+            ),
             Effect.forever(TestClock.adjust("100 millis")),
           );
           yield* settle(engine, [second], (state) => state === "Succeeded");
