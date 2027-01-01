@@ -70,11 +70,19 @@ export const useUpgradeCheck = () => {
   const { mutate } = useMutation({
     mutationKey: upgradeCheckKey,
     mutationFn: () => api((client) => client.checkUpgrade()),
-    // A read that started before the check can't have its result.
-    onMutate: () => queryClient.cancelQueries({ queryKey }),
-    // The answer can be older than a change that arrived during the check, such as another admin's
-    // upgrade request. A read that starts now returns both.
-    onSuccess: () => refreshQueries(queryClient, { queryKey }),
+    // A read that started before the check can't have its result. Returns how often the status was
+    // stored before the check.
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey });
+      return queryClient.getQueryState(queryKey)?.dataUpdateCount;
+    },
+    // Another admin's request can arrive during the check, so a status read since it started can be
+    // newer than the answer. Without one, the page keeps the answer if the next read fails.
+    onSuccess: (answer, _, updatesBefore) => {
+      if (queryClient.getQueryState(queryKey)?.dataUpdateCount === updatesBefore)
+        queryClient.setQueryData(queryKey, answer);
+      return refreshQueries(queryClient, { queryKey });
+    },
     // Replaces the read that `onMutate` canceled, without delaying the error.
     onError: () => void refreshQueries(queryClient, { queryKey }),
   });

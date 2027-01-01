@@ -47,6 +47,8 @@ export const Upgrades = () => {
   });
   const check = useUpgradeCheck();
   const checkRefusal = refusal(useInstanceCan().checkUpgrade);
+  // The server installs its latest release, which a check can change before the page shows it.
+  const installDisabled = request.isPending || check.isPending || stale;
   const busy = data.phase === "waiting" || data.phase === "installing";
   const compare =
     data.available === null
@@ -126,7 +128,7 @@ export const Upgrades = () => {
               <div className="flex flex-wrap gap-2">
                 <CommandButton
                   command={upgradeNow}
-                  disabled={request.isPending || stale}
+                  disabled={installDisabled}
                   aria-describedby={stale ? "upgrades-stale" : undefined}
                   onClick={() => request.mutate("now")}
                 >
@@ -135,7 +137,7 @@ export const Upgrades = () => {
                 <CommandButton
                   command={upgradeAfterAttempts}
                   variant="outline"
-                  disabled={request.isPending || stale}
+                  disabled={installDisabled}
                   aria-describedby={stale ? "upgrades-stale" : undefined}
                   onClick={() => request.mutate("idle")}
                 >

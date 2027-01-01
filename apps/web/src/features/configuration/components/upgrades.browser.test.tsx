@@ -356,6 +356,63 @@ it.each([
   },
 );
 
+it("disables the upgrade actions from a check until the status is read again", async () => {
+  const next = UpgradeView.make({
+    ...available,
+    available: ReleaseVersion.make("1.0.1-next.43.g7654321"),
+  });
+  const read = heldResponse();
+  const checked = heldResponse();
+  const fetch = interceptUpgrade(read.promise, next, checked.promise);
+  mountUpgrades(available);
+  const actions = [
+    page.getByRole("button", { name: "Upgrade now", exact: true }),
+    page.getByRole("button", { name: "Wait for running attempts", exact: true }),
+  ];
+  for (const action of actions) await expect.element(action).toBeEnabled();
+  await checkButton.click();
+  for (const action of actions) await expect.element(action).toBeDisabled();
+  checked.resolve(answer(next));
+  // The check, then the status read after it.
+  await expect.poll(() => fetch.mock.calls.length).toBe(2);
+  for (const action of actions) await expect.element(action).toBeDisabled();
+  read.resolve(answer(next));
+  for (const action of actions) await expect.element(action).toBeEnabled();
+  await expect
+    .element(page.getByRole("status"))
+    .toHaveTextContent(`Version ${next.available} is available.`);
+});
+
+it("keeps the waiting upgrade that a check returns when the next status read fails", async () => {
+  const waiting = UpgradeView.make({ ...available, phase: "waiting", target: available.available });
+  const read = heldResponse();
+  const checked = heldResponse();
+  const fetch = interceptUpgrade(read.promise, null, checked.promise);
+  const client = mountUpgrades(available);
+  // Another admin requested the upgrade before the check, which cancels the read of that change.
+  void invalidateChanges(
+    client,
+    ChangeNotice.make({
+      revision: 1,
+      reset: false,
+      changes: [{ kind: "configuration", id: "instance" }],
+    }),
+  );
+  await expect.poll(() => fetch.mock.calls.length).toBe(1);
+  await checkButton.click();
+  await expect.poll(() => fetch.mock.calls.length).toBe(2);
+  checked.resolve(answer(waiting));
+  await expect.element(page.getByRole("alert")).toMatchTextContent("so it can be out of date.");
+  await expect.element(checkButton).toBeEnabled();
+  await expect
+    .element(page.getByText(`Requested version: ${waiting.target}`, { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Cancel pending upgrade", exact: true }))
+    .toBeEnabled();
+  await expect.element(page.getByRole("button", { name: "Upgrade now" })).not.toBeInTheDocument();
+});
+
 it.each([
   { name: "no release", view: current },
   { name: "a release", view: available },
