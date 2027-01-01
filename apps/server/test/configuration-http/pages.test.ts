@@ -237,15 +237,19 @@ it("pages the same changes of a project as the whole revision read", () =>
     }).pipe(Effect.scoped),
   ));
 
-/** Catches an identifier that fills the page, so that a tool result is cut before its cursor. */
+/**
+ * Catches an identifier that fills the page, so that a tool result is cut before its cursor, and
+ * one that is cut to anything but its first 1,000 bytes.
+ */
 it("keeps the text and the cursor of an entity with a very long identifier in one tool result", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const { request, store } = yield* harness();
-      const project = "a".repeat(25_000);
+      const project = `start-${"a".repeat(25_000)}-end`;
+      const projectStart = `start-${"a".repeat(994)}`;
       const loop = yield* importedLoop(store);
       const created = (
-        kind: "repository" | "project" | "loop",
+        kind: "repository" | "project" | "loop" | "label",
         identifier: string,
         value: Schema.Json,
       ) =>
@@ -275,13 +279,18 @@ it("keeps the text and the cursor of an entity with a very long identifier in on
       const tools = yield* loadOperatorTools(document);
       const first = yield* request("GET", "/revisions/2/changes?change=1");
       expect(first.body).toMatchObject({
-        key: { kind: "project", identifierLength: project.length },
+        key: { kind: "project", identifier: projectStart, identifierLength: project.length },
         next: { change: 1, part: "after" },
       });
+      const auditKey = {
+        kind: "loop",
+        identifier: projectStart,
+        identifierLength: project.length + "/audit".length,
+      };
       const [, longProject, audit] = yield* readChanges(request, 2);
       expect(longProject?.after).toContain(project);
       expect(audit).toMatchObject({
-        key: { kind: "loop", identifierLength: project.length + "/audit".length },
+        key: auditKey,
         after: expect.stringContaining("Implement."),
       });
 
@@ -289,7 +298,7 @@ it("keeps the text and the cursor of an entity with a very long identifier in on
       expect(text).toMatchObject({
         status: 200,
         body: {
-          key: { kind: "loop", identifierLength: project.length + "/audit".length },
+          key: auditKey,
           text: audit?.after,
           nextOffset: null,
         },
@@ -304,5 +313,24 @@ it("keeps the text and the cursor of an entity with a very long identifier in on
         const result = toolResult(tool, { status: 200, text: jsonKey(body) });
         expect(result.content).toEqual([expect.objectContaining({ text: jsonKey(body) })]);
       }
+
+      // The label's identifier has 999 UTF-16 code units, and its emoji ends at byte 1,001.
+      const wide = "b".repeat(996);
+      yield* store.commit({
+        expected: ConfigurationRevisionNumber.make(2),
+        actor: Option.none(),
+        message: Option.none(),
+        changes: [
+          created("repository", "acme/wide", { name: "acme/wide" }),
+          created("project", wide, { id: wide, name: "Wide", repositories: ["acme/wide"] }),
+          created("label", `${wide}/🛑`, { name: "🛑" }),
+        ],
+      });
+      const wideChanges = yield* readChanges(request, 3);
+      expect(wideChanges.map(({ key }) => key)).toEqual([
+        { kind: "repository", identifier: "acme/wide" },
+        { kind: "project", identifier: wide },
+        { kind: "label", identifier: `${wide}/`, identifierLength: 999 },
+      ]);
     }).pipe(Effect.scoped),
   ));
