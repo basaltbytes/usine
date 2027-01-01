@@ -33,21 +33,19 @@ export const Upgrades = () => {
   const { data, isError: stale, error: readError } = useSuspenseQuery(upgradeQuery());
   const queries = useQueryClient();
   const request = useMutation({
-    mutationFn: (timing: UpgradeTiming) =>
-      api((client) =>
-        client.requestUpgrade({
-          payload: UpgradeRequest.make({ timing, version: Option.none() }),
-        }),
-      ),
+    mutationFn: (payload: UpgradeRequest) => api((client) => client.requestUpgrade({ payload })),
     onSuccess: () => queries.invalidateQueries(upgradeQuery()),
   });
+  // Names the release that the page shows: the server can already offer another one.
+  const install = (timing: UpgradeTiming) =>
+    request.mutate(UpgradeRequest.make({ timing, version: Option.fromNullOr(data.available) }));
   const cancel = useMutation({
     mutationFn: () => api((client) => client.cancelUpgrade()),
     onSuccess: () => queries.invalidateQueries(),
   });
   const check = useUpgradeCheck();
   const checkRefusal = refusal(useInstanceCan().checkUpgrade);
-  // The server installs its latest release, which a check can change before the page shows it.
+  // A check can find a newer release than the one that the page shows.
   const installDisabled = request.isPending || check.isPending || stale;
   const busy = data.phase === "waiting" || data.phase === "installing";
   const compare =
@@ -130,7 +128,7 @@ export const Upgrades = () => {
                   command={upgradeNow}
                   disabled={installDisabled}
                   aria-describedby={stale ? "upgrades-stale" : undefined}
-                  onClick={() => request.mutate("now")}
+                  onClick={() => install("now")}
                 >
                   {upgradeNow}
                 </CommandButton>
@@ -139,7 +137,7 @@ export const Upgrades = () => {
                   variant="outline"
                   disabled={installDisabled}
                   aria-describedby={stale ? "upgrades-stale" : undefined}
-                  onClick={() => request.mutate("idle")}
+                  onClick={() => install("idle")}
                 >
                   {upgradeAfterAttempts}
                 </CommandButton>

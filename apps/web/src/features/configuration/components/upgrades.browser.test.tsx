@@ -406,6 +406,46 @@ it.each([
   },
 );
 
+// Catches an install of a release that the page doesn't show: a check can find a newer release and
+// lose its answer with the connection, and the actions are enabled until the status is read again.
+it.each([
+  { timing: "now", name: "Upgrade now" },
+  { timing: "idle", name: "Wait for running attempts" },
+] satisfies ReadonlyArray<{ timing: UpgradeTiming; name: string }>)(
+  "requests the release that the page shows with $name after a check loses its connection",
+  async ({ timing, name }) => {
+    const status = heldResponse();
+    const fetch = interceptFetch((path, method) => {
+      if (path === "/api/upgrade/check") {
+        window.dispatchEvent(new Event("offline"));
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (path !== "/api/upgrade") return undefined;
+      return method === "POST" ? Promise.resolve(Response.json({ ok: true })) : status.promise;
+    });
+    onTestFinished(() => {
+      window.dispatchEvent(new Event("online"));
+      fetch.mockRestore();
+    });
+    mountUpgrades(available);
+    await checkButton.click();
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    window.dispatchEvent(new Event("online"));
+    // The check, then the status read that waited for the connection.
+    await expect.poll(() => fetch.mock.calls.length).toBe(2);
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent(`Version ${available.available} is available.`);
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect.poll(() => fetch.mock.calls.length).toBeGreaterThan(2);
+    const body = fetch.mock.calls[2]?.[1]?.body;
+    expect(await new Response(body).json()).toEqual({
+      timing,
+      version: available.available,
+    });
+  },
+);
+
 it("keeps the upgrade actions disabled when Settings opens again after a check that failed meanwhile", async () => {
   const status = heldResponse();
   const checked = heldResponse();
