@@ -8,7 +8,13 @@ import { BoardTaskView, BoardView, TaskOpeningView } from "@usine/api/board";
 import { RunSummaryView } from "@usine/api/run";
 import { refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
-import { TaskItemView, TaskPullRequestState, TaskRunLaneView, TaskView } from "@usine/api/task";
+import {
+  ItemEntryCursor,
+  TaskItemView,
+  TaskPullRequestState,
+  TaskRunLaneView,
+  TaskView,
+} from "@usine/api/task";
 import { Array as EffectArray, Option } from "effect";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
@@ -30,6 +36,7 @@ import {
   attemptId,
   fake,
   history,
+  itemEntry,
   mount,
   prHead,
   setupTaskPage,
@@ -654,4 +661,84 @@ it("refreshes the task when Retry follows a pull request whose head changed", as
   await expect.element(changes.getByText("src/reader.ts", { exact: true })).toBeVisible();
   expect(fake.taskRequests.length).toBeGreaterThan(requests);
   expect(fake.fileRequests.at(-1)).toContain("head=" + pushed);
+});
+
+const openIssueTab = async () => {
+  await mount(40);
+  await page.getByRole("tab", { name: "Issue #40", exact: true }).click();
+  const thread = page.getByRole("region", { name: /^Comments/u });
+  await expect.element(thread).toBeVisible();
+  return thread;
+};
+
+// Catches an Issue tab that shows only the description, or that loses the order of the thread.
+it("shows the issue's description, then its comments and review comments in order", async () => {
+  fake.itemPages.set(40, {
+    entries: [
+      itemEntry(0, "The reader stops early.", { kind: "body" }),
+      itemEntry(1, "Reproduced on **main**.", { at: "2026-10-18T09:00:00Z" }),
+      itemEntry(2, "Fixed.", { author: null, at: "2026-10-18T10:00:00Z" }),
+      itemEntry(3, "Rename it.", { kind: "review-comment", author: "ada", path: "src/reader.ts" }),
+    ],
+    entriesTotal: 4,
+    omitted: 4,
+    next: null,
+  });
+  const thread = await openIssueTab();
+  const description = page.getByText("The reader stops early.", { exact: true });
+  await expect.element(description).toBeVisible();
+  expect(
+    description.element().compareDocumentPosition(thread.element()) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).not.toBe(0);
+  const [first, second, review] = thread.getByRole("listitem").elements();
+  expect(first?.textContent).toMatch(/^PhilDLComment.+Reproduced on main\.$/u);
+  expect(first?.querySelector("time")?.dateTime).toBe("2026-10-18T09:00:00Z");
+  expect(second?.textContent).toMatch(/^Deleted accountComment.*Fixed\.$/u);
+  expect(review?.textContent).toBe("adaReview commentsrc/reader.tsRename it.");
+  await expect
+    .element(thread.getByRole("link", { name: "4 more comments are on GitHub" }))
+    .toBeVisible();
+});
+
+// A page ends inside the entry that doesn't fit, so the stored entries after it are missing too.
+it("counts the stored comments after a comment that the page cuts", async () => {
+  fake.itemPages.set(40, {
+    entries: [
+      itemEntry(0, "The reader stops early.", { kind: "body" }),
+      itemEntry(1, "Cut short", { length: 90_000 }),
+    ],
+    entriesTotal: 4,
+    omitted: 3,
+    next: ItemEntryCursor.make({ entry: 1, offset: "Cut short".length }),
+  });
+  const thread = await openIssueTab();
+  expect(
+    thread
+      .getByRole("listitem")
+      .elements()
+      .map((entry) => entry.textContent),
+  ).toEqual(["PhilDLCommentCut shortThe rest is on GitHub"]);
+  await expect
+    .element(thread.getByRole("link", { name: "5 more comments are on GitHub" }))
+    .toBeVisible();
+});
+
+// Catches a tab that hides the thread when a long description takes the whole page.
+it("links to the stored comments that a cut description leaves out", async () => {
+  const text = "word ".repeat(3_900);
+  fake.itemPages.set(40, {
+    entries: [itemEntry(0, text, { kind: "body", length: 22_000 })],
+    entriesTotal: 3,
+    omitted: 0,
+    next: ItemEntryCursor.make({ entry: 0, offset: text.length }),
+  });
+  const thread = await openIssueTab();
+  expect(thread.getByRole("listitem").elements()).toHaveLength(0);
+  await expect
+    .element(thread.getByRole("link", { name: "2 more comments are on GitHub" }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("link", { name: "The rest is on GitHub", exact: true }))
+    .toBeVisible();
 });

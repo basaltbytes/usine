@@ -31,6 +31,7 @@ import {
   SignInLabel,
 } from "@usine/core/computer";
 import {
+  type Anchor,
   Canceled,
   Conversation,
   ConversationId,
@@ -188,6 +189,7 @@ type ConversationFields = {
   readonly id?: string;
   readonly title?: string;
   readonly scope?: Conversation["scope"];
+  readonly anchor?: Anchor;
 };
 
 /** Returns the message of `post`, at `sequence`, and its turn. */
@@ -227,6 +229,7 @@ export const conversationOf = (
     id = conversationId,
     title = "Why is run 7431 waiting?",
     scope = conversationProject,
+    anchor,
   }: ConversationFields = {},
 ): typeof ConversationView.Type => {
   const conversation = ConversationId.make(id);
@@ -264,7 +267,7 @@ export const conversationOf = (
       id: conversation,
       title: ConversationTitle.make(title),
       scope,
-      anchor: Option.none(),
+      anchor: Option.fromNullishOr(anchor),
       createdBy: posts[0]?.member.login ?? ada.login,
       createdAt: at(posts[0]?.minute ?? 0),
       place: posts.at(-1)?.place ?? instancePlace,

@@ -1,5 +1,6 @@
 import type { MergeMethod } from "@usine/core/merge";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
+import type { ItemEntryView } from "@usine/api/task";
 import { timestampLabel } from "~/lib/strings";
 
 export const taskNotFound = "Task not found";
@@ -57,6 +58,18 @@ export const noDescription = "No description";
 export const showAll = "Show all";
 export const showLess = "Show less";
 export const bodyTruncated = "The rest is on GitHub";
+export const commentsTitle = "Comments";
+/** Stands for the author of an entry whose GitHub account was deleted. */
+export const deletedAuthor = "Deleted account";
+/** Names an entry of an item's thread, with the state of a review, such as `Review: approved`. */
+export const entryLabel = ({ kind, state }: Pick<ItemEntryView, "kind" | "state">) =>
+  kind === "review-comment"
+    ? "Review comment"
+    : kind === "review"
+      ? `Review${state === undefined ? "" : `: ${state.toLowerCase().replaceAll("_", " ")}`}`
+      : "Comment";
+export const entriesOnGitHub = (count: number) =>
+  count === 1 ? "1 more comment is on GitHub" : `${count} more comments are on GitHub`;
 export const itemFailed = "Could not load the description";
 
 export const walkthroughLabel = "Walkthrough";

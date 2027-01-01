@@ -54,6 +54,26 @@ interface Sent {
   readonly path: string;
 }
 
+/** The entries of an item's read, and what the read leaves out. */
+type ItemPage = Pick<ItemView, "entries" | "entriesTotal" | "omitted" | "next">;
+
+/** Returns the whole text of an item's entry `entry`, a comment of `PhilDL` unless `fields` differ. */
+export const itemEntry = (
+  entry: number,
+  text: string,
+  fields: Partial<Omit<ItemEntryView, "entry" | "text">> = {},
+) =>
+  ItemEntryView.make({
+    entry,
+    kind: "comment",
+    author: "PhilDL",
+    at: null,
+    text,
+    offset: 0,
+    length: text.length,
+    ...fields,
+  });
+
 /** What the fake operator server answers, and the requests that it records. */
 interface FakeServer {
   sent: Array<Sent>;
@@ -66,6 +86,8 @@ interface FakeServer {
   /** Holds every task read until it resolves. */
   taskDelay: Promise<void> | undefined;
   taskRequests: Array<string>;
+  /** The page of entries that an item's read answers, by item number; the body alone by default. */
+  itemPages: Map<number, ItemPage>;
   /** Holds the answer to every Run again until it resolves. */
   runAgainDelay: Promise<void> | undefined;
   overview: FactoryOverview;
@@ -106,6 +128,7 @@ const initialServer = (): FakeServer => ({
   taskUnavailable: false,
   taskDelay: undefined,
   taskRequests: [],
+  itemPages: new Map(),
   runAgainDelay: undefined,
   overview: taskOverview(),
   fileRequests: [],
@@ -350,7 +373,12 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
     .flatMap(({ items }) => items)
     .find(({ number }) => String(number) === described);
   if (method === "GET" && item !== undefined) {
-    const text = `Description of #${item.number}`;
+    const itemPage = fake.itemPages.get(item.number) ?? {
+      entries: [itemEntry(0, `Description of #${item.number}`, { kind: "body", author: null })],
+      entriesTotal: 1,
+      omitted: 0,
+      next: null,
+    };
     return json(
       JSON.stringify(
         Schema.encodeSync(ItemView)(
@@ -364,20 +392,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
             state: item.state,
             labels: item.labels,
             author: null,
-            entries: [
-              ItemEntryView.make({
-                entry: 0,
-                kind: "body",
-                author: null,
-                at: null,
-                text,
-                offset: 0,
-                length: text.length,
-              }),
-            ],
-            entriesTotal: 1,
-            omitted: 0,
-            next: null,
+            ...itemPage,
           }),
         ),
       ),

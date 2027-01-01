@@ -8,7 +8,6 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { type AttemptId, AttemptTask } from "@usine/core/attempt";
-import type { OutcomeName } from "@usine/core/loop";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Option, Schema } from "effect";
@@ -21,18 +20,10 @@ import { deskQuery } from "~/lib/desk/queries";
 import { readRunDetail, runDetailKey } from "~/lib/runs/queries";
 import { api, viewsApi } from "~/lib/api";
 
-/**
- * An operator action on one Run; resolving a failure, applying the CI labels of a CI wait that
- * didn't finish, and picking the outcome of a report without one include the failed Attempt.
- */
+/** An operator action on one Run; resolving a failure includes the failed Attempt. */
 export type RunActionRequest =
   | { readonly action: "approve" | "retry" | "retryWithCurrentAgent" | "cancel" }
-  | { readonly action: "resolveFailure" | "applyCiLabels"; readonly attemptId: AttemptId }
-  | {
-      readonly action: "pickOutcome";
-      readonly attemptId: AttemptId;
-      readonly outcome: OutcomeName;
-    };
+  | { readonly action: "resolveFailure"; readonly attemptId: AttemptId };
 
 interface RunActionVariables {
   readonly runId: RunId;
@@ -99,16 +90,11 @@ export const useRunAction = () => {
   return useMutation({
     mutationKey: runActionKey,
     mutationFn: ({ runId, request }: RunActionVariables) =>
-      api((client) => {
-        if (request.action === "pickOutcome")
-          return client.pickOutcome({
-            params: { runId },
-            payload: { attemptId: request.attemptId, outcome: request.outcome },
-          });
-        return request.action === "resolveFailure" || request.action === "applyCiLabels"
-          ? client[request.action]({ params: { runId }, payload: { attemptId: request.attemptId } })
-          : client[request.action]({ params: { runId } });
-      }),
+      api((client) =>
+        request.action === "resolveFailure"
+          ? client.resolveFailure({ params: { runId }, payload: { attemptId: request.attemptId } })
+          : client[request.action]({ params: { runId } }),
+      ),
     onSuccess: (_, { runId }) => {
       dropRunNeeds(queryClient, runId);
       return refresh(runId);

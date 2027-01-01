@@ -29,7 +29,7 @@ import {
 } from "~/lib/display/strings";
 
 export type ActionVariant = "default" | "ghost" | "outline";
-type ActionSize = "default" | "xs";
+type ActionSize = "default" | "sm" | "xs";
 
 type OpenButtonProps = {
   readonly action: OpenAction;
