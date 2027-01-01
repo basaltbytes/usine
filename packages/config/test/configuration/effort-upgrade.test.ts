@@ -2,7 +2,7 @@ import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, expect, it } from "@effect/vitest";
-import { Context, Effect, FileSystem, Layer, Logger, Option } from "effect";
+import { Context, Effect, FileSystem, Layer, Logger, Option, Tracer } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteConfigurationLayer } from "../../src/configuration/sqlite/store.ts";
 import {
@@ -86,6 +86,21 @@ const earlierVersion = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, ap
   yield* sql`DELETE FROM usine_configuration_upgrades WHERE migration_id > ${applied}`;
 });
 
+/** Runs `open` and returns its store with the attributes of each span of an upgrade of the brains. */
+const upgradeSpans = Effect.fnUntraced(function* <A, E, R>(open: Effect.Effect<A, E, R>) {
+  const native = yield* Effect.tracer;
+  const spans: Array<Tracer.Span> = [];
+  const recording = Tracer.make({
+    span: (options) => {
+      const span = native.span(options);
+      if (span.name === "ConfigurationStore.upgradeBrains") spans.push(span);
+      return span;
+    },
+  });
+  const store = yield* open.pipe(Effect.withTracer(recording));
+  return { store, spans: spans.map(({ attributes }) => Object.fromEntries(attributes)) };
+});
+
 /** Returns the effort of the supervisor, and of each agent and its decisions. */
 const efforts = Effect.fnUntraced(function* (store: ConfigurationStore["Service"]) {
   const { instance } = yield* store.read;
@@ -111,7 +126,9 @@ it.live("replaces stored efforts once with the values that earlier versions sent
     const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
       if (logLevel === "Info") logs.push(message);
     });
-    const store = yield* open.pipe(Effect.withLogger(logger));
+    const first = yield* upgradeSpans(open.pipe(Effect.withLogger(logger)));
+    const { store } = first;
+    expect(first.spans).toMatchObject([{ upgrade: "sent efforts" }, { upgrade: "options" }]);
     const skipped = "Skipping a one-time upgrade of stored brains";
     for (const upgrade of ["sent efforts", "options"])
       expect(logs).toContainEqual([skipped, { upgrade, reason: "the store has no configuration" }]);
@@ -140,7 +157,12 @@ settings:
     const services = yield* Layer.build(sqlite);
     const sql = Context.get(services, SqlClient.SqlClient);
     yield* earlierVersion(sql);
-    const upgraded = yield* open.pipe(Effect.withLogger(logger));
+    const second = yield* upgradeSpans(open.pipe(Effect.withLogger(logger)));
+    const upgraded = second.store;
+    expect(second.spans).toMatchObject([
+      { upgrade: "sent efforts", revision: 2 },
+      { upgrade: "options", revision: 3 },
+    ]);
     const replaced = yield* efforts(upgraded);
     expect(replaced).toEqual({
       supervisor: Option.some("low"),
@@ -175,8 +197,12 @@ settings:
 
     // An upgrade that finds no brain to rewrite adds no revision.
     yield* sql`DROP TABLE usine_configuration_upgrades`;
-    const unchanged = yield* open.pipe(Effect.withLogger(logger));
-    const { number } = yield* unchanged.read;
+    const unchanged = yield* upgradeSpans(open.pipe(Effect.withLogger(logger)));
+    expect(unchanged.spans).toMatchObject([
+      { upgrade: "sent efforts", revision: 3 },
+      { upgrade: "options", revision: 3 },
+    ]);
+    const { number } = yield* unchanged.store.read;
     expect(number).toEqual(3);
     for (const upgrade of ["sent efforts", "options"])
       expect(logs).toContainEqual([
@@ -288,45 +314,51 @@ settings:
     expect(
       revision.value.changes.map(({ key, before, after }) => ({
         key: key.key,
-        before: Option.getOrThrow(before),
-        after: Option.getOrThrow(after),
+        before,
+        after,
       })),
     ).toEqual([
       {
         key: "settings:instance",
-        before: expect.objectContaining({
-          settings: expect.objectContaining({
-            supervisor: {
-              harness: "claude",
-              model: "claude-sonnet-5-5",
-              effort: "persistent",
-            },
+        before: Option.some(
+          expect.objectContaining({
+            settings: expect.objectContaining({
+              supervisor: {
+                harness: "claude",
+                model: "claude-sonnet-5-5",
+                effort: "persistent",
+              },
+            }),
           }),
-        }),
-        after: expect.objectContaining({
-          settings: expect.objectContaining({
-            supervisor: {
-              harness: "claude",
-              model: "claude-sonnet-5-5",
-              options: { effort: "persistent" },
-            },
+        ),
+        after: Option.some(
+          expect.objectContaining({
+            settings: expect.objectContaining({
+              supervisor: {
+                harness: "claude",
+                model: "claude-sonnet-5-5",
+                options: { effort: "persistent" },
+              },
+            }),
           }),
-        }),
+        ),
       },
       {
         key: "agent:claude",
-        before: expect.objectContaining({
-          effort: "high",
-          decision: { model: "openai/gpt-test", effort: "minimal" },
-        }),
-        after: {
+        before: Option.some(
+          expect.objectContaining({
+            effort: "high",
+            decision: { model: "openai/gpt-test", effort: "minimal" },
+          }),
+        ),
+        after: Option.some({
           name: "claude",
           harness: "claude",
           model: "openai/gpt-test",
           options: { effort: "high" },
           decision: { model: "openai/gpt-test", options: { effort: "minimal" } },
           persona: "Work.\n",
-        },
+        }),
       },
     ]);
 

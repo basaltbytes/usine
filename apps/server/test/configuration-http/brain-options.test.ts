@@ -152,3 +152,78 @@ it("names the effort where the form has it, and refuses the earlier key in a tex
       });
     }).pipe(Effect.scoped),
   ));
+
+// Catches a form whose missing effort is reported where it shows no problem, and a save that takes
+// options that aren't a map, or a misspelled key, without a word.
+it("refuses a brain without an effort, without a map of options, or with an unknown key", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request } = yield* harness();
+      const settings = yield* request("GET", "/entities/settings/instance");
+      const instance = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({
+          value: Schema.StructWithRest(Schema.Struct({ settings: Schema.JsonObject }), [
+            Schema.Record(Schema.String, Schema.Json),
+          ]),
+        }),
+      )(settings.body);
+      const agent = { name: "developer", harness: "codex", model: "gpt-6-sol", persona: "Work." };
+      const decision = { model: "gpt-6-astra" };
+      const supervisor = { harness: "claude", model: "claude-opus-5-6" };
+      const brains = [
+        {
+          entity: "agent/developer",
+          path: [],
+          form: (fields: Schema.JsonObject) => ({ ...agent, ...fields }),
+        },
+        {
+          entity: "agent/developer",
+          path: ["decision"],
+          form: (fields: Schema.JsonObject) => ({
+            ...agent,
+            effort: "high",
+            decision: { ...decision, ...fields },
+          }),
+        },
+        {
+          entity: "settings/instance",
+          path: ["settings", "supervisor"],
+          form: (fields: Schema.JsonObject) => ({
+            ...instance.value,
+            settings: { ...instance.value.settings, supervisor: { ...supervisor, ...fields } },
+          }),
+        },
+      ];
+      const refusals: ReadonlyArray<readonly [key: string, fields: Schema.JsonObject]> = [
+        ["effort", {}],
+        ["options", { effort: "high", options: null }],
+        ["options", { options: null }],
+        ["effrot", { effort: "high", effrot: "low" }],
+      ];
+      for (const { entity, path, form } of brains)
+        for (const [key, fields] of refusals) {
+          const value = form(fields);
+          const problems = [expect.objectContaining({ path: [...path, key] })];
+          const draft = yield* request("POST", `/entities/${entity}/draft`, { value });
+          expect(draft).toMatchObject({ status: 200, body: { value, problems } });
+          const saved = yield* request("PUT", `/entities/${entity}`, { expected: 1, value });
+          // The refusal of an agent also names the loop that runs it.
+          expect(saved).toMatchObject({
+            status: 422,
+            body: { data: { problems: expect.arrayContaining(problems) } },
+          });
+        }
+
+      // A text keeps the path of the key that it lacks.
+      const text = "---\nharness: codex\nmodel: gpt-6-sol\n---\n\nWork.\n";
+      const written = yield* request("PUT", "/entities/agent/developer", { expected: 1, text });
+      expect(written).toMatchObject({
+        status: 422,
+        body: {
+          data: {
+            problems: expect.arrayContaining([expect.objectContaining({ path: ["options"] })]),
+          },
+        },
+      });
+    }).pipe(Effect.scoped),
+  ));

@@ -1,7 +1,7 @@
 // @stub-spawner
 import { NodeCrypto } from "@effect/platform-node";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { type BrainOptions, BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
 import { WorkerName } from "@usine/core/worker";
@@ -102,10 +102,10 @@ export const request = (
   model = "claude-sonnet-4-6",
   {
     harness = Harness.make("claude"),
-    effort = Effort.make("high"),
+    options = { effort: Effort.make("high") },
   }: {
     readonly harness?: Harness;
-    readonly effort?: Effort;
+    readonly options?: BrainOptions;
   } = {},
   host: ChildHost = LocalProcess.make(),
 ) =>
@@ -121,7 +121,7 @@ export const request = (
       brain: BrainSpec.make({
         harness,
         model: ModelId.make(model),
-        options: { effort },
+        options,
       }),
     }),
     cwd: WorkingDirectory.make("/workspace/repo"),

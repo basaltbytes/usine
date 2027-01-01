@@ -142,6 +142,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       readonly changes: typeof optionsUpgrade;
       readonly message: string;
     }) {
+      yield* Effect.annotateCurrentSpan({ upgrade: upgrade.name });
       const skipped = "Skipping a one-time upgrade of stored brains";
       const latest = yield* latestRevision;
       if (Option.isNone(latest))
@@ -149,6 +150,7 @@ export const sqliteConfigurationLayer = Layer.effect(
           upgrade: upgrade.name,
           reason: "the store has no configuration",
         });
+      yield* Effect.annotateCurrentSpan({ revision: latest.value });
       const entities = yield* readEntities;
       const changes = upgrade.changes(entities);
       if (changes.length === 0)
@@ -164,6 +166,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         message: Option.some(upgrade.message),
         changes,
       });
+      yield* Effect.annotateCurrentSpan({ revision: revision.number });
       yield* recordUpgrade(revision);
       yield* Effect.logInfo("Upgraded the stored brains", {
         upgrade: upgrade.name,

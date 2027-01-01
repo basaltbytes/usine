@@ -176,8 +176,12 @@ const storedValue = (key: ConfigurationEntityKey, value: Schema.Json) =>
     Schema.is(Schema.JsonObject)(value) ? storedBrains(key.kind, value) : value,
   );
 
-/** Returns `invalid`, the refusal of a write of form JSON, with the paths of that form JSON. */
-const formProblems = (kind: string, { problems }: ConfigurationInvalid) => {
+/** Returns the refusal of a write of `form`, the form JSON of a `kind`, with the paths of `form`. */
+const formProblems = (
+  kind: ConfigurationEntityKind,
+  form: Schema.Json,
+  { problems }: ConfigurationInvalid,
+) => {
   const [first, ...rest] = problems;
   const shown = (problem: ConfigFileError) =>
     problem.details === undefined
@@ -188,7 +192,7 @@ const formProblems = (kind: string, { problems }: ConfigurationInvalid) => {
           message: problem.message,
           details: problem.details.map((detail) => ({
             ...detail,
-            path: brainFormPath(kind, detail.path),
+            path: brainFormPath(kind, form, detail.path),
           })),
         });
   return ConfigurationInvalid.make({ problems: [shown(first), ...rest.map(shown)] });
@@ -607,7 +611,9 @@ export class ConfigurationEditor extends Context.Service<
             ),
           ]).pipe(
             Effect.catchTag("ConfigurationInvalid", (invalid) =>
-              Effect.fail(input.text === undefined ? formProblems(key.kind, invalid) : invalid),
+              Effect.fail(
+                input.text === undefined ? formProblems(key.kind, input.value, invalid) : invalid,
+              ),
             ),
           );
         }),

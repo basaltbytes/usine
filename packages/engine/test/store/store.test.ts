@@ -111,36 +111,50 @@ describe("run store", () => {
     ),
   );
 
-  // Catches a start that can't read the runs of earlier versions, or that shows them without effort.
-  it.live("reads the effort of a run and an attempt that an earlier version stored", () =>
-    withRunStore(
-      Effect.gen(function* () {
-        const store = yield* RunStore;
-        const sql = yield* SqlClient.SqlClient;
-        const runId = RunId.make("effort-rows");
-        yield* store.recordAndClaim(lifecycleSubmission, runId);
-        const started = yield* store.beginAttempt(
-          runId,
-          WorkerName.make("local"),
-          "local",
-          Option.none(),
-        );
-        assert(started._tag === "AttemptStarted");
-        const before = yield* store.snapshot(runId);
-        const earlier = `{"harness":"claude","model":"claude-sonnet-4-6","effort":"high"}`;
-        yield* sql`UPDATE usine_attempts SET brain_json = ${earlier}`;
-        yield* sql`UPDATE usine_runs SET agent_json = json_set(agent_json, '$.brain', json(${earlier}))`;
-        yield* sql`UPDATE usine_trigger_events SET agent_json = json_set(agent_json, '$.brain', json(${earlier}))`;
+  // Catches a store that still writes the key of earlier versions, a start that can't read their
+  // runs, or one that shows them without effort.
+  it.live(
+    "writes the options of a brain, and reads the effort that an earlier version stored",
+    () =>
+      withRunStore(
+        Effect.gen(function* () {
+          const store = yield* RunStore;
+          const sql = yield* SqlClient.SqlClient;
+          const runId = RunId.make("effort-rows");
+          yield* store.recordAndClaim(lifecycleSubmission, runId);
+          const started = yield* store.beginAttempt(
+            runId,
+            WorkerName.make("local"),
+            "local",
+            Option.none(),
+          );
+          assert(started._tag === "AttemptStarted");
+          const before = yield* store.snapshot(runId);
+          const written = yield* sql`
+          SELECT json_extract(brain_json, '$.options.effort') AS effort FROM usine_attempts
+          UNION ALL
+          SELECT json_extract(agent_json, '$.brain.options.effort') FROM usine_runs
+          UNION ALL
+          SELECT json_extract(agent_json, '$.brain.options.effort') FROM usine_trigger_events
+        `;
+          assert.deepStrictEqual(
+            written.map(({ effort }) => effort),
+            ["high", "high", "high"],
+          );
+          const earlier = `{"harness":"claude","model":"claude-sonnet-4-6","effort":"high"}`;
+          yield* sql`UPDATE usine_attempts SET brain_json = ${earlier}`;
+          yield* sql`UPDATE usine_runs SET agent_json = json_set(agent_json, '$.brain', json(${earlier}))`;
+          yield* sql`UPDATE usine_trigger_events SET agent_json = json_set(agent_json, '$.brain', json(${earlier}))`;
 
-        const snapshot = yield* store.snapshot(runId);
-        assert.deepStrictEqual(snapshot, before);
-        assert.deepStrictEqual(
-          snapshot.attempts.map(({ brain }) => brain.effort),
-          ["high"],
-        );
-        const submitted = yield* store.submission(runId);
-        assert.deepStrictEqual(submitted.agent, lifecycleSubmission.agent);
-      }),
-    ),
+          const snapshot = yield* store.snapshot(runId);
+          assert.deepStrictEqual(snapshot, before);
+          assert.deepStrictEqual(
+            snapshot.attempts.map(({ brain }) => brain.effort),
+            ["high"],
+          );
+          const submitted = yield* store.submission(runId);
+          assert.deepStrictEqual(submitted.agent, lifecycleSubmission.agent);
+        }),
+      ),
   );
 });

@@ -4,6 +4,7 @@ import {
   brainForm,
   brainFormPath,
   effortToOptions,
+  OPTIONS_MAP_MESSAGE,
   RETIRED_EFFORT_MESSAGE,
   retiredEffort,
   storedBrains,
@@ -66,21 +67,39 @@ it("leaves every value without a brain to move as it is", () => {
     expect(storedBrains("agent", value)).toBe(value);
     expect(brainForm("agent", value)).toBe(value);
   }
-  const unreadable = { ...agent, effort: "high", options: "fast" };
-  expect(storedBrains("agent", unreadable)).toBe(unreadable);
+  for (const options of ["fast", null]) {
+    const unreadable = { ...agent, effort: "high", options };
+    expect(storedBrains("agent", unreadable)).toBe(unreadable);
+  }
 });
 
 it("returns the path that a problem of the effort has in the form", () => {
-  expect(brainFormPath("agent", ["options", "effort"])).toEqual(["effort"]);
-  expect(brainFormPath("agent", ["decision", "options", "effort"])).toEqual(["decision", "effort"]);
-  expect(brainFormPath("settings", ["settings", "supervisor", "options", "effort"])).toEqual([
-    "settings",
-    "supervisor",
+  const form = { ...agent, effort: "", decision: { model: "gpt-6-astra", effort: "" } };
+  expect(brainFormPath("agent", form, ["options", "effort"])).toEqual(["effort"]);
+  expect(brainFormPath("agent", form, ["decision", "options", "effort"])).toEqual([
+    "decision",
+    "effort",
+  ]);
+  const supervisor = ["settings", "supervisor"];
+  const settings = { settings: { supervisor: { harness: "claude", effort: "" } } };
+  expect(brainFormPath("settings", settings, [...supervisor, "options", "effort"])).toEqual([
+    ...supervisor,
     "effort",
   ]);
   for (const path of [["model"], ["options", "fast"], ["optionseffort"]])
-    expect(brainFormPath("agent", path)).toEqual(path);
-  expect(brainFormPath("plugin", ["options", "effort"])).toEqual(["options", "effort"]);
+    expect(brainFormPath("agent", form, path)).toEqual(path);
+  expect(brainFormPath("plugin", form, ["options", "effort"])).toEqual(["options", "effort"]);
+});
+
+// Catches a missing effort that is reported at `options`, where no form shows a problem.
+it("returns the path of the effort for the options that a form without an effort lacks", () => {
+  const form = { ...agent, decision: { model: "gpt-6-astra" } };
+  expect(brainFormPath("agent", form, ["options"])).toEqual(["effort"]);
+  expect(brainFormPath("agent", form, ["decision", "options"])).toEqual(["decision", "effort"]);
+  const malformed = { ...agent, options: null, decision: { model: "gpt-6-astra", options: "low" } };
+  for (const path of [["options"], ["decision", "options"]])
+    expect(brainFormPath("agent", malformed, path)).toEqual(path);
+  expect(brainFormPath("agent", agent, ["decision", "options"])).toEqual(["decision", "options"]);
 });
 
 it("names each brain that has the earlier key, with its place and the new form", () => {
@@ -116,3 +135,21 @@ it.effect("refuses form JSON with an effort in both places", () =>
     expect(refused.details).toEqual([{ path: ["effort"], message: RETIRED_EFFORT_MESSAGE }]);
   }),
 );
+
+// Catches options that aren't a map and that a save drops, or reports at the effort beside them.
+it("reports options that aren't a map at the options of each brain", () => {
+  const file = InstancePath.make("agents/developer.md");
+  const refused = retiredEffort(file, "agent", {
+    ...agent,
+    effort: "high",
+    options: null,
+    decision: { model: "gpt-6-astra", effort: "low", options: "fast" },
+  });
+  expect(Option.map(refused, ({ details }) => details)).toEqual(
+    Option.some([
+      { path: ["options"], message: OPTIONS_MAP_MESSAGE },
+      { path: ["decision", "options"], message: OPTIONS_MAP_MESSAGE },
+    ]),
+  );
+  expect(OPTIONS_MAP_MESSAGE).toContain("options: { effort: high }");
+});

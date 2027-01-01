@@ -49,7 +49,7 @@ export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(fun
       ? []
       : problemsOf(checked.failure).map((problem) => ({
           ...problem,
-          path: brainFormPath(key.kind, problem.path),
+          path: brainFormPath(key.kind, draft.value, problem.path),
         }));
   yield* Effect.logDebug("Read a configuration draft's value", {
     entity: key.key,

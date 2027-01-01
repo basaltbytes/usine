@@ -581,6 +581,7 @@ describe("worker harness readiness", () => {
       assert.deepStrictEqual(available, HarnessReady.make({ harness: Harness.make("pi") }));
       assert.strictEqual(disposed, 1);
       assert.strictEqual(options?.model, piBrain.model);
+      assert.strictEqual(options?.thinkingLevel, "low");
       assert.deepStrictEqual(options?.storage, { _tag: "InMemory" });
       // The session's bash tool would run with the worker's environment, not this process's.
       assert.deepStrictEqual(options?.environment, Option.some(workerEnvironment));

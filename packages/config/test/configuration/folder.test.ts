@@ -150,3 +150,19 @@ it.effect("refuses a folder whose brains have the effort key of earlier versions
     expect(RETIRED_EFFORT_MESSAGE).toContain("options: { effort: high }");
   }).pipe(Effect.scoped, Effect.provide(inFolder)),
 );
+
+// Catches a parser that drops a misspelled key beside valid options without a word.
+it.effect("refuses a misspelled key beside the options of an agent and its decisions", () =>
+  Effect.gen(function* () {
+    const { root, folder } = yield* brainFolder("options: { effort: high }");
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.writeFileString(
+      `${root}/agents/claude.md`,
+      "---\nharness: claude\nmodel: claude-opus-5-5\noptions: { effort: high }\neffrot: low\ndecision: { model: claude-haiku-5-5, options: { effort: high }, effrot: low }\n---\nWork.\n",
+    );
+    const { problems } = yield* folder.load(root).pipe(Effect.flip);
+    expect(
+      problems.map(({ file, details }) => [file, (details ?? []).map(({ path }) => path)]),
+    ).toEqual([["agents/claude.md", expect.arrayContaining([["effrot"], ["decision", "effrot"]])]]);
+  }).pipe(Effect.scoped, Effect.provide(inFolder)),
+);
