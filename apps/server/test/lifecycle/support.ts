@@ -229,13 +229,54 @@ export const startWithInput = Effect.fn("test.startWithInput")(function* (
   };
 });
 
+/** Returns the environment for a CLI that finds the fake commands in `bin` first. */
+const environmentWith = (bin: string): NodeJS.ProcessEnv =>
+  // @effect-diagnostics-next-line processEnv:off -- CLI subprocesses inherit the host environment.
+  ({ ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` });
+
+/**
+ * Writes an `lsof` that answers `holder` after a second, and returns the environment for the CLI.
+ * `usine up` holds the instance while `lsof` looks up the process that has its port, so a command
+ * that waits for the start polls several times meanwhile.
+ */
+export const slowLsof = (directory: InstanceDirectory, holder: ProcessId) => {
+  const bin = join(directory, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "lsof"), `#!/bin/sh\nsleep 1\necho ${holder}\n`, { mode: 0o755 });
+  return environmentWith(bin);
+};
+
+/**
+ * Gives the instance a personal GitHub identity, whose `gh` fails, so that `usine up` serves setup
+ * mode. `usine up` runs `gh` once it holds the instance and before it answers. `gh` then puts a
+ * folder where `usine up` stages its next record, so every later write of the record fails. Returns
+ * the environment for the CLI.
+ */
+export const blockRecordUpdates = (directory: InstanceDirectory) => {
+  const bin = join(directory, "bin");
+  for (const folder of [bin, join(directory, "agents"), join(directory, "loops")])
+    mkdirSync(folder);
+  writeFileSync(
+    join(directory, "usine.yaml"),
+    "version: 1\nrepos: []\ngithub:\n  identity: personal\n",
+  );
+  writeFileSync(
+    join(bin, "gh"),
+    '#!/bin/sh\nmkdir -p ".usine/instance.json.$(cat .usine/instance.pid)"\nexit 1\n',
+    { mode: 0o755 },
+  );
+  const { USINE_GITHUB_TOKEN: _, ...environment } = environmentWith(bin);
+  return environment;
+};
+
 export const UNIT = "usine-test.service";
 
 /**
  * Writes a `systemctl` that acts as systemd would for `UNIT` running the fixture in `directory`,
  * and logs its arguments to `systemctl.log` there. `show` reports the PID in `.usine/instance.pid`
  * as the main one, unless `systemctl-other-main` exists; `stop` sends it `SIGTERM`; and `start`
- * starts the fixture with `launch`'s port in the background. With `systemctl-failing`, `start`
+ * starts the fixture with `launch`'s port in the background. Once that process exits, `show` reports
+ * a failed service. With `systemctl-failing`, `start`
  * starts nothing and `show` reports a service that waits to restart. With `systemctl-start-fails`,
  * `start` also fails, as for a `Type=exec` service whose command can't run. With
  * `systemctl-denied`, every verb but `show` fails as without the permission to manage the service.
@@ -253,7 +294,7 @@ export const fakeSystemctl = (
   writeFileSync(
     script,
     `#!${process.execPath}
-const { appendFileSync, existsSync, openSync, readFileSync } = require("node:fs");
+const { appendFileSync, existsSync, openSync, readFileSync, writeFileSync } = require("node:fs");
 const { spawn } = require("node:child_process");
 const { join } = require("node:path");
 const directory = ${jsonKey(directory)};
@@ -262,6 +303,15 @@ appendFileSync(join(directory, "systemctl.log"), args.join(" ") + "\\n");
 const flag = (name) => existsSync(join(directory, name));
 const pidFile = join(directory, ".usine", "instance.pid");
 const pid = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0);
+const startedFile = join(directory, "systemctl-started");
+const exited = () => {
+  if (!existsSync(startedFile)) return false;
+  try {
+    return !process.kill(Number(readFileSync(startedFile, "utf8")), 0);
+  } catch {
+    return true;
+  }
+};
 const verb = args[0];
 if (verb !== "show" && flag("systemctl-denied")) {
   console.error("Failed to " + verb + " " + args.at(-1) + ": Access denied");
@@ -271,7 +321,8 @@ if (verb === "show" && args.includes("--property=MainPID")) {
   console.log(flag("systemctl-other-main") ? 1 : pid());
 } else if (verb === "show") {
   const failing = flag("systemctl-failing") || flag("systemctl-start-fails");
-  console.log(failing ? "ActiveState=activating\\nSubState=auto-restart" : "ActiveState=active\\nSubState=running");
+  const [active, sub] = failing ? ["activating", "auto-restart"] : exited() ? ["failed", "failed"] : ["active", "running"];
+  console.log("ActiveState=" + active + "\\nSubState=" + sub);
 } else if (verb === "stop" && pid() !== 0) {
   process.kill(pid(), "SIGTERM");
 } else if (verb === "start" && flag("systemctl-start-fails")) {
@@ -279,14 +330,14 @@ if (verb === "show" && args.includes("--property=MainPID")) {
   process.exit(1);
 } else if (verb === "start" && !flag("systemctl-failing")) {
   const log = openSync(join(directory, ".usine", "usine.log"), "a");
-  spawn(${jsonKey(launch.node)}, ${jsonKey([...launch.nodeOptions, launch.script, "up", "--port", String(launch.port)])}, { cwd: directory, detached: true, stdio: ["ignore", log, log] }).unref();
+  const child = spawn(${jsonKey(launch.node)}, ${jsonKey([...launch.nodeOptions, launch.script, "up", "--port", String(launch.port)])}, { cwd: directory, detached: true, stdio: ["ignore", log, log] });
+  child.unref();
+  writeFileSync(startedFile, String(child.pid));
 }
 `,
   );
   chmodSync(script, 0o755);
-  // The SDK test deliberately changes the host environment to verify tool isolation.
-  // @effect-diagnostics-next-line processEnv:off
-  return { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+  return environmentWith(bin);
 };
 
 export const systemctlCalls = (directory: InstanceDirectory) =>
@@ -331,9 +382,7 @@ if (args[0] === "print") {
   );
   chmodSync(script, 0o755);
   writeFileSync(join(directory, ".env"), `USINE_LAUNCHD_SERVICE=${LAUNCHD_SERVICE}\n`);
-  // Native CLI subprocesses receive the fake executable through their environment.
-  // @effect-diagnostics-next-line processEnv:off
-  return { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+  return environmentWith(bin);
 };
 
 export const pid1OfAnotherUser =

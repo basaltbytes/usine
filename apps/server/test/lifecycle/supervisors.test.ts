@@ -12,6 +12,7 @@ import {
 import { join } from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import { LaunchdService } from "../../src/instance/launchd.ts";
+import { instanceFiles } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
 import {
   alive,
@@ -60,14 +61,12 @@ describe("instance service supervisors", { timeout: SCENARIO_TIMEOUT_MS }, () =>
           restarted,
           new RegExp(`Stopping usine \\(pid ${first.pid}\\) with systemctl stop ${UNIT}`, "u"),
         );
-        assert.match(
-          restarted,
-          new RegExp(`usine is running at .+ \\(pid \\d+\\) in ${UNIT}`, "u"),
-        );
         const state = yield* probeInstance(directory).pipe(Effect.provide(services));
         assert(state._tag === "Running");
         pids.add(state.record.pid);
-        assert.notStrictEqual(state.record.pid, first.pid);
+        const servicePid = readFileSync(join(directory, "systemctl-started"), "utf8");
+        assert.include(restarted, `(pid ${servicePid}) in ${UNIT}`);
+        assert.strictEqual(String(state.record.pid), servicePid);
         assert.isFalse(alive(first.pid));
         assert.deepStrictEqual(Option.getOrUndefined(state.record.systemdUnit), UNIT);
 
@@ -150,6 +149,51 @@ describe("instance service supervisors", { timeout: SCENARIO_TIMEOUT_MS }, () =>
           [`stop --no-block ${UNIT}`, `start ${UNIT}`, `stop --no-block ${UNIT}`],
         );
       }),
+  );
+
+  it.live("fails a service start on a port where another instance answers", () =>
+    Effect.gen(function* () {
+      const other = yield* startFixture(instanceFolder());
+      const directory = instanceFolder();
+      writeFileSync(join(directory, "fixture-unit"), UNIT);
+      yield* startFixture(directory);
+      // The service starts its new process on the port of the other instance.
+      const environment = fakeSystemctl(directory, other.launch);
+
+      const failed = yield* runCli(directory, ["restart", "--timeout", "20"], environment).pipe(
+        Effect.match({ onSuccess: () => "", onFailure: (error) => error.message }),
+      );
+
+      assert.include(failed, `systemctl start ${UNIT} ran, but the service was failed (failed)`);
+      assert.include(
+        readFileSync(instanceFiles(directory).log, "utf8"),
+        `fixture port ${other.launch.port} is busy`,
+      );
+      assert.isTrue(alive(other.pid));
+    }),
+  );
+
+  it.live("waits until the service's process of an older release has started", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      writeFileSync(join(directory, "fixture-unit"), UNIT);
+      const first = yield* startFixture(directory);
+      const environment = fakeSystemctl(directory, first.launch);
+      // The new process doesn't record whether it answers, and returns HTTP 503 for two seconds.
+      writeFileSync(join(directory, "fixture-older"), "");
+      writeFileSync(join(directory, "fixture-startup"), "4 500");
+
+      yield* runCli(directory, ["restart", "--timeout", "20"], environment);
+
+      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+      assert.isUndefined(state.record.answering);
+      assert.include(
+        readFileSync(instanceFiles(directory).log, "utf8"),
+        "fixture reconciled checkout 4\n",
+      );
+    }),
   );
 
   it.live(

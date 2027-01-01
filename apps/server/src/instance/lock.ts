@@ -1,15 +1,25 @@
 import { DatabaseSync } from "node:sqlite";
 import type { InstanceDirectory } from "@usine/core/instance";
-import { type Brand, Effect, FileSystem, Option, Schema } from "effect";
+import {
+  type Brand,
+  DateTime,
+  Duration,
+  Effect,
+  FileSystem,
+  Option,
+  Ref,
+  Schedule,
+  Schema,
+} from "effect";
 import { holdFileLock, isSqliteBusy } from "../file-lock.ts";
 import {
   type InstanceFiles,
-  type InstanceRecord,
+  InstanceRecord,
   ProcessId,
   instanceFiles,
-  markStoppingSync,
   readPid,
   writeRecord,
+  writeRecordSync,
 } from "./record.ts";
 
 /** Another `usine up` has the instance lock, possibly while still draining its Attempts. */
@@ -30,6 +40,19 @@ export class InstanceLockError extends Schema.TaggedError<
   directory: Schema.String,
   reason: Schema.String,
 }) {}
+
+/** `.usine/instance.json` couldn't be updated after the start. */
+export class InstanceRecordWriteError extends Schema.TaggedError<
+  InstanceRecordWriteError,
+  Brand.Brand<"@usine/server/instance/lock/InstanceRecordWriteError">
+>("@usine/server/InstanceRecordWriteError")("InstanceRecordWriteError", {
+  path: Schema.String,
+  reason: Schema.String,
+}) {}
+
+/** Spaces the retries of a failed record update. */
+const RECORD_RETRY_INTERVAL = "100 millis";
+const RECORD_RETRIES = 5;
 
 const reasonOf = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
@@ -58,22 +81,43 @@ export const lockHeld = Effect.fn("Instance.lockHeld")(function* (files: Instanc
   });
 });
 
-const removeFile = (fileSystem: FileSystem.FileSystem, path: string) =>
-  fileSystem.remove(path, { force: true }).pipe(
-    Effect.tapError((error) =>
-      Effect.logWarning("Could not remove an instance file on exit", {
-        path,
-        message: error.message,
-      }),
-    ),
-    Effect.ignore,
-  );
+/**
+ * Removes the PID file, then the record. If the PID file stays, the record stays too, so that a
+ * reader never takes the process for a usine version that writes only the PID file.
+ */
+const removeInstanceFiles = (fileSystem: FileSystem.FileSystem, files: InstanceFiles) =>
+  Effect.forEach(
+    [files.pid, files.record],
+    (path) =>
+      fileSystem.remove(path, { force: true }).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Could not remove an instance file on exit", {
+            path,
+            message: error.message,
+          }),
+        ),
+      ),
+    { discard: true },
+  ).pipe(Effect.ignore);
+
+/**
+ * Returns a function that adds fields to the record that the process wrote. It writes
+ * synchronously, so a signal listener can't interleave with another update and lose its field.
+ * Throws on failure.
+ */
+const recordUpdater = (files: InstanceFiles, initial: InstanceRecord) => {
+  let current = initial;
+  return (fields: Partial<Pick<InstanceRecord, "answering" | "stoppingSince">>) => {
+    current = InstanceRecord.make({ ...current, ...fields });
+    writeRecordSync(files, current);
+  };
+};
 
 /**
  * Records the `stoppingSince` of the process on its first `SIGINT` or `SIGTERM`, so that `usine stop`
  * doesn't send a second signal that would skip the handover.
  */
-const markStoppingOnSignal = (files: InstanceFiles, record: InstanceRecord) =>
+const markStoppingOnSignal = (files: InstanceFiles, update: ReturnType<typeof recordUpdater>) =>
   Effect.gen(function* () {
     const context = yield* Effect.context();
     yield* Effect.acquireRelease(
@@ -83,7 +127,7 @@ const markStoppingOnSignal = (files: InstanceFiles, record: InstanceRecord) =>
           if (marked) return;
           marked = true;
           try {
-            markStoppingSync(files, record);
+            update({ stoppingSince: DateTime.nowUnsafe() });
           } catch (cause) {
             Effect.runForkWith(context)(
               Effect.logWarning("Could not record that the instance is stopping", {
@@ -108,7 +152,9 @@ const markStoppingOnSignal = (files: InstanceFiles, record: InstanceRecord) =>
 /**
  * Acquires the instance lock for the scope, so only one `usine up` opens the stores. The lock is an
  * exclusive SQLite transaction on `.usine/instance.lock`, released by the OS on exit. Writes
- * `.usine/instance.pid` and `.usine/instance.json`, and removes both when the scope closes.
+ * `.usine/instance.pid` and `.usine/instance.json`, and removes both when the scope closes. Returns
+ * `markAnswering`, which records that the process answers on its port. It retries a failed write,
+ * then fails with `InstanceRecordWriteError`, and does nothing once the record says so.
  */
 export const holdInstance = Effect.fn("Server.holdInstance")(function* (
   directory: InstanceDirectory,
@@ -137,19 +183,53 @@ export const holdInstance = Effect.fn("Server.holdInstance")(function* (
     }),
   );
   yield* Effect.acquireRelease(
+    // The record comes first, so a reader that finds the PID finds the record too.
     Effect.all([
-      fileSystem.writeFileString(files.pid, `${record.pid}\n`),
       writeRecord(files, record),
+      fileSystem.writeFileString(files.pid, `${record.pid}\n`),
     ]).pipe(Effect.mapError(lockError)),
-    () =>
-      Effect.all([removeFile(fileSystem, files.record), removeFile(fileSystem, files.pid)], {
-        discard: true,
-      }),
+    () => removeInstanceFiles(fileSystem, files),
   );
-  yield* markStoppingOnSignal(files, record);
+  const update = recordUpdater(files, record);
+  yield* markStoppingOnSignal(files, update);
   yield* Effect.logInfo("Holding the instance folder", {
     instanceDirectory: directory,
     pid: record.pid,
     version: record.version,
   });
+  const answering = yield* Ref.make(false);
+  const markAnswering = Effect.fn("Server.markAnswering")(function* () {
+    yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, pid: record.pid });
+    if (yield* Ref.get(answering)) return;
+    yield* Effect.try({
+      try: () => update({ answering: true }),
+      catch: (cause) =>
+        InstanceRecordWriteError.make({ path: files.record, reason: reasonOf(cause) }),
+    }).pipe(
+      Effect.retry(($) =>
+        $(Schedule.spaced(RECORD_RETRY_INTERVAL)).pipe(
+          Schedule.upTo({ times: RECORD_RETRIES }),
+          Schedule.tap(({ input, attempt: retry, duration }) =>
+            Effect.logInfo("Could not record that the instance answers; trying again", {
+              instanceDirectory: directory,
+              path: input.path,
+              reason: input.reason,
+              retry,
+              retries: RECORD_RETRIES,
+              delayMs: Duration.toMillis(duration),
+            }),
+          ),
+        ),
+      ),
+      Effect.tapError(({ path, reason }) =>
+        Effect.logWarning("Could not record that the instance answers; not trying again", {
+          instanceDirectory: directory,
+          path,
+          reason,
+        }),
+      ),
+    );
+    yield* Ref.set(answering, true);
+  });
+  return { markAnswering };
 });

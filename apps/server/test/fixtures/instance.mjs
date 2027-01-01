@@ -10,13 +10,14 @@
 // `<lines> <milliseconds>`, it logs that many lines at that interval before it starts; if it
 // contains `never`, it never starts; if it contains `fail`, it answers a request with HTTP 503,
 // then exits with status 1 a second later, before it writes the admin token, as a failed migration
-// does. If
+// does. If its port is busy, it holds the instance for two more seconds and then exits with status
+// 1, as `usine up` does while it looks up the process that has the port. If
 // `fixture-unit` contains a systemd service name, it records that a service by that name runs it.
-// If `fixture-older` exists, it answers HTTP 404 for the views and leaves no count, as a release from
-// before them does. If `fixture-unrecorded` exists, it holds the instance with only
-// `.usine/instance.pid`, without a record. It reports the version in `USINE_FIXTURE_VERSION`, which an entry point that
-// imports it can set. If `fixture-version-answer` exists, GET /api/version answers its
-// content instead, while the record keeps the version.
+// If `fixture-older` exists, it answers HTTP 404 for the views, leaves no count, and doesn't record
+// whether it answers, as a release from before them does. If `fixture-unrecorded` exists, it holds
+// the instance with only `.usine/instance.pid`, without a record. It reports the version in
+// `USINE_FIXTURE_VERSION`, which an entry point that imports it can set. If `fixture-version-answer`
+// exists, GET /api/version answers its content instead, while the record keeps the version.
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -35,6 +36,8 @@ import { takeStopRequests } from "../../src/input-requests.ts";
 const directory = process.cwd();
 const version = process.env.USINE_FIXTURE_VERSION ?? "0.0.0-fixture";
 const fixtureFile = (name) => join(directory, name);
+const older = () => existsSync(fixtureFile("fixture-older"));
+const unrecorded = () => existsSync(fixtureFile("fixture-unrecorded"));
 const runs = () =>
   existsSync(fixtureFile("fixture-runs.json"))
     ? JSON.parse(readFileSync(fixtureFile("fixture-runs.json"), "utf8"))
@@ -115,7 +118,7 @@ const listen = (port, started, answered) =>
           response.writeHead(401).end();
           return;
         }
-        const body = existsSync(fixtureFile("fixture-older")) ? undefined : responses[request.url];
+        const body = older() ? undefined : responses[request.url];
         if (body === undefined) {
           response.writeHead(404).end();
           return;
@@ -123,6 +126,13 @@ const listen = (port, started, answered) =>
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify(body()));
       });
+      server.once("error", () =>
+        resume(
+          Effect.sleep("2 seconds").pipe(
+            Effect.andThen(Effect.die(new Error(`fixture port ${port} is busy`))),
+          ),
+        ),
+      );
       server.listen({ host: "127.0.0.1", port }, () => resume(Effect.succeed(server)));
     }),
     (server) => Effect.callback((resume) => server.close(() => resume(Effect.void))),
@@ -146,7 +156,7 @@ Effect.gen(function* () {
     return yield* Effect.die(new Error(`Unexpected arguments: ${process.argv}`));
   }
   const { port } = command;
-  const record = InstanceRecord.make({
+  const fields = {
     pid: ProcessId.make(process.pid),
     version,
     startedAt: yield* DateTime.now,
@@ -157,12 +167,13 @@ Effect.gen(function* () {
           LaunchdService.make(readFileSync(fixtureFile("fixture-launchd"), "utf8").trim()),
         )
       : Option.none(),
-  });
-  yield* holdInstance(directory, record);
-  if (existsSync(fixtureFile("fixture-unrecorded")))
-    rmSync(join(directory, ".usine/instance.json"));
+  };
+  if (!older()) fields.answering = false;
+  const record = InstanceRecord.make(fields);
+  const { markAnswering } = yield* holdInstance(directory, record);
+  if (unrecorded()) rmSync(join(directory, ".usine/instance.json"));
   yield* takeStopRequests;
-  if (!existsSync(fixtureFile("fixture-older")))
+  if (!older())
     yield* leaveUnfinished(directory, record.pid).pipe(Effect.provideService(RunReader, reader));
   const started = { value: false };
   const answered = yield* Deferred.make();
@@ -181,6 +192,7 @@ Effect.gen(function* () {
         Effect.suspend(() => (never("fixture-close") ? Effect.never : Effect.void)),
       );
       yield* Console.log(`fixture listening on ${port}`);
+      if (!older() && !unrecorded()) yield* markAnswering();
       started.value = true;
       return {
         running: Effect.never,

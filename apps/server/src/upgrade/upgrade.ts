@@ -433,11 +433,9 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
       Effect.tapError(() =>
         Option.match(running, {
           onNone: () => Effect.void,
-          onSome: ({ launch, pid }) =>
+          onSome: ({ launch }) =>
             Console.log("The backup failed. Starting usine again without the upgrade.").pipe(
-              Effect.andThen(
-                startAgain(directory, launch, unit, pid, startTimeout(command.options)),
-              ),
+              Effect.andThen(startAgain(directory, launch, unit, startTimeout(command.options))),
               Effect.flatMap((started) => Console.log(startedMessage(started))),
             ),
         }),
@@ -505,13 +503,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
     ...running.value.launch,
     script: installedEntryPoint(directory),
   });
-  const started = yield* startAgain(
-    directory,
-    launch,
-    unit,
-    running.value.pid,
-    startTimeout(command.options),
-  ).pipe(
+  const started = yield* startAgain(directory, launch, unit, startTimeout(command.options)).pipe(
     Effect.catchTags({
       DetachedStartError: (error) =>
         Effect.fail(
