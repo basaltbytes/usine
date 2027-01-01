@@ -4,8 +4,9 @@ import type { Source } from "@usine/core/expression";
 import { type Trigger, TriggerFromFlat } from "./stream/trigger.ts";
 import { AccessScope } from "@usine/core/access";
 import { nonBlankString } from "@usine/core/checks";
-import { Effect, Option, Schema } from "effect";
+import { type Brand, Effect, Option, Schema } from "effect";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
+import { ConfigurationEntity } from "./configuration/entity.ts";
 import { ConfigFileError, type InstancePath } from "./file.ts";
 import type { StreamCatalog } from "./stream/catalog.ts";
 import { loopEnvironment } from "./payload-slices.ts";
@@ -32,47 +33,72 @@ export const SupervisorRule = Schema.Struct({
 }).pipe(Schema.encodeKeys({ maxCycles: "max_cycles" }));
 export type SupervisorRule = typeof SupervisorRule.Type;
 
-type CheckRules = (
+type CheckRule = (
   file: InstancePath,
-  rules: ReadonlyArray<SupervisorRule>,
+  rule: SupervisorRule,
   streams: StreamCatalog["Service"],
   engine: ExpressionEngine["Service"],
+  path?: ReadonlyArray<string | number>,
 ) => Effect.Effect<void, ConfigFileError>;
 
+/** Checks the stream and the condition of `rule`, and reports their problems at `path` in `file`. */
 // Stryker disable next-line StringLiteral: The span name only labels traces of rule validation.
-export const checkRules: CheckRules = Effect.fn("ConfigParser.checkRules")(function* (
+export const checkRule: CheckRule = Effect.fn("ConfigParser.checkRule")(function* (
+  file: InstancePath,
+  { name, trigger }: SupervisorRule,
+  streams: StreamCatalog["Service"],
+  engine: ExpressionEngine["Service"],
+  path: ReadonlyArray<string | number> = [],
+) {
+  const stream = streams.get(trigger.on);
+  if (
+    Option.isNone(stream) ||
+    stream.value.subject !== "item" ||
+    Option.isNone(Schema.decodeOption(stream.value.settings)({}))
+  ) {
+    const message = `Rule ${name} needs a registered item stream that accepts on and if alone. Check ${trigger.on}.`;
+    return yield* ConfigFileError.make({
+      file,
+      stage: "schema",
+      expression: Option.none(),
+      message,
+      details: [{ path: [...path, "trigger", "on"], message }],
+    });
+  }
+  yield* engine.checkBoolean(trigger.if, loopEnvironment(stream.value.environment)).pipe(
+    Effect.mapError(({ source, message }) =>
+      ConfigFileError.make({
+        file,
+        stage: "expression",
+        expression: Option.some(source),
+        message,
+        details: [{ path: [...path, "trigger", "if"], expression: source, message }],
+      }),
+    ),
+  );
+});
+
+/** Fails with the first problem of `rules`, at its path in `file`. */
+export const checkRules = (
   file: InstancePath,
   rules: ReadonlyArray<SupervisorRule>,
   streams: StreamCatalog["Service"],
   engine: ExpressionEngine["Service"],
-) {
-  for (const [index, { name, trigger }] of rules.entries()) {
-    const stream = streams.get(trigger.on);
-    const path = ["rules", index, "trigger"];
-    if (
-      Option.isNone(stream) ||
-      stream.value.subject !== "item" ||
-      Option.isNone(Schema.decodeOption(stream.value.settings)({}))
-    ) {
-      const message = `Rule ${name} needs a registered item stream that accepts on and if alone. Check ${trigger.on}.`;
-      return yield* ConfigFileError.make({
-        file,
-        stage: "schema",
-        expression: Option.none(),
-        message,
-        details: [{ path: [...path, "on"], message }],
-      });
-    }
-    yield* engine.checkBoolean(trigger.if, loopEnvironment(stream.value.environment)).pipe(
-      Effect.mapError(({ source, message }) =>
-        ConfigFileError.make({
-          file,
-          stage: "expression",
-          expression: Option.some(source),
-          message,
-          details: [{ path: [...path, "if"], expression: source, message }],
-        }),
-      ),
-    );
-  }
-});
+) =>
+  Effect.forEach(rules, (rule, index) => checkRule(file, rule, streams, engine, ["rules", index]), {
+    discard: true,
+  });
+
+/**
+ * A stored supervisor rule that the configuration store doesn't run because the current rules
+ * reject it. The operator reads and replaces `entity` as the current value of its key.
+ */
+export class QuarantinedRule extends Schema.TaggedClass<
+  QuarantinedRule,
+  Brand.Brand<"@usine/config/rule/QuarantinedRule">
+>("@usine/config/QuarantinedRule")("QuarantinedRule", {
+  /** The validation failure that quarantines the rule. */
+  error: ConfigFileError,
+  /** The rule's key and its stored JSON value. */
+  entity: ConfigurationEntity,
+}) {}

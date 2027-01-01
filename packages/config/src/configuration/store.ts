@@ -91,6 +91,7 @@ export {
   configurationEntities,
   labelIdentifier,
   loopKeyCandidates,
+  quarantinedEntities,
   quarantinedStoredLoops,
   storedEntities,
   resolveConfigurationEntityKey,

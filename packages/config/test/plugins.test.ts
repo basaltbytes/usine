@@ -37,6 +37,7 @@ import {
   MOVED_WEBHOOKS_MESSAGE,
 } from "../src/plugin/plugin.ts";
 import {
+  testGitHubPlugin,
   testParserLayer,
   testPlugins,
   testStreamCatalog,
@@ -628,14 +629,20 @@ it.live("moves the GitHub keys of a store opened while the github plugin isn't l
 it.live("moves the GitHub keys of a store that is invalid after the move for another reason", () =>
   Effect.gen(function* () {
     const { openWith } = yield* legacyStore;
-    // A parser that knows no bundled plugin refuses the github entry that the move writes.
-    const store = yield* openWith(parserWith({ plugins: [], bundled: [] }));
+    // A github plugin whose interval is a text refuses the entry that the move writes.
+    const github = {
+      ...testGitHubPlugin,
+      settings: Schema.Struct({ poll_interval: Schema.String }),
+    };
+    const store = yield* openWith(parserWith({ plugins: [github], bundled: [github.name] }));
     const refused = yield* store.read.pipe(Effect.flip);
     assert(Schema.is(ConfigurationInvalid)(refused.cause));
     const messages = refused.cause.problems
       .flatMap(({ message, details }) => [message, ...(details ?? []).map((at) => at.message)])
       .join("\n");
-    expect(messages).toContain("Expected package: the plugin github");
+    expect(refused.cause.problems.map(({ file: at, details }) => [at, details?.[0]?.path])).toEqual(
+      expect.arrayContaining([["plugin:github", ["poll_interval"]]]),
+    );
     expect(messages).not.toContain("moved");
     const upgrade = yield* store.revision(ConfigurationRevisionNumber.make(2));
     assert(Option.isSome(upgrade));

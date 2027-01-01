@@ -6,7 +6,9 @@ import { PluginName } from "@usine/core/plugin";
 import type { SecretDeclaration } from "@usine/plugin";
 import { SecretId } from "@usine/plugin/host";
 import { parseYamlDocument } from "../yaml/document.ts";
+import { problemsError } from "../problems.ts";
 import {
+  Array as Arr,
   type Brand,
   Context,
   Effect,
@@ -154,6 +156,13 @@ const settingsProblems = (
     },
   );
 
+/** Returns whether the plugin `name` ships with the server, loaded or not. */
+export const isBundledPlugin = (catalog: KnownPlugins, name: PluginName): boolean =>
+  Option.match(Option.fromUndefinedOr(catalog.plugins.find((plugin) => plugin.name === name)), {
+    onNone: () => catalog.bundled.includes(name),
+    onSome: (plugin) => plugin.bundled,
+  });
+
 /**
  * Returns the problems of the entry of the plugin `name`, at paths inside the entry: a `package`
  * on a bundled plugin, an entry without one for a plugin that isn't bundled, settings that the
@@ -168,10 +177,7 @@ export const pluginEntryProblems = (
   entry: PluginEntry,
 ): ReadonlyArray<Problem> => {
   const known = Option.fromUndefinedOr(catalog.plugins.find((plugin) => plugin.name === name));
-  const bundled = Option.match(known, {
-    onNone: () => catalog.bundled.includes(name),
-    onSome: (plugin) => plugin.bundled,
-  });
+  const bundled = isBundledPlugin(catalog, name);
   const packageProblem = bundled
     ? Option.isSome(entry.package)
       ? [
@@ -244,3 +250,17 @@ export const declaredPluginEntries = (
     ),
     Effect.map(({ plugins }) => plugins ?? {}),
   );
+
+/** Fails with the problems of the `entries` of `file` that `catalog` finds, at their paths. */
+export const checkPluginEntries = (
+  file: InstancePath,
+  catalog: KnownPlugins,
+  entries: Readonly<Record<string, PluginEntry>>,
+): Effect.Effect<void, ConfigFileError> => {
+  const problems = Object.entries(entries).flatMap(([name, entry]) =>
+    pluginEntryProblems(catalog, PluginName.make(name), entry).map(
+      ({ path, message }): Problem => ({ path: ["plugins", name, ...path], message }),
+    ),
+  );
+  return Arr.isArrayNonEmpty(problems) ? Effect.fail(problemsError(file, problems)) : Effect.void;
+};

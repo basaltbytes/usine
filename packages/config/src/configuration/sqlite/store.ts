@@ -375,7 +375,7 @@ export const sqliteConfigurationLayer = Layer.effect(
           message: UNMOVED_LABEL_MESSAGE,
         }),
       );
-      const { instance, toleratedRefusals } = yield* validateStoredConfiguration(
+      const { instance, toleratedRefusals, refusedEntries } = yield* validateStoredConfiguration(
         parser,
         kept.filter(({ key, value }) => !isInstanceLabel(key, value)),
         retired.map(({ entity }) => entity),
@@ -397,6 +397,18 @@ export const sqliteConfigurationLayer = Layer.effect(
           "Quarantined a stored loop that the current rules reject; rewrite it as the message says",
           { file, message: error.message },
         );
+      for (const { error, entity } of instance.quarantinedRules)
+        yield* Effect.logWarning(
+          "Quarantined a stored supervisor rule that validation rejects; it starts no turn",
+          { entity: entity.key.key, message: error.message },
+        );
+      for (const { key, problems } of refusedEntries)
+        yield* Effect.logWarning("Kept a stored plugin entry that its plugin refuses", {
+          entity: key,
+          problems: problems.flatMap(({ details }) =>
+            (details ?? []).map(({ path, message }) => `${path.join(".")}: ${message}`),
+          ),
+        });
       for (const { agent, worker, problem } of toleratedRefusals)
         yield* Effect.logWarning(
           "Loaded a stored agent whose model the harness rejects; usine refuses every save until you change its model or harness, or remove it",
@@ -451,7 +463,11 @@ export const sqliteConfigurationLayer = Layer.effect(
         configuration: Configuration.make({
           number: committed.configuration.number,
           instance: Option.some(
-            LoadedInstance.make({ ...moved, quarantinedLoops: instance.value.quarantinedLoops }),
+            LoadedInstance.make({
+              ...moved,
+              quarantinedLoops: instance.value.quarantinedLoops,
+              quarantinedRules: instance.value.quarantinedRules,
+            }),
           ),
         }),
         revision: ConfigurationRevision.make({
