@@ -175,7 +175,7 @@ Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`
 text(content: string | number, props?: TextProps | null): View
 ```
 
-A text in one style.
+A text in one style. The app cuts it after 200,000 characters.
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -375,6 +375,55 @@ A text to press, with either `href` or `onPress`.
 | `icon` | `Icon` | No | The icon before the label. |
 
 Shared properties: [`identity`](#group.identity), [`flex`](#group.flex), [`tooltip`](#group.tooltip)
+
+### `table`
+
+```ts wrap
+table(props: TableProps): View
+```
+
+A table with a header row, as the app has them. It scrolls sideways when its columns need more width than it has, and up and down when it's higher than `h` or `maxH`. For more than 200 rows, use `virtualList`.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `columns` | `readonly TableColumn[]` | Yes | The columns, from left to right. |
+| `rows` | `readonly TableRow[]` | Yes | The rows, from top to bottom. |
+
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
+
+### `markdown`
+
+```ts wrap
+markdown(text: string, props?: MarkdownProps | null): View
+```
+
+A text in Markdown, drawn as the app draws the report of an agent. A link opens in the browser, or in the app when it leads to a page of the instance. HTML shows as text. The text scrolls when it's higher than `h` or `maxH`. The app cuts it after 200,000 characters.
+
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
+
+### `code`
+
+```ts wrap
+code(text: string, props?: CodeProps | null): View
+```
+
+Lines of code with their numbers. They scroll when they're higher than `h` or `maxH`, or than 384 points without these. The app cuts the text after 200,000 characters.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `language` | `string` | No | The language that colors the code, such as `rust`, `ts`, or `json`. Without it, or with one that the app doesn't know, the code has one color. |
+
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
+
+### `diff`
+
+```ts wrap
+diff(patch: string, props?: DiffProps | null): View
+```
+
+The changes in a unified diff, such as the output of `git diff`. The names of the files set the colors of the code. A text without a hunk shows as `code`. The lines scroll when they're higher than `h` or `maxH`, or than 384 points without these. The app cuts the text after 200,000 characters.
+
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
 
 ## Shared properties
 
@@ -594,4 +643,32 @@ type ButtonVariant =
   | "primary"
   | "ghost"
   | "danger";
+```
+
+### `TableColumn`
+
+A column of a `table`. Without `w` and `grow`, it shares the room that is left equally with the other columns that grow.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | Yes | The text in the header row. |
+| `w` | `number` | No | The width, in points. With `grow`, the smallest width, which is 96 unless set. |
+| `grow` | `number` | No | The share of the room that the other columns leave. |
+| `align` | `"start" \| "center" \| "end"` | No | Places the title and the cells in the width of the column. `start` unless set. |
+
+### `TableRow`
+
+A row of a `table`.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `cells` | `readonly TableCell[]` | Yes | A cell for each column, from left to right. A row can have fewer cells than columns, but not more. |
+| `onPress` | `() => unknown` | No | Makes the row a button, which the app highlights under the pointer. |
+
+### `TableCell`
+
+A text, which ends with an ellipsis when it doesn't fit, or a node. `null`, `undefined`, and `false` leave the cell empty.
+
+```ts wrap
+type TableCell = string | number | View | null | undefined | false;
 ```

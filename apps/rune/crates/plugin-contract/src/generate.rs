@@ -90,7 +90,7 @@ fn declared_name(declaration: &str) -> Option<&str> {
         _ => return None,
     };
     let name = rest[..end].trim();
-    (!name.is_empty() && name.chars().all(in_identifier)).then_some(name)
+    is_identifier(name).then_some(name)
 }
 
 /// `ui.json`: the shapes that the nodes of `@usine/desktop/ui` take.
@@ -114,6 +114,36 @@ enum UiField {
 #[serde(deny_unknown_fields)]
 struct GroupSource {
     group: String,
+}
+
+/// What a shape lists: a field, or a group that stands for several.
+trait Listed {
+    /// Adds itself to the one list or to the other.
+    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, groups: &mut Vec<&'a str>);
+}
+
+impl Listed for FieldSource {
+    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, _: &mut Vec<&'a str>) {
+        fields.push(self);
+    }
+}
+
+impl Listed for UiField {
+    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, groups: &mut Vec<&'a str>) {
+        match self {
+            Self::One(field) => fields.push(field),
+            Self::Group(GroupSource { group }) => groups.push(group),
+        }
+    }
+}
+
+/// The fields that `listed` has itself, and the names of its groups.
+fn sorted<F: Listed>(listed: &[F]) -> (Vec<&FieldSource>, Vec<&str>) {
+    let (mut fields, mut groups) = (Vec::new(), Vec::new());
+    for entry in listed {
+        entry.sort(&mut fields, &mut groups);
+    }
+    (fields, groups)
 }
 
 #[derive(Debug, Deserialize)]
@@ -231,8 +261,42 @@ impl Contract {
         contract.manifest = serde_json::from_str(&text("manifest.json")?)?;
         contract.shapes.extend(ui.expand()?);
         contract.ui = ui;
+        contract.check_names()?;
         contract.check_docs()?;
         Ok(contract)
+    }
+
+    /// Refuses a shape or a group whose name TypeScript can't read, or would merge with another one.
+    /// A group also needs a name that an ID and a link can hold as it is.
+    fn check_names(&self) -> Result<(), String> {
+        let mut taken = BTreeMap::new();
+        for ShapeSource { name, .. } in &self.shapes {
+            if !is_identifier(name) {
+                return Err(format!(
+                    "The shape {name} needs another name: TypeScript can't read it"
+                ));
+            }
+            if taken.insert(name.clone(), "a shape".to_owned()).is_some() {
+                return Err(format!("Two shapes have the name {name}"));
+            }
+        }
+        for group in self.ui.groups.keys() {
+            let refuse =
+                |reason: &str| Err(format!("The group {group} needs another name: {reason}"));
+            if !group.starts_with(|c: char| c.is_ascii_alphabetic())
+                || !group.chars().all(|c| c.is_ascii_alphanumeric())
+            {
+                return refuse(
+                    "it can have only the letters A to Z and digits, with a letter first",
+                );
+            }
+            let name = types::group_interface(group);
+            let holder = format!("the interface of the group {group}");
+            if let Some(other) = taken.insert(name.clone(), holder) {
+                return refuse(&format!("{name} is {other}"));
+            }
+        }
+        Ok(())
     }
 
     /// Names each function and each field without a `doc`.
@@ -349,6 +413,13 @@ fn mentions(code: &str, name: &str) -> bool {
 /// can be a character of its own, which isn't alphanumeric.
 fn in_identifier(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '$') || !(c.is_ascii() || c.is_whitespace())
+}
+
+/// Whether TypeScript can read `name` as the name of a declaration.
+fn is_identifier(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(in_identifier)
 }
 
 #[cfg(test)]
@@ -508,10 +579,11 @@ mod tests {
         }
     }
 
-    /// Catches a group whose section no link can open, because its name ends the link or the ID.
+    /// Catches a group whose section no link can open, because its name ends the link or the ID, and
+    /// one whose interface TypeScript can't read.
     #[test]
-    fn a_group_that_a_link_cannot_name_is_refused() {
-        for name in ["probe group", "probe)", "probe\"", "probe.group"] {
+    fn a_group_that_a_link_or_an_interface_cannot_name_is_refused() {
+        for name in ["probe group", "probe)", "probe\"", "probe.group", "2d"] {
             let root = tempfile::tempdir().expect("a folder");
             let folder = copy(root.path(), |file, value| {
                 if file == "ui.json" {
@@ -526,6 +598,47 @@ mod tests {
             ] {
                 assert!(error.to_string().starts_with(&words), "{error}");
             }
+            assert!(!folder.join("usine.d.ts").exists());
+        }
+    }
+
+    /// Catches two declarations with one name, whose properties TypeScript puts together, and a shape
+    /// that it can't read.
+    #[test]
+    fn a_name_that_typescript_would_merge_or_refuse_is_refused() {
+        for (list, name, words) in [
+            (
+                "groups",
+                "box",
+                "The group box needs another name: BoxProps is a shape",
+            ),
+            (
+                "groups",
+                "Size",
+                "The group size needs another name: SizeProps is the interface of the group Size",
+            ),
+            ("shapes", "BoxProps", "Two shapes have the name BoxProps"),
+            // A shape of `contract.json`.
+            ("shapes", "Worker", "Two shapes have the name Worker"),
+            (
+                "shapes",
+                "2d",
+                "The shape 2d needs another name: TypeScript can't read it",
+            ),
+        ] {
+            let root = tempfile::tempdir().expect("a folder");
+            let folder = copy(root.path(), |file, value| {
+                if file != "ui.json" {
+                    return;
+                }
+                let own = json!([{ "name": "own", "type": "string", "doc": "Is its own." }]);
+                match list {
+                    "groups" => value["groups"][name] = own,
+                    _ => add(value, "shapes", json!({ "name": name, "fields": own })),
+                }
+            });
+            let error = write(&folder).expect_err(words);
+            assert_eq!(error.to_string(), words);
             assert!(!folder.join("usine.d.ts").exists());
         }
     }
@@ -730,6 +843,12 @@ mod tests {
         let (_, module) = editor
             .split_once("declare module \"@usine/desktop/probe\" {\n")
             .expect("the module");
+        let shared = "  export interface ProbeGroupProps {\n    \
+                      /** Is shared. */\n    shared?: number;\n  }\n";
+        assert!(editor.contains(shared), "{editor}");
+        let own = "  export interface ProbeProps extends ProbeGroupProps {\n    \
+                   /** Is its own. */\n    own: string;\n  }\n";
+        assert!(editor.contains(own), "{editor}");
         let import = "  import type { Report_Cafe\u{301} } from \"@usine/desktop\";\n";
         assert!(module.starts_with(import), "{module}");
         assert_eq!(

@@ -14,23 +14,45 @@ enum BodyLayout {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Column {
-    Flex(&'static str, f32),
-    Left(&'static str, f32),
-    Right(&'static str, f32),
+pub(crate) enum Column<'a> {
+    Flex(&'a str, f32),
+    Left(&'a str, f32),
+    Right(&'a str, f32),
+    Custom(CustomColumn<'a>),
 }
 
-impl Column {
-    fn width(self) -> f32 {
-        match self {
-            Self::Flex(_, w) | Self::Left(_, w) | Self::Right(_, w) => w,
+/// A column that a plugin describes.
+#[derive(Clone, Copy)]
+pub(crate) struct CustomColumn<'a> {
+    pub title: &'a str,
+    /// The smallest width of a column that grows, and otherwise its only one.
+    pub width: f32,
+    /// The share of the room that the other columns leave.
+    pub grow: Option<f32>,
+    pub align: Align,
+}
+
+impl<'a> Column<'a> {
+    fn parts(self) -> CustomColumn<'a> {
+        let (title, width, grow, align) = match self {
+            Self::Flex(title, width) => (title, width, Some(1.0), Align::Start),
+            Self::Left(title, width) => (title, width, None, Align::Start),
+            Self::Right(title, width) => (title, width, None, Align::End),
+            Self::Custom(column) => return column,
+        };
+        CustomColumn {
+            title,
+            width,
+            grow,
+            align,
         }
     }
 
     fn size(self, cell: El) -> El {
-        match self {
-            Self::Flex(_, min) => cell.grow(1.0).shrink().min_w(min),
-            Self::Left(_, w) | Self::Right(_, w) => cell.w(w).shrink_by(0.0),
+        let CustomColumn { width, grow, .. } = self.parts();
+        match grow {
+            Some(share) => cell.grow(share).shrink().min_w(width),
+            None => cell.w(width).shrink_by(0.0),
         }
     }
 }
@@ -46,50 +68,54 @@ pub(crate) fn table_content(columns: impl IntoIterator<Item = f32>) -> El {
     col().grow(1.0).w(0.0).min_w(2.0 * INSET + gaps + widths)
 }
 
-pub(crate) struct DataTable<'a, const N: usize> {
+pub(crate) struct Table<'a, C> {
     prefix: &'a str,
-    columns: [Column; N],
+    columns: C,
     nested: bool,
 }
 
-pub(crate) const fn data_table<const N: usize>(
-    prefix: &str,
-    columns: [Column; N],
-) -> DataTable<'_, N> {
-    DataTable {
+/// A table whose rows have one cell for each of its `N` columns.
+pub(crate) type DataTable<'a, const N: usize> = Table<'a, [Column<'a>; N]>;
+
+pub(crate) const fn data_table<'a, const N: usize>(
+    prefix: &'a str,
+    columns: [Column<'a>; N],
+) -> DataTable<'a, N> {
+    Table {
         prefix,
         columns,
         nested: false,
     }
 }
 
-impl<const N: usize> DataTable<'_, N> {
+/// A table whose columns only a plugin knows.
+pub(crate) const fn plugin_table<'a>(
+    prefix: &'a str,
+    columns: Vec<Column<'a>>,
+) -> Table<'a, Vec<Column<'a>>> {
+    Table {
+        prefix,
+        columns,
+        nested: false,
+    }
+}
+
+impl<C> Table<'_, C> {
     pub const fn nested(mut self) -> Self {
         self.nested = true;
         self
     }
+}
 
-    fn cells(&self, cells: [El; N]) -> [El; N] {
-        let mut index = 0;
-        cells.map(|cell| {
-            let column = self.columns[index];
-            index += 1;
-            column.size(cell)
-        })
-    }
-
-    fn frame(&self, base: El) -> El {
-        base.w_full().px(INSET).gap(GAP)
-    }
-
+impl<const N: usize> DataTable<'_, N> {
     pub fn row(&self, base: El, cells: [El; N]) -> El {
-        self.frame(base).children(self.cells(cells))
+        self.line(base, cells)
     }
 
     /// Keep the last cell's controls outside the row's navigation target.
     pub fn row_with_action(&self, navigation: El, cells: [El; N]) -> El {
-        let mut cells = self.cells(cells).into_iter();
-        let action = cells.next_back();
+        let mut cells: Vec<El> = self.cells(cells).collect();
+        let action = cells.pop();
         self.frame(row().items_start())
             .child(
                 navigation
@@ -100,6 +126,22 @@ impl<const N: usize> DataTable<'_, N> {
                     .children(cells),
             )
             .children(action)
+    }
+}
+
+impl<'a, C: AsRef<[Column<'a>]>> Table<'a, C> {
+    fn cells(&self, cells: impl IntoIterator<Item = El>) -> impl Iterator<Item = El> {
+        let columns = self.columns.as_ref().iter();
+        columns.zip(cells).map(|(column, cell)| column.size(cell))
+    }
+
+    fn frame(&self, base: El) -> El {
+        base.w_full().px(INSET).gap(GAP)
+    }
+
+    /// A row with one of `cells` for each column.
+    pub fn line(&self, base: El, cells: impl IntoIterator<Item = El>) -> El {
+        self.frame(base).children(self.cells(cells))
     }
 
     pub fn indexed_row(&self, index: usize, content: El, theme: &UsineTheme) -> El {
@@ -118,37 +160,49 @@ impl<const N: usize> DataTable<'_, N> {
         state: &AppState,
         theme: &UsineTheme,
     ) -> El {
-        let body = col().w_full().children(
-            rows.into_iter()
-                .enumerate()
-                .map(|(i, r)| self.indexed_row(i, r, theme)),
-        );
-        self.card(body, BodyLayout::Rows, state, theme)
+        self.card(self.body(rows, theme), BodyLayout::Rows, Some(state), theme)
+    }
+
+    /// Like [`Self::build`], for a table that is no part of a page of the app: the tab doesn't keep
+    /// how far it is scrolled sideways.
+    pub fn build_apart(&self, rows: impl IntoIterator<Item = El>, theme: &UsineTheme) -> El {
+        self.card(self.body(rows, theme), BodyLayout::Rows, None, theme)
+    }
+
+    fn body(&self, rows: impl IntoIterator<Item = El>, theme: &UsineTheme) -> El {
+        let rows = rows.into_iter().enumerate();
+        col()
+            .w_full()
+            .children(rows.map(|(i, r)| self.indexed_row(i, r, theme)))
     }
 
     /// The body owns vertical scrolling, so the header stays visible above virtual rows.
     pub fn sticky(&self, body: El, state: &AppState, theme: &UsineTheme) -> El {
-        self.card(body, BodyLayout::Scrolling, state, theme)
+        self.card(body, BodyLayout::Scrolling, Some(state), theme)
     }
 
-    fn card(&self, body: El, layout: BodyLayout, state: &AppState, theme: &UsineTheme) -> El {
+    fn card(
+        &self,
+        body: El,
+        layout: BodyLayout,
+        state: Option<&AppState>,
+        theme: &UsineTheme,
+    ) -> El {
         let radius = if self.nested {
             theme.kit.radius.sm
         } else {
             theme.kit.radius.md
         };
-        let labels = self.columns.map(|c| {
-            let (label, align) = match c {
-                Column::Left(label, _) | Column::Flex(label, _) => (label, Align::Start),
-                Column::Right(label, _) => (label, Align::End),
-            };
-            text(label)
+        let columns = self.columns.as_ref();
+        let labels = columns.iter().map(|column| {
+            let CustomColumn { title, align, .. } = column.parts();
+            text(title)
                 .font(theme.kit.ty.small_medium)
                 .color(theme.ink(theme.colors.text_muted))
                 .align(align)
         });
         let header = self
-            .row(row().center_y(), labels)
+            .line(row().center_y(), labels)
             .key(format!("{}-table-header", self.prefix))
             .h(32.0)
             .shrink_by(0.0)
@@ -156,12 +210,15 @@ impl<const N: usize> DataTable<'_, N> {
             .fill(theme.colors.surface.alpha(0.32))
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
 
-        let mut content = table_content(self.columns.map(Column::width))
+        let mut content = table_content(columns.iter().map(|column| column.parts().width))
             .child(header)
             .child(body);
         let area = format!("{}-table-x-scroll", self.prefix);
         let viewport = row().key(area.clone()).w_full().scroll_x();
-        let mut viewport = super::keep_scroll(viewport, &area, state);
+        let mut viewport = match state {
+            Some(state) => super::keep_scroll(viewport, &area, state),
+            None => viewport,
+        };
         let mut card = if self.nested {
             super::surface_card(col(), theme)
         } else {

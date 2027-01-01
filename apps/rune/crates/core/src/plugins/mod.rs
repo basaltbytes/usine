@@ -28,7 +28,7 @@ pub use script::{
 };
 pub use starter::Reveal;
 pub(crate) use starter::prepare;
-pub use text::one_line;
+pub use text::{cut, one_line};
 pub(crate) use watch::PluginReader;
 
 /// The ID of `init.js`, which is the user's own.

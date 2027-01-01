@@ -570,6 +570,101 @@
         { "name": "icon", "type": "Icon", "optional": true, "doc": "The icon before the label." },
         { "group": "tooltip" }
       ]
+    },
+    {
+      "name": "TableProps",
+      "fields": [
+        { "group": "identity" },
+        {
+          "name": "columns",
+          "type": "readonly TableColumn[]",
+          "doc": "The columns, from left to right."
+        },
+        { "name": "rows", "type": "readonly TableRow[]", "doc": "The rows, from top to bottom." },
+        { "group": "size" },
+        { "group": "flex" },
+        { "group": "margin" }
+      ]
+    },
+    {
+      "name": "TableColumn",
+      "doc": "A column of a `table`. Without `w` and `grow`, it shares the room that is left equally with the other columns that grow.",
+      "fields": [
+        { "name": "title", "type": "string", "doc": "The text in the header row." },
+        {
+          "name": "w",
+          "type": "number",
+          "optional": true,
+          "doc": "The width, in points. With `grow`, the smallest width, which is 96 unless set."
+        },
+        {
+          "name": "grow",
+          "type": "number",
+          "optional": true,
+          "doc": "The share of the room that the other columns leave."
+        },
+        {
+          "name": "align",
+          "type": "\"start\" | \"center\" | \"end\"",
+          "optional": true,
+          "doc": "Places the title and the cells in the width of the column. `start` unless set."
+        }
+      ]
+    },
+    {
+      "name": "TableRow",
+      "doc": "A row of a `table`.",
+      "fields": [
+        {
+          "name": "cells",
+          "type": "readonly TableCell[]",
+          "doc": "A cell for each column, from left to right. A row can have fewer cells than columns, but not more."
+        },
+        {
+          "name": "onPress",
+          "type": "() => unknown",
+          "optional": true,
+          "doc": "Makes the row a button, which the app highlights under the pointer."
+        }
+      ]
+    },
+    {
+      "name": "TableCell",
+      "type": "string | number | View | null | undefined | false",
+      "doc": "A text, which ends with an ellipsis when it doesn't fit, or a node. `null`, `undefined`, and `false` leave the cell empty."
+    },
+    {
+      "name": "MarkdownProps",
+      "fields": [
+        { "group": "identity" },
+        { "group": "size" },
+        { "group": "flex" },
+        { "group": "margin" }
+      ]
+    },
+    {
+      "name": "CodeProps",
+      "fields": [
+        { "group": "identity" },
+        {
+          "name": "language",
+          "type": "string",
+          "optional": true,
+          "doc": "The language that colors the code, such as `rust`, `ts`, or `json`. Without it, or with one that the app doesn't know, the code has one color."
+        },
+        { "group": "size" },
+        { "group": "flex" },
+        { "group": "margin" }
+      ]
+    },
+    {
+      "name": "DiffProps",
+      "fields": [
+        { "group": "identity" },
+        { "group": "size" },
+        { "group": "flex" },
+        { "group": "margin" }
+      ]
     }
   ]
 }

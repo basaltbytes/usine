@@ -1,20 +1,18 @@
 use super::DisclosureScope;
 use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons, ink_over, painted, rgb, tone_border};
-use crate::ui::components::code_lines::{HunkLine, diff_spans, prefixed_code, syntax_theme};
+use crate::ui::components::code_lines::{MAX_CODE_PANEL_HEIGHT, code_view};
+use crate::ui::components::diff_lines::DiffLines;
 use crate::ui::components::{inset_header_corners, surface_card};
 use rune::{Color, El, Span, Tx, col, icon, rich, row, text};
 use rune_kit::syntax::lang_for_path;
-use rune_kit::{
-    Button, ButtonVariant, CodeView, ControlSize, IconButton, IconButtonVariant, ScrollBar,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::transcript::{
-    AnsiColor, AnsiStyle, DiffLine, parse_ansi_lines, parse_unified_diff, strip_ansi,
+    AnsiColor, AnsiStyle, parse_ansi_lines, parse_unified_diff, strip_ansi,
 };
 
 const MAX_DIFF_LINES: usize = 320;
 const MAX_CODE_CHARS: usize = 16_000;
-const MAX_CODE_PANEL_HEIGHT: f32 = 384.0;
 
 /// Renders a unified diff patch using `parse_unified_diff` with sRGB green/red line tints.
 pub(super) fn diff_panel_el(
@@ -24,7 +22,7 @@ pub(super) fn diff_panel_el(
     key_suffix: &str,
     theme: &UsineTheme,
 ) -> El {
-    let lines = parse_unified_diff(patch);
+    let mut lines = parse_unified_diff(patch);
     let copy_text = patch.to_owned();
 
     let header = row()
@@ -69,89 +67,13 @@ pub(super) fn diff_panel_el(
                 .key(format!("copy-diff-{key_suffix}")),
         );
 
-    let mut body = col().w_full().py(4.0);
     let total = lines.len();
-    let lines = &lines[..total.min(MAX_DIFF_LINES)];
-    let spans = diff_spans(
-        path.and_then(lang_for_path),
-        lines.iter().map(|line| match line {
-            DiffLine::Added { text, .. } => HunkLine::Added(text),
-            DiffLine::Removed { text, .. } => HunkLine::Removed(text),
-            DiffLine::Context { text, .. } => HunkLine::Context(text),
-            DiffLine::HunkHeader { .. } => HunkLine::Boundary,
-            DiffLine::Meta { .. } => HunkLine::Meta,
-        }),
-        theme,
-    );
-    for (line, spans) in lines.iter().zip(spans) {
-        let (bg, gutter_txt, prefix, line_txt, ink) = match line {
-            DiffLine::HunkHeader { text: t } => (
-                theme.colors.info.alpha(0.10),
-                String::new(),
-                "",
-                t,
-                theme.ink(theme.colors.info),
-            ),
-            DiffLine::Added { new_line, text: t } => (
-                theme.colors.run_succeeded.alpha(0.12),
-                format!("{new_line:>4}"),
-                "+",
-                t,
-                theme.ink(theme.colors.run_succeeded),
-            ),
-            DiffLine::Removed { old_line, text: t } => (
-                theme.colors.run_failed.alpha(0.12),
-                format!("{old_line:>4}"),
-                "-",
-                t,
-                theme.ink(theme.colors.run_failed),
-            ),
-            DiffLine::Context {
-                old_line: _,
-                new_line,
-                text: t,
-            } => (
-                Color::TRANSPARENT,
-                format!("{new_line:>4}"),
-                " ",
-                t,
-                theme.colors.text_secondary,
-            ),
-            DiffLine::Meta { text: t } => (
-                theme.colors.panel.alpha(0.60),
-                String::new(),
-                "",
-                t,
-                theme.detail_ink,
-            ),
-        };
-
-        let mut line_row = row()
-            .w_full()
-            .px(8.0)
-            .py(2.0)
-            .gap(8.0)
-            .items_start()
-            .fill(bg);
-        if !gutter_txt.is_empty() {
-            line_row = line_row.child(
-                text(gutter_txt)
-                    .w(36.0)
-                    .font(theme.mono_sm())
-                    .color(theme.row_detail_ink(bg != Color::TRANSPARENT)),
-            );
-        }
-        line_row = line_row.child(
-            prefixed_code(prefix, line_txt, spans)
-                .font(theme.kit.ty.mono)
-                .color(ink)
-                .wrap()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-        );
-        body = body.child(line_row);
-    }
+    lines.truncate(MAX_DIFF_LINES);
+    let lines = DiffLines::in_file(lines, path, theme);
+    let mut body = col()
+        .w_full()
+        .py(4.0)
+        .children((0..lines.len()).filter_map(|at| lines.row(at, theme)));
 
     if total > MAX_DIFF_LINES {
         body = body.child(
@@ -380,13 +302,7 @@ pub fn code_panel_el(
         } else {
             lang_for_path(title).map(ToOwned::to_owned)
         };
-        let mut code_view = CodeView::new(display_body)
-            .language_opt(resolved_lang.clone())
-            .syntax_theme(syntax_theme(theme))
-            .style(theme.kit.ty.mono)
-            .line_numbers(true)
-            .selectable(true)
-            .plain()
+        let mut code_view = code_view(display_body, resolved_lang.clone(), theme)
             .max_height(MAX_CODE_PANEL_HEIGHT)
             .scroll_bar_styled(theme.scroll_bar());
         if is_error && resolved_lang.is_none() && !display_body.is_empty() {

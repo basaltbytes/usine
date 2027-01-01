@@ -1,6 +1,8 @@
 //! `usine.d.ts`.
 
-use super::{Content, Contract, FieldSource, FunctionSource, mentions};
+use super::{
+    Content, Contract, FieldSource, FunctionSource, Listed, ShapeSource, mentions, sorted,
+};
 
 const HEADER: &str = "\
 // What scripts of the usine desktop app can import.
@@ -41,26 +43,58 @@ fn doc(out: &mut String, indent: &str, text: Option<&str>) {
 }
 
 fn shapes(out: &mut String, contract: &Contract) -> Result<(), String> {
-    for shape in &contract.shapes {
-        doc(out, "  ", shape.doc.as_deref());
-        let name = &shape.name;
-        match &shape.content {
-            Content::Type(text) => out.push_str(&format!("  export type {name} = {text};\n")),
-            Content::Values(values) => {
-                let words = union(&contract.words(values)?, "    ");
-                out.push_str(&format!("  export type {name} =\n{words};\n"));
-            }
-            Content::Fields(fields) => {
-                out.push_str(&format!("  export interface {name} {{\n"));
-                for field in fields {
-                    write_field(out, field);
-                }
-                out.push_str("  }\n");
-            }
-        }
+    for shape in contract.own_shapes() {
+        write_shape(out, contract, shape)?;
+    }
+    for (group, fields) in &contract.ui.groups {
+        interface(out, &group_interface(group), fields);
         out.push('\n');
     }
+    for shape in &contract.ui.shapes {
+        write_shape(out, contract, shape)?;
+    }
     Ok(())
+}
+
+fn write_shape<F: Listed>(
+    out: &mut String,
+    contract: &Contract,
+    shape: &ShapeSource<F>,
+) -> Result<(), String> {
+    doc(out, "  ", shape.doc.as_deref());
+    let name = &shape.name;
+    match &shape.content {
+        Content::Type(text) => out.push_str(&format!("  export type {name} = {text};\n")),
+        Content::Values(values) => {
+            let words = union(&contract.words(values)?, "    ");
+            out.push_str(&format!("  export type {name} =\n{words};\n"));
+        }
+        Content::Fields(fields) => interface(out, name, fields),
+    }
+    out.push('\n');
+    Ok(())
+}
+
+/// The interface of the group `size` is `SizeProps`.
+pub(super) fn group_interface(group: &str) -> String {
+    let mut letters = group.chars();
+    let first = letters.next().map(|letter| letter.to_ascii_uppercase());
+    let first = first.map(String::from).unwrap_or_default();
+    format!("{first}{}Props", letters.as_str())
+}
+
+fn interface<F: Listed>(out: &mut String, name: &str, listed: &[F]) {
+    let (fields, groups) = sorted(listed);
+    let groups: Vec<String> = groups.into_iter().map(group_interface).collect();
+    let extends = match groups.as_slice() {
+        [] => String::new(),
+        groups => format!(" extends {}", groups.join(", ")),
+    };
+    out.push_str(&format!("  export interface {name}{extends} {{\n"));
+    for field in fields {
+        write_field(out, field);
+    }
+    out.push_str("  }\n");
 }
 
 /// The type of one of `words`, with a line for each.

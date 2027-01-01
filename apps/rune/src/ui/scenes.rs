@@ -505,6 +505,7 @@ static SCENES: &[SceneEntry] = &[
     ("plugin-page-error", plugins::page_error),
     ("plugin-page-missing", plugins::page_missing),
     ("plugin-page-palette", plugins::page_palette),
+    ("plugin-nodes", plugins::nodes),
     ("desktop-plugins", plugins::dialog),
     ("desktop-plugins-detail", plugins::dialog_detail),
     ("desktop-plugins-detail-error", plugins::dialog_detail_error),

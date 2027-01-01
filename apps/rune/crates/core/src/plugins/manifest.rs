@@ -268,7 +268,7 @@ mod tests {
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.5",
+        "contract": "0.6",
         "contributes": {
             "commands": [{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }],
             "slots": {

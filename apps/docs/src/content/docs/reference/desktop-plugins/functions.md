@@ -145,7 +145,7 @@ Takes the room that is left in a `row` or a `col`.
 text(content: string | number, props?: TextProps | null): View
 ```
 
-A text in one style.
+A text in one style. The app cuts it after 200,000 characters.
 
 ### `rich`
 
@@ -242,6 +242,38 @@ link(label: string, props: LinkProps): View
 ```
 
 A text to press, with either `href` or `onPress`.
+
+### `table`
+
+```ts wrap
+table(props: TableProps): View
+```
+
+A table with a header row, as the app has them. It scrolls sideways when its columns need more width than it has, and up and down when it's higher than `h` or `maxH`. For more than 200 rows, use `virtualList`.
+
+### `markdown`
+
+```ts wrap
+markdown(text: string, props?: MarkdownProps | null): View
+```
+
+A text in Markdown, drawn as the app draws the report of an agent. A link opens in the browser, or in the app when it leads to a page of the instance. HTML shows as text. The text scrolls when it's higher than `h` or `maxH`. The app cuts it after 200,000 characters.
+
+### `code`
+
+```ts wrap
+code(text: string, props?: CodeProps | null): View
+```
+
+Lines of code with their numbers. They scroll when they're higher than `h` or `maxH`, or than 384 points without these. The app cuts the text after 200,000 characters.
+
+### `diff`
+
+```ts wrap
+diff(patch: string, props?: DiffProps | null): View
+```
+
+The changes in a unified diff, such as the output of `git diff`. The names of the files set the colors of the code. A text without a hunk shows as `code`. The lines scroll when they're higher than `h` or `maxH`, or than 384 points without these. The app cuts the text after 200,000 characters.
 
 ## `@usine/desktop/init`
 

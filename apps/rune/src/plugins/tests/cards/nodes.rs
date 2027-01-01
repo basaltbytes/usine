@@ -3,7 +3,7 @@
 use super::*;
 
 /// The card of a plugin that draws `body`, and the problem of the plugin.
-fn drawn(body: &str) -> (Runtime<AppState>, Option<String>) {
+pub(super) fn drawn(body: &str) -> (Runtime<AppState>, Option<String>) {
     let slots =
         format!("export default definePlugin({{ slots: {{ overview: {{ a: () => {body} }} }} }});");
     let (rt, _sent) = mount(vec![draws(&["a"], &slots)], &[]);

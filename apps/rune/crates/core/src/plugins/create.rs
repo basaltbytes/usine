@@ -219,7 +219,7 @@ mod tests {
         assert_eq!(create(name), Err(NotCreated::Exists));
     }
 
-    /// Catches an `init.js` that doesn't match `usine.d.ts`, types that clash with those beside the
+    /// Catches an `init.js` or an example that doesn't match `usine.d.ts`, types that clash with those beside the
     /// `init.js` of the user, and a `jsconfig.json` that checks nothing.
     #[test]
     #[ignore = "requires the path of tsc in USINE_TEST_TSC"]
@@ -244,6 +244,9 @@ mod tests {
 
         let init = created.join("init.js");
         let code = fs::read_to_string(&init).expect("init.js");
+        let workers = include_str!("../../../../../../examples/desktop-plugins/workers/init.js");
+        fs::write(&init, workers).expect("the example");
+        assert_eq!(errors(&created), None, "the workers example");
         fs::write(&init, format!("{code}toast(42);\n")).expect("an edit");
         let errors = errors(&created).expect("an error");
         assert!(errors.contains("TS2345"), "{errors}");

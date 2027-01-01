@@ -72,13 +72,13 @@ rm -rf "$SMOKE_DIR"
 - `trial.rs` compiles each script in another process of the app first, because the parser exits on deeply nested code. Compile scripts only through `Compiler`, which runs the trial for every script outside a scene.
 - `imports.rs` finds files imported by a script. Only those files are compiled, and only changes to those files or `plugin.json` restart the script. The trial returns them because discovery requires the parser.
 - A save or a reload of a plugin that nothing needs yet only compiles it (`Cause::Checked`).
-- `ui.js` wraps the engine's nodes and lets only the properties of `ui.json` through. A node that looks like a control of the app goes in `nodes/` and builds the app's own component.
+- `ui.js` wraps the engine's nodes and lets only the properties of `ui.json` through. A node that looks like a control of the app goes in `nodes/` and builds the app's own component. Add each new node to the scene `plugin-nodes`.
 - `Engine::card` draws a card while the view renders, and keeps it until its script runs or what it read changes. The page asks `AppState::script_card`, never the engine. A section of an inspector is a card in another slot: `script_inspector_section` draws it, and `Page` in `pages.rs` is part of what it read. A page is a card too, in `CardSlot::Page`, which is no slot of the contract: `script_page` draws it.
 - An idle frame enters no script, and neither does a hover. `Engine::calls_made` tells a test how many calls there were.
 - Read each command ID that a script gives with `read_call` in `api.rs`, which limits its length. `CommandCall::from` doesn't.
 - A command that only opens or arranges something needs `Command::open_to_plugins`. Without it, plugins can't run the command.
 - A new slot needs a row in `slots` of `contract.json`. If its entries are plain data that the app draws, such as a sidebar section, implement `Shows` in `draw.rs` for what they show.
-- **New desktop plugin…** writes the files of `examples/desktop-plugins/hello`. `plugins/create.rs` in the core crate puts the new ID and name in place of `"hello"` and `"Hello"`, so the example can't use these two texts for anything else. To check its types, run the ignored test `a_new_plugin_passes_the_type_check` with the path of `tsc` in `USINE_TEST_TSC`.
+- **New desktop plugin…** writes the files of `examples/desktop-plugins/hello`. `plugins/create.rs` in the core crate puts the new ID and name in place of `"hello"` and `"Hello"`, so the example can't use these two texts for anything else. To check its types and those of the example `workers`, run the ignored test `a_new_plugin_passes_the_type_check` with the path of `tsc` in `USINE_TEST_TSC`.
 - `RUNE-PIN:` marks a workaround for the pinned engine. Check these comments when you bump the pin.
 
 ## Pin hygiene

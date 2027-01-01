@@ -1,5 +1,5 @@
 {
-  "version": "0.5",
+  "version": "0.6",
   "modules": [
     {
       "name": "@usine/desktop",
@@ -93,7 +93,7 @@
         {
           "name": "text",
           "signature": "(content: string | number, props?: TextProps | null): View",
-          "doc": "A text in one style."
+          "doc": "A text in one style. The app cuts it after 200,000 characters."
         },
         {
           "name": "rich",
@@ -154,6 +154,26 @@
           "name": "link",
           "signature": "(label: string, props: LinkProps): View",
           "doc": "A text to press, with either `href` or `onPress`."
+        },
+        {
+          "name": "table",
+          "signature": "(props: TableProps): View",
+          "doc": "A table with a header row, as the app has them. It scrolls sideways when its columns need more width than it has, and up and down when it's higher than `h` or `maxH`. For more than 200 rows, use `virtualList`."
+        },
+        {
+          "name": "markdown",
+          "signature": "(text: string, props?: MarkdownProps | null): View",
+          "doc": "A text in Markdown, drawn as the app draws the report of an agent. A link opens in the browser, or in the app when it leads to a page of the instance. HTML shows as text. The text scrolls when it's higher than `h` or `maxH`. The app cuts it after 200,000 characters."
+        },
+        {
+          "name": "code",
+          "signature": "(text: string, props?: CodeProps | null): View",
+          "doc": "Lines of code with their numbers. They scroll when they're higher than `h` or `maxH`, or than 384 points without these. The app cuts the text after 200,000 characters."
+        },
+        {
+          "name": "diff",
+          "signature": "(patch: string, props?: DiffProps | null): View",
+          "doc": "The changes in a unified diff, such as the output of `git diff`. The names of the files set the colors of the code. A text without a hunk shows as `code`. The lines scroll when they're higher than `h` or `maxH`, or than 384 points without these. The app cuts the text after 200,000 characters."
         }
       ]
     },

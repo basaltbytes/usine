@@ -143,6 +143,45 @@ pub fn plain_markdown_el(
     muted: bool,
     theme: &UsineTheme,
 ) -> El {
+    let options = MarkdownOptions {
+        streaming,
+        muted,
+        ..MarkdownOptions::default()
+    };
+    markdown_el(body, key, options, theme)
+}
+
+/// Like [`plain_markdown_el`], for a text that shows its HTML as text instead of leaving it out.
+pub(crate) fn markdown_with_html_el(body: &str, key: &str, theme: &UsineTheme) -> El {
+    let options = MarkdownOptions {
+        html_as_text: true,
+        ..MarkdownOptions::default()
+    };
+    markdown_el(body, key, options, theme)
+}
+
+#[derive(Clone, Copy, Default)]
+struct MarkdownOptions {
+    streaming: bool,
+    muted: bool,
+    /// Shows HTML as text instead of leaving it out.
+    html_as_text: bool,
+}
+
+fn markdown_el(body: &str, key: &str, options: MarkdownOptions, theme: &UsineTheme) -> El {
+    let markdown = themed_markdown(body, options, theme);
+    col()
+        .w_full()
+        .min_w(0.0)
+        .child(markdown.build(&theme.kit).key(sanitize_key_segment(key)))
+}
+
+fn themed_markdown(body: &str, options: MarkdownOptions, theme: &UsineTheme) -> Markdown {
+    let MarkdownOptions {
+        streaming,
+        muted,
+        html_as_text,
+    } = options;
     let kit = theme.kit.clone();
     let diagram_theme = theme.clone();
     let mono_sm = theme.mono_sm();
@@ -151,7 +190,6 @@ pub fn plain_markdown_el(
     let text_faint = theme.detail_ink;
     let border_subtle = theme.colors.border_subtle;
     let radius_sm = theme.kit.radius.sm;
-    let key_safe = sanitize_key_segment(key);
 
     let md_style = markdown_style(theme, muted);
 
@@ -161,6 +199,7 @@ pub fn plain_markdown_el(
         .wrap_anywhere(true)
         .selectable(true)
         .streaming(streaming)
+        .html_as_text(html_as_text)
         .code_frame(move |card: El, frame: &CodeFrame<'_>| {
             let lang_label = frame
                 .language
@@ -226,10 +265,7 @@ pub fn plain_markdown_el(
     if streaming {
         md = md.reveal(0.16);
     }
-    col()
-        .w_full()
-        .min_w(0.0)
-        .child(md.build(&theme.kit).key(key_safe))
+    md
 }
 
 /// Renders Markdown prose with inline reference chips (`TaskChip`, `RunChip`, `LabelBadge`,

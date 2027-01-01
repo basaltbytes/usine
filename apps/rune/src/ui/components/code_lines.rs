@@ -2,14 +2,17 @@
 
 use crate::theme::{TEXT_CONTRAST, UsineTheme, painted};
 use rune::{Color, El, Span, rich};
-use rune_kit::legible_on_all;
 use rune_kit::syntax::{Highlighter, Syntax, SyntaxTheme, known};
+use rune_kit::{CodeView, legible_on_all};
 
 /// Rune colors only this many bytes of a source, up to a line end, and leaves the rest plain.
 /// Its limits are private: `MAX_SOURCE` and `MAX_TOKENS` in `rune_kit::syntax`.
 const COLORED_BYTES: usize = 128 * 1024;
 /// Rune colors only this many ranges of a source, and leaves the rest plain.
 const COLORED_RANGES: usize = 32 * 1024;
+
+/// The height from which a panel with code scrolls.
+pub(crate) const MAX_CODE_PANEL_HEIGHT: f32 = 384.0;
 
 /// The grounds of code: the page, and an added and a removed line on it.
 fn code_grounds(theme: &UsineTheme) -> [Color; 4] {
@@ -41,6 +44,22 @@ pub(crate) fn syntax_theme(theme: &UsineTheme) -> SyntaxTheme {
         .with(Syntax::Regex, theme.ink(c.run_failed))
         .with(Syntax::Attribute, theme.ink(c.warning))
         .with(Syntax::Variable, c.text)
+}
+
+/// The lines of `source` with their numbers and the colors of `language`, for a card that has the
+/// frame.
+pub(crate) fn code_view<'a>(
+    source: &'a str,
+    language: Option<String>,
+    theme: &UsineTheme,
+) -> CodeView<'a> {
+    CodeView::new(source)
+        .language_opt(language)
+        .syntax_theme(syntax_theme(theme))
+        .style(theme.kit.ty.mono)
+        .line_numbers(true)
+        .selectable(true)
+        .plain()
 }
 
 /// Keeps the lexer state across lines and returns byte ranges local to each line.

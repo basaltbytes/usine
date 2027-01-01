@@ -83,7 +83,7 @@ pub(crate) fn plugin(
         "id": id,
         "name": name,
         "version": "0.1.0",
-        "contract": "0.5",
+        "contract": "0.6",
         "contributes": contributes,
     });
     plugin_from(PluginSource::Installed, id, &manifest, code)
@@ -427,6 +427,133 @@ pub(crate) fn page_palette(state: &mut AppState) {
     state.palette_open = true;
     state.palette_query = TextEdit::new("b");
     state.palette_query.focused = true;
+}
+
+/// Every node of `@usine/desktop/ui`, so that a new one shows beside the others.
+const NODES: &str = r###"
+import { data, definePlugin } from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
+
+const report = `## Report
+
+The run changed **two files** and left the [pull request](https://github.com/acme/core/pull/482) open.
+
+- \`limits.rs\` cuts a long text
+- The <b>log</b> names the node
+
+1. Run the checks
+2. Merge
+
+\`\`\`sh
+cargo nextest run
+\`\`\``;
+
+const source = `/// The number of slots that are free.
+pub fn free(worker: &Worker) -> usize {
+    let used = worker.used; // never above the capacity
+    worker.capacity.saturating_sub(used)
+}`;
+
+const patch = `diff --git a/src/limits.rs b/src/limits.rs
+--- a/src/limits.rs
++++ b/src/limits.rs
+@@ -8,4 +8,5 @@ impl Limits {
+     pub fn cut(&self, text: &str) -> String {
+-        text.to_owned()
++        let most = self.characters;
++        text.chars().take(most).collect()
+     }
+ }`;
+
+const nothing = () => {};
+const part = (title, children) => ui.col({ gap: 12 }, [ui.heading(title), ...children]);
+const line = (run) => ui.text(run.item?.title ?? run.loop, { truncate: true });
+
+const small = () => {
+  const runs = data.overview()?.recentRuns ?? [];
+  return ui.col({ gap: 24, grow: 1, minW: 320 }, [
+    part("Markdown", [ui.markdown(report)]),
+    part("Labels", [
+      ui.row({ align: "center", gap: 8, wrap: true }, [
+        ui.icon("git-branch", { label: "Branch" }),
+        ui.pill("Staging", { tone: "good", icon: "check" }),
+        ui.pill("acme/core", { code: true }),
+        ui.status("running"),
+      ]),
+      ui.row({ gap: 8 }, [
+        ui.text("Text"),
+        ui.spacer(),
+        ui.rich(["Text with a ", { text: "bold part", bold: true }]),
+      ]),
+      ui.box({ pad: 12, radius: 6, border: "border-subtle" }, [ui.text("Box")]),
+      ui.callout("The build server didn't answer.", { title: "Callout", tone: "attention" }),
+      ui.empty("No builds"),
+    ]),
+    part("Controls", [
+      ui.row({ align: "center", gap: 8, wrap: true }, [
+        ui.button("Button", { variant: "primary", onPress: nothing }),
+        ui.button("Button", { icon: "play", onPress: nothing }),
+        ui.iconButton("refresh", { label: "Refresh", onPress: nothing }),
+        ui.link("Link", { href: "https://docs.usine.dev" }),
+      ]),
+    ]),
+    part("Lists", [
+      ui.col({ gap: 4 }, ui.each(runs, "id", "state", line)),
+      ui.virtualList({
+        count: 40,
+        maxH: 72,
+        estimatedRowHeight: 24,
+        renderRow: (at) => ui.text(`Row ${at + 1} of a virtual list`, { h: 24 }),
+      }),
+    ]),
+  ]);
+};
+
+const workers = [
+  ["eu-hetzner-1", 2, 6],
+  ["a-worker-with-a-name-that-needs-more-room-than-its-column-has", 12, 24],
+  ["local", 0, 2],
+];
+
+const large = () =>
+  ui.col({ gap: 24, grow: 2, minW: 320 }, [
+    part("Table", [
+      ui.table({
+        key: "workers",
+        columns: [
+          { title: "Worker", grow: 1, w: 120 },
+          { title: "State", w: 96, align: "center" },
+          { title: "Slots", w: 64, align: "end" },
+        ],
+        rows: workers.map(([name, used, capacity]) => ({
+          cells: [
+            name,
+            used === 0 ? ui.pill("Idle") : ui.pill("Busy", { tone: "waiting" }),
+            `${used} / ${capacity}`,
+          ],
+          onPress: nothing,
+        })),
+      }),
+    ]),
+    part("Diff", [ui.diff(patch)]),
+    part("Code", [ui.code(source, { language: "rust" }), ui.code("Plain text\nin two lines")]),
+  ]);
+
+export default definePlugin({
+  pages: {
+    nodes: () => ui.row({ gap: 32, wrap: true, align: "start" }, [large(), small()]),
+  },
+});
+"###;
+
+pub(crate) fn nodes(state: &mut AppState) {
+    let page = json!({ "id": "nodes", "title": "Nodes", "icon": "book" });
+    let contributes = json!({ "pages": [page] });
+    let scripts = vec![plugin("gallery", "Gallery", contributes, NODES)];
+    seed(state, scripts, &[]);
+    if let Ok(id) = "gallery.nodes".parse() {
+        state.route = Route::PluginPage { id };
+    }
 }
 
 /// Fourteen entries, of which a narrow window has no room for the last ones. The first one also has

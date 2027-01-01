@@ -2,9 +2,7 @@
 //! from the contract.
 
 use super::types::union;
-use super::{
-    Content, Contract, FieldSource, FunctionSource, GroupSource, ShapeSource, UiField, mentions,
-};
+use super::{Content, Contract, FunctionSource, Listed, ShapeSource, mentions, sorted};
 
 pub(super) const MANIFEST: &str =
     "../../../docs/src/content/docs/reference/desktop-plugins/manifest.md";
@@ -100,7 +98,7 @@ pub(super) fn ui(contract: &Contract) -> Result<String, String> {
     }
     page.block("## Shared properties");
     for (group, fields) in &contract.ui.groups {
-        page.group_heading(group)?;
+        page.group_heading(group);
         page.fields(fields);
     }
     page.block("## Types");
@@ -151,27 +149,6 @@ fn group_link(group: &str) -> String {
     format!("[{}](#{})", code(group), group_id(group))
 }
 
-/// What a shape lists: a field, or a group that stands for several.
-trait Listed {
-    /// Adds itself to the one list or to the other.
-    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, groups: &mut Vec<&'a str>);
-}
-
-impl Listed for FieldSource {
-    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, _: &mut Vec<&'a str>) {
-        fields.push(self);
-    }
-}
-
-impl Listed for UiField {
-    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, groups: &mut Vec<&'a str>) {
-        match self {
-            Self::One(field) => fields.push(field),
-            Self::Group(GroupSource { group }) => groups.push(group),
-        }
-    }
-}
-
 /// A page in Markdown, with an empty line between its blocks.
 struct Page(String);
 
@@ -190,16 +167,10 @@ impl Page {
         self.0.push_str(&format!("\n{text}\n"));
     }
 
-    /// Starts the section of a group. Refuses a name that an ID or a link could not hold as it is.
-    fn group_heading(&mut self, group: &str) -> Result<(), String> {
-        if !group.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return Err(format!(
-                "The group {group} needs another name: it can have only the letters A to Z and digits"
-            ));
-        }
+    /// Starts the section of a group.
+    fn group_heading(&mut self, group: &str) {
         let (id, name) = (group_id(group), code(group));
         self.block(&format!("### <a id=\"{id}\"></a>{name} properties"));
-        Ok(())
     }
 
     fn doc(&mut self, text: Option<&str>) {
@@ -265,11 +236,7 @@ impl Page {
 
     /// A table of the fields, then links to the sections of the groups.
     fn fields<F: Listed>(&mut self, listed: &[F]) {
-        let mut fields = Vec::new();
-        let mut groups = Vec::new();
-        for field in listed {
-            field.sort(&mut fields, &mut groups);
-        }
+        let (fields, groups) = sorted(listed);
         if !fields.is_empty() {
             let rows = fields.into_iter().map(|field| {
                 vec![
