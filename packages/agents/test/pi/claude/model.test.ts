@@ -8,9 +8,9 @@ import { ChildBackend, UnknownModelError } from "../../../src/runtime.ts";
 import { runCompletion } from "../../replay/completion.ts";
 import { claudeChild, request, scripted, workerCommands } from "./fixture.ts";
 
-/** Returns the arguments of `args` that select the effort and turn thinking on or off. */
-const effortArguments = (args: ReadonlyArray<string>) =>
-  args.filter((arg) => /^--(?:effort|thinking)\b/u.test(arg));
+/** Returns the arguments of `args` that select the effort, thinking, or the option `fast`. */
+const optionArguments = (args: ReadonlyArray<string>) =>
+  args.filter((arg) => /^--(?:effort|thinking)\b|fast/iu.test(arg));
 
 it.effect("rejects an unknown model through the typed channel before sending the prompt", () => {
   let closed = false;
@@ -43,6 +43,7 @@ const effortFlags = {
   off: ["--thinking=disabled"],
 };
 
+// Catches an adapter that takes another option of the brain for its effort, or sends it to Claude Code.
 it.live.each(Object.entries(effortFlags))(
   "starts Claude Code for a session and a completion on the effort %s with %s",
   ([effort, expected]) => {
@@ -65,7 +66,9 @@ it.live.each(Object.entries(effortFlags))(
           ),
       })),
     ).pipe(Layer.provide(claudeSdkLive));
-    const child = request("claude-sonnet-4-6", { effort: Effort.make(effort) });
+    const child = request("claude-sonnet-4-6", {
+      options: { effort: Effort.make(effort), fast: true },
+    });
     return Effect.gen(function* () {
       const backend = yield* ChildBackend;
       yield* Effect.exit(backend.launch(child));
@@ -74,7 +77,7 @@ it.live.each(Object.entries(effortFlags))(
         placement: "local",
         credential: "host-login",
       }).pipe(Effect.exit);
-      assert.deepStrictEqual(spawned.map(effortArguments), [expected, expected]);
+      assert.deepStrictEqual(spawned.map(optionArguments), [expected, expected]);
     }).pipe(
       Effect.scoped,
       Effect.provide(

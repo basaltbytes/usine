@@ -503,6 +503,8 @@ jobs:
             scripts/ci/rune-core-dependencies.mjs
             apps/docs/src/content/docs/guides/customize-the-desktop-app.md
             apps/docs/src/content/docs/reference/desktop-plugins
+            apps/docs/src/content/docs/guides/write-a-desktop-plugin.md
+            examples/desktop-plugins
             packages/api/src/computer/sentences.json
             packages/api/src/needs/needs.ts
             packages/api/test/fixtures/computer-sentences.json
@@ -646,6 +648,16 @@ jobs:
       - run: cargo deny --manifest-path apps/rune/Cargo.toml --locked check licenses bans sources
       - name: Run tests
         run: cargo nextest run --locked --manifest-path apps/rune/Cargo.toml --workspace
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Check the types of a new plugin
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --filter .
+          USINE_TEST_TSC="$PWD/node_modules/.bin/tsc" cargo nextest run --locked --manifest-path apps/rune/Cargo.toml --workspace \
+            --run-ignored only -E 'test(a_new_plugin_passes_the_type_check)'
       - name: Check Rune pins and run app-audit
         run: |
           set -euo pipefail

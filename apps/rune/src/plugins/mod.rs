@@ -39,6 +39,7 @@ pub(crate) use rune_psychoscript::LogLevel;
 use usine_rune_core::plugins::{Refusal, ScriptFiles, is_app_area};
 
 use crate::state::Route;
+use crate::ui::desktop_plugins::create::Form;
 
 use engine::{Built, Cause, Compiler, Engine, Job, Running, TIME_LIMIT};
 use faults::{Limit, cut_problem};
@@ -88,6 +89,10 @@ pub struct PluginHost {
     pub(crate) dialog_open: bool,
     /// The script whose details the dialog shows.
     pub(crate) detail: Option<String>,
+    /// The dialog **New desktop plugin**, while it is open.
+    pub(crate) new_plugin: Option<Form>,
+    /// The number of the last request to create a plugin.
+    pub(crate) last_creation: u64,
 }
 
 impl Default for PluginHost {
@@ -115,6 +120,8 @@ impl Default for PluginHost {
             left_out: false,
             dialog_open: false,
             detail: None,
+            new_plugin: None,
+            last_creation: 0,
         }
     }
 }
@@ -365,6 +372,11 @@ impl PluginHost {
     /// reported as unknown.
     pub fn leave_out(&mut self) {
         self.left_out = true;
+    }
+
+    /// Whether one of the dialogs about plugins is open.
+    pub(crate) fn has_dialog(&self) -> bool {
+        self.dialog_open || self.new_plugin.is_some()
     }
 
     /// Whether every script had its chance to register what it adds.

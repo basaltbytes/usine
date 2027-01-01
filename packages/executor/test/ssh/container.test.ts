@@ -75,7 +75,7 @@ const openCodeRequest = CheckoutRequest.make({
     brain: BrainSpec.make({
       harness: Harness.make("opencode"),
       model: ModelId.make("opencode-go/glm-5.3"),
-      effort: Effort.make("low"),
+      options: { effort: Effort.make("low") },
     }),
   }),
 });
@@ -658,7 +658,7 @@ describe("SSH Worker with Docker", () => {
           brain: BrainSpec.make({
             harness: Harness.make("codex"),
             model: ModelId.make("gpt-5.6-sol"),
-            effort: Effort.make("low"),
+            options: { effort: Effort.make("low") },
           }),
         }),
       });

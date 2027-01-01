@@ -14,6 +14,7 @@ import {
   SessionOperationError,
   WorkingDirectory,
 } from "@usine/agents/runtime";
+import { StoredBrain } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
   AgentSessionId,
@@ -71,7 +72,7 @@ export class SavedChild extends Schema.Class<
     id: ChildSession.fields.id,
     parentId: ChildSession.fields.parentId,
     agent: ChildSession.fields.agent,
-    brain: ChildSession.fields.brain,
+    brain: StoredBrain,
   }),
   usage: ChildRequest.fields.usage,
   harnessSession: HarnessSession,

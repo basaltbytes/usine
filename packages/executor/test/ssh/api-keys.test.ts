@@ -15,7 +15,7 @@ const opencodeBrain = (model: string) =>
   BrainSpec.make({
     harness: Harness.make("opencode"),
     model: ModelId.make(model),
-    effort: Effort.make("low"),
+    options: { effort: Effort.make("low") },
   });
 
 /** A provisioned Worker whose provisioner sets `apiKeys`, behind a Gateway that holds `llmProviders`. */
@@ -84,17 +84,17 @@ describe("provisioned attempt API keys", () => {
     const claudeBrain = BrainSpec.make({
       harness: Harness.make("claude"),
       model: ModelId.make("claude-sonnet-4-6"),
-      effort: Effort.make("medium"),
+      options: { effort: Effort.make("medium") },
     });
     const codexBrain = BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5.6-sol"),
-      effort: Effort.make("medium"),
+      options: { effort: Effort.make("medium") },
     });
     const antigravityBrain = BrainSpec.make({
       harness: Harness.make("antigravity"),
       model: ModelId.make("gemini-3.1-pro"),
-      effort: Effort.make("medium"),
+      options: { effort: Effort.make("medium") },
     });
     const boxdWorker = (
       overrides: Parameters<typeof boxdSettings>[0],

@@ -463,7 +463,7 @@ const GO_KEY = "go-key-for-executor-tests-0123456789";
 const GO_BRAIN = BrainSpec.make({
   harness: Harness.make("opencode"),
   model: ModelId.make("opencode-go/glm-5.3"),
-  effort: Effort.make("low"),
+  options: { effort: Effort.make("low") },
 });
 
 describe("the OpenCode Go slot", () => {

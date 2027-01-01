@@ -320,7 +320,7 @@ describe("plugin entries", () => {
     Effect.gen(function* () {
       const developer = yield* parser.parseAgentFile(
         InstancePath.make("agents/developer.md"),
-        "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nWork.\n",
+        "---\nharness: codex\nmodel: gpt-6.1-sol\noptions: { effort: high }\n---\nWork.\n",
       );
       const config = yield* parse(lines);
       const entities = configurationEntities(
@@ -484,7 +484,7 @@ const legacyStore = Effect.gen(function* () {
   const store = yield* openWith(testParserLayer);
   const developer = yield* parser.parseAgentFile(
     InstancePath.make("agents/developer.md"),
-    "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement the issue.\n",
+    "---\nharness: codex\nmodel: gpt-6.1-sol\noptions: { effort: high }\n---\nImplement the issue.\n",
   );
   const entities = yield* instanceEntities([], [developer]);
   yield* store.commit({

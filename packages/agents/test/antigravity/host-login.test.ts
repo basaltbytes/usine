@@ -149,6 +149,34 @@ describe("Antigravity file-backed host login", () => {
     ),
   );
 
+  // Catches a launch that configures the session with another effort than that of its brain.
+  it.effect("sets the effort of the brain as the thought level of the session that it opens", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const levels: Array<Schema.Json> = [];
+        const server = acpServer(() =>
+          Effect.succeed(
+            acpConnection({
+              request: (_operation, method, params) =>
+                Effect.sync(() => {
+                  if (method === "session/set_config_option") levels.push(params);
+                  return acpReply(method);
+                }),
+            }),
+          ),
+        );
+        const runtime = yield* antigravityRuntime.pipe(
+          Effect.provide([server, noLoginLock, NodeServices.layer]),
+        );
+        // `sampleSession` is on the thought level `high`.
+        yield* openSession(runtime, makeAntigravitySpec({ effort: "medium" }));
+        assert.deepStrictEqual(levels, [
+          { sessionId: "conv-123", configId: "thought_level", value: "medium" },
+        ]);
+      }),
+    ),
+  );
+
   // The owner of a remote child process reads Linux's /proc.
   it.live.skipIf(process.platform !== "linux")(
     "launches and recovers agy over SSH with the login defaults and the caller's overrides",

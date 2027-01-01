@@ -78,6 +78,7 @@ rm -rf "$SMOKE_DIR"
 - Read each command ID that a script gives with `read_call` in `api.rs`, which limits its length. `CommandCall::from` doesn't.
 - A command that only opens or arranges something needs `Command::open_to_plugins`. Without it, plugins can't run the command.
 - A new slot needs a row in `slots` of `contract.json`. If its entries are plain data that the app draws, such as a sidebar section, implement `Shows` in `draw.rs` for what they show.
+- **New desktop plugin…** writes the files of `examples/desktop-plugins/hello`. `plugins/create.rs` in the core crate puts the new ID and name in place of `"hello"` and `"Hello"`, so the example can't use these two texts for anything else. To check its types, run the ignored test `a_new_plugin_passes_the_type_check` with the path of `tsc` in `USINE_TEST_TSC`.
 - `RUNE-PIN:` marks a workaround for the pinned engine. Check these comments when you bump the pin.
 
 ## Pin hygiene

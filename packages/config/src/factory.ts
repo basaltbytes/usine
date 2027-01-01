@@ -671,7 +671,7 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
     Schema.withConstructorDefault(Effect.succeed(false)),
   ),
   /**
-   * The harness, model, and effort of the supervisor role, or `None` when the instance runs no
+   * The harness, model, and options of the supervisor role, or `None` when the instance runs no
    * supervisor. Admission refuses a brain whose harness can't serve the role.
    */
   supervisor: Schema.OptionFromOptionalKey(BrainSpec).pipe(

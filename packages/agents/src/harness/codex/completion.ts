@@ -58,7 +58,7 @@ export const codexCompletion = (appServer: CodexAppServer["Service"]) =>
   }: CompletionRequest) {
     yield* Effect.annotateCurrentSpan({
       agent: spec.session.agent,
-      effort: spec.session.brain.effort,
+      effort: spec.session.brain.options.effort,
       harness: spec.session.brain.harness,
       model: spec.session.brain.model,
       ...parentFields(spec.session),
@@ -101,7 +101,7 @@ export const codexCompletion = (appServer: CodexAppServer["Service"]) =>
       brain: BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make(thread.model),
-        effort: spec.session.brain.effort,
+        options: spec.session.brain.options,
       }),
       pool: Option.some(billing.pool),
       endpoint: billing.pool === apiKeys.id ? Option.some(thread.modelProvider) : Option.none(),
@@ -111,7 +111,7 @@ export const codexCompletion = (appServer: CodexAppServer["Service"]) =>
       input: [{ type: "text", text: prompt, text_elements: [] }],
       cwd: spec.cwd,
       approvalPolicy: "never",
-      effort: spec.session.brain.effort,
+      effort: spec.session.brain.options.effort,
       outputSchema: schema,
     }).pipe(Effect.orDie);
     const turnResponse = yield* connection

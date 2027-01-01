@@ -118,7 +118,7 @@ it("a viewer's history has a quarantined loop, also when an agent is unreadable"
       const quarantined = yield* request("GET", "/revisions");
       expect(quarantined).toMatchObject(history);
 
-      yield* sql`UPDATE usine_configuration_entities SET value = json_set(value, '$.value.effort', '') WHERE key = 'agent:developer'`;
+      yield* sql`UPDATE usine_configuration_entities SET value = json_set(value, '$.value.options.effort', '') WHERE key = 'agent:developer'`;
       expect((yield* request("GET", "/entities/loop/acme-project%2Fimplement")).status).toBe(500);
       const unreadable = yield* request("GET", "/revisions");
       expect(unreadable).toMatchObject(history);

@@ -791,6 +791,7 @@ mod tests {
                 raw: json!({"_tag":"Ready"}),
             });
             s.capabilities.supervisor_harnesses = vec!["local".into(), "remote".into()];
+            s.model_catalog_pending = false;
             s.model_catalog = serde_json::from_value(json!({ "remote": {
                 "options": [{ "id": "effort", "label": "Effort", "kind": "select", "choices": [
                     { "id": "medium", "label": "Medium" }, { "id": "high", "label": "High" },

@@ -56,7 +56,7 @@ export const neonBrain = (effort = "high", model = "gemini-4-neon") =>
   BrainSpec.make({
     harness: Harness.make("antigravity"),
     model: ModelId.make(model),
-    effort: Effort.make(effort),
+    options: { effort: Effort.make(effort) },
   });
 
 export const sampleSession: AcpSessionResult = {

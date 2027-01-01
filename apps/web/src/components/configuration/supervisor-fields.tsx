@@ -1,5 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { type BrainDraft, type EffortMode, suggestedModels } from "@usine/core/agent/model-catalog";
+import {
+  type BrainDraft,
+  type EffortMode,
+  suggestedModels,
+  withHarness,
+} from "@usine/core/agent/model-catalog";
 import { type Ref, useId } from "react";
 import { ChoiceSelect } from "~/components/configuration/choice-select";
 import { EffortSelect } from "~/components/configuration/effort-select";
@@ -8,7 +13,7 @@ import { InfoHint } from "~/components/info-hint";
 import { LabeledField } from "~/components/configuration/labeled-field";
 import { SuggestedInput } from "~/components/configuration/suggested-input";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
-import { useModelCatalog } from "~/lib/configuration/model-catalog";
+import { useModelCatalog, useSettledCatalog } from "~/lib/configuration/model-catalog";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { supervisorFieldsCopy } from "~/lib/configuration/strings";
 
@@ -51,7 +56,7 @@ type SupervisorFieldsProps = {
    * two columns, with full labels and the descriptions on screen.
    */
   readonly layout?: "grid" | "row";
-  /** Receives the harness choice's trigger. */
+  /** Receives the harness choice's trigger once the read of the model catalog ends. */
   readonly harnessRef?: Ref<HTMLButtonElement> | undefined;
 };
 
@@ -70,6 +75,7 @@ export const SupervisorFields = ({
 }: SupervisorFieldsProps) => {
   const { data } = useQuery(capabilitiesQuery());
   const catalog = useModelCatalog();
+  const loadingCatalog = useSettledCatalog() === undefined;
   const placement = useQuery(configurationQuery()).data?.settings.supervisorPlacement;
   const ownToolsShort =
     placement === undefined ? null : supervisorFieldsCopy.ownToolsShort[placement];
@@ -109,13 +115,16 @@ export const SupervisorFields = ({
           errors={errors("harness")}
         >
           <ChoiceSelect
+            // Base UI enables a mounted trigger only after its ref is set, too late for the focus.
+            key={loadingCatalog ? "loading" : "loaded"}
             id={ids.harness}
             value={value.harness}
             choices={harnessChoices(data?.harnessDetails, data?.supervisorHarnesses ?? [])}
-            disabled={disabled}
+            // The catalog decides whether the model stays.
+            disabled={disabled === true || loadingCatalog}
             invalid={errors("harness").length > 0}
-            onChange={change("harness")}
-            triggerRef={harnessRef}
+            onChange={(harness) => onChange(withHarness(catalog, value, harness))}
+            triggerRef={loadingCatalog ? undefined : harnessRef}
           />
         </LabeledField>
         <LabeledField id={ids.model} label={labels.model} errors={errors("model")}>

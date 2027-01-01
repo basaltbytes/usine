@@ -53,7 +53,7 @@ const codexModels = [
 const codex = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: Effort.make("low"),
+  options: { effort: Effort.make("low") },
 });
 
 /** The progress of a preflight whose Codex check fails after Claude Code listed its models. */
@@ -481,7 +481,7 @@ describe("model lists of an SSH Worker's preflight", () => {
         BrainSpec.make({
           harness: Harness.make("opencode"),
           model: ModelId.make(`${opencodeGo.id}/${model}`),
-          effort: Effort.make("low"),
+          options: { effort: Effort.make("low") },
         });
       const gateway = fakeGateway(machine, openCodeGoProviders("go-key"));
       return Effect.gen(function* () {

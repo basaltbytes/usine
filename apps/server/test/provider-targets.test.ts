@@ -466,7 +466,7 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
           BrainSpec.make({
             harness: Harness.make("claude"),
             model: ModelId.make("claude-sonnet-4-6"),
-            effort: Effort.make("low"),
+            options: { effort: Effort.make("low") },
           }),
           ProbeTarget.make({
             host: LocalProcess.make(),

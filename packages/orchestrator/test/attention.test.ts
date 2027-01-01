@@ -227,7 +227,7 @@ it("warns at 80 percent for either window under its pool's label and skips expir
       brain: BrainSpec.make({
         harness: Harness.make("pi"),
         model: ModelId.make("test/model"),
-        effort: Effort.make("high"),
+        options: { effort: Effort.make("high") },
       }),
     }),
     pool: BillingPool.make("chatgptPlan"),
@@ -342,7 +342,7 @@ it("keeps a budget dismissed when its loop's agent changes model or its pull req
       brain: BrainSpec.make({
         harness: Harness.make("claude"),
         model: ModelId.make(model),
-        effort: Effort.make("high"),
+        options: { effort: Effort.make("high") },
       }),
     });
   const after = budget("claude-sonnet-5-6", 40);
@@ -416,7 +416,7 @@ it("keeps an approval dismissed when its item gets a name and its agent changes,
     brain: BrainSpec.make({
       harness: Harness.make("claude"),
       model: ModelId.make("claude-sonnet-5-6"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
   });
   assert.deepStrictEqual(partition([approval], [saved]), {

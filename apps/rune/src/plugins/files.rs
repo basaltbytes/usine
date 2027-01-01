@@ -117,6 +117,20 @@ impl AppState {
         true
     }
 
+    /// Turns on a plugin that the app created. `config.json` can have its ID from an earlier plugin
+    /// that was off when its folder was removed.
+    pub(crate) fn turn_on_new_script(&mut self, id: &str) {
+        if !self.desktop_plugins.disabled.contains(id) || self.toggle_script(id) {
+            return;
+        }
+        info!(plugin = %id, "New plugin turned on");
+        self.desktop_plugins.disabled.remove(id);
+        self.send(AppCommand::SetPluginEnabled {
+            id: id.to_owned(),
+            enabled: true,
+        });
+    }
+
     /// Prepares the version of `id` on disk to run, unless the script is off. When the app can't
     /// run it, the version that ran goes on.
     fn load_script(&mut self, id: &str, cause: Cause) {

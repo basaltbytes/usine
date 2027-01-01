@@ -114,7 +114,7 @@ export const confinedTurn = Effect.fn("test.confinedTurn")(function* (
       brain: BrainSpec.make({
         harness: Harness.make(harness),
         model: ModelId.make(model),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       }),
       seat: SupervisorSeat.make({
         host: LocalProcess.make(),

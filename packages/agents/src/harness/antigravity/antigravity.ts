@@ -343,7 +343,7 @@ const makeAntigravitySessions = Effect.gen(function* () {
     const prompt = startPrompt(start);
     yield* Effect.annotateCurrentSpan({
       agent: spec.session.agent,
-      effort: spec.session.brain.effort,
+      effort: spec.session.brain.options.effort,
       harness: spec.session.brain.harness,
       model: spec.session.brain.model,
       ...parentFields(spec.session),
@@ -383,7 +383,7 @@ const makeAntigravitySessions = Effect.gen(function* () {
       brain: BrainSpec.make({
         harness: Harness.make("antigravity"),
         model: resolvedModel,
-        effort: spec.session.brain.effort,
+        options: spec.session.brain.options,
       }),
       pool: Option.some(pool),
       endpoint: pool === apiKeys.id ? Option.some(EndpointName.make("google")) : Option.none(),

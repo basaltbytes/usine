@@ -86,13 +86,13 @@ export const repository = RepositoryName.make("basaltbytes/usine");
 const brain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-opus"),
-  effort: Effort.make("high"),
+  options: { effort: Effort.make("high") },
 });
 const developer = AgentFile.make({
   name: AgentName.make("developer"),
   harness: brain.harness,
   model: brain.model,
-  effort: brain.effort,
+  options: { effort: brain.effort },
   persona: AgentPersona.make("Implement the issue."),
 });
 const labelled = (name: string, label: string) =>

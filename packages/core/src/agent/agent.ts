@@ -1,6 +1,6 @@
-import { type Brand, Effect, Schema } from "effect";
+import { type Brand, Effect, Schema, SchemaTransformation } from "effect";
 import { TargetWorkers } from "../worker.ts";
-import { BrainSpec, Effort, Harness, ModelId } from "./brain.ts";
+import { BrainOptions, Effort, Harness, ModelId, StoredBrain } from "./brain.ts";
 import { BrandMark } from "./mark.ts";
 
 /** The kebab-case name of an Agent, taken from its filename. */
@@ -29,27 +29,51 @@ export const AgentPersona = Schema.String.check(
 ).pipe(Schema.brand("AgentPersona"));
 export type AgentPersona = typeof AgentPersona.Type;
 
-/** The model and effort of an Agent's decision sessions, which run on the Agent's own harness. */
+/** The model and options of an Agent's decision sessions, which run on the Agent's own harness. */
 export class DecisionBrain extends Schema.Class<
   DecisionBrain,
   Brand.Brand<"@usine/core/agent/agent/DecisionBrain">
 >("DecisionBrain")({
   /** The model identifier passed to the Agent's harness. */
   model: ModelId,
-  /** The reasoning effort requested for the model. */
-  effort: Effort,
+  /** The options requested for the model. */
+  options: BrainOptions,
 }) {}
 
-/** A named definition of standing instructions and the brain settings for its child sessions. */
+/**
+ * A decision brain in a stored record. Reads the `effort` of an earlier version too; writes
+ * `options`.
+ */
+const StoredDecisionBrain = Schema.Union([
+  Schema.Struct({ model: ModelId, options: BrainOptions }),
+  Schema.Struct({ model: ModelId, effort: Effort }),
+]).pipe(
+  Schema.decodeTo(
+    Schema.toType(DecisionBrain),
+    SchemaTransformation.transform({
+      decode: (stored) =>
+        DecisionBrain.make({
+          model: stored.model,
+          options: "options" in stored ? stored.options : { effort: stored.effort },
+        }),
+      encode: ({ model, options }) => ({ model, options }),
+    }),
+  ),
+);
+
+/**
+ * A named definition of standing instructions and the brain settings for its child sessions, as runs
+ * store it.
+ */
 export class Agent extends Schema.Class<Agent, Brand.Brand<"@usine/core/agent/agent/Agent">>(
   "Agent",
 )({
   /** The agent's identity in the roster. */
   name: AgentName,
-  /** The harness, model, and effort of the Agent's child sessions. */
-  brain: BrainSpec,
+  /** The harness, model, and options of the Agent's child sessions. */
+  brain: StoredBrain,
   /** The brain of the Agent's decision sessions, or `None` if the Agent has none. */
-  decision: Schema.OptionFromOptionalKey(DecisionBrain).pipe(
+  decision: Schema.OptionFromOptionalKey(StoredDecisionBrain).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /** The configured workers this Agent targets, or `None` when any worker is eligible. */

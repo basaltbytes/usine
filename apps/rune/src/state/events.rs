@@ -39,7 +39,8 @@ impl AppState {
             BackendEvent::DetailsReset => self.clear_details(),
             event @ (BackendEvent::PluginFilesLoaded(_)
             | BackendEvent::PluginRemoved(_)
-            | BackendEvent::PathReady(_)) => self.on_plugin_event(event, tx),
+            | BackendEvent::PathReady(_)
+            | BackendEvent::DesktopPluginCreated { .. }) => self.on_plugin_event(event, tx),
             BackendEvent::DeskLoadFailed(_)
             | BackendEvent::AttentionLoadFailed(_)
             | BackendEvent::ConfigurationLoadFailed(_)

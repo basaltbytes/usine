@@ -14,8 +14,8 @@ Supported harness IDs in the catalog are `antigravity`, `claude`, `codex`, `open
 | name | kebab-case string | required | Unique instance-level agent name. |
 | `harness` | `antigravity`, `claude`, `codex`, `opencode`, or `pi` | required | Coding-agent harness used for child sessions. |
 | `model` | non-blank string | required | Model ID for the harness (`provider/model` for Pi, such as `google/gemini-4-neon`, and for non-OpenAI OpenCode providers; see [OpenCode children](#opencode-children)). Unsupported models fail after one attempt; see [Unsupported models](/guides/retry-a-run/#unsupported-models). |
-| `effort` | effort | required | Reasoning effort, as text of 1 to 64 characters that usine passes to the harness. See [Reasoning effort](#reasoning-effort). |
-| `decision` | `{ model, effort }` | omitted | Optional decision brain on the same harness for evaluating child reports. See [Coordinator](#coordinator). |
+| `options` | map of option ID to text, `true`, or `false` | required, with `effort` | Options for the harness and the model. See [Options](#options). |
+| `decision` | `{ model, options }` | omitted | Optional decision brain on the same harness for evaluating child reports. See [Coordinator](#coordinator). |
 | `workers` | non-empty unique list of worker names | all configured workers | Optional subset of configured workers eligible to run this agent. A loop's `workers` restrict its runs further. See [Worker targeting](/reference/configuration/loops/#worker-targeting). |
 | persona | non-blank Markdown | required | Standing instructions sent with every child prompt. |
 
@@ -27,13 +27,30 @@ Run the required checks, push the branch, and record blockers on the item.
 Do not merge pull requests.
 ```
 
+### Options
+
+`options` has the values that the harness gets for the agent's model, by option ID:
+
+```yaml
+options:
+  effort: medium
+```
+
+`options.effort` is required. Its value is text of 1 to 64 characters. See [Reasoning effort](#reasoning-effort).
+
+usine keeps any other option and doesn't check it against the [model catalog](/reference/configuration/models/). No harness uses another option yet: usine ignores it, and logs one line that names the option and the harness when a session starts.
+
+`decision` has its own `options`, with the same rules. It doesn't inherit those of the agent.
+
+Versions before 0.11 had `effort` in place of `options`. usine moved the stored ones, and refuses an agent file that still has the key with a message that shows the new form. See [Stored configuration](/reference/configuration/config/#stored-configuration).
+
 ### Reasoning effort
 
-usine passes `effort` and `decision.effort` to the harness as written, without a list of allowed values. The values that work depend on the harness, its version, and the model, so a level that a new harness version adds works without a usine upgrade. The web and desktop apps suggest the values that the [model catalog](/reference/configuration/models/) lists for the model, and accept any other.
+usine passes `options.effort` and `decision.options.effort` to the harness as written, without a list of allowed values. The values that work depend on the harness, its version, and the model, so a level that a new harness version adds works without a usine upgrade. The web and desktop apps suggest the values that the [model catalog](/reference/configuration/models/) lists for the model, and accept any other.
 
 usine gives one value a meaning: `off` turns thinking off for Claude Code.
 
-If the harness refuses `effort`, the attempt fails with the harness's own message. If it refuses `decision.effort`, the coordinator logs the message and completes the attempt with the child's report. A harness can also ignore a value that it doesn't know and use another level without an error.
+If the harness refuses `options.effort`, the attempt fails with the harness's own message. If it refuses `decision.options.effort`, the coordinator logs the message and completes the attempt with the child's report. A harness can also ignore a value that it doesn't know and use another level without an error.
 
 ## Coordinator
 
@@ -45,10 +62,12 @@ If you configure `decision`, the coordinator invokes a single completion on the 
 ---
 harness: codex
 model: gpt-6-astra
-effort: medium
+options:
+  effort: medium
 decision:
   model: gpt-6-astra
-  effort: low
+  options:
+    effort: low
 ---
 Complete one repository task at a time.
 ```
@@ -88,7 +107,7 @@ Local Codex launches use file credential storage (`~/.codex/auth.json` or `$CODE
 
 Antigravity runs the `agy` CLI (`1.6.5` or later) over ACP (`agy acp`), with read-only headless completions (`--mode plan`) for `decision` brains, on local workers, SSH workers (including attempt containers), and Cloudflare sandboxes:
 
-- **Models and effort**: Configure Google model IDs advertised by `agy` (such as `gemini-4-neon`). usine maps `effort` (`off` as `none`, `minimal` and `low` as `low`, `medium`, `high`, and `xhigh`/`max` as `xhigh`) to ACP `thought_level` and `--effort`.
+- **Models and effort**: Configure Google model IDs advertised by `agy` (such as `gemini-4-neon`). usine maps `options.effort` (`off` as `none`, `minimal` and `low` as `low`, `medium`, `high`, and `xhigh`/`max` as `xhigh`) to ACP `thought_level` and `--effort`.
 - **Authentication**: Use a host login (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser`, recorded under `antigravityPlan`), an attempt `GEMINI_API_KEY`, or a gateway with `google` in `llm_providers` (connect with `usine login google --api-key`, recorded under `apiKeys`). On `host-login` runs, usine sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, `AGY_ACP_FORCE_FILE_STORAGE=1`, and `AGY_CLI_DISABLE_AUTO_UPDATE=true`, mounts `~/.gemini/antigravity-cli/antigravity-oauth-token` read-write into the containers of Antigravity attempts on SSH workers, starts one host-login session at a time per worker, and checks sign-in status with `agy login --status` during preflight. On remote workers, a new Antigravity session fails to start if usine can't connect to its process on the worker within 60 seconds. A saved session that usine reopens, after a restart or after its process was lost, keeps trying until the worker answers. Each time the worker doesn't answer in time, usine gives it twice as long on the next try. While usine connects to a reopened host-login session, new Antigravity host-login sessions and login checks on that worker wait. When running host logins behind a gateway without a `google` slot, add `daily-cloudcode-pa.googleapis.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, and `accounts.google.com` to the gateway's `egress-allowlist`. On local and SSH workers, API-key and gateway routes set `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL`, and `USINE_ANTIGRAVITY_HOME`, and write `antigravity-cli/settings.json` (`{"modelProvider":"gemini"}`) inside the attempt home so `agy` calls the configured Gemini API endpoint; Cloudflare sandboxes bake `antigravity-cli/settings.json` into the sandbox image and inject `GEMINI_API_KEY` and `GOOGLE_GEMINI_BASE_URL`.
 - **Host-login trust**: The Antigravity token file holds a Google refresh token, also when boxd manages the sign-in, and the attempt's code can read it. Use the host login only for repositories and loops that you trust, and keep untrusted work off the worker. See [What attempts can read](/guides/add-an-ssh-worker/#what-attempts-can-read) for the contents of each harness's file.
 - **Session handoff**: Host-login sessions using the default Antigravity home support manual handoff with `agy --resume`.

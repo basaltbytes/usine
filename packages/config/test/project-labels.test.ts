@@ -69,7 +69,7 @@ projects:
     );
     const agent = yield* parser.parseAgentFile(
       InstancePath.make("agents/developer.md"),
-      "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement the issue.\n",
+      "---\nharness: codex\nmodel: gpt-6.1-sol\noptions: { effort: high }\n---\nImplement the issue.\n",
     );
     const fix = yield* parser.parseLoopFile(
       InstancePath.make("projects/alpha/loops/fix.md"),
@@ -669,7 +669,7 @@ const versionOne = (selector: string) =>
     );
     const agent = yield* parser.parseAgentFile(
       InstancePath.make("agents/developer.md"),
-      "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement the issue.\n",
+      "---\nharness: codex\nmodel: gpt-6.1-sol\noptions: { effort: high }\n---\nImplement the issue.\n",
     );
     const loop = yield* parser.parseLoopFile(
       InstancePath.make("loops/fix.md"),

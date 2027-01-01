@@ -15,7 +15,7 @@ export const directoryFixture = Effect.gen(function* () {
   );
   yield* fs.writeFileString(
     `${directory}/agents/developer.md`,
-    "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement the issue.\n",
+    "---\nharness: codex\nmodel: gpt-6.1-sol\noptions: { effort: high }\n---\nImplement the issue.\n",
   );
   yield* fs.writeFileString(
     `${directory}/loops/implement.md`,

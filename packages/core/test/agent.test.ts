@@ -1,7 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import { Agent, DecisionBrain } from "../src/agent/agent.ts";
-import { Effort, ModelId } from "../src/agent/brain.ts";
+import {
+  BrainOptions,
+  BrainSpec,
+  BrainView,
+  Effort,
+  Harness,
+  ModelId,
+  StoredBrain,
+} from "../src/agent/brain.ts";
 
 describe("Agent", () => {
   it.effect("decodes a stored Agent that has the removed parent and coordinator keys", () =>
@@ -18,9 +26,76 @@ describe("Agent", () => {
       });
       expect(stored.decision).toEqual(
         Option.some(
-          DecisionBrain.make({ model: ModelId.make("gpt-5.6-terra"), effort: Effort.make("low") }),
+          DecisionBrain.make({
+            model: ModelId.make("gpt-5.6-terra"),
+            options: { effort: Effort.make("low") },
+          }),
         ),
       );
+      expect(stored.brain.options).toEqual({ effort: "xhigh" });
+      // What this version writes next has the options, and reads back the same.
+      const written = yield* Schema.encodeEffect(Agent)(stored);
+      expect(written).toMatchObject({
+        brain: { harness: "codex", model: "gpt-5.6-sol", options: { effort: "xhigh" } },
+        decision: { model: "gpt-5.6-terra", options: { effort: "low" } },
+      });
+      const again = yield* Schema.decodeEffect(Agent)(written);
+      expect(again).toEqual(stored);
+    }),
+  );
+
+  // Catches a store read that dies on a damaged row instead of failing with what is wrong in it.
+  it.effect("refuses a stored decision brain without an effort in either place", () =>
+    Effect.gen(function* () {
+      for (const decision of [
+        { model: "gpt-5.6-terra", effort: "" },
+        { model: "gpt-5.6-terra", options: {} },
+      ]) {
+        const refused = yield* Schema.decodeUnknownEffect(Agent)({
+          name: "developer",
+          brain: { harness: "codex", model: "gpt-5.6-sol", effort: "xhigh" },
+          decision,
+          persona: "Implement the issue.",
+        }).pipe(Effect.flip);
+        expect(refused.message).toContain("effort");
+      }
+    }),
+  );
+});
+
+describe("BrainSpec", () => {
+  const stored = {
+    harness: "codex",
+    model: "gpt-5.6-sol",
+    options: { effort: "high", fast: true, tier: "flex" },
+  };
+
+  it.effect("keeps every option in a stored record, and shows only the effort in a view", () =>
+    Effect.gen(function* () {
+      const brain = yield* Schema.decodeEffect(StoredBrain)(stored);
+      const written = yield* Schema.encodeEffect(StoredBrain)(brain);
+      expect(written).toEqual(stored);
+      const view = yield* Schema.encodeEffect(BrainView)(brain);
+      expect(view).toEqual({ harness: "codex", model: "gpt-5.6-sol", effort: "high" });
+      const shown = yield* Schema.decodeEffect(BrainView)(view);
+      expect(shown).toEqual(
+        BrainSpec.make({
+          harness: Harness.make("codex"),
+          model: ModelId.make("gpt-5.6-sol"),
+          options: { effort: Effort.make("high") },
+        }),
+      );
+      expect(shown.effort).toBe("high");
+    }),
+  );
+
+  it.effect("refuses options without an effort, and an option that is no text or switch", () =>
+    Effect.gen(function* () {
+      const decode = Schema.decodeUnknownEffect(BrainOptions);
+      const missing = yield* decode({ fast: true }).pipe(Effect.flip);
+      expect(missing.message).toContain('["effort"]');
+      const number = yield* decode({ effort: "high", budget: 3 }).pipe(Effect.flip);
+      expect(number.message).toContain('["budget"]');
     }),
   );
 });

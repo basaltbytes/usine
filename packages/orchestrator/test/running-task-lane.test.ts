@@ -121,7 +121,7 @@ const run = (item: ItemProjection, loop: string, state: RunStateTag) =>
     agentBrain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("test-model"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
     id: RunId.make(`${loop}-${item.ordinal}`),
     itemKey: item.itemKey,

@@ -648,7 +648,8 @@ impl RuntimeActor {
             AppCommand::ReloadConfig => self.reload_config(),
             AppCommand::LoadDesktopPlugins { .. }
             | AppCommand::SetPluginEnabled { .. }
-            | AppCommand::PreparePluginPath(_) => self.handle_plugin_command(cmd),
+            | AppCommand::PreparePluginPath(_)
+            | AppCommand::CreateDesktopPlugin { .. } => self.handle_plugin_command(cmd),
             AppCommand::OpenTask {
                 repository, number, ..
             } => {

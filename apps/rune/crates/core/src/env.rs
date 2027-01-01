@@ -48,3 +48,9 @@ pub fn home() -> Option<String> {
 pub fn test_keychain() -> Option<PathBuf> {
     std::env::var_os("USINE_TEST_KEYCHAIN").map(PathBuf::from)
 }
+
+/// The TypeScript compiler, for a test that CI runs with one.
+#[cfg(test)]
+pub fn test_tsc() -> Option<PathBuf> {
+    std::env::var_os("USINE_TEST_TSC").map(PathBuf::from)
+}

@@ -184,7 +184,7 @@ describe("exe.dev launch", () => {
       const decision = BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-5.6-sol"),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       });
       return Effect.gen(function* () {
         const executor = yield* Executor;

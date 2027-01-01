@@ -50,15 +50,22 @@ import {
   trace,
 } from "./support.ts";
 
+/** The options of a saved child's brain, as the journal stores them. */
+const SavedOptions = Schema.Struct({
+  session: Schema.Struct({
+    brain: Schema.Struct({ options: Schema.optionalKey(Schema.Json) }),
+  }),
+});
+
 /**
  * Rewrites the saved conversation of the Attempt's first delegation, as a different version stores
- * it: with fields of a newer version, with another harness, or with a model that no longer
- * decodes.
+ * it: with fields of a newer version, with the effort of an earlier one, with another harness, or
+ * with a model that no longer decodes.
  */
 const rewriteSaved = (
   database: string,
   attemptId: AttemptId,
-  change: "newer-fields" | "harness" | "undecodable",
+  change: "newer-fields" | "earlier-effort" | "harness" | "undecodable",
 ) =>
   Effect.gen(function* () {
     const journal = yield* AttemptJournal;
@@ -69,23 +76,22 @@ const rewriteSaved = (
     assert(Option.isSome(delegation));
     const saved = Option.flatMap(delegation.value.progress, ({ saved }) => saved);
     assert(Option.isSome(saved));
-    const encoded = yield* Schema.decodeUnknownEffect(SavedChild)(saved.value).pipe(
-      Effect.flatMap(Schema.encodeEffect(SavedChild)),
-    );
+    // Read before decoding, which also accepts a brain that was saved without its options.
+    const stored = yield* Schema.decodeUnknownEffect(SavedOptions)(saved.value);
+    assert.deepStrictEqual(stored.session.brain.options, { effort: "high" });
+    const child = yield* Schema.decodeUnknownEffect(SavedChild)(saved.value);
+    const encoded = yield* Schema.encodeEffect(SavedChild)(child);
     const { session } = encoded;
+    const { harness, model } = session.brain;
+    const brains = {
+      "earlier-effort": { harness, model, effort: child.session.brain.effort },
+      harness: { ...session.brain, harness: "codex" },
+      undecodable: { ...session.brain, model: "" },
+    };
     const rewritten = yield* Schema.decodeEffect(Schema.Json)(
       change === "newer-fields"
         ? { ...encoded, newerField: true, session: { ...session, newerField: true } }
-        : {
-            ...encoded,
-            session: {
-              ...session,
-              brain:
-                change === "harness"
-                  ? { ...session.brain, harness: "codex" }
-                  : { ...session.brain, model: "" },
-            },
-          },
+        : { ...encoded, session: { ...session, brain: brains[change] } },
     );
     yield* journal.saveProgress(
       attemptId,
@@ -237,10 +243,15 @@ describe("event-driven coordinator child recovery on SQLite", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("resumes a saved child whose stored conversation has fields of a newer version", () =>
+  // Catches an upgrade that abandons the conversation of a running child and starts another one, and
+  // a journal that saves a child's brain without its options.
+  it.live.each([
+    ["fields of a newer version", "newer-fields"],
+    ["the effort of an earlier version", "earlier-effort"],
+  ] as const)("resumes a saved child whose stored conversation has %s", ([, change]) =>
     Effect.gen(function* () {
       const database = yield* temporaryDatabase;
-      const request = coordinated("recovery/newer-fields");
+      const request = coordinated(`recovery/${change}`);
       const recording = recordingSink();
       const first = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
       yield* first.execute(request, recording.sink);
@@ -248,7 +259,7 @@ describe("event-driven coordinator child recovery on SQLite", () => {
       yield* saveSession(working, request);
       yield* sessionsStarted(recording, 2);
       yield* first.stop;
-      yield* rewriteSaved(database, request.spec.attemptId, "newer-fields");
+      yield* rewriteSaved(database, request.spec.attemptId, change);
 
       const second = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
       const execution = yield* second.execute(request, recording.sink);

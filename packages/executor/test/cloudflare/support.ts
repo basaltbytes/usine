@@ -95,7 +95,11 @@ export const sink = {
 export const brain = (harness: Harness) =>
   Agent.make({
     ...request.agent,
-    brain: BrainSpec.make({ harness, model: ModelId.make("model"), effort: Effort.make("high") }),
+    brain: BrainSpec.make({
+      harness,
+      model: ModelId.make("model"),
+      options: { effort: Effort.make("high") },
+    }),
   });
 
 export const executor = (

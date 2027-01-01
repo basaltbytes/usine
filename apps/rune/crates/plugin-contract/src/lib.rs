@@ -13,6 +13,9 @@ pub use generated::*;
 /// The modules of a script, for an editor.
 pub const TYPES: &str = include_str!("../usine.d.ts");
 
+/// The JSON schema of `plugin.json`, for an editor.
+pub const SCHEMA: &str = include_str!("../usine.schema.json");
+
 /// A module that a script can import.
 #[derive(Debug)]
 pub struct Module {

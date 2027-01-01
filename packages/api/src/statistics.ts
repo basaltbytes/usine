@@ -1,5 +1,5 @@
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { BrainView, Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { PullRequestNumber } from "@usine/core/item";
@@ -390,7 +390,7 @@ export class BrainStatisticsView extends Schema.Class<
   Brand.Brand<"@usine/api/statistics/BrainStatisticsView">
 >("@usine/orchestrator/BrainStatisticsView")({
   /** The harness, model, and reasoning effort shared by the grouped attempts. */
-  brain: BrainSpec,
+  brain: BrainView,
   ...groupFields,
 }) {}
 

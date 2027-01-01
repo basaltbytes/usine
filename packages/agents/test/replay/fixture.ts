@@ -164,7 +164,7 @@ export const openPiFixture = (
         brain: BrainSpec.make({
           harness: Harness.make("pi"),
           model: ModelId.make(model),
-          effort: Effort.make("low"),
+          options: { effort: Effort.make("low") },
         }),
       }),
       prompt: "Reply with exactly REPLAY_DONE. Do not use tools.",
@@ -254,7 +254,7 @@ export const openFixture = (
     const brain = BrainSpec.make({
       harness: Harness.make(provider),
       model: ModelId.make(model),
-      effort: Effort.make("low"),
+      options: { effort: Effort.make("low") },
     });
     const sdk =
       mode === "record" && provider === "claude"

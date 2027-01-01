@@ -42,8 +42,10 @@ import {
 } from "effect";
 import { splitMarkdown } from "./frontmatter.ts";
 import { AgentFile } from "./agent.ts";
+import { retiredEffort } from "./brain-form.ts";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
-import { ConfigFileError, ConfigProblem, InstancePath } from "./file.ts";
+import { ConfigFileError, InstancePath } from "./file.ts";
+import { type Problem, problemsError } from "./problems.ts";
 import {
   type ConfigWarning,
   UndeclaredLaneLabelWarning,
@@ -82,7 +84,7 @@ import {
 import { flatTrigger, StreamNameFromAlias, triggerCondition } from "./stream/trigger.ts";
 import { UsineConfig } from "./factory.ts";
 import { ValidSelector } from "./selector.ts";
-import { Effort, ModelId } from "@usine/core/agent/brain";
+import { BrainOptions, ModelId } from "@usine/core/agent/brain";
 import { loopEnvironment } from "./payload-slices.ts";
 import { parseYamlDocument } from "./yaml/document.ts";
 import { writeYaml } from "./yaml/writer.ts";
@@ -330,7 +332,7 @@ class AgentFrontmatter extends Schema.Class<
 >("@usine/config/AgentFrontmatter")({
   harness: catalog.harness,
   model: ModelId,
-  effort: Effort,
+  options: BrainOptions,
   decision: Schema.OptionFromOptionalKey(DecisionBrain),
   workers: Schema.OptionFromOptionalKey(TargetWorkers),
 }) {}
@@ -479,7 +481,7 @@ const expressionError = (
   error: ExpressionError,
   path: ReadonlyArray<string | number>,
 ): ConfigFileError => {
-  const detail: typeof ConfigProblem.Type = {
+  const detail: Problem = {
     path,
     message: error.message,
     expression: error.source,
@@ -586,22 +588,6 @@ const expressionFailures = (file: InstancePath, failures: Arr.NonEmptyArray<Conf
     details: failures.flatMap(
       (failure) => failure.details ?? [{ path: ["body"], message: failure.message }],
     ),
-  });
-
-type Problem = typeof ConfigProblem.Type;
-
-/** Writes `path` as a schema issue's path is written, such as `["trigger"]["if"]`. */
-const formatPath = (path: Problem["path"]): string =>
-  path.map((segment) => (Predicate.isNumber(segment) ? `[${segment}]` : `["${segment}"]`)).join("");
-
-/** Returns a schema-stage failure of `file` with `problems`, formatted as a schema issue is. */
-const problemsError = (file: InstancePath, problems: Arr.NonEmptyReadonlyArray<Problem>) =>
-  ConfigFileError.make({
-    file,
-    stage: "schema",
-    expression: Option.none(),
-    message: problems.map(({ path, message }) => `${message}\n  at ${formatPath(path)}`).join("\n"),
-    details: problems,
   });
 
 const unknownStreamError = (
@@ -738,6 +724,8 @@ const makeParseUsineYaml = (
         }
         const moved = Option.flatMap(fields, (value) => movedKeys(file, value));
         if (Option.isSome(moved)) return yield* moved.value;
+        const retired = retiredEffort(file, "settings", yaml);
+        if (Option.isSome(retired)) return yield* retired.value;
         const withoutLabels = Option.map(fields, ({ labels: _labels, ...rest }) => rest);
         const settings = Option.flatMap(withoutLabels, (value) =>
           Option.fromUndefinedOr(value.settings),
@@ -767,6 +755,8 @@ export const parseAgentFile = Effect.fn("ConfigParser.parseAgentFile")(
       const markdown = yield* splitMarkdown(file, source);
       const authored = yield* parseYaml(file, markdown.yaml);
       const yaml = yield* dropRemovedKeys(file, authored);
+      const retired = retiredEffort(file, "agent", yaml);
+      if (Option.isSome(retired)) return yield* retired.value;
       const frontmatter = yield* Schema.decodeUnknownEffect(AgentFrontmatter)(yaml, {
         onExcessProperty: "error",
         errors: "all",

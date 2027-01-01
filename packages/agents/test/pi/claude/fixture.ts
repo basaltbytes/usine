@@ -1,7 +1,7 @@
 // @stub-spawner
 import { NodeCrypto } from "@effect/platform-node";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { type BrainOptions, BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
 import { WorkerName } from "@usine/core/worker";
@@ -100,7 +100,13 @@ export const rateLimitEvent = { type: "rate_limit_event", rate_limit_info: { sta
 
 export const request = (
   model = "claude-sonnet-4-6",
-  options?: { readonly harness?: Harness; readonly effort?: Effort },
+  {
+    harness = Harness.make("claude"),
+    options = { effort: Effort.make("high") },
+  }: {
+    readonly harness?: Harness;
+    readonly options?: BrainOptions;
+  } = {},
   host: ChildHost = LocalProcess.make(),
 ) =>
   ChildRequest.make({
@@ -113,10 +119,9 @@ export const request = (
       parentId: AgentSessionId.make("parent:attempt-1"),
       agent: AgentName.make("developer"),
       brain: BrainSpec.make({
-        harness: Harness.make("claude"),
+        harness,
         model: ModelId.make(model),
-        effort: Effort.make("high"),
-        ...options,
+        options,
       }),
     }),
     cwd: WorkingDirectory.make("/workspace/repo"),

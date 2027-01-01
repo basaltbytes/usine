@@ -54,7 +54,7 @@ const role = RoleSpec.make({
 const brain = BrainSpec.make({
   harness: Harness.make("pi"),
   model: ModelId.make("openai/gpt-5.6-luna"),
-  effort: Effort.make("low"),
+  options: { effort: Effort.make("low") },
 });
 
 const spec = SessionSpec.make({

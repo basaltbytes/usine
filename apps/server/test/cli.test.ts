@@ -415,6 +415,18 @@ describe("usine CLI", () => {
     }),
   );
 
+  for (const args of [
+    ["status", "--nope"],
+    ["backup", "evidence.sqlite", "--nope"],
+    ["sign-in-link", "--nope"],
+  ])
+    it.effect(`names an unknown option of usine ${args[0]}`, () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(parseCli(args, noEnvironment));
+        assert.strictEqual(failureMessage(error), `Unknown option --nope\n\n${CLI_USAGE}`);
+      }),
+    );
+
   it.live("checks the Node.js version before it loads a module that needs node:sqlite", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

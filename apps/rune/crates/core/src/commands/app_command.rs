@@ -176,6 +176,14 @@ pub enum AppCommand {
     },
     /// Makes the file or the folder if needed. [`super::BackendEvent::PathReady`] answers.
     PreparePluginPath(crate::plugins::Reveal),
+    /// Writes the folder of a new plugin. [`super::BackendEvent::DesktopPluginCreated`] answers.
+    CreateDesktopPlugin {
+        /// Comes back in the answer.
+        request: u64,
+        plugin: crate::plugins::NewPlugin,
+        /// Why the window wouldn't show the plugin. The runtime then writes nothing.
+        hidden: Option<String>,
+    },
     OpenLoops,
     FetchFlowProject {
         project: String,

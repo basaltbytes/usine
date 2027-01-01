@@ -2,7 +2,7 @@ import { SettledItemState } from "@usine/core/project";
 import { UpgradeWait } from "@usine/core/upgrade";
 import { CiHandoff, WorkflowRunId } from "@usine/core/ci";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec } from "@usine/core/agent/brain";
+import { BrainView } from "@usine/core/agent/brain";
 import { TokenCount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask, ProviderRetry } from "@usine/core/attempt";
 import { OperatorAction, SessionTarget } from "@usine/core/attempt/channel";
@@ -148,7 +148,7 @@ export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/R
   /** The referenced agent name. */
   agent: AgentName,
   /** The saved agent definition's brain, including any edit-and-retry amendment. */
-  agentBrain: BrainSpec,
+  agentBrain: BrainView,
   /** The current lifecycle state, with its label. */
   state: RunStateView,
   /** The pushed head and completion actions while CI is pending. */

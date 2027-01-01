@@ -58,7 +58,7 @@ const runPreflight = (environment: Readonly<Record<string, string>>) =>
       BrainSpec.make({
         harness: Harness.make("opencode"),
         model: ModelId.make("gpt-test"),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       }),
       ProbeTarget.make({
         host: LocalProcess.make(),

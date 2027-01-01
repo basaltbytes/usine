@@ -116,7 +116,7 @@ const sshFor = (values: Effect.Success<typeof settings>) => ({
 });
 
 const brain = (harness: Harness, model: string) =>
-  BrainSpec.make({ harness, model: ModelId.make(model), effort: Effort.make("low") });
+  BrainSpec.make({ harness, model: ModelId.make(model), options: { effort: Effort.make("low") } });
 
 const agent = Agent.make({
   name: AgentName.make("developer"),

@@ -1,9 +1,6 @@
 import { Option, Record, Result, Schema } from "effect";
-import { Effort, Harness, ModelId } from "./brain.ts";
+import { Effort, EFFORT_OPTION, Harness, ModelId } from "./brain.ts";
 import entries from "./model-catalog.json" with { type: "json" };
-
-/** The ID of the option that a brain stores as its effort. */
-const EFFORT = "effort";
 
 /** A value that a `select` option suggests. */
 export const ModelOptionChoice = Schema.Struct({
@@ -45,7 +42,7 @@ export const SelectModelOption = Schema.Struct({
 }).check(
   Schema.makeFilter(({ id, choices }) =>
     choices.flatMap((choice, index) =>
-      id !== EFFORT || isEffort(choice.id)
+      id !== EFFORT_OPTION || isEffort(choice.id)
         ? []
         : [{ path: ["choices", index, "id"], issue: "Expected an effort that an agent can have" }],
     ),
@@ -131,7 +128,7 @@ export const effortChoices = (
     onNone: () => [],
     onSome: ({ models, options }) =>
       (models.find(({ id }) => id === model.trim())?.options ?? options).flatMap((option) =>
-        option.id === EFFORT && option.kind === "select" ? option.choices : [],
+        option.id === EFFORT_OPTION && option.kind === "select" ? option.choices : [],
       ),
   });
 
@@ -156,3 +153,24 @@ export const withEffort = (
   mode: EffortMode,
 ): BrainDraft =>
   mode === "automatic" ? { ...brain, effort: defaultEffort(catalog, brain) } : brain;
+
+/**
+ * Returns `brain` with `harness`. Its model becomes the first one that `catalog` lists for `harness`,
+ * or an empty text if there is none, unless the member typed a model that `catalog` doesn't list for
+ * the previous harness.
+ */
+export const withHarness = (
+  catalog: ModelCatalog,
+  brain: BrainDraft,
+  harness: string,
+): BrainDraft => {
+  if (harness === brain.harness) return brain;
+  const model = brain.model.trim();
+  const replaced =
+    model === "" || suggestedModels(catalog, brain.harness).some(({ id }) => id === model);
+  return {
+    ...brain,
+    harness,
+    model: replaced ? (suggestedModels(catalog, harness)[0]?.id ?? "") : brain.model,
+  };
+};

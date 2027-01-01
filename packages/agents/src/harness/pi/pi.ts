@@ -114,7 +114,7 @@ const resolvedPi = (spec: SessionSpec, model: ModelId, pool: BillingPool) =>
     brain: BrainSpec.make({
       harness: Harness.make("pi"),
       model,
-      effort: spec.session.brain.effort,
+      options: spec.session.brain.options,
     }),
     pool: Option.some(pool),
     endpoint:
@@ -255,7 +255,7 @@ const makePiSessions = Effect.gen(function* () {
     ) {
       yield* Effect.annotateCurrentSpan({
         agent: spec.session.agent,
-        effort: spec.session.brain.effort,
+        effort: spec.session.brain.options.effort,
         harness: spec.session.brain.harness,
         model: spec.session.brain.model,
         ...parentFields(spec.session),
@@ -284,7 +284,7 @@ const makePiSessions = Effect.gen(function* () {
             hostTools: served.definitions,
             model: spec.session.brain.model,
             signal,
-            thinkingLevel: spec.session.brain.effort,
+            thinkingLevel: spec.session.brain.options.effort,
           }),
         (cause) => childError("launch", spec, "Pi child session failed to start", cause),
         (acquired) =>
@@ -380,7 +380,7 @@ const makePiSessions = Effect.gen(function* () {
   }: CompletionRequest) {
     yield* Effect.annotateCurrentSpan({
       agent: spec.session.agent,
-      effort: spec.session.brain.effort,
+      effort: spec.session.brain.options.effort,
       harness: spec.session.brain.harness,
       model: spec.session.brain.model,
       ...parentFields(spec.session),
@@ -392,7 +392,7 @@ const makePiSessions = Effect.gen(function* () {
       try: (signal) =>
         sdk.complete({
           model: spec.session.brain.model,
-          thinkingLevel: spec.session.brain.effort,
+          thinkingLevel: spec.session.brain.options.effort,
           prompt,
           schema,
           sentAt,

@@ -101,7 +101,7 @@ const seat = SupervisorSeat.make({
 const claudeBrain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-sonnet-5-5"),
-  effort: Effort.make("low"),
+  options: { effort: Effort.make("low") },
 });
 
 const conversation = AgentSessionId.make("supervisor:conversation");
@@ -395,7 +395,7 @@ describe("the supervisor role", () => {
           brain: BrainSpec.make({
             harness: codex.id,
             model: ModelId.make("gpt-5.6-terra"),
-            effort: Effort.make("low"),
+            options: { effort: Effort.make("low") },
           }),
           seat,
           saved: Option.none(),
@@ -619,7 +619,7 @@ describe("the supervisor role", () => {
         BrainSpec.make({
           harness: Harness.make(provider),
           model: ModelId.make("probe"),
-          effort: Effort.make("low"),
+          options: { effort: Effort.make("low") },
         }),
         "gateway",
       );

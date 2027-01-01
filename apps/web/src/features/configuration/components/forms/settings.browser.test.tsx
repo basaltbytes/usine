@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { modelCatalog } from "@usine/core/agent/model-catalog";
+import { modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
 import type { Schema } from "effect";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { RuleFields } from "./rule";
@@ -136,7 +136,11 @@ it("offers, by label, only the supervisor harnesses that saving admits, and writ
     expect(changes.at(-1)).toStrictEqual({
       settings: {
         ci_poll_interval: 60,
-        supervisor: { harness: "codex", model: "", effort: "medium" },
+        supervisor: {
+          harness: "codex",
+          model: suggestedModels(modelCatalog, "codex")[0]?.id,
+          effort: "medium",
+        },
       },
     });
   } finally {

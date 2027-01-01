@@ -171,7 +171,11 @@ interface Answers {
 }
 
 const brainOf = (harness: Harness) =>
-  BrainSpec.make({ harness, model: ModelId.make("gpt-unlisted"), effort: Effort.make("low") });
+  BrainSpec.make({
+    harness,
+    model: ModelId.make("gpt-unlisted"),
+    options: { effort: Effort.make("low") },
+  });
 
 const targetOf = (credential: CredentialRoute) =>
   ProbeTarget.make({

@@ -30,7 +30,7 @@ const time = DateTime.makeUnsafe("2026-11-01T00:00:00Z");
 const summary = Effect.gen(function* () {
   const decodedValue1 = yield* Schema.decodeEffect(Agent)({
     name: "developer",
-    brain: { harness: Harness.make("codex"), model: "test", effort: "high" },
+    brain: { harness: Harness.make("codex"), model: "test", options: { effort: "high" } },
     persona: "Work.",
   });
   return RunSummary.make({

@@ -50,7 +50,7 @@ struct Form {
     efforts: &'static str,
 }
 
-const HARNESSES: [&str; 2] = ["codex", "pi"];
+const HARNESSES: [&str; 3] = ["codex", "pi", "claude"];
 
 impl Form {
     fn mount(scene: &str, change: impl FnOnce(&mut AppState)) -> Self {
@@ -231,15 +231,20 @@ impl Form {
     /// Returns the effort of the form, which its text field shows too.
     fn effort(&self) -> &str {
         let effort = self.brain()["effort"].as_str().expect("an effort");
-        let elements = self.rt.elements();
-        let path = &keyed(&elements, self.effort).path;
-        let mut shown = elements.iter().filter(|e| e.path.starts_with(path));
         assert!(
-            shown.any(|element| element.text.as_deref() == Some(effort)),
+            self.shows(self.effort, effort),
             "{} doesn't show {effort}",
             self.kind
         );
         effort
+    }
+
+    /// Returns whether the text field `key` shows `text`.
+    fn shows(&self, key: &str, text: &str) -> bool {
+        let elements = self.rt.elements();
+        let path = &keyed(&elements, key).path;
+        let mut shown = elements.iter().filter(|e| e.path.starts_with(path));
+        shown.any(|element| element.text.as_deref() == Some(text))
     }
 
     /// Clicks **Save**, and returns what the instance gets, or `None` if the app sends nothing.
@@ -415,6 +420,98 @@ fn a_change_leaves_the_effort_that_the_web_app_leaves() {
             assert_eq!(form.effort(), case["effort"], "{title}");
             assert_eq!(form.save()["effort"], case["effort"], "{title}");
         }
+    }
+}
+
+/// Catches a form that keeps the model of the previous harness, in its value or in its text field, or
+/// that replaces one that the operator typed.
+#[test]
+fn a_change_of_the_harness_leaves_the_model_that_the_web_app_leaves() {
+    let shared = shared_cases();
+    for case in cases(&shared, "harnessChanges") {
+        for mut form in Form::stored(&case["brain"]) {
+            let title = format!("{}: {}", form.kind, case["name"]);
+            form.load_catalog(&shared["catalog"]);
+            let harness = case["harness"].as_str().expect("a text");
+            form.set(BrainField::Harness, harness);
+            let brain = form.brain();
+            assert_eq!(brain["harness"], harness, "{title}");
+            assert_eq!(brain["model"], case["model"], "{title}");
+            assert_eq!(brain["effort"], case["brain"]["effort"], "{title}");
+            let model = case["model"].as_str().expect("a text");
+            assert!(model.is_empty() || form.shows(form.model, model), "{title}");
+        }
+    }
+}
+
+/// Catches a new agent that is saved with the model of the harness that its form started with, or
+/// that loses the model that the operator typed.
+#[test]
+fn a_new_agent_gets_a_model_of_its_new_harness() {
+    let shared = shared_cases();
+    for (model, saves, effort) in [
+        ("gpt-deep", "claude-large", "high"),
+        ("my-gateway-model", "my-gateway-model", "medium"),
+    ] {
+        let mut form = Form::create();
+        form.load_catalog(&shared["catalog"]);
+        form.set(BrainField::Model, model);
+        form.set(BrainField::Harness, "claude");
+        assert!(form.shows(form.model, saves), "{model}");
+        let saved = form.save();
+        assert_eq!(saved["harness"], "claude", "{model}");
+        assert_eq!(saved["model"], saves, "{model}");
+        assert_eq!(saved["effort"], effort, "{model}");
+    }
+}
+
+/// Catches a text field that still shows the typed model, and saves it, after a change to a harness
+/// without models.
+#[test]
+fn a_harness_without_models_clears_the_typed_model() {
+    let shared = shared_cases();
+    let brain = json!({ "harness": "codex", "model": "gpt-quick", "effort": "medium" });
+    for mut form in Form::stored(&brain) {
+        form.load_catalog(&shared["catalog"]);
+        form.set(BrainField::Model, "gpt-deep");
+        assert!(form.shows(form.model, "gpt-deep"), "{}", form.kind);
+        form.set(BrainField::Harness, "pi");
+        assert!(!form.shows(form.model, "gpt-deep"), "{}", form.kind);
+        let saved = form.save();
+        assert_eq!(saved["harness"], "pi", "{}", form.kind);
+        assert_eq!(saved["model"], "", "{}", form.kind);
+    }
+}
+
+/// Catches a harness that changes, and its model with it, while the instance saves the form.
+#[test]
+fn the_harness_waits_for_the_end_of_a_save() {
+    let shared = shared_cases();
+    let brain = json!({ "harness": "codex", "model": "gpt-quick", "effort": "medium" });
+    for mut form in Form::stored(&brain) {
+        form.load_catalog(&shared["catalog"]);
+        form.set(BrainField::Model, "gpt-deep");
+        form.save();
+        form.set(BrainField::Harness, "claude");
+        assert_eq!(form.brain()["harness"], "codex", "{}", form.kind);
+        assert_eq!(form.brain()["model"], "gpt-deep", "{}", form.kind);
+        form.refuse_save();
+        form.set(BrainField::Harness, "claude");
+        assert_eq!(form.brain()["harness"], "claude", "{}", form.kind);
+        assert_eq!(form.brain()["model"], "claude-large", "{}", form.kind);
+    }
+}
+
+/// Catches a harness that changes before the app knows which models the previous one has, and one
+/// that can't change without a catalog.
+#[test]
+fn the_harness_waits_for_the_read_of_the_catalog() {
+    for mut form in Form::new() {
+        form.set(BrainField::Harness, "claude");
+        assert_eq!(form.brain()["harness"], "codex", "{}", form.kind);
+        form.apply(BackendEvent::ModelCatalogLoadFailed);
+        form.set(BrainField::Harness, "claude");
+        assert_eq!(form.brain()["harness"], "claude", "{}", form.kind);
     }
 }
 

@@ -176,7 +176,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
           decision: Option.some(
             DecisionBrain.make({
               model: ModelId.make("decision-model"),
-              effort: Effort.make("low"),
+              options: { effort: Effort.make("low") },
             }),
           ),
         });
@@ -321,7 +321,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
           persona,
           harness: Harness.make("codex"),
           model: ModelId.make("gpt-5"),
-          effort: Effort.make("low"),
+          options: { effort: Effort.make("low") },
         };
         const codexOn = (worker: string) => {
           const workers = Option.some([WorkerName.make(worker)] as const);

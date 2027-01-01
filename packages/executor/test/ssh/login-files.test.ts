@@ -29,7 +29,7 @@ const loginEntry = (harness: string, model: string, mounted: string, seeded: str
   brain: BrainSpec.make({
     harness: Harness.make(harness),
     model: ModelId.make(model),
-    effort: Effort.make("low"),
+    options: { effort: Effort.make("low") },
   }),
   mounted,
   seeded,

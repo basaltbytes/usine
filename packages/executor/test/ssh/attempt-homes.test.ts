@@ -83,7 +83,7 @@ it.live.skipIf(process.platform !== "linux")(
           brain: BrainSpec.make({
             harness: Harness.make("codex"),
             model: ModelId.make("test-model"),
-            effort: Effort.make("off"),
+            options: { effort: Effort.make("off") },
           }),
         }),
         prompt: "Complete the task.",
@@ -318,7 +318,7 @@ describe.skipIf(process.platform !== "linux")("Claude container sessions (Linux 
               brain: BrainSpec.make({
                 harness,
                 model: ModelId.make("test-model"),
-                effort: Effort.make("off"),
+                options: { effort: Effort.make("off") },
               }),
             }),
             prompt: "Complete the task.",

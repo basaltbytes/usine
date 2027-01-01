@@ -57,14 +57,14 @@ describe("worker targeting", () => {
 
       const untargetedAgent = yield* parser.parseAgentFile(
         InstancePath.make("agents/plain.md"),
-        "---\nharness: codex\nmodel: gpt-5\neffort: medium\n---\nWork.\n",
+        "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\n---\nWork.\n",
       );
       expect(Option.isNone(untargetedAgent.workers)).toBe(true);
       expect(formatAgent(untargetedAgent)).not.toContain("workers:");
 
       const targetedAgent = yield* parser.parseAgentFile(
         InstancePath.make("agents/targeted.md"),
-        "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [worker-a, worker-b]\n---\nWork.\n",
+        "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\nworkers: [worker-a, worker-b]\n---\nWork.\n",
       );
       expect(targetedAgent.workers).toEqual(Option.some([workerA, workerB]));
       expect(targetedAgent.agent.workers).toEqual(Option.some([workerA, workerB]));
@@ -105,7 +105,7 @@ describe("worker targeting", () => {
         const agentErr = yield* parser
           .parseAgentFile(
             InstancePath.make("agents/bad.md"),
-            `---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: ${bad}\n---\nWork.\n`,
+            `---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\nworkers: ${bad}\n---\nWork.\n`,
           )
           .pipe(Effect.flip);
         expect(agentErr.stage).toBe("schema");
@@ -165,7 +165,7 @@ describe("worker targeting", () => {
         const config = yield* parser.parseUsineYaml(InstancePath.make("usine.yaml"), twoWorkerYaml);
         const badAgent = yield* parser.parseAgentFile(
           InstancePath.make("agents/bad.md"),
-          "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [missing-worker]\n---\nWork.\n",
+          "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\nworkers: [missing-worker]\n---\nWork.\n",
         );
         const issue = yield* LoadedInstance.makeEffect({
           config,
@@ -197,11 +197,11 @@ describe("worker targeting", () => {
           ["usine.yaml", twoWorkerYaml],
           [
             "agents/valid.md",
-            "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [worker-a]\n---\nWork.\n",
+            "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\nworkers: [worker-a]\n---\nWork.\n",
           ],
           [
             "agents/dev.md",
-            "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [missing-worker]\n---\nWork.\n",
+            "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\nworkers: [missing-worker]\n---\nWork.\n",
           ],
           [
             "projects/app/loops/run.md",
@@ -239,7 +239,7 @@ describe("worker targeting", () => {
           ["usine.yaml", twoWorkerYaml],
           [
             "agents/dev.md",
-            "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [worker-a]\n---\nWork.\n",
+            "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\nworkers: [worker-a]\n---\nWork.\n",
           ],
           [
             "projects/app/loops/run.md",
@@ -255,7 +255,7 @@ describe("worker targeting", () => {
           ["usine.yaml", twoWorkerYaml],
           [
             "agents/dev.md",
-            "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [worker-a]\n---\nWork.\n",
+            "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\nworkers: [worker-a]\n---\nWork.\n",
           ],
           [
             "projects/app/loops/run.md",
@@ -277,7 +277,10 @@ describe("worker targeting", () => {
         const unknownLoopRoot = InstanceDirectory.make(unknownLoopDir);
         yield* writeFiles(unknownLoopRoot, [
           ["usine.yaml", twoWorkerYaml],
-          ["agents/dev.md", "---\nharness: codex\nmodel: gpt-5\neffort: medium\n---\nWork.\n"],
+          [
+            "agents/dev.md",
+            "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\n---\nWork.\n",
+          ],
           [
             "projects/app/loops/run.md",
             "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: dev\nworkers: [ghost]\nselector:\n  repos: [acme/missing]\n---\nWork.\n",
@@ -314,7 +317,7 @@ describe("worker targeting", () => {
         ["usine.yaml", heterogeneousSshYaml],
         [
           "agents/go-any.md",
-          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
+          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\noptions: { effort: low }\n---\nWork.\n",
         ],
         loop("workers: [dedicated-host]\n"),
       ]);
@@ -371,11 +374,11 @@ describe("worker targeting", () => {
       const config = yield* parser.parseUsineYaml(InstancePath.make("usine.yaml"), twoWorkerYaml);
       const agentA = yield* parser.parseAgentFile(
         InstancePath.make("agents/agent-a.md"),
-        "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [worker-a]\n---\nWork.\n",
+        "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\nworkers: [worker-a]\n---\nWork.\n",
       );
       const agentAny = yield* parser.parseAgentFile(
         InstancePath.make("agents/agent-any.md"),
-        "---\nharness: codex\nmodel: gpt-5\neffort: medium\n---\nWork.\n",
+        "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\n---\nWork.\n",
       );
       const loopB = yield* parser.parseLoopFile(
         InstancePath.make("projects/app/loops/on-b.md"),
@@ -435,7 +438,7 @@ describe("worker targeting", () => {
         );
         const targetedAgent = yield* parser.parseAgentFile(
           InstancePath.make("agents/go-dedicated.md"),
-          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\nworkers: [dedicated-host]\n---\nWork.\n",
+          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\noptions: { effort: low }\nworkers: [dedicated-host]\n---\nWork.\n",
         );
         // Admitted on dedicated-host only; pool-worker lacks opencode-go slot and must not reject it.
         expect(brainAdmissionProblems(config, [targetedAgent], [])).toEqual([]);
@@ -443,7 +446,7 @@ describe("worker targeting", () => {
         // Without worker targeting or a narrowing loop, pool-worker rejects it.
         const untargetedAgent = yield* parser.parseAgentFile(
           InstancePath.make("agents/go-any.md"),
-          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
+          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\noptions: { effort: low }\n---\nWork.\n",
         );
         expect(
           brainAdmissionProblems(config, [untargetedAgent], []).map(({ message }) => message),
@@ -507,7 +510,7 @@ workers:
       // OpenCode has no login of its own and doesn't run in a sandbox, so no worker admits it.
       const agent = yield* parser.parseAgentFile(
         InstancePath.make("agents/go-any.md"),
-        "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
+        "---\nharness: opencode\nmodel: opencode-go/glm-5.3\noptions: { effort: low }\n---\nWork.\n",
       );
       expect(brainAdmissionProblems(config, [agent], []).map(({ message }) => message)).toEqual([
         expect.stringMatching(/on worker "laptop": .* at local:/),
@@ -528,7 +531,7 @@ workers:
         );
         const targetedAgent = yield* parser.parseAgentFile(
           InstancePath.make("agents/worker-agent.md"),
-          "---\nharness: claude\nmodel: claude-sonnet-4-6\neffort: medium\nworkers: [dedicated-host]\n---\nWork.\n",
+          "---\nharness: claude\nmodel: claude-sonnet-4-6\noptions: { effort: medium }\nworkers: [dedicated-host]\n---\nWork.\n",
         );
         const [agentEntity] = configurationEntities(
           LoadedInstance.make({

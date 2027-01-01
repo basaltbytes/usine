@@ -63,7 +63,7 @@ it.live(
             BrainSpec.make({
               harness: Harness.make("codex"),
               model: ModelId.make("gpt-5.6-terra"),
-              effort: Effort.make("low"),
+              options: { effort: Effort.make("low") },
             }),
             ProbeTarget.make({
               host: LocalProcess.make(),
@@ -86,7 +86,7 @@ it.live(
             BrainSpec.make({
               harness: Harness.make("codex"),
               model: ModelId.make("gpt-5.6-terra"),
-              effort: Effort.make("low"),
+              options: { effort: Effort.make("low") },
             }),
             ProbeTarget.make({
               host: LocalProcess.make(),
