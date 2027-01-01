@@ -399,10 +399,9 @@ fn seed_page(state: &mut AppState, code: &str, off: &[&str]) {
     let contributes = json!({ "pages": [page] });
     let scripts = vec![plugin("ci-builds", "CI builds", contributes, code)];
     seed(state, scripts, off);
-    state.route = Route::PluginPage {
-        plugin: "ci-builds".to_owned(),
-        page: "builds".to_owned(),
-    };
+    if let Ok(id) = "ci-builds.builds".parse() {
+        state.route = Route::PluginPage { id };
+    }
 }
 
 pub(crate) fn page(state: &mut AppState) {

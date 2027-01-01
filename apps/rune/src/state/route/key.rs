@@ -1,4 +1,5 @@
 use usine_rune_core::commands::TaskKey;
+use usine_rune_core::plugins::PageId;
 
 use super::Route;
 
@@ -15,8 +16,7 @@ pub enum TabKey {
     Conversations,
     Settings,
     AppSettings,
-    /// The plugin, and its own ID of the page.
-    PluginPage(String, String),
+    PluginPage(PageId),
 }
 
 impl TabKey {
@@ -50,7 +50,7 @@ impl Route {
             Self::Loops { .. } => TabKey::Loops,
             Self::Conversations => TabKey::Conversations,
             Self::AppSettings => TabKey::AppSettings,
-            Self::PluginPage { plugin, page } => TabKey::PluginPage(plugin.clone(), page.clone()),
+            Self::PluginPage { id } => TabKey::PluginPage(id.clone()),
             Self::Setup
             | Self::NewProject
             | Self::ProjectSettings { .. }

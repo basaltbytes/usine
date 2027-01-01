@@ -587,10 +587,10 @@ fn trail(state: &AppState, theme: &UsineTheme) -> Trail {
         Route::InstanceHistory => of_instance(history::subject(state, None), named("History")),
         Route::Tokens => top(named("Tokens")),
         Route::AppSettings => top(named("App settings")),
-        Route::PluginPage { plugin, .. } => Trail {
+        Route::PluginPage { id } => Trail {
             section: state
                 .desktop_plugins
-                .get(plugin)
+                .get(id.script())
                 .map(|script| script.name().to_owned()),
             above: Vec::new(),
             here: named(&state.tab_title(state.workspace.selected())),

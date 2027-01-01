@@ -1,23 +1,23 @@
 //! The page of a desktop plugin or of `init.js`: the app's header, and what the script draws.
 
-use rune::{El, ScrollSpec, Tx, col, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
+use rune::{El, Tx, col, text};
+use rune_kit::{Button, ButtonVariant, ControlSize};
+use usine_rune_core::plugins::PageId;
 
 use crate::commands::ids;
 use crate::plugins::ShownPage;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    empty_state, keep_scroll, loading_skeleton_row, page_frame, page_heading, page_scroll,
-    refresh_warning,
+    empty_state, loading_skeleton_row, page_frame, page_heading, page_scroll, refresh_warning,
 };
 
 const SCROLL: &str = "plugin-page-scroll";
 const LOADING_LINES: usize = 3;
 
-pub(super) fn view(state: &AppState, plugin: &str, page: &str, theme: &UsineTheme) -> El {
+pub(super) fn view(state: &AppState, id: &PageId, theme: &UsineTheme) -> El {
     let title = state.tab_title(state.workspace.selected());
-    let body = match state.script_page(plugin, page, &title) {
+    let body = match state.script_page(id, &title) {
         ShownPage::Missing => return missing(theme),
         ShownPage::Body {
             body: Some(list),
@@ -46,17 +46,7 @@ fn with_list(state: &AppState, title: &str, list: El, theme: &UsineTheme) -> El 
         .shrink_by(0.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(header(state, title, theme));
-    let rows = page_frame(col().key("plugin-page-content"), theme).child(list);
-    let area = col()
-        .key(SCROLL)
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(rows);
+    let rows = col().key("plugin-page-content").child(list);
     col()
         .key("plugin-page")
         .w_full()
@@ -64,7 +54,7 @@ fn with_list(state: &AppState, title: &str, list: El, theme: &UsineTheme) -> El 
         .shrink()
         .min_h(0.0)
         .child(header)
-        .child(keep_scroll(area, SCROLL, state).scroll_bar_styled(theme.scroll_bar()))
+        .child(page_scroll(state, SCROLL, rows, theme))
 }
 
 fn missing(theme: &UsineTheme) -> El {

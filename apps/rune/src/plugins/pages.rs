@@ -3,6 +3,7 @@
 
 use rune::Icon;
 use rune_psychoscript::Data;
+use usine_rune_core::plugins::PageId;
 
 use super::register::AddedCard;
 use super::{PluginHost, draw};
@@ -82,11 +83,8 @@ pub(super) enum Page {
     /// The page of the worker with this name.
     Worker(String),
     Overview,
-    /// The page `page` of the script `script`.
-    Plugin {
-        script: String,
-        page: String,
-    },
+    /// A page that a script adds.
+    Plugin(PageId),
 }
 
 impl Page {
@@ -99,10 +97,7 @@ impl Page {
             Route::AgentDetail { agent } => Some(Self::Agent(agent.clone())),
             Route::WorkerDetail { worker } => Some(Self::Worker(worker.clone())),
             Route::Overview => Some(Self::Overview),
-            Route::PluginPage { plugin, page } => Some(Self::Plugin {
-                script: plugin.clone(),
-                page: page.clone(),
-            }),
+            Route::PluginPage { id } => Some(Self::Plugin(id.clone())),
             _ => None,
         }
     }
@@ -112,7 +107,7 @@ impl Page {
         card.slot == self.slot()
             && match self {
                 Self::Agent(_) | Self::Worker(_) | Self::Overview => true,
-                Self::Plugin { script, page } => script == id && *page == card.id,
+                Self::Plugin(page) => page.script() == id && page.own() == card.id,
             }
     }
 
@@ -121,7 +116,7 @@ impl Page {
             Self::Agent(_) => CardSlot::AgentInspector,
             Self::Worker(_) => CardSlot::WorkerInspector,
             Self::Overview => CardSlot::Overview,
-            Self::Plugin { .. } => CardSlot::Page,
+            Self::Plugin(_) => CardSlot::Page,
         }
     }
 
@@ -130,7 +125,7 @@ impl Page {
         let (kind, id) = match self {
             Self::Agent(id) => ("agent", id),
             Self::Worker(id) => ("worker", id),
-            Self::Overview | Self::Plugin { .. } => return Data::Nil,
+            Self::Overview | Self::Plugin(_) => return Data::Nil,
         };
         let id = Data::Map([("id".to_owned(), Data::from(id.as_str()))].into());
         Data::Map([(kind.to_owned(), id)].into())
@@ -167,14 +162,8 @@ impl PluginHost {
             .collect()
     }
 
-    /// The page `page` of the script `id`.
-    pub(crate) fn page(&self, id: &str, page: &str) -> Option<AddedPage> {
-        let full = full_id(id, page);
-        self.pages_of(id).into_iter().find(|page| page.id == full)
+    pub(crate) fn page(&self, id: &PageId) -> Option<AddedPage> {
+        let mut pages = self.pages_of(id.script()).into_iter();
+        pages.find(|page| page.id == id.as_str())
     }
-}
-
-/// The target that `page.open` has for a page.
-pub(crate) fn full_id(script: &str, page: &str) -> String {
-    format!("{script}.{page}")
 }

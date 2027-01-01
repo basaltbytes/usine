@@ -1,7 +1,5 @@
 //! The command that opens the pages of desktop plugins and of `init.js`.
 
-use usine_rune_core::plugins::is_script_id;
-
 use super::pages::opens_destination;
 use super::{Command, Row, Section, Target, ids};
 use crate::state::{AppState, Route};
@@ -16,13 +14,9 @@ pub(super) fn commands() -> Vec<Command> {
     vec![open]
 }
 
-/// Reads the full ID of a page, such as `ci.runs`.
 fn route(target: &str) -> Option<Route> {
-    let (plugin, page) = target.split_once('.')?;
-    (is_script_id(plugin) && is_script_id(page)).then(|| Route::PluginPage {
-        plugin: plugin.to_owned(),
-        page: page.to_owned(),
-    })
+    let id = target.parse().ok()?;
+    Some(Route::PluginPage { id })
 }
 
 fn rows(state: &AppState) -> Vec<Row> {

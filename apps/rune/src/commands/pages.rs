@@ -7,7 +7,6 @@ use usine_rune_core::api::types::OperatorView;
 
 use super::first_party::{no_surface_over_page, primary, starts_conversations};
 use super::{Command, CommandCall, CommandId, CommandScope, Outcome, Section, Target, ids};
-use crate::plugins::full_id;
 use crate::state::{AppState, Destination, Route, SupervisorPart};
 use crate::ui::components::{percent_encode, web_path};
 use crate::ui::settings::agents::loop_project_target;
@@ -72,7 +71,7 @@ pub(crate) fn page_call(route: &Route) -> CommandCall {
         Route::InstanceHistory => ids::NAV_HISTORY.into(),
         Route::Tokens => ids::NAV_TOKENS.into(),
         Route::AppSettings => ids::SETTINGS_OPEN.into(),
-        Route::PluginPage { plugin, page } => ids::PAGE_OPEN.on(full_id(plugin, page)),
+        Route::PluginPage { id } => ids::PAGE_OPEN.on(id.as_str()),
     }
 }
 

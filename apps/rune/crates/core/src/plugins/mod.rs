@@ -6,6 +6,7 @@ pub mod blocked;
 mod create;
 mod discover;
 mod manifest;
+mod page_id;
 mod script;
 mod starter;
 #[cfg(test)]
@@ -20,6 +21,7 @@ pub use usine_rune_plugin_contract as contract;
 pub use create::{NewPlugin, NotCreated};
 pub use discover::ScriptFolders;
 pub use manifest::{is_app_area, is_script_id};
+pub use page_id::{NotAPageId, PageId};
 pub use script::{
     Place, PluginSource, RawScript, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
     Unread,

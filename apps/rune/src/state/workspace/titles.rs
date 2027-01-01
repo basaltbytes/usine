@@ -6,7 +6,6 @@ use usine_rune_core::commands::TaskKey;
 use usine_rune_core::flow::short_name;
 
 use super::TabId;
-use crate::plugins::full_id;
 use crate::state::preview::item_number;
 use crate::state::{AppState, ConversationTarget, Destination, Route};
 use crate::theme::icons;
@@ -55,9 +54,9 @@ impl AppState {
             }
             Route::RunDetail { .. } => &icons::PLAY,
             Route::Conversations => &icons::CONVERSATIONS,
-            Route::PluginPage { plugin, page } => self
+            Route::PluginPage { id } => self
                 .desktop_plugins
-                .page(plugin, page)
+                .page(id)
                 .map_or(&icons::PLUG, |page| page.icon),
             _ => &icons::GEAR,
         }
@@ -124,9 +123,7 @@ impl AppState {
             Route::ProjectBinding { binding, .. } | Route::InstanceBinding { binding } => {
                 own(binding)
             }
-            Route::PluginPage { plugin, page } => {
-                Some(self.desktop_plugins.page(plugin, page)?.title)
-            }
+            Route::PluginPage { id } => Some(self.desktop_plugins.page(id)?.title),
             Route::AgentDetail { agent } => own(agent),
             Route::WorkerDetail { worker } => own(worker),
             Route::PluginDetail { name } => own(name),
@@ -144,7 +141,7 @@ impl AppState {
             Some(Route::RunDetail { run_id, .. }) => {
                 format!("Run {}", run_id.chars().take(8).collect::<String>())
             }
-            Some(Route::PluginPage { plugin, page }) => full_id(plugin, page),
+            Some(Route::PluginPage { id }) => id.to_string(),
             _ => "Conversations".to_owned(),
         }
     }

@@ -45,7 +45,6 @@ pub(crate) use cards::ShownPage;
 use engine::{Built, Cause, Compiler, Engine, Job, Running, TIME_LIMIT};
 use faults::{Limit, cut_problem};
 use log::{ScriptLine, ScriptLog};
-pub(crate) use pages::full_id;
 pub(crate) use register::AddedCommand;
 pub(crate) use sections::SectionItem;
 use snapshots::Snapshots;

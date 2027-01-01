@@ -9,6 +9,7 @@ pub use key::TabKey;
 use serde::{Deserialize, Serialize};
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::plugins::PageId;
 
 use super::{AppState, Destination, OpenIn, RunDrawerState};
 
@@ -91,10 +92,7 @@ pub enum Route {
     AppSettings,
     /// A page that a desktop plugin or `init.js` adds.
     PluginPage {
-        plugin: String,
-        /// The plugin's own ID of the page. Saved tabs have the kind of page under `page`.
-        #[serde(rename = "id")]
-        page: String,
+        id: PageId,
     },
 }
 

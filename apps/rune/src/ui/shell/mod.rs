@@ -563,7 +563,7 @@ fn main_content(
             }
             Route::Tokens => settings::tokens::view(state, theme, overlays),
             Route::AppSettings => app_settings::view(state, theme, overlays),
-            Route::PluginPage { plugin, page } => plugin_page::view(state, plugin, page, theme),
+            Route::PluginPage { id } => plugin_page::view(state, id, theme),
         }
     };
 

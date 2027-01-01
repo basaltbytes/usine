@@ -11,6 +11,7 @@ use std::hash::{Hash, Hasher};
 
 use rune::{El, Provided, col};
 use rune_psychoscript::{Data, ErrorKind, ScriptError};
+use usine_rune_core::plugins::PageId;
 
 use super::api::Ages;
 use super::draw::Basis;
@@ -330,8 +331,9 @@ impl AppState {
         Some(vec![InspectorSection::new(body).title(&card.title)])
     }
 
-    /// What the page `page` of the script `id` shows. `title` names it while nothing else does.
-    pub(crate) fn script_page(&self, id: &str, page: &str, title: &str) -> ShownPage {
+    /// What a page of a script shows. `title` names it while nothing else does.
+    pub(crate) fn script_page(&self, page: &PageId, title: &str) -> ShownPage {
+        let id = page.script();
         let host = &self.desktop_plugins;
         let Some(script) = host.get(id) else {
             return match host.is_loaded() {
@@ -342,7 +344,7 @@ impl AppState {
         let cards = host.cards_of(id).into_iter().map(|(card, _)| card);
         let mut pages = cards.filter(|card| card.slot == CardSlot::Page);
         let key = format!("{}-body", CardSlot::Page.key());
-        let Some(card) = pages.find(|card| card.id == page) else {
+        let Some(card) = pages.find(|card| card.id == page.own()) else {
             return match &script.state {
                 // Only while it runs does `init.js` say which pages it has.
                 _ if !script.is_users() => ShownPage::Missing,
