@@ -67,7 +67,7 @@ export const effortOptions = (effort: Effort | undefined): BrainOptions =>
   effort === undefined ? {} : { effort };
 
 /**
- * A brain as session events, places, and computer links have it: with its `effort`, if it has one,
+ * The brain of a place, and of a turn that a computer link opens: with its `effort`, if it has one,
  * in place of its `options`. Encoding leaves out the other options.
  */
 export const BrainRecord = Schema.Struct({

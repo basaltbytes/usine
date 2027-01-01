@@ -3,7 +3,7 @@ import { nonBlankString } from "../checks.ts";
 import { GatewayCredentialKind } from "../worker.ts";
 import { ComputerId, ranOnField } from "../computer.ts";
 import { AgentName } from "./agent.ts";
-import { BrainRecord } from "./brain.ts";
+import { StoredBrain } from "./brain.ts";
 import { BillingPool } from "./pool.ts";
 
 /** The usine ID of a parent or child session, distinct from `HarnessSessionId`. */
@@ -51,7 +51,7 @@ export class ParentSession extends Schema.TaggedClass<
   /** The agent definition selected for the parent. */
   agent: AgentName,
   /** The Pi brain actually selected for this parent session. */
-  brain: BrainRecord,
+  brain: StoredBrain,
   ...sessionBilling,
 }) {}
 
@@ -66,8 +66,8 @@ export class ChildSession extends Schema.TaggedClass<
   parentId: AgentSessionId,
   /** The agent definition selected for the child. */
   agent: AgentName,
-  /** The harness, model, and effort selected for this child. */
-  brain: BrainRecord,
+  /** The harness, model, and options selected for this child. */
+  brain: StoredBrain,
   ...sessionBilling,
   /**
    * The credential kind injected by a gateway, a sandbox, or an attempt API key, or `None` if
@@ -102,8 +102,8 @@ export class RoleSession extends Schema.TaggedClass<
   ),
   /** The agent definition whose brain the session runs. */
   agent: AgentName,
-  /** The harness, model, and effort selected for this session. */
-  brain: BrainRecord,
+  /** The harness, model, and options selected for this session. */
+  brain: StoredBrain,
   ...sessionBilling,
 }) {}
 

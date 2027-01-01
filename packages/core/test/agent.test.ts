@@ -71,7 +71,7 @@ describe("BrainSpec", () => {
     options: { effort: "high", fast: true, tier: "flex" },
   };
 
-  it.effect("keeps every option in a stored record, and only the effort in a session event", () =>
+  it.effect("keeps every option in a stored record, and only the effort in a place", () =>
     Effect.gen(function* () {
       const brain = yield* Schema.decodeEffect(StoredBrain)(stored);
       const written = yield* Schema.encodeEffect(StoredBrain)(brain);

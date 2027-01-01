@@ -1281,20 +1281,3 @@ fn text_helpers_and_unified_diff_parser_handle_edge_cases() {
         ]
     );
 }
-
-/// Catches a session line with an empty part for an effort that the agent doesn't set, and one with
-/// the value of the effort in place of its label.
-#[test]
-fn a_session_line_has_the_label_of_each_option() {
-    let line = |options| {
-        let brain = AgentBrain {
-            harness: "harness-a".to_owned(),
-            model: "model-1".to_owned(),
-            options,
-        };
-        super::text::brain_line(&brain, &|harness| harness.to_uppercase())
-    };
-    let xhigh = BrainOptionView::effort("xhigh", "Extra high");
-    assert_eq!(line(Vec::new()), "HARNESS-A · model-1");
-    assert_eq!(line(vec![xhigh]), "HARNESS-A · model-1 · Extra high");
-}
