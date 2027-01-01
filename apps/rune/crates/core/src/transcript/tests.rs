@@ -10,7 +10,7 @@ use crate::api::types::{
 };
 use crate::transcript::{
     AnswerMarker, AttemptEnd, ChapterParent, ChapterRow, CheckpointKind, ConnectivitySignal,
-    DiffLine, GitHubChangeKind, MessageDelivery, MessageFrom, NoticeTone, OutlineEntry, QueuedFor,
+    DiffLine, GitHubChangeKind, MessageDelivery, MessageFrom, NoticeTone, OutlineEntry,
     SessionStatus, ToolCallEntry, ToolCategory, ToolSection, ToolStart, ToolState, answer_marker,
     build_reader_document, burst_span, burst_summary, checkpoint_label, checkpoint_text,
     comparable_text, error_tally, event_preview, index_sessions, parse_unified_diff, present_tool,
@@ -295,9 +295,8 @@ fn index_sessions_merges_session_state_tracks_controls_and_dedups_interventions(
         .expect("operator message");
     assert_eq!(
         msg,
-        ("Focus on tests", Some(MessageDelivery::Forwarded), None)
+        ("Focus on tests", Some(MessageDelivery::Forwarded), false)
     );
-    let _ = QueuedFor::Child; // ensures enum is exercised
 }
 
 #[test]

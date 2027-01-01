@@ -9,7 +9,7 @@ import { Table, TableBody } from "~/components/ui/table";
 import { TaskListHeader, TaskListRow } from "~/features/tasks/components/list/row";
 import { TotalsLine } from "~/features/tasks/components/list/totals";
 import { useNow } from "~/hooks/use-now";
-import { taskCounts, taskRows, taskTotals } from "~/lib/tasks/model";
+import { taskRows, taskTotals } from "~/lib/tasks/model";
 import { cn } from "~/lib/utils";
 
 // The title cell is `w-full max-w-0`, so it takes the remaining width and the other columns keep
@@ -42,7 +42,7 @@ export const TaskList = ({ project, stalled, repository, onRepositoryChange }: T
   );
   return (
     <Page width="full" list>
-      <PageHeading title="Tasks" counts={taskCounts(rows)} />
+      <PageHeading title="Tasks" />
       {project.repositories.length > 1 && onRepositoryChange !== undefined && (
         <RepositoryFilter
           repositories={project.repositories}

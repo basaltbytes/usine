@@ -12,7 +12,7 @@ use crate::ui::settings::editor::{
     EntityDocument, dispatch_entity_save, document_editable, entity_document,
 };
 use crate::ui::statistics;
-use form::{persona_document, persona_preview_toggle};
+use form::{mount_models, persona_document, persona_preview_toggle};
 use rune::{El, col, row, text};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -212,8 +212,9 @@ pub fn detail_view(
     state: &AppState,
     agent: &str,
     theme: &UsineTheme,
-    _overlays: &mut Vec<El>,
+    overlays: &mut Vec<El>,
 ) -> El {
+    mount_models(state, agent, overlays);
     let safe_agent = sanitize_key_segment(agent);
     let summary = state
         .configuration
@@ -300,7 +301,7 @@ mod tests {
 
     use super::{build_agent_json, detail_view, list_view};
     use crate::state::{AppState, Route};
-    use crate::ui::tests::open_page;
+    use crate::ui::tests::{enter_value, open_page};
 
     fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
@@ -444,7 +445,6 @@ mod tests {
         rt.settle_all();
 
         let texts = collect_texts(&rt);
-        assert!(texts.iter().any(|t| t.contains("1 agent, 1 not loaded")));
         assert!(texts.iter().any(|t| t.contains("Alpha CLI")));
         assert!(texts.iter().any(|t| t.contains("alpha-1")));
         assert!(texts.iter().any(|t| t.contains("Missing model field")));
@@ -453,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn agent_detail_toggles_persona_preview_and_picks_dynamic_model_suggestion() {
+    fn agent_detail_toggles_persona_preview_and_picks_a_model() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-detail-test"), Some(tx));
         state.route = Route::AgentDetail {
@@ -515,12 +515,8 @@ mod tests {
 
         fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
             let mut overlays = Vec::new();
-            col().w(1024.0).h(900.0).child(detail_view(
-                state,
-                "builder",
-                &state.theme,
-                &mut overlays,
-            ))
+            let page = detail_view(state, "builder", &state.theme, &mut overlays);
+            rune_kit::root(col().w(1024.0).h(900.0).child(page), overlays)
         }
 
         let mut rt = Runtime::new(state, view, (1024.0, 900.0), Env::new(true, 1.0));
@@ -533,9 +529,7 @@ mod tests {
         assert!(rt.state.entity_editor.persona_preview);
         assert!(rt.find("agent-persona-preview-builder").is_some());
 
-        // Click second dynamic model suggestion ("alpha-2") and save
-        rt.click("agent-model-sug-builder-1");
-        rt.frame(1.0 / 60.0);
+        enter_value(&mut rt, "agent-model-builder", "alpha-2");
         assert_eq!(rt.state.entity_editor.form_value["model"], json!("alpha-2"));
 
         rt.click("entity-save-agent-builder");
@@ -640,10 +634,8 @@ mod tests {
 
         fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
             let mut overlays = Vec::new();
-            col()
-                .w(1024.0)
-                .h(1600.0)
-                .child(list_view(state, &state.theme, &mut overlays))
+            let page = list_view(state, &state.theme, &mut overlays);
+            rune_kit::root(col().w(1024.0).h(1600.0).child(page), overlays)
         }
 
         let mut rt = Runtime::new(state, view, (1024.0, 1600.0), Env::new(true, 1.0));

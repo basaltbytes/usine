@@ -308,6 +308,13 @@ impl AppState {
         if let Some(run) = &mut self.active_run {
             run.reader.interrupt_paging();
         }
+        for run in self.runs_for_update() {
+            if std::mem::take(&mut run.composer_sending) {
+                run.composer_error =
+                    Some("Connection lost. Check the transcript before you send again.".to_owned());
+            }
+            run.composer_settling = false;
+        }
         self.operations.pending.clear();
         self.pending_needs.clear();
         self.board_ui.pending_run_actions.clear();

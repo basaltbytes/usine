@@ -1,20 +1,18 @@
-//! Full-page `RunWorkspace` `SessionComposer` (ADR 0018): always sends
-//! `InterveneKind::OperatorMessage` with an explicit `Parent` or `Child` target, plus
-//! `Interrupt` and `Release` session controls.
+//! The box that messages the agent of a run, on its page and in the drawer. One button pauses the
+//! session, lets it go on, or sends the message. `usine_rune_core::transcript::control` says which.
 
-use rune::{Chord, ChordKey, ChordMod, El, Tx, col, row, text};
+use rune::{Chord, ChordKey, ChordMod, El, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
 use usine_rune_core::api::types::{AgentSessionView, InterventionTarget};
 use usine_rune_core::commands::{AppCommand, InterveneKind};
 use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSession};
 
-use crate::commands::ids;
-use crate::commands::page::{self, PageButton, Takes};
-use crate::state::{AppState, OutlineSelection, RunState};
+use crate::commands::{CommandId, ids, page};
+use crate::state::{AppState, CancelQuestion, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{key_legend, tone_pill, with_shortcut_help};
+use crate::ui::components::{key_legend, with_shortcut_help};
+use crate::ui::conversations::composer::{RoundActionTone, round_action_button};
 use crate::ui::run::parts::inline_error_el;
-use crate::ui::transcript::session_display_name;
 
 /// Resolves the live [`TranscriptSession`] that `SessionComposer` should target for `selection`,
 /// or `None` when no live session can accept operator messages.
@@ -88,7 +86,56 @@ pub fn intervention_target_for(session: &TranscriptSession) -> InterventionTarge
     }
 }
 
-/// Builds the message composer and controls for the selected live session.
+/// The one action at the end of the box. Each face takes the place of the one before.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Pause,
+    Resume,
+    Send,
+    SendAndResume,
+}
+
+impl Action {
+    fn of(waits: bool, draft_empty: bool) -> Self {
+        match (waits, draft_empty) {
+            (false, true) => Self::Pause,
+            (true, true) => Self::Resume,
+            (false, false) => Self::Send,
+            (true, false) => Self::SendAndResume,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Pause => "Pause",
+            Self::Resume => "Resume",
+            Self::Send => "Send",
+            Self::SendAndResume => "Send and resume",
+        }
+    }
+
+    fn command(self) -> CommandId {
+        match self {
+            Self::Pause => ids::SESSION_PAUSE,
+            Self::Resume => ids::SESSION_RESUME,
+            Self::Send | Self::SendAndResume => ids::SESSION_SEND,
+        }
+    }
+
+    fn sends(self) -> bool {
+        matches!(self, Self::Send | Self::SendAndResume)
+    }
+
+    fn chord(self, state: &AppState) -> Option<Chord> {
+        if self.sends() {
+            Some(Chord::new(ChordKey::Enter))
+        } else {
+            state.chord(self.command())
+        }
+    }
+}
+
+/// Builds the box that messages the selected live session, with one action at its end.
 /// Returns `None` if no live session is available for the selection or the run
 /// disallows intervention.
 pub fn session_composer_view(
@@ -103,230 +150,148 @@ pub fn session_composer_view(
         return None;
     }
     let session = active_composer_session(document, selection)?;
-    let target = intervention_target_for(session);
-    let is_child = matches!(target, InterventionTarget::Child { .. });
-    let paused = session.paused;
-    let held = session.held;
-    let sending = run_state.composer_sending;
+    let busy = run_state.composer_busy();
     let draft_empty = run_state.composer_input.text.trim().is_empty();
-    let releasable = is_child || paused || held;
-
-    let heading = if is_child {
-        format!("Message {}", session_display_name(session))
-    } else {
-        "Message the parent".to_owned()
+    let action = Action::of(session.waits(), draft_empty);
+    let name = match session.session.agent() {
+        "" => "the agent",
+        agent => agent,
     };
 
-    let placeholder = if paused {
-        "Send guidance to resume…"
-    } else {
-        "Add guidance or ask a question…"
+    let run_id = run.id.clone();
+    let attempt_id = session.attempt_id.clone();
+    let target = intervention_target_for(session);
+    let resume = session.resume();
+    let run_action = move |action: Action| {
+        let (run_id, attempt_id, target) = (run_id.clone(), attempt_id.clone(), target.clone());
+        let resume = resume.clone();
+        move |s: &mut AppState, tx: &mut Tx| {
+            let Some(run) = s
+                .active_run
+                .as_mut()
+                .filter(|run| !is_repeat(run, action, tx))
+            else {
+                return;
+            };
+            let kind = match action {
+                Action::Pause => InterveneKind::Interrupt,
+                Action::Resume => resume.clone(),
+                // The message places a Hold. Without one, an agent that only answers it ends the
+                // session, and the run goes on or fails with that answer.
+                Action::Send | Action::SendAndResume => {
+                    InterveneKind::OperatorMessage(run.composer_input.text.trim().to_owned())
+                }
+            };
+            run.composer_used_at = Some(tx.clock());
+            dispatch(s, &run_id, &attempt_id, target.clone(), kind);
+        }
     };
-
-    let rid_submit = run.id.clone();
-    let aid_submit = session.attempt_id.clone();
-    let target_submit = target.clone();
-
-    let rid_send = run.id.clone();
-    let aid_send = session.attempt_id.clone();
-    let target_send = target.clone();
-
-    let rid_int = run.id.clone();
-    let aid_int = session.attempt_id.clone();
-    let target_int = target.clone();
-
-    let rid_rel = run.id.clone();
-    let aid_rel = session.attempt_id.clone();
-    let target_rel = target;
+    // The key pauses and resumes also while the button sends.
+    let toggle = Action::of(session.waits(), true);
+    for offered in [Some(toggle), action.sends().then_some(action)]
+        .into_iter()
+        .flatten()
+    {
+        if busy {
+            page::held(offered.command());
+        } else {
+            // The palette has no box beside the words, so they name the agent.
+            let title = if offered.sends() {
+                offered.label().to_owned()
+            } else {
+                format!("{} {name}", offered.label())
+            };
+            page::command(offered.command(), title, run_action(offered));
+        }
+    }
+    let press = page::press(action.command(), run_action(action));
+    let button = with_shortcut_help(
+        action_button(action, busy, theme, press.clone()),
+        action.chord(state),
+    );
 
     let input = TextArea::new(&run_state.composer_input)
-        .placeholder(placeholder)
+        .placeholder(format!("Message {name}"))
         .width(None)
-        .auto_grow(2, 5)
-        .read_only(sending)
+        .auto_grow(2, 6)
+        .read_only(run_state.composer_sending)
         .on_edit_opt(|s: &mut AppState| s.active_run.as_mut().map(|r| &mut r.composer_input))
         .on_change(|s: &mut AppState, _| {
             if let Some(rs) = s.active_run.as_mut() {
                 rs.composer_error = None;
             }
         })
-        .on_submit(page::press(
-            ids::SESSION_SEND,
-            move |s: &mut AppState, _: &mut Tx| {
-                submit_operator_message(s, &rid_submit, &aid_submit, target_submit.clone());
-            },
-        ))
+        .on_submit(move |s: &mut AppState, tx: &mut Tx| {
+            if action.sends() {
+                press(s, tx);
+            }
+        })
+        .trailing(button)
         .build(&theme.kit)
         .key("session-composer-input");
 
-    let send_label = if paused { "Send and resume" } else { "Send" };
-    let send_btn = Button::new(send_label)
-        .icon(&icons::SEND)
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Small)
-        .page_action(
-            ids::SESSION_SEND,
-            send_label,
-            Takes::unless(sending, !draft_empty),
-            move |s: &mut AppState| {
-                submit_operator_message(s, &rid_send, &aid_send, target_send.clone());
-            },
-        )
-        .build(&theme.kit)
-        .key("session-composer-send");
+    Some(
+        col()
+            .key("session-composer")
+            .w_full()
+            .gap(8.0)
+            .child(input)
+            .children(
+                run_state
+                    .composer_error
+                    .as_ref()
+                    .map(|error| inline_error_el(error, theme)),
+            ),
+    )
+}
 
-    let mut controls = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .child(send_btn);
+/// Whether a press on the button is the second one of a double click, or a held key. Each action puts
+/// another one in its place, so that press would undo the first.
+fn is_repeat(run: &RunState, action: Action, tx: &Tx) -> bool {
+    let recent = |at| tx.clock() - at < CancelQuestion::DOUBLE_CLICK;
+    !action.sends() && (tx.key_repeat() || run.composer_used_at.is_some_and(recent))
+}
 
-    if !paused {
-        controls = controls.child(with_shortcut_help(
-            Button::new("Interrupt")
-                .icon(&icons::PAUSE)
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .help("Pause the running session")
-                .page_action(
-                    ids::SESSION_PAUSE,
-                    "Pause session",
-                    Takes::unless(sending, true),
-                    move |s: &mut AppState| {
-                        dispatch_control_action(
-                            s,
-                            &rid_int,
-                            &aid_int,
-                            target_int.clone(),
-                            InterveneKind::Interrupt,
-                        );
-                    },
-                )
+/// While the agent works, the action is a round icon, as in a conversation. A session that waits
+/// for the operator says so in words.
+fn action_button(
+    action: Action,
+    busy: bool,
+    theme: &UsineTheme,
+    press: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
+) -> El {
+    let (key, glyph, tone) = match action {
+        Action::Pause => (
+            "session-composer-pause",
+            &icons::PAUSE,
+            RoundActionTone::Neutral,
+        ),
+        Action::Send => (
+            "session-composer-send",
+            &icons::ARROW_UP,
+            RoundActionTone::Primary,
+        ),
+        Action::Resume | Action::SendAndResume => {
+            let (key, glyph) = if action == Action::Resume {
+                ("session-composer-resume", &icons::PLAY)
+            } else {
+                ("session-composer-send", &icons::ARROW_UP)
+            };
+            return Button::new(action.label())
+                .icon(glyph)
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Large)
+                .help(action.label())
+                .disabled(busy)
+                .on_press(press)
                 .build(&theme.kit)
-                .key("session-composer-interrupt"),
-            state.chord(ids::SESSION_PAUSE),
-        ));
-    }
-
-    if releasable {
-        let release_variant = if held || paused {
-            ButtonVariant::Warning
-        } else {
-            ButtonVariant::Neutral
-        };
-        let release_help = if is_child {
-            "Release child to return the result to the parent"
-        } else {
-            "Release parent to continue the task"
-        };
-        controls = controls.child(with_shortcut_help(
-            Button::new("Release")
-                .icon(&icons::PLAY)
-                .variant(release_variant)
-                .control_size(ControlSize::Small)
-                .help(release_help)
-                .page_action(
-                    ids::SESSION_RELEASE,
-                    if is_child {
-                        "Release child"
-                    } else {
-                        "Release parent"
-                    },
-                    Takes::unless(sending, true),
-                    move |s: &mut AppState| {
-                        dispatch_control_action(
-                            s,
-                            &rid_rel,
-                            &aid_rel,
-                            target_rel.clone(),
-                            InterveneKind::Release,
-                        );
-                    },
-                )
-                .build(&theme.kit)
-                .key("session-composer-release"),
-            state.chord(ids::SESSION_RELEASE),
-        ));
-    }
-
-    let hold_notice = if held || paused {
-        if is_child {
-            "This child session is held. Release it to return the result to the parent."
-        } else {
-            "Session paused. Release to continue."
+                .key(key);
         }
-    } else {
-        "Sending a message pauses the session until you release it."
     };
-
-    let mut card = col()
-        .key("session-composer")
-        .w_full()
-        .gap(8.0)
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .justify_between()
-                .child(
-                    text(heading)
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text),
-                )
-                .children((held || paused).then(|| {
-                    tone_pill(
-                        if paused { "Paused" } else { "Held" },
-                        theme.colors.needs_you,
-                        theme,
-                    )
-                })),
-        )
-        .child(input)
-        .child(message_keys(theme))
-        .child(controls)
-        .child(
-            text(hold_notice)
-                .font(theme.kit.ty.small)
-                .color(if held || paused {
-                    theme.ink(theme.colors.needs_you)
-                } else {
-                    theme.colors.text_muted
-                })
-                .wrap()
-                .w_full(),
-        );
-
-    if let Some(err) = &run_state.composer_error {
-        card = card.child(inline_error_el(err, theme));
-    }
-
-    Some(card)
+    round_action_button(key, glyph, action.label(), tone, busy, theme, press)
 }
 
-fn submit_operator_message(
-    state: &mut AppState,
-    run_id: &str,
-    attempt_id: &str,
-    target: InterventionTarget,
-) {
-    let Some(run) = &state.active_run else {
-        return;
-    };
-    let body = run.composer_input.text.trim();
-    if !body.is_empty() {
-        dispatch_control_action(
-            state,
-            run_id,
-            attempt_id,
-            target,
-            InterveneKind::OperatorMessage(body.to_owned()),
-        );
-    }
-}
-
-fn dispatch_control_action(
+fn dispatch(
     state: &mut AppState,
     run_id: &str,
     attempt_id: &str,
@@ -336,7 +301,7 @@ fn dispatch_control_action(
     let Some(rs) = state.active_run.as_mut() else {
         return;
     };
-    if rs.composer_sending
+    if rs.composer_busy()
         || !rs
             .detail
             .as_ref()
@@ -370,3 +335,6 @@ pub(crate) fn message_keys(theme: &UsineTheme) -> El {
             theme,
         ))
 }
+
+#[cfg(test)]
+mod tests;

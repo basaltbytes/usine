@@ -128,7 +128,7 @@ pub(super) fn build_chapter_rows(
                                 text: without_marker(&notice.detail).to_owned(),
                                 format: notice.format,
                                 undelivered: false,
-                                queued: None,
+                                queued: false,
                                 delivery: None,
                                 blocked: marker == Some(AnswerMarker::Blocked),
                                 question: marker == Some(AnswerMarker::Question),

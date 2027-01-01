@@ -67,7 +67,7 @@ fn the_switch_turns_this_computer_on_and_off() {
         let mut elements = rt.elements().into_iter();
         elements.find(|element| element.focused)?.label
     };
-    let switch = "Run my conversations on this computer";
+    let switch = "Run conversations on this computer";
     for _ in 0..200 {
         if focused(&rt).as_deref() == Some(switch) {
             break;
@@ -650,7 +650,7 @@ fn a_version_that_does_not_match_says_what_to_update() {
     change(&mut rt, |this| {
         this.link = ended(LinkEndReason::UpdateInstance)
     });
-    let instance = "This instance needs an update before conversations can run on a computer.";
+    let instance = "Upgrade this instance to run conversations on this computer.";
     assert!(shows(&rt, instance));
     assert!(rt.find("settings-updates.open").is_none());
 
@@ -719,7 +719,7 @@ fn the_state_of_the_link_shows_below_its_switch() {
         ),
         (
             ended(LinkEndReason::Replaced),
-            "Disconnected because another process connected as this computer.",
+            "Another process connected as this computer. Check again to reconnect.",
         ),
         (
             ended(LinkEndReason::Limit),

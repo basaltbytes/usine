@@ -83,13 +83,9 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     };
     let flows = flow::lane_flows(&lanes, &project_loops);
 
-    let item_count: u64 = lanes
-        .iter()
-        .map(|lane| lane.total_items().unwrap_or(lane.items().len() as u64))
-        .sum();
     let uncarded_runs = uncarded::runs_without_card(project);
 
-    let header = board_header(state, project, lanes.len(), item_count, theme);
+    let header = board_header(state, project, theme);
 
     let mut page = col()
         .key("board-page")
@@ -336,35 +332,15 @@ pub fn mount_overlays(
     }
 }
 
-fn board_header(
-    state: &AppState,
-    project: &ProjectView,
-    lane_count: usize,
-    item_count: u64,
-    theme: &UsineTheme,
-) -> El {
-    let counts = format!(
-        "{lane_count} {}, {item_count} {}",
-        if lane_count == 1 { "lane" } else { "lanes" },
-        if item_count == 1 { "item" } else { "items" }
-    );
-
+fn board_header(state: &AppState, project: &ProjectView, theme: &UsineTheme) -> El {
     let mark = repository_mark_with_pixels(
         &project.repository,
         20.0,
         state.owner_avatar_pixels(&project.repository),
         theme,
     );
-    let mut meta = row().gap(12.0).center_y().child(
-        text(counts)
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.text_muted),
-    );
-
-    if project.status == "needs-you" {
-        meta =
-            meta.child(status_badge("needs-you", None, theme).key("board-needs-attention-badge"));
-    }
+    let needs_you = (project.status == "needs-you")
+        .then(|| status_badge("needs-you", None, theme).key("board-needs-attention-badge"));
 
     let actions = (!state.in_setup() && issue::allowed(project))
         .then(|| issue::new_issue_button(project, theme));
@@ -374,7 +350,7 @@ fn board_header(
             state,
             text(project.display_name().to_owned()).truncate(),
             Some((mark, 20.0)),
-            Some(meta),
+            needs_you,
             actions,
             theme,
         ))

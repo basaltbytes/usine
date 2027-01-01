@@ -249,10 +249,6 @@ impl RuntimeActor {
                         clear_draft,
                         error: Some("Local server is not running".to_owned()),
                     });
-                    self.sink.emit(BackendEvent::ActionFinished {
-                        label: "Send intervention".to_owned(),
-                        error: Some("Local server is not running".to_owned()),
-                    });
                 }
                 AppCommand::DownloadAttachment {
                     conversation_id,

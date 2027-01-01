@@ -15,6 +15,7 @@ import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
 import { configurationQuery } from "~/lib/configuration/queries";
+import { enterModel } from "~/lib/testing/model";
 import "~/index.css";
 
 const catalog = Schema.decodeUnknownSync(ModelCatalog)(cases.catalog);
@@ -114,7 +115,10 @@ it.each(forms.flatMap((form) => cases.changes.map((change) => ({ ...form, ...cha
       await pick(label("Harness"), shown);
     }
     if (change.model !== undefined)
-      await page.getByRole("combobox", { name: label("Model"), exact: true }).fill(change.model);
+      await enterModel(
+        page.getByRole("combobox", { name: label("Model"), exact: true }),
+        change.model,
+      );
     if (change.effort !== undefined)
       await pick(label("Effort"), change.effort === null ? /^Default/u : labelOf(change.effort));
     await expect.poll(value).toEqual(

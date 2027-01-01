@@ -23,7 +23,7 @@ pub enum TaskStatus<'a> {
     },
     /// A loop matches an item with a non-blocking stall (closed unchanged, paused, awaiting poll).
     Idle(&'a StalledItemView),
-    /// Nothing is open or stalled, and the task still needs operator attention.
+    /// No run is open and no stall keeps work in flight, and the task still needs the operator.
     NeedsAttention,
     /// The current item is merged or closed and no run is open.
     Done,
@@ -51,13 +51,6 @@ pub struct TaskTotals {
     pub usd: Option<f64>,
     pub estimate: bool,
     pub unpriced: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum HeadingBucket {
-    InFlight,
-    NeedsAttention,
-    Done,
 }
 
 /// Returns whether a stall keeps its Task in flight until progress or operator action.
@@ -143,11 +136,11 @@ pub fn compute_task_status<'a>(
             run: open.stall_run().or(last),
         };
     }
-    if let Some(&idle) = stalls.first() {
-        return TaskStatus::Idle(idle);
-    }
     if task.needs_you {
         return TaskStatus::NeedsAttention;
+    }
+    if let Some(&idle) = stalls.first() {
+        return TaskStatus::Idle(idle);
     }
     TaskStatus::Ended(last)
 }
@@ -297,46 +290,6 @@ pub fn collect_task_rows<'a>(state: &'a AppState, project: &'a ProjectView) -> V
         .into_iter()
         .map(|(row, _)| row)
         .collect()
-}
-
-fn heading_bucket(row: &TaskRow<'_>) -> Option<HeadingBucket> {
-    match row.status {
-        TaskStatus::Running(_)
-        | TaskStatus::AwaitingApproval(_)
-        | TaskStatus::AwaitingCi(_)
-        | TaskStatus::Queued(_)
-        | TaskStatus::Stalled { .. } => Some(HeadingBucket::InFlight),
-        TaskStatus::Idle(_) => row.task.needs_you.then_some(HeadingBucket::NeedsAttention),
-        TaskStatus::NeedsAttention => Some(HeadingBucket::NeedsAttention),
-        TaskStatus::Done => Some(HeadingBucket::Done),
-        TaskStatus::Ended(_) => None,
-    }
-}
-
-/// Formats the heading summary counts (`"2 in flight · 1 needs attention · 1 done"`).
-pub fn task_counts(rows: &[TaskRow<'_>]) -> Option<String> {
-    let mut in_flight = 0usize;
-    let mut needs = 0usize;
-    let mut done = 0usize;
-    for r in rows {
-        match heading_bucket(r) {
-            Some(HeadingBucket::InFlight) => in_flight += 1,
-            Some(HeadingBucket::NeedsAttention) => needs += 1,
-            Some(HeadingBucket::Done) => done += 1,
-            None => {}
-        }
-    }
-    let mut parts = Vec::new();
-    if in_flight > 0 {
-        parts.push(format!("{in_flight} in flight"));
-    }
-    if needs > 0 {
-        parts.push(format!("{needs} needs attention"));
-    }
-    if done > 0 {
-        parts.push(format!("{done} done"));
-    }
-    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// Returns total attempt duration in milliseconds at `now_ms`, adding live elapsed time for any

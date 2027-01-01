@@ -250,7 +250,7 @@ it("keeps a check for an upgrade and its refusal when the form of Settings repla
       {
         code: "usine.upgrade_refused",
         data: { detail: "npm is down." },
-        message: 'usine refused the upgrade request: "npm is down."',
+        message: "Upgrade request failed. npm is down.",
       },
       { status: 409 },
     ),

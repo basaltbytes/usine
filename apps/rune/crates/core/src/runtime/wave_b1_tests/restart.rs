@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use super::reconnect::{configure, loopback, reconnect};
+use super::reconnect::{CONNECTION_READS, INITIAL_READS, configure, loopback, reconnect};
 use super::*;
 use crate::commands::ServerSnapshot;
 use crate::config::PersistedConfig;
@@ -274,6 +274,26 @@ impl RestartingInstance {
     }
 }
 
+/// Waits until an instance that records its requests in `received` has those to `targets`.
+///
+/// The app shows a phase before the connections of its requests open. A test that moves the clock
+/// past `REMOTE_CONNECT_TIMEOUT` at that phase can end them.
+async fn wait_for_requests(received: &Mutex<Vec<RecordedReq>>, targets: &[&str]) {
+    let missing = || {
+        let received = received.lock().unwrap();
+        let mut targets = targets.to_vec();
+        targets.retain(|target| received.iter().all(|req| req.target != *target));
+        targets
+    };
+    let arrived = async {
+        while !missing().is_empty() {
+            loopback_delay().await;
+        }
+    };
+    let waited = tokio::time::timeout(EVENT_WAIT, arrived).await;
+    assert!(waited.is_ok(), "missing requests {:?}", missing());
+}
+
 fn answer(status: u16) -> MockReply {
     MockReply::json(status, json!("No"))
 }
@@ -408,7 +428,7 @@ async fn launch_reaches_an_instance_that_closed_the_connection() {
 async fn launch_reaches_an_instance_that_did_not_answer_in_time() {
     let state = default_remote_state("0.14.0", &token(0));
     let silent = Arc::new(AtomicBool::new(true));
-    let (origin, _) = spawn_async_mock_server({
+    let (origin, received) = spawn_async_mock_server({
         let silent = silent.clone();
         move |req| {
             let reply =
@@ -423,8 +443,7 @@ async fn launch_reaches_an_instance_that_did_not_answer_in_time() {
     })
     .await;
     let app = ClockedApp::launch(&[&origin]);
-    app.wait_for_phase(0, ServerPhase::CheckingSavedSignIn)
-        .await;
+    wait_for_requests(&received, &CONNECTION_READS).await;
     app.advance(29).await;
     let phases = statuses(&app.sink, 0);
     assert!(!phases.contains(&ServerPhase::Reconnecting), "{phases:?}");
@@ -528,6 +547,7 @@ async fn another_connection_gets_its_own_token_and_ends_the_attempts() {
         .send(AppCommand::SelectConnection { id })
         .unwrap();
     app.wait_for_phase(0, ServerPhase::Ready).await;
+    wait_for_requests(&second, &INITIAL_READS).await;
 
     let switched = app.sink.len();
     app.advance(10).await;

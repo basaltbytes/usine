@@ -205,7 +205,7 @@ fn refused_merge_explains_the_denial_without_opening_confirmation() {
 fn session_commands_target_the_live_attempt_on_the_page_and_transcript_drawer() {
     for scene in ["run", "run-drawer"] {
         let (mut rt, mut rx) = build_scene_runtime(scene);
-        let mut expected = vec!["Cancel run", "Pause session"];
+        let mut expected = vec!["Cancel run", "Pause coding-agent"];
         if scene == "run-drawer" {
             let beside = ["Open Closed", "Open run page"];
             assert_eq!(commands(&mut rt, ""), ["Cancel run", beside[0], beside[1]]);

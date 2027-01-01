@@ -112,7 +112,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper install (requires GNU tools an
     expect(result.failed).toBe(true);
     assert(result.record.status === "failed");
     expect(result.record.reason).toBe(
-      "Could not save how to recover the server. The previous version runs again and no package was changed. Check the upgrade service output.",
+      "Could not save how to recover the server. The previous version is running again. Check the upgrade service output.",
     );
     expect(result.running).toBe("@usine/server@1.0.0");
     expect(result.unaccepted).toBeUndefined();
@@ -148,7 +148,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper install (requires GNU tools an
       expect(result.failed).toBe(true);
       assert(result.record.status === "failed");
       expect(result.record.reason).toBe(
-        "Could not download the target version; the server and packages were not changed. Check the upgrade service output.",
+        "Could not download the target version. Nothing was changed. Check the upgrade service output.",
       );
       expect(result.running).toBe("@usine/server@1.0.0");
       expect(result.commands.match(/\/download @usine\/server@2\.0\.0/gu)).toHaveLength(3);

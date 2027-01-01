@@ -1151,7 +1151,7 @@ mod tests {
     }
 
     #[test]
-    fn session_composer_dispatches_operator_message_for_parent_and_child_targets() {
+    fn message_box_addresses_the_parent_or_the_chosen_child() {
         let (mut rt, mut rx) = setup_workspace_runtime();
 
         // Default target on att-2 is ParentSession -> Target::Parent
@@ -1161,9 +1161,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         click(&mut rt, "session-composer-send");
-        let cmd = rx
-            .try_recv()
-            .expect("OperatorMessage dispatched for Parent");
+        let cmd = rx.try_recv().expect("Steer dispatched for Parent");
         assert!(
             matches!(
                 cmd,
@@ -1175,7 +1173,7 @@ mod tests {
                     review_request: None,
                 } if run_id == "run-ws-1" && attempt_id == "att-2" && body == "Focus on unit test coverage"
             ),
-            "Parent composer must send InterveneKind::OperatorMessage with explicit Parent target"
+            "the message goes to the parent"
         );
 
         // Simulate InterveneFinished error -> preserves draft and shows inline error
@@ -1228,15 +1226,17 @@ mod tests {
                     && session_id == "child-1"
                     && body == "Run clippy before finishing"
             ),
-            "Child composer must send InterveneKind::OperatorMessage with explicit Child target"
+            "the message goes to the chosen child"
         );
 
-        // Finish sending so Interrupt and Release controls become active
-        rt.state.active_run.as_mut().unwrap().composer_sending = false;
+        let run = rt.state.active_run.as_mut().unwrap();
+        run.composer_sending = false;
+        run.composer_input = Default::default();
         rt.invalidate();
-        rt.frame(1.0 / 60.0);
+        // Past a double click on **Send**.
+        rt.frame(1.0);
 
-        click(&mut rt, "session-composer-interrupt");
+        click(&mut rt, "session-composer-pause");
         let int_cmd = rx.try_recv().expect("Interrupt dispatched for Child");
         assert!(matches!(
             int_cmd,
@@ -1245,23 +1245,6 @@ mod tests {
                 ref attempt_id,
                 target: Some(InterventionTarget::Child { ref session_id }),
                 action: InterveneKind::Interrupt,
-                review_request: None,
-            } if run_id == "run-ws-1" && attempt_id == "att-2" && session_id == "child-1"
-        ));
-
-        rt.state.active_run.as_mut().unwrap().composer_sending = false;
-        rt.invalidate();
-        rt.frame(1.0 / 60.0);
-
-        click(&mut rt, "session-composer-release");
-        let rel_cmd = rx.try_recv().expect("Release dispatched for Child");
-        assert!(matches!(
-            rel_cmd,
-            AppCommand::Intervene {
-                ref run_id,
-                ref attempt_id,
-                target: Some(InterventionTarget::Child { ref session_id }),
-                action: InterveneKind::Release,
                 review_request: None,
             } if run_id == "run-ws-1" && attempt_id == "att-2" && session_id == "child-1"
         ));

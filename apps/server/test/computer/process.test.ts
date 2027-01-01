@@ -287,7 +287,7 @@ describe("the link that a computer opens", () => {
   it.live("ends with what to do when its member has too many computers", () =>
     Effect.gen(function* () {
       const ended = yield* endedBy({ _tag: "LinkEnded", reason: "limit" });
-      assert.include(ended.message, "You already have 20 computers on this instance. Remove one");
+      assert.include(ended.message, "Computer limit reached (20). Remove a computer");
     }).pipe(Effect.scoped, platform),
   );
 

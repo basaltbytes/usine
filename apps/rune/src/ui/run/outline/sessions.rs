@@ -170,7 +170,7 @@ pub(super) fn session_row_el(
 
     let dot_state = match session.status {
         SessionStatus::Live => {
-            if session.paused || session.held || session.idle {
+            if session.waits() || session.idle {
                 "Waiting"
             } else {
                 "Running"
@@ -181,16 +181,10 @@ pub(super) fn session_row_el(
     };
 
     let live_status = if session.status == SessionStatus::Live {
-        if session.paused {
-            Some(("Paused", theme.ink(theme.colors.needs_you)))
-        } else if session.held {
+        if session.waits() {
             Some((
-                if session.idle { "Held, idle" } else { "Held" },
-                theme.ink(if session.idle {
-                    theme.colors.needs_you
-                } else {
-                    theme.colors.run_active
-                }),
+                session.activity_label.as_str(),
+                theme.ink(theme.colors.needs_you),
             ))
         } else if session.idle {
             Some(("Idle", theme.ink(theme.colors.needs_you)))
@@ -263,7 +257,7 @@ pub(super) fn session_row_el(
                 .children(harness_badge.map(|lbl| {
                     text(lbl.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.detail_ink)
+                        .color(theme.row_detail_ink(is_selected))
                         .truncate()
                         .shrink()
                 })),

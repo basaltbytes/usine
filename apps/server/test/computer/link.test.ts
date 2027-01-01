@@ -206,7 +206,7 @@ describe("the token of a computer's link", () => {
           assert.include(body, sentence, why);
         });
         const memberOnly = "Sign in as a member";
-        const lessAccess = "This token has less access than you";
+        const lessAccess = "This token has less access than your account";
         const bearer = (secret: Redacted.Redacted<string>) => ({
           authorization: `Bearer ${Redacted.value(secret)}`,
         });
@@ -469,7 +469,7 @@ it.live(
         for (const error of refused) {
           assert("code" in error && error.code === "access.denied");
           assert.strictEqual(error.data.reason, "full_access_required");
-          assert.include(error.message, "This token has less access than you");
+          assert.include(error.message, "This token has less access than your account");
         }
         const { computers } = yield* computer.computers();
         assert.lengthOf(computers, 1, "it can still list them");
@@ -522,7 +522,7 @@ it.live(
       const outsideScopes = yield* Effect.flip(scoped.computer.computers());
       for (const error of [outsideList, outsideScopes]) {
         assert("code" in error && error.code === "access.denied");
-        assert.include(error.message, "This token has less access than you");
+        assert.include(error.message, "This token has less access than your account");
       }
       grants = [];
       const withoutAccess = yield* Effect.flip(full.computer.computers());

@@ -140,8 +140,12 @@ impl AppState {
 
     /// The run `id`, on screen or kept, also while it loads.
     pub(super) fn run_for_update(&mut self, id: &str) -> Option<&mut RunState> {
-        let mut entries = self.active_run.iter_mut().chain(&mut self.recent.runs);
-        entries.find(|run| run.id == id)
+        self.runs_for_update().find(|run| run.id == id)
+    }
+
+    /// The open run and those that the app keeps.
+    pub(super) fn runs_for_update(&mut self) -> impl Iterator<Item = &mut RunState> {
+        self.active_run.iter_mut().chain(&mut self.recent.runs)
     }
 
     /// Forgets each result that a page waits for or couldn't read, so that the page asks again, and

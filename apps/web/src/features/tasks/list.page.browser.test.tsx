@@ -199,8 +199,6 @@ const crumbTexts = () =>
 
 it("lists only the tasks with runs, in flight first, with their status and last run time, runs, pull request, elapsed time, tokens, and estimated cost", async () => {
   await mount(list);
-  // The task canceled a day ago, unchanged since, is not in flight.
-  await expect.element(page.getByText("4 in flight, 1 done", { exact: true })).toBeVisible();
   // Totals of all listed tasks: 41, 15, 10, and 30 min of attempts, and the priced tasks' dollars.
   await expect
     .element(
@@ -316,9 +314,6 @@ it("says Needs attention for a failure no stall explains, then the last run's ou
     desk(boardStalled().filter(({ item }) => item.number !== 28)),
   );
   await mount(list);
-  await expect
-    .element(page.getByText("3 in flight, 1 needs attention, 1 done", { exact: true }))
-    .toBeVisible();
   const pinned = rowOf(/Pin GitHub Actions/u);
   await expect.element(pinned.getByRole("cell").nth(1)).toMatchTextContent("Needs attention");
   // It ended 80m ago, so it comes before #18, whose run was canceled a day ago.
@@ -328,7 +323,6 @@ it("says Needs attention for a failure no stall explains, then the last run's ou
   if (resolved === undefined) throw new Error("Missing project fixture");
   queryClient.setQueryData(projectTasksQuery(projectId(resolved)).queryKey, resolved);
   await expect.element(pinned.getByRole("cell").nth(1)).toMatchTextContent(/^Failed · 1h ago$/u);
-  await expect.element(page.getByText("3 in flight, 1 done", { exact: true })).toBeVisible();
 });
 
 it("keeps the task list open when following a row's pull request link", async () => {

@@ -269,8 +269,7 @@ impl UpgradeRequests {
                             // An upgrade that was shown did get its request.
                             let unanswered = unanswered.filter(|_| shown.is_none());
                             let message = progress.message.clone().or(unanswered);
-                            let message = message
-                                .unwrap_or_else(|| self.failure(&progress, target.as_deref()));
+                            let message = message.unwrap_or_else(|| failure(target.as_deref()));
                             let failed = InstanceUpgrade::Failed { message };
                             return self.report(UpgradeStep::Show(failed));
                         }
@@ -329,13 +328,6 @@ impl UpgradeRequests {
         }
     }
 
-    /// An instance that is back on its release after a failed upgrade tells no message.
-    fn failure(&self, progress: &UpgradeProgressView, target: Option<&str>) -> String {
-        let running = progress.running.as_deref().unwrap_or(&self.release);
-        let to = target.map(|target| format!(" to {target}"));
-        format!("Upgrade from {running}{} failed", to.unwrap_or_default())
-    }
-
     fn report(&self, step: UpgradeStep) {
         let event = InternalEvent::InstanceUpgradeStep {
             generation: self.generation,
@@ -345,6 +337,12 @@ impl UpgradeRequests {
             debug!("Actor closed before a step of the instance upgrade");
         }
     }
+}
+
+/// An instance that is back on its release after a failed upgrade tells no message.
+fn failure(target: Option<&str>) -> String {
+    let to = target.map(|target| format!(" to {target}"));
+    format!("Upgrade{} failed.", to.unwrap_or_default())
 }
 
 fn is_waiting(state: &InstanceUpgrade) -> bool {

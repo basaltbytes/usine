@@ -815,7 +815,7 @@ mod tests {
         rt.click("version-gate-upgrade-btn");
         assert!(matches!(rx.try_recv(), Ok(AppCommand::ReadInstanceUpgrade)));
 
-        let effect = "2 attempts stop their current command and resume.";
+        let effect = "2 running attempts will be interrupted, then resume.";
         let confirming = |sent| InstanceUpgrade::Confirming {
             version: "0.10.1-next.1308".to_owned(),
             effect: Some(effect.to_owned()),
@@ -836,7 +836,7 @@ mod tests {
         rt.click("version-gate-upgrade-now-btn");
         assert!(rx.try_recv().is_err(), "a second press asks for nothing");
 
-        let message = "usine upgrades to 0.10.1-next.1308.";
+        let message = "Upgrading to 0.10.1-next.1308.";
         show_upgrade(
             &mut rt,
             InstanceUpgrade::Running {

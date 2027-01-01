@@ -3,19 +3,18 @@
 
 use std::rc::Rc;
 
-use rune::{Cursor, El, TextEdit, col, row};
-use rune_kit::TextInput;
+use rune::{El, TextEdit, col};
+use rune_kit::{Combobox, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::default_label;
 
 use crate::state::{AppState, EntityEditorState};
-use crate::theme::UsineTheme;
-use crate::ui::components::{INSPECTOR_PILL_MAX_W, ListOption, OptionList, Pill};
+use crate::theme::{ThemedOverlay, UsineTheme};
+use crate::ui::components::{
+    ListOption, OptionList, Pill, TYPED_MODEL, UNSET, ValueChoice, ValueSelect,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{ensure_nested_object, field_problem};
-
-/// What the effort field has when the brain leaves the effort to its harness.
-const UNSET: &str = "";
 
 /// The value of an option in one neutral tone. usine doesn't rank efforts, and one can have 64
 /// characters, so the pill truncates its text at `max_w`.
@@ -141,10 +140,9 @@ impl BrainForm {
 
     /// Returns the key of what the app suggests for `field`.
     fn suggestions_key(&self, field: BrainField) -> String {
-        match (&self.owner, field) {
-            (Owner::Agent(agent), BrainField::Model) => format!("agent-model-sug-{agent}"),
-            (Owner::Agent(agent), _) => format!("agent-{}-{agent}", field.name()),
-            (Owner::Supervisor, _) => format!("instance-supervisor-{}", field.name()),
+        match &self.owner {
+            Owner::Agent(agent) => format!("agent-{}-{agent}", field.name()),
+            Owner::Supervisor => format!("instance-supervisor-{}", field.name()),
         }
     }
 
@@ -173,7 +171,6 @@ impl BrainForm {
         let model = self.owner.read(editor, BrainField::Model);
         let catalog = &state.model_catalog;
         if let Some(model) = catalog.replacement_model(previous, &harness, model) {
-            self.owner.show(editor, BrainField::Model, model);
             self.owner
                 .write(editor, BrainField::Model, model.to_owned());
         }
@@ -216,8 +213,41 @@ impl BrainForm {
             .key(self.text_key(field))
     }
 
-    /// A text field for any model, above the models of the catalog for `harness` and then
-    /// `others`, as pills.
+    /// A select of the models of the catalog for `harness` and then `others`, or any other model.
+    fn model_select(
+        &self,
+        state: &AppState,
+        harness: &str,
+        others: &[String],
+        disabled: bool,
+    ) -> Combobox<AppState> {
+        let listed = state.model_catalog.models(harness);
+        let unlisted = others
+            .iter()
+            .filter(|other| listed.iter().all(|model| model.id != **other));
+        let choices = listed
+            .iter()
+            .map(|model| ValueChoice::new(&model.id, &model.label))
+            .chain(unlisted.map(|other| ValueChoice::new(other, other)));
+        let form = self.clone();
+        ValueSelect::new(
+            self.suggestions_key(BrainField::Model),
+            "Model",
+            &TYPED_MODEL,
+        )
+        .choices(choices)
+        .chosen(self.read(state, BrainField::Model).trim())
+        .build_in_form(state, move |s, model, _| {
+            form.typed(s, BrainField::Model, model.to_owned());
+        })
+        .placeholder("Choose…")
+        .invalid(self.problem(state, BrainField::Model).is_some())
+        .disabled(disabled)
+        .fill()
+        .match_trigger_width()
+    }
+
+    /// The select of the model. [`Self::mount_models`] shows its list.
     pub fn model_control(
         &self,
         state: &AppState,
@@ -226,49 +256,21 @@ impl BrainForm {
         disabled: bool,
         theme: &UsineTheme,
     ) -> El {
-        let current = self.read(state, BrainField::Model);
-        let listed = state.model_catalog.models(harness).iter();
-        let mut models: Vec<&str> = listed.map(|model| model.id.as_str()).collect();
-        for other in others {
-            if !models.contains(&other.as_str()) {
-                models.push(other);
-            }
-        }
-        let key = self.suggestions_key(BrainField::Model);
-        let pills = models.iter().enumerate().map(|(index, model)| {
-            let pill = Pill::choice(*model, *model == current.trim(), theme)
-                .max_w(INSPECTOR_PILL_MAX_W)
-                .build(theme)
-                .key(format!("{key}-{index}"))
-                .role("button")
-                .label(format!("Use model {model}"));
-            if disabled {
-                return pill.opacity(0.5);
-            }
-            let form = self.clone();
-            let model = (*model).to_owned();
-            pill.cursor(Cursor::Pointer)
-                .focusable(true)
-                .on_press(move |s: &mut AppState| form.pick(s, BrainField::Model, &model))
-        });
-        let pills = (!models.is_empty()).then(|| {
-            row()
-                .w_full()
-                .gap(6.0)
-                .flex_wrap()
-                .center_y()
-                .children(pills)
-        });
-        let placeholder = "Model identifier accepted by this harness";
-        let field = self.text_field(
-            state,
-            BrainField::Model,
-            "Model",
-            placeholder,
-            disabled,
-            theme,
-        );
-        col().w_full().gap(8.0).child(field).children(pills)
+        self.model_select(state, harness, others, disabled)
+            .build_trigger(&theme.kit)
+    }
+
+    /// Shows the list of [`Self::model_control`] while it is open.
+    pub fn mount_models(
+        &self,
+        state: &AppState,
+        harness: &str,
+        others: &[String],
+        overlays: &mut Vec<El>,
+    ) {
+        let disabled = state.entity_editor.is_writing();
+        self.model_select(state, harness, others, disabled)
+            .mount(&state.theme, overlays);
     }
 
     /// The default effort, the ones that the catalog lists for the model, each with what it's for,

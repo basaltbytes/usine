@@ -12,6 +12,8 @@ import { SupervisorForm } from "~/features/setup/components/supervisor-form";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
+import { chooseLabel } from "~/lib/configuration/strings";
+import { enterModel } from "~/lib/testing/model";
 import "~/index.css";
 
 let unmount = () => {};
@@ -64,7 +66,7 @@ it.each(cases.changes)("leaves $effort: $name", async ({ brain, change, effort }
   const control = page.getByRole("combobox", { name: "Effort" });
   if (change.harness !== undefined) await chooseHarness(change.harness);
   if (change.model !== undefined)
-    await page.getByRole("combobox", { name: "Model" }).fill(change.model);
+    await enterModel(page.getByRole("combobox", { name: "Model" }), change.model);
   if (change.effort !== undefined) {
     await control.click();
     await page.getByRole("option", { name: labelStart(change.effort) }).click();
@@ -76,5 +78,7 @@ it.each(cases.changes)("leaves $effort: $name", async ({ brain, change, effort }
 it.each(cases.harnessChanges)("shows $model: $name", async ({ brain, harness, model }) => {
   mount(brain);
   await chooseHarness(harness);
-  await expect.element(page.getByRole("combobox", { name: "Model" })).toHaveValue(model);
+  const listed = Object.values(catalog).flatMap(({ models }) => models);
+  const shown = listed.find(({ id }) => id === model)?.label ?? (model.trim() || chooseLabel);
+  await expect.element(page.getByRole("combobox", { name: "Model" })).toHaveTextContent(shown);
 });

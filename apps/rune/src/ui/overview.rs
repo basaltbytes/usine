@@ -1,4 +1,4 @@
-//! The Overview page: a header with counts, then the sections of the `overview` slot.
+//! The Overview page: a header, then the sections of the `overview` slot.
 
 use crate::ui::components::read::DetailPrefetch;
 mod entries;
@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use usine_rune_core::api::types::{
-    ApprovalDecision, BoardItemLink, DeskView, PollStatusView, RunSummaryView,
+    ApprovalDecision, BoardItemLink, PollStatusView, RunSummaryView,
 };
 
 use crate::commands::{OpensPage, task_target};
@@ -25,31 +25,6 @@ use crate::theme::UsineTheme;
 use crate::ui::components::{item_mark_el, page_header, page_scroll};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::short_prefix;
-
-/// Formats the Overview header inline summary (`"1 running · 1 stalled · 3 need attention"`),
-/// omitting zero segments, or `"All clear"` when quiet.
-pub fn desk_counts(desk: &DeskView, needs_count: usize) -> String {
-    let mut parts = Vec::new();
-    if !desk.running.is_empty() {
-        parts.push(format!("{} running", desk.running.len()));
-    }
-    if !desk.not_moving.is_empty() {
-        parts.push(format!("{} stalled", desk.not_moving.len()));
-    }
-    if needs_count > 0 {
-        let verb = if needs_count == 1 {
-            "needs attention"
-        } else {
-            "need attention"
-        };
-        parts.push(format!("{needs_count} {verb}"));
-    }
-    if parts.is_empty() {
-        "All clear".to_owned()
-    } else {
-        parts.join(" · ")
-    }
-}
 
 /// Formats the most recent repository poll age (`"Checked just now"`, `"Checked 12s ago"`,
 /// `"Checked 2m ago"`, or `"Not checked yet"`), returning `None` when no repositories exist.
@@ -127,13 +102,6 @@ pub(crate) fn shows_section(state: &AppState, id: &str) -> bool {
 
 /// Renders the Overview screen: its header, then the sections that the `overview` slot holds.
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
-    let needs = state
-        .overview
-        .as_ref()
-        .map(|o| o.needs_you())
-        .unwrap_or(&[]);
-
-    let counts = desk_counts(&state.desk, needs.len());
     let checked_tip = polls_tooltip(&state.desk.polls);
     let checked_el = if state.desk.polls.is_empty() {
         None
@@ -158,18 +126,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         Some(label_el.key("overview-last-checked").help(checked_tip))
     };
 
-    let counts = text(counts)
-        .key("overview-desk-counts")
-        .font(theme.kit.ty.ui)
-        .color(theme.colors.text_muted);
-    let header = page_header(
-        state,
-        text("Overview"),
-        None,
-        Some(counts),
-        checked_el,
-        theme,
-    );
+    let header = page_header(state, text("Overview"), None, None, checked_el, theme);
 
     state.overview_origins.clear();
     let sections = state.slots.overview.contents(state);
@@ -370,7 +327,7 @@ mod tests {
     use rune::{Env, Runtime};
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
-        BrainOptionView, DeskView, FactoryOverview, PollStatusView, PreflightCheckView,
+        BrainOptionView, FactoryOverview, PollStatusView, PreflightCheckView,
         ProvisioningPauseView, WorkerDeskView, WorkerSlots,
     };
     use usine_rune_core::commands::{AppCommand, BackendEvent};
@@ -415,12 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn desk_counts_and_last_checked_label_format_accurately() {
-        let empty = DeskView::default();
-        assert_eq!(desk_counts(&empty, 0), "All clear");
-        assert_eq!(desk_counts(&empty, 1), "1 needs attention");
-        assert_eq!(desk_counts(&empty, 2), "2 need attention");
-
+    fn last_checked_label_formats_accurately() {
         let now = Utc::now();
         assert_eq!(last_checked_label(&[], now), None);
         assert_eq!(

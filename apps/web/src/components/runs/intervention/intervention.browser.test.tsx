@@ -11,9 +11,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { AgentName } from "@usine/core/agent";
-import { AgentSessionId } from "@usine/core/agent/session";
-import { AttemptId } from "@usine/core/attempt";
-import { ChildTarget, ParentTarget } from "@usine/core/attempt/channel";
 import { EventId } from "@usine/core/event";
 import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
@@ -33,7 +30,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { SessionComposer } from "~/components/runs/intervention/session-composer";
 import { RunHeader } from "~/components/runs/header/header";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { EditAndRetry } from "~/components/runs/intervention/edit-and-retry";
@@ -50,7 +46,6 @@ declare module "vitest/browser" {
   }
 }
 const runId = RunId.make("intervention-test");
-const attemptId = AttemptId.make("attempt-2");
 const failedRun = RunView.make({
   item: rawItemRef(ItemKey.make("issue-34")),
   agentBrain: brainView(
@@ -164,124 +159,6 @@ afterEach(() => {
   flushSync(() => root.unmount());
   client.clear();
   host.remove();
-});
-
-it("ignores Enter on blank drafts and during a pending send", async () => {
-  mount(
-    <SessionComposer
-      runId={runId}
-      attemptId={attemptId}
-      target={ParentTarget.make()}
-      paused={false}
-      held={false}
-    />,
-  );
-  const composer = page.getByLabelText("Message the parent");
-  await composer.click();
-  await userEvent.keyboard("{Enter}");
-  await composer.fill("   ");
-  await userEvent.keyboard("{Enter}");
-  expect(await commands.recordedInterventions()).toEqual([]);
-
-  const originalFetch = globalThis.fetch;
-  let release: () => void = () => undefined;
-  const pending = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  globalThis.fetch = async (input, init) => {
-    const response = await originalFetch(input, init);
-    await pending;
-    return response;
-  };
-  try {
-    await composer.fill("Check the logs");
-    await userEvent.keyboard("{Enter}");
-    await expect.poll(async () => (await commands.recordedInterventions()).length).toBe(1);
-    await expect.element(page.getByRole("button", { name: "Send" })).toBeDisabled();
-    await userEvent.keyboard("{Enter}");
-  } finally {
-    globalThis.fetch = originalFetch;
-    release();
-  }
-  await expect.element(composer).toHaveValue("");
-  expect(await commands.recordedInterventions()).toMatchObject([
-    { body: { action: { _tag: "OperatorMessage", message: "Check the logs" } } },
-  ]);
-});
-
-it("addresses parent and child messages independently and exposes an explicit release for each", async () => {
-  mount(
-    <>
-      <section aria-label="Parent">
-        <SessionComposer
-          runId={runId}
-          attemptId={attemptId}
-          target={ParentTarget.make()}
-          paused
-          held
-        />
-      </section>
-      <section aria-label="Child">
-        <SessionComposer
-          runId={runId}
-          attemptId={attemptId}
-          target={ChildTarget.make({ sessionId: AgentSessionId.make("child-2") })}
-          paused={false}
-          held={false}
-        />
-      </section>
-    </>,
-  );
-  const child = page.getByLabelText("Message this child");
-  await expect
-    .element(child)
-    .toHaveAttribute(
-      "placeholder",
-      "Add guidance or ask a question. Enter to send, Shift+Enter for a new line",
-    );
-  await child.fill("Check the second approach");
-  child
-    .element()
-    .dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }),
-    );
-  await userEvent.keyboard("{Shift>}{Enter}{/Shift}with me");
-  await expect.element(child).toHaveValue("Check the second approach\nwith me");
-  await userEvent.keyboard("{Enter}");
-  await expect.element(child).toHaveValue("");
-  await page.getByLabelText("Message the parent").fill("Continue after the review");
-  await page.getByRole("button", { name: "Send and resume" }).click();
-  await expect.element(page.getByLabelText("Message the parent")).toHaveValue("");
-  await page
-    .getByRole("region", { name: "Child", exact: true })
-    .getByRole("button", { name: "Pause session" })
-    .click();
-  await expect.element(page.getByRole("button", { name: "Release child" })).toBeEnabled();
-  await page.getByRole("button", { name: "Release child" }).click();
-  await page.getByRole("button", { name: "Release parent" }).click();
-  await expect.poll(async () => (await commands.recordedInterventions()).length).toBe(5);
-  const messageId = expect.stringMatching(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
-  );
-  expect((await commands.recordedInterventions()).map(({ body }) => body)).toEqual([
-    {
-      attemptId,
-      target: { _tag: "Child", sessionId: "child-2" },
-      action: {
-        _tag: "OperatorMessage",
-        id: messageId,
-        message: "Check the second approach\nwith me",
-      },
-    },
-    {
-      attemptId,
-      target: { _tag: "Parent" },
-      action: { _tag: "OperatorMessage", id: messageId, message: "Continue after the review" },
-    },
-    { attemptId, target: { _tag: "Child", sessionId: "child-2" }, action: { _tag: "Interrupt" } },
-    { attemptId, target: { _tag: "Child", sessionId: "child-2" }, action: { _tag: "Release" } },
-    { attemptId, target: { _tag: "Parent" }, action: { _tag: "Release" } },
-  ]);
 });
 
 it("edits failed task text and selects the replacement roster agent", async () => {
@@ -456,33 +333,6 @@ it("shows why the server refused an edited run again, and keeps the edit", async
   // The run page unmounts the form when it closes, which loses the edit and the reason.
   expect(closed).toBe(false);
   expect(opened).toEqual([]);
-});
-
-it("retains unsent guidance and displays a delivery failure", async () => {
-  await commands.interventionResponses(503);
-  mount(
-    <SessionComposer
-      runId={runId}
-      attemptId={attemptId}
-      target={ParentTarget.make()}
-      paused={false}
-      held={false}
-    />,
-  );
-  // Release parent is not offered when the parent is neither paused nor held.
-  await expect
-    .element(page.getByRole("button", { name: "Release parent" }))
-    .not.toBeInTheDocument();
-  await page.getByLabelText("Message the parent").fill("Keep this guidance");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect
-    .element(
-      page.getByText("GitHub isn't connected. Finish setup to use operator actions.", {
-        exact: true,
-      }),
-    )
-    .toBeVisible();
-  await expect.element(page.getByLabelText("Message the parent")).toHaveValue("Keep this guidance");
 });
 
 it("offers the run's overflow actions in the palette and asks before the one that cancels", async () => {

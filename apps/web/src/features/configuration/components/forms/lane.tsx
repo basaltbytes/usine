@@ -1,15 +1,17 @@
 import { GitHubLabelName } from "@usine/core/label";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { DotsSixVerticalIcon, ArrowUpIcon, ArrowDownIcon } from "@phosphor-icons/react";
+import { DotsSixVerticalIcon, ArrowUpIcon, ArrowDownIcon, XIcon } from "@phosphor-icons/react";
 import { LaneItemState } from "@usine/core/project";
 import type { RepositoryLabel } from "@usine/core/label";
 import { Option } from "effect";
-import { LabelBadge } from "~/components/label-badge";
+import { ValueSelect } from "~/components/configuration/value-select";
+import { LabelBadge, LabelDot } from "~/components/label-badge";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Label } from "~/components/ui/label";
 import { type FormFieldsProps, arrayValue } from "~/features/configuration/lib/forms";
+import { sameLabel } from "~/features/configuration/lib/flow/graph";
 import { objectValue } from "~/lib/configuration/json";
 import { formCopy } from "~/features/configuration/strings";
 import { FormField } from "./fields";
@@ -41,11 +43,8 @@ export const LaneFields = ({
         ? [...sources, { [kind]: name }]
         : sources.filter((source) => source[kind] !== name),
     });
-  const missing = sources.flatMap((source) =>
-    "label" in source && !labels.some((label) => label.name === source.label)
-      ? [String(source.label)]
-      : [],
-  );
+  const chosen = sources.flatMap((source) => ("label" in source ? [String(source.label)] : []));
+  const labelOf = (name: string) => labels.find((label) => sameLabel(label.name, name));
   return (
     <div
       ref={setNodeRef}
@@ -95,32 +94,56 @@ export const LaneFields = ({
       <FormField {...fields} path="name" label={formCopy.laneName} />
       <fieldset className="min-w-0">
         <legend className="mb-2 font-medium">{formCopy.labels}</legend>
-        <div className="flex flex-wrap gap-3">
-          {labels.map((label) => (
-            <Label key={label.name} className="min-w-0">
-              <Checkbox
-                checked={sources.some((source) => source.label === label.name)}
-                onCheckedChange={(checked) => toggle("label", label.name, checked === true)}
-              />
-              <LabelBadge
-                name={label.name}
-                label={{
-                  name: GitHubLabelName.make(label.name),
-                  color: label.color,
-                  description: Option.getOrNull(label.description),
-                }}
-                className="max-w-full whitespace-normal wrap-anywhere"
-              />
-            </Label>
-          ))}
-          {missing.map((name) => (
-            <Label key={name}>
-              <Checkbox checked onCheckedChange={() => toggle("label", name, false)} />
-              <LabelBadge name={name} label={undefined} />
-            </Label>
-          ))}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {chosen.map((name) => {
+            const label = labelOf(name);
+            return (
+              <span key={name} className="inline-flex max-w-full min-w-0 items-center">
+                <LabelBadge
+                  quiet
+                  name={name}
+                  label={
+                    label && {
+                      name: GitHubLabelName.make(label.name),
+                      color: label.color,
+                      description: Option.getOrNull(label.description),
+                    }
+                  }
+                  className="min-w-0 shrink"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  tone="muted"
+                  aria-label={formCopy.removeLabel(name)}
+                  onClick={() => toggle("label", name, false)}
+                >
+                  <XIcon />
+                </Button>
+              </span>
+            );
+          })}
+          {/* Alone, the icon of the button starts where a label would. */}
+          <span className={chosen.length === 0 ? "-ml-2" : undefined}>
+            <ValueSelect
+              size="add"
+              aria-label={formCopy.addLabel}
+              search={formCopy.searchLabels}
+              value=""
+              choices={labels
+                .filter(({ name }) => !chosen.some((label) => sameLabel(label, name)))
+                .map(({ name, color }) => ({
+                  id: name,
+                  label: name,
+                  leading: <LabelDot color={color} />,
+                }))}
+              onChange={(name) => {
+                if (!chosen.some((label) => sameLabel(label, name))) toggle("label", name, true);
+              }}
+            />
+          </span>
         </div>
-        {labels.length === 0 && <p className="text-muted-foreground">{formCopy.noLabels}</p>}
       </fieldset>
       <fieldset>
         <legend className="mb-2 font-medium">{formCopy.states}</legend>

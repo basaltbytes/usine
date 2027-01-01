@@ -918,7 +918,7 @@ describe("the Supervisor section", () => {
     ready();
     mount();
     await expect.poll(() => harness().query()?.textContent).toContain("Codex");
-    await expect.element(model()).toHaveValue(developer.model);
+    await expect.element(model()).toHaveTextContent("GPT-5.6-Sol");
     // The fields say nothing about a status: there's no supervisor to check yet.
     expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
     // A click opens the harness's detail, so a tap on a phone does too.
@@ -1019,11 +1019,10 @@ describe("the Supervisor section", () => {
     ready({ agents: [helper] });
     mount();
     await expect.poll(() => harness().query()?.textContent).toContain("Choose…");
-    await expect.element(model()).toHaveValue("");
+    await expect.element(model()).toHaveTextContent("Choose…");
     await expect.element(effort()).toHaveTextContent("Default");
-    // Phones get 16px inputs, which iOS doesn't zoom into, and 44px targets.
-    expect(getComputedStyle(model().element()).fontSize).toBe("16px");
-    expect(harness().element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    for (const target of [harness(), model()])
+      expect(target.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     await section().getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(section().getByRole("alert")).toHaveTextContent("Choose a harness.");
     await expect.element(harness()).toHaveAttribute("aria-invalid", "true");
@@ -1040,7 +1039,7 @@ describe("the Supervisor section", () => {
     await change().click();
     await expect.poll(() => harness().query()?.textContent).toContain("Claude Code");
     await expect.poll(() => document.activeElement).toBe(harness().element());
-    await expect.element(model()).toHaveValue("claude-sonnet-5-5");
+    await expect.element(model()).toHaveTextContent("Sonnet 5.5");
     await section().getByRole("button", { name: "Cancel" }).click();
     await expect.element(change()).toBeVisible();
     await expect.poll(focused).toBe("Change supervisor");

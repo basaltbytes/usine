@@ -4,6 +4,7 @@
 mod access;
 mod configuration;
 mod plugins;
+pub(super) mod selects;
 mod statistics;
 
 use crate::state::{AppState, EntityEditorState, Route};
@@ -651,8 +652,9 @@ tracing:
             target: "0.9.0".to_owned(),
         }),
         effect: Some(UpgradeEffectView {
-            now: "7 attempts stop their current command and resume.".to_owned(),
-            idle: "The upgrade waits until 7 attempts finish, which can take hours, and no other attempt starts until then.".to_owned(),
+            now: "7 running attempts will be interrupted, then resume.".to_owned(),
+            idle: "Waits for 7 running attempts to finish. No new attempts start until then."
+                .to_owned(),
         }),
         attempts: None,
     });
@@ -665,10 +667,8 @@ pub(crate) fn scene_instance_settings_upgrading(state: &mut AppState) {
     if let Some(upgrade) = &mut state.upgrade_ui.data {
         upgrade.phase = "installing".to_owned();
         upgrade.target = Some("0.10.0".to_owned());
-        upgrade.message = Some(
-            "usine upgrades to 0.10.0 and starts no other attempt. It then restarts for a moment, and this page reconnects by itself."
-                .to_owned(),
-        );
+        upgrade.message =
+            Some("Upgrading to 0.10.0. Reconnects automatically after the restart.".to_owned());
     }
 }
 

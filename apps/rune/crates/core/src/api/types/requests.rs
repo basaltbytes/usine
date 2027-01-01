@@ -133,7 +133,8 @@ pub enum InterventionTarget {
     },
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// Its `Debug` leaves out the text of the operator.
+#[derive(Clone, Serialize)]
 #[serde(tag = "_tag")]
 pub enum OperatorActionPayload {
     Steer {
@@ -149,6 +150,18 @@ pub enum OperatorActionPayload {
     Interrupt,
     Release,
     ReturnAnswer,
+}
+
+impl std::fmt::Debug for OperatorActionPayload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Steer { .. } => "Steer",
+            Self::OperatorMessage { .. } => "OperatorMessage",
+            Self::Interrupt => "Interrupt",
+            Self::Release => "Release",
+            Self::ReturnAnswer => "ReturnAnswer",
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

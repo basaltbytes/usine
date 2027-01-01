@@ -17,7 +17,6 @@ export const WorkersList = ({ configuration }: WorkersListProps) => {
       title="Workers"
       createKind="worker"
       empty={configuration.workers.length === 0}
-      counts={plural(configuration.workers.length, "worker")}
     >
       {!running && configuration.workers.length > 0 && (
         <p className="text-muted-foreground">No attempts run until the GitHub App is set up.</p>

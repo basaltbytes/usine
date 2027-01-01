@@ -16,7 +16,7 @@ use crate::ui::components::{
     described_label_chip, dialog_footer, external_pill, fact_row, field_block, field_divider,
     field_row, filter_field, floating_pill, gate_target_row, item_mark_el, jump_pill, key_legend,
     keycaps, loading_skeleton_row, mono_chip, nested_standard_card, page_tab, page_tabs,
-    panel_card, section_heading, slot_bars, state_dot, status_badge, tone_pill,
+    panel_card, quiet_label_pill, section_heading, slot_bars, state_dot, status_badge, tone_pill,
     two_step_danger_button, usine_mark_running_el, worker_pill,
 };
 use crate::ui::shell::tabs::styled as window_tabs;
@@ -297,6 +297,7 @@ fn labels(theme: &UsineTheme) -> El {
             [
                 worker_pill("local-worker", theme),
                 described_label_chip("bug", Some("d73a4a"), None, theme),
+                quiet_label_pill("bug", Some("d73a4a"), theme).build(theme),
             ],
             theme,
         ),
@@ -458,14 +459,14 @@ fn tabs(state: &AppState, theme: &UsineTheme) -> El {
             .key("controls-window-tabs")
             .w_full()
             .child(strip.build(&theme.detail_kit())),
-        page_tabs("controls-tabs", theme)
-            .child(page_tab("controls-tab-on", "Tab, on", true, theme))
-            .child(page_tab("controls-tab-off", "Tab, off", false, theme))
-            .child(focused(
-                page_tab("controls-tab-focused", "Tab, focused", false, theme),
-                0.0,
-                theme,
-            )),
+        page_tabs(
+            "controls-tabs",
+            [
+                page_tab("controls-tab-on", "Tab, on", true, theme),
+                page_tab("controls-tab-off", "Tab, off", false, theme),
+            ],
+            theme,
+        ),
         table.build(rows, state, theme),
         nested_standard_card(theme)
             .child(fact_row("Fact", cell("In a nested card"), theme))

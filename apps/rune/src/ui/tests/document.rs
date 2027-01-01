@@ -46,7 +46,7 @@ fn primary_enter_in_an_inspector_field_saves_the_agent() {
     while rx.try_recv().is_ok() {}
     assert!(rt.find("entity-save-agent-coding-agent").is_none());
 
-    click(&mut rt, "agent-model-input-coding-agent");
+    click(&mut rt, "agent-effort-input-coding-agent");
     rt.paste("-next");
     refresh(&mut rt);
     assert!(rt.find("entity-save-agent-coding-agent").is_some());
@@ -57,10 +57,10 @@ fn primary_enter_in_an_inspector_field_saves_the_agent() {
         AppCommand::SaveConfigurationEntity { replacement, .. } => replacement.value,
         _ => None,
     });
-    let model = saved.expect("saved agent")["model"].clone();
+    let effort = saved.expect("saved agent")["effort"].clone();
     assert!(
-        model.as_str().is_some_and(|m| m.contains("-next")),
-        "{model}"
+        effort.as_str().is_some_and(|e| e.contains("-next")),
+        "{effort}"
     );
 }
 
@@ -93,7 +93,7 @@ fn confirm_deletion(
 #[test]
 fn a_pending_deletion_locks_the_form_and_the_source() {
     for (field, text_mode) in [
-        ("agent-model-input-coding-agent", false),
+        ("agent-effort-input-coding-agent", false),
         ("agent-persona-textarea-coding-agent", false),
         ("entity-source-textarea-agent-coding-agent", true),
     ] {
@@ -212,7 +212,7 @@ fn dragging_an_inspector_that_the_window_squeezes_moves_its_edge_at_once() {
 #[test]
 fn a_closed_inspector_takes_no_focus_and_no_keys() {
     let (mut rt, _rx) = build_scene_runtime("agent-detail");
-    click(&mut rt, "agent-model-input-coding-agent");
+    click(&mut rt, "agent-effort-input-coding-agent");
     rt.key(chord(Key::Command('i'), true));
     refresh(&mut rt);
     rt.key(KeyEvent::from(Key::Text("x".to_owned())));
@@ -351,14 +351,14 @@ fn segmented_switches_report_their_selection() {
 #[test]
 fn an_open_source_takes_no_form_edits_that_saving_would_drop() {
     let (mut rt, _rx) = build_scene_runtime("agent-detail");
-    assert!(rt.find("agent-model-input-coding-agent").is_some());
+    assert!(rt.find("agent-model-coding-agent-trigger").is_some());
     rt.state.entity_editor.text_mode = true;
     refresh(&mut rt);
     assert!(
         rt.find("entity-source-textarea-agent-coding-agent")
             .is_some()
     );
-    assert!(rt.find("agent-model-input-coding-agent").is_none());
+    assert!(rt.find("agent-model-coding-agent-trigger").is_none());
 }
 
 #[test]
@@ -443,7 +443,7 @@ fn a_refused_agent_stays_readable_without_controls_the_server_refuses() {
     }
     for key in [
         "agent-persona-textarea-coding-agent",
-        "agent-model-input-coding-agent",
+        "agent-model-coding-agent-trigger",
         "entity-view-agent-coding-agent",
     ] {
         assert!(rt.find(key).is_none(), "{key}");

@@ -226,12 +226,15 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
             blocked={unplaced}
             send={(draft) => post.mutate({ ...draft, place: picked })}
             controls={<RunsOn places={places} value={place} change={setPicked} />}
-            stop={
+            action={
               readOnly === undefined && running !== undefined
-                ? () => cancel.mutate(running.id)
+                ? {
+                    kind: "stop",
+                    busy: canceling(running.id),
+                    run: () => cancel.mutate(running.id),
+                  }
                 : undefined
             }
-            stopping={running !== undefined && canceling(running.id)}
           />
         </div>
       </PanelFooter>

@@ -173,7 +173,6 @@ it("puts the lanes that accept moves first, Done and Unmapped last, and folds Do
     "Done lane",
     "Unmapped lane",
   ]);
-  await expect.element(page.getByText("8 lanes, 10 items", { exact: true })).toBeVisible();
   // A pull request that no Loop matches is shown like any other Task.
   await expect.element(lane("Pull requests").getByText(/^Bump vite/u)).toBeVisible();
   const rail = lane("Done").getByRole("button", { name: "Done 1" });
@@ -378,7 +377,6 @@ it("shows a card whose running Run's Loop removed its lane label in that lane, c
     .element(lane("Pull requests").getByRole("heading", { name: "Pull requests 2" }))
     .toBeVisible();
   expect(lane("Pull requests").element().contains(card)).toBe(false);
-  await expect.element(page.getByText("8 lanes, 12 items", { exact: true })).toBeVisible();
   const row = runLine(card, "Running");
   expect(row.textContent).toBe("reviewRunning2mreviewer");
   expect(markAnimation(row)).toBe("usine-mark-running");

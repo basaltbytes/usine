@@ -566,7 +566,7 @@ const MORE_TOOLTIPS: &[(&str, Prepare, &[Control])] = &[
             ("run-page-action-ci-labels", "run.apply-ci-labels"),
             ("run-page-action-pick-0", "run.pick-outcome:fixed"),
             ("run-page-action-pick-1", "run.pick-outcome:stuck"),
-            ("session-composer-interrupt", "session.pause"),
+            ("session-composer-pause", "session.pause"),
         ],
     ),
     (

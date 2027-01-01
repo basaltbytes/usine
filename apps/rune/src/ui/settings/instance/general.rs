@@ -539,6 +539,15 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(telemetry_card)
 }
 
+/// Shows the list of the supervisor's model while it is open.
+pub(crate) fn mount_supervisor_models(state: &AppState, overlays: &mut Vec<El>) {
+    let harness = string_field_from_value(
+        &state.entity_editor.form_value,
+        &["settings", "supervisor", "harness"],
+    );
+    supervisor_brain().mount_models(state, &harness, &[], overlays);
+}
+
 pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {
     let val = &state.entity_editor.form_value;
     let supervisor_enabled =
@@ -570,10 +579,8 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                         }),
                     );
                 }
-                for field in [BrainField::Model, BrainField::Effort] {
-                    let key = supervisor_brain().input_key(field);
-                    s.entity_editor.form_inputs.remove(&key);
-                }
+                let effort = supervisor_brain().input_key(BrainField::Effort);
+                s.entity_editor.form_inputs.remove(&effort);
                 s.entity_editor.changed();
             })
             .build(theme)

@@ -76,7 +76,7 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
       }).pipe(
         Effect.andThen(
           UpgradeError.make({
-            message: `Waiting for ${error.packageName}@${error.spec} on the registry: ${error.reason}`,
+            message: `Could not read ${error.packageName}@${error.spec} from the registry: ${error.reason}`,
           }),
         ),
       ),
@@ -109,7 +109,7 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
             ...upgradeRecord,
             status: "failed",
             reason:
-              "The upgrade helper stopped before recording an outcome. Check its service output, then restart usine: until then, a new version that it didn't accept starts no attempt.",
+              "The upgrade stopped without a result. New attempts may not start. Check the upgrade service output, then restart usine.",
           })
         : upgradeRecord,
     );
@@ -142,7 +142,7 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
     // The helper records a good upgrade before it archives the backup.
     if (yield* helperRuns) {
       return yield* UpgradeError.make({
-        message: `${helperUnit} still archives the backup of the last upgrade, or recovers from it. Request the upgrade again once it is done.`,
+        message: `The last upgrade is still finishing. Try again after ${helperUnit} stops.`,
       });
     }
     if (launchd) {

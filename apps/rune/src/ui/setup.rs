@@ -24,7 +24,8 @@ use providers::providers_section;
 
 const MAX_GITHUB_APP_NAME_CHARS: usize = 34;
 
-pub fn view(state: &AppState, theme: &UsineTheme) -> El {
+pub fn view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
+    crate::ui::settings::instance::mount_supervisor_models(state, overlays);
     let setup = state.setup.as_ref();
     let can_activate = setup.is_some_and(SetupStateView::can_activate);
     let subtitle = text(
@@ -642,11 +643,13 @@ mod tests {
     ];
 
     fn setup_harness_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
-        col()
+        let mut overlays = Vec::new();
+        let page = col()
             .w_full()
             .h_full()
             .fill(state.theme.colors.canvas)
-            .child(view(state, &state.theme))
+            .child(view(state, &state.theme, &mut overlays));
+        rune_kit::root(page, overlays)
     }
 
     fn build_setup_runtime(
@@ -829,8 +832,7 @@ mod tests {
         click(&mut rt, "instance-field-settings.supervisor.effort");
         rt.key(crate::ui::tests::shortcut('a'));
         rt.paste("persistent");
-        click(&mut rt, "instance-field-settings.supervisor.model");
-        rt.paste("  model-a  ");
+        crate::ui::tests::enter_value(&mut rt, "instance-supervisor-model", "  model-a  ");
         click(&mut rt, "setup-activate-btn");
         assert!(
             rx.try_recv().is_err(),

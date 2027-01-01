@@ -606,9 +606,9 @@ it("renders a held child from session state when its activity is outside the loa
     );
 
   const reachable = outline([held, record(4, SessionIdle.make({ session: child }))]);
-  assert.include(reachable, "Held, waiting for input");
+  assert.include(reachable, "Waiting for you");
   assert.include(reachable, 'aria-label="Resume details for developer"');
-  assert.notInclude(outline([]), "Held, waiting for input");
+  assert.notInclude(outline([]), "Waiting for you");
   assert.notInclude(outline([]), "Resume details for developer");
 });
 
@@ -648,8 +648,8 @@ it("shows an operator message to a delegating parent once, queued until the pare
           : [],
       );
 
-  assert.deepStrictEqual(operatorRows(delegating), [[2, "parent", false]]);
-  assert.deepStrictEqual(operatorRows([...delegating, applied(5, false)]), [[2, null, false]]);
+  assert.deepStrictEqual(operatorRows(delegating), [[2, true, false]]);
+  assert.deepStrictEqual(operatorRows([...delegating, applied(5, false)]), [[2, false, false]]);
   const stopped = receipt(
     5,
     InterventionRejected.make({
@@ -658,7 +658,7 @@ it("shows an operator message to a delegating parent once, queued until the pare
       message: "The parent stopped before it read this message.",
     }),
   );
-  assert.deepStrictEqual(operatorRows([...delegating, stopped]), [[2, null, true]]);
+  assert.deepStrictEqual(operatorRows([...delegating, stopped]), [[2, false, true]]);
 });
 
 it("shows the latest parent steer's delivery once without confusing parent and child holds", () => {
@@ -695,7 +695,7 @@ it("shows the latest parent steer's delivery once without confusing parent and c
     ),
   ];
   assert.include(render(initial), "Forwarded to child");
-  assert.include(render(initial), "Queued until the current child step ends");
+  assert.include(render(initial), "Queued");
   const sessions = projectTranscript(initial, [], [], new Set(), (harness) => harness).sessions;
   assert.isFalse(sessions.find(({ session }) => session.id === parent.id)?.held);
   assert.isTrue(sessions.find(({ session }) => session.id === child.id)?.held);
@@ -712,13 +712,13 @@ it("shows the latest parent steer's delivery once without confusing parent and c
     ),
   ];
   assert.include(render(delivered), "Forwarded to child");
-  assert.notInclude(render(delivered), "Queued until");
+  assert.notInclude(render(delivered), "Queued");
   const returned = [
     ...initial,
     receipt(4, InterventionState.make({ held: false, paused: false, queued: true })),
   ];
   assert.notInclude(render(returned), "Forwarded to child");
-  assert.include(render(returned), "Queued until the delegated task ends");
+  assert.include(render(returned), "Queued");
   const parentRead = [
     ...returned,
     receipt(5, InterventionState.make({ held: false, paused: false })),
@@ -792,8 +792,8 @@ it("shows a message to a working child queued in the child's section until the c
     );
   };
 
-  assert.deepStrictEqual(queuedOf(working), ["child"]);
-  assert.include(render(working), "Queued until the current child step ends");
-  assert.deepStrictEqual(queuedOf([...working, applied(6, false)]), [null]);
-  assert.notInclude(render([...working, applied(6, false)]), "Queued until");
+  assert.deepStrictEqual(queuedOf(working), [true]);
+  assert.include(render(working), "Queued");
+  assert.deepStrictEqual(queuedOf([...working, applied(6, false)]), [false]);
+  assert.notInclude(render([...working, applied(6, false)]), "Queued");
 });

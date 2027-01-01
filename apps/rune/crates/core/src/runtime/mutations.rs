@@ -239,7 +239,7 @@ impl FetchCtx {
                 plan = self.finish_attention(
                     AttentionTarget::Answer(run_id),
                     "Return the answer",
-                    res.map(|_| ()),
+                    res,
                 );
                 plan.run_tail = run_tail;
             }
@@ -267,10 +267,17 @@ impl FetchCtx {
                 if res.is_ok() {
                     plan.run_tail = view.run_id.as_deref() == Some(&run_id);
                 }
-                let res = res.map(|_| ());
-                match review_request {
-                    Some(request) => self.finish_review(request, res),
-                    None => self.finish_action("Send intervention", res),
+                match (review_request, res) {
+                    (Some(request), res) => self.finish_review(request, res),
+                    // The message box shows what the action did, so it has no `ActionFinished`,
+                    // which would show a toast.
+                    (None, Ok(())) => {
+                        info!(run_id = %run_id, action = action.name(), "Session action sent");
+                    }
+                    (None, Err(err)) => {
+                        self.observe_api_error(&err);
+                        warn!(run_id = %run_id, action = action.name(), error = %err, "Session action failed");
+                    }
                 }
             }
             AppCommand::ToggleLoopPause { loop_name, pause } => {
