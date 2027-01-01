@@ -13,11 +13,12 @@ it("groups the attempts by harness, model, and options, with one group for those
   const withOptions = (options: BrainOptions) =>
     agentOf("developer", BrainSpec.make({ ...gpt, options }));
   const high = Effort.make("high");
+  // A brain always has its effort first, so only the other options can have another order.
   const plans: ReadonlyArray<Agent> = [
     withOptions({}),
-    withOptions({ effort: high, fast: true }),
+    withOptions({ effort: high, fast: true, tier: "flex" }),
     withOptions({}),
-    withOptions({ fast: true, effort: high }),
+    withOptions({ tier: "flex", fast: true, effort: high }),
     withOptions({}),
     withOptions({ effort: high }),
   ];
@@ -52,7 +53,7 @@ it("groups the attempts by harness, model, and options, with one group for those
     ]),
     [
       [[], 3],
-      [["High", "true"], 2],
+      [["High", "true", "flex"], 2],
       [["High"], 1],
     ],
   );
