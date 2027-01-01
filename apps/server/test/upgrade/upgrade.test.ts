@@ -299,8 +299,15 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       Effect.gen(function* () {
         // The pin moved without a restart, so the store's writer isn't the pinned version.
         const { directory, pid, launch } = yield* pinnedInstance("1.5.0", { engine: "1.0.0" });
+        const lines: Array<string> = [];
 
-        yield* upgrade(directory, implicit).pipe(Effect.provide(services));
+        yield* upgrade(directory, implicit).pipe(
+          Effect.provide(services),
+          Effect.provideService(Console.Console, {
+            ...globalThis.console,
+            log: (line) => lines.push(String(line)),
+          }),
+        );
 
         assert.include(
           readFileSync(join(directory, "package.json"), "utf8"),
@@ -315,6 +322,10 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         const backups = readdirSync(join(directory, ".usine", "backups"));
         assert.lengthOf(backups, 1);
         assert.match(backups[0] ?? "", /^runtime-\d{8}T\d{6}Z-1\.0\.0\.sqlite$/u);
+        // Without this line, an operator who goes back later can't tell which file to restore.
+        const printed = lines.flatMap((line) => /^Backed up .* to (.+)$/u.exec(line)?.[1] ?? []);
+        assert.deepStrictEqual(printed, [join(directory, ".usine", "backups", backups[0] ?? "")]);
+        assert.isTrue(existsSync(printed[0] ?? ""));
         const state = yield* probeInstance(directory).pipe(Effect.provide(services));
         assert(state._tag === "Running");
         pids.add(state.record.pid);
