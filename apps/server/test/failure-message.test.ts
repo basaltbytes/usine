@@ -4,6 +4,9 @@ import { HttpDispatcherError } from "@usine/agents/http-dispatcher";
 import { assert, describe, it } from "vitest";
 import { failureMessage } from "../src/failure-message.ts";
 import { WindowsDriveInstanceError } from "../src/instance/windows-drive.ts";
+import { PluginNotInstalledError } from "../src/plugins/add.ts";
+import { NpmError } from "../src/plugins/folder.ts";
+import { PluginNotRemovedError } from "../src/plugins/remove.ts";
 
 describe("CLI failure messages", () => {
   it("names the Worker, the failed check, and the cause of a preflight refusal", () => {
@@ -46,5 +49,19 @@ describe("CLI failure messages", () => {
     assert.include(message, "/mnt/c/Users/me/usine");
     assert.include(message, "the Windows drive C:\\, mounted at /mnt/c");
     assert.include(message, "~/usine-instance");
+  });
+
+  // npm ends some of its reasons with a period, and a plugin's reason comes as sentences.
+  it("ends the message of each plugin command with one period", () => {
+    const messages = [
+      PluginNotInstalledError.make({ source: "github:acme/x", reason: "It has no plugin." }),
+      PluginNotRemovedError.make({ message: "No plugin is named echo." }),
+      NpmError.make({ reason: "No matching version found for x@9.0.0." }),
+    ].map(failureMessage);
+    assert.deepStrictEqual(messages, [
+      "github:acme/x wasn't installed: It has no plugin.",
+      "No plugin is named echo.",
+      "npm failed: No matching version found for x@9.0.0.",
+    ]);
   });
 });

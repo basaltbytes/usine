@@ -18,6 +18,7 @@ import type {
   computerSignInCommand,
 } from "./computer/cli.ts";
 import type { mcpCommand } from "./mcp/cli.ts";
+import type { pluginCommand } from "./plugins/cli.ts";
 import type { providerCommand } from "./providers/cli.ts";
 import type { instanceEnvironment } from "./instance/environment.ts";
 import type { replaceGitHubApp } from "./replace-github-app.ts";
@@ -30,6 +31,7 @@ import type { UpgradeFailedError, upgrade } from "./upgrade/upgrade.ts";
 /** The expected failures of CLI commands. Defects aren't included and still crash. */
 export type CliFailure =
   | Effect.Error<ReturnType<typeof configCommand>>
+  | Effect.Error<ReturnType<typeof pluginCommand>>
   | CliUsageError
   | CliVersionError
   | ApiVersionError
@@ -247,6 +249,12 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
     ComputerStartError: ({ message }) => message,
     ComputerLinkEnded: ({ message }) => message,
     ConfigCommandError: ({ message }) => message,
+    PluginCommandError: ({ message }) => message,
+    PlatformError: ({ message }) => `${clause(message)}.`,
+    PluginNotInstalledError: ({ source, reason }) => `${source} wasn't installed: ${reason}`,
+    PluginNotRemovedError: ({ message }) => message,
+    PluginsFolderError: ({ path, reason }) => `Could not change ${path}: ${clause(reason)}.`,
+    NpmError: ({ reason }) => `npm failed: ${clause(reason)}.`,
     ConfigurationInvalid: ({ problems }) =>
       `Configuration is invalid; no revision was written.\n${problems.map(({ file, stage, message }) => `${file} (${stage}): ${message}`).join("\n")}`,
     ConfigurationStoreError: ({ operation, cause }) =>
@@ -327,7 +335,7 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
     InstanceManifestError: ({ path, reason }) =>
       `Could not read ${path} (${clause(reason)}). Fix the file, then run the command again.`,
     PackageLookupError: ({ packageName, spec, reason }) =>
-      `Could not find ${packageName}@${spec} on the npm registry (${clause(reason)}). Check the version, and the registry in .npmrc.`,
+      `Could not find ${packageName}${spec === "*" ? "" : `@${spec}`} on the npm registry (${clause(reason)}). Check the version, and the registry in .npmrc.`,
     UpgradeFileError: ({ path, reason }) =>
       `usine upgrade stopped: could not access ${path} (${clause(reason)}).`,
     PluginRefusedError: ({ target, contract, plugins }) =>

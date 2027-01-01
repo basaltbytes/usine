@@ -6,8 +6,15 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import { pluginAdapters } from "@usine/orchestrator/plugins/adapters";
 import { LoadedPlugins } from "@usine/orchestrator/plugins/loaded";
 import { hostServicePackages } from "@usine/orchestrator/runtime";
-import { Effect, FileSystem, Layer, Option } from "effect";
-import { CONTRACT_PACKAGE, type DeclaredPlugin, installedVersion, loadPlugins } from "./loader.ts";
+import { runtimeStoreReaderLayer } from "@usine/engine/local-sqlite";
+import { Effect, FileSystem, Layer, Option, Path } from "effect";
+import {
+  CONTRACT_PACKAGE,
+  type DeclaredPlugin,
+  installedVersion,
+  type LoaderInput,
+  loadPlugins,
+} from "./loader.ts";
 
 /** The packages of the plugins that ship with the server, which it always loads. */
 export const bundledPluginPackages = [
@@ -67,26 +74,57 @@ export const declaredPlugins = Effect.fn("Plugins.declared")(function* (
 });
 
 /**
+ * Returns the plugins that the instance in `directory` declares, from its runtime store or, before
+ * the first import, from `usine.yaml`. Opens the store only to read it.
+ */
+export const readDeclaredPlugins = Effect.fn("Plugins.readDeclared")(function* (
+  directory: InstanceDirectory,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const runtimeStore = path.join(directory, ".usine", "runtime.sqlite");
+  const stored = (yield* fileSystem.exists(runtimeStore))
+    ? yield* runtimeStoreReaderLayer(directory).pipe(
+        Layer.build,
+        Effect.flatMap((context) => storedPlugins.pipe(Effect.provideContext(context))),
+        Effect.scoped,
+      )
+    : Option.none();
+  return yield* declaredPlugins(directory, stored);
+});
+
+/** The URL of a server file, from which the bundled plugins and the shared packages resolve. */
+export const serverModule = import.meta.url;
+
+/** Returns what the loader reads for the instance in `directory`, which declares `declared`. */
+export const loaderInput = Effect.fn("Plugins.loaderInput")(function* (
+  directory: InstanceDirectory,
+  declared: ReadonlyArray<DeclaredPlugin>,
+) {
+  const contract = installedVersion(createRequire(serverModule), CONTRACT_PACKAGE);
+  if (Option.isNone(contract)) {
+    return yield* Effect.die(new Error(`${CONTRACT_PACKAGE} isn't installed beside the server`));
+  }
+  return {
+    directory,
+    declared,
+    bundled: bundledPluginPackages,
+    server: serverModule,
+    contract: contract.value,
+    adapters: pluginAdapters,
+    hostServices: hostServicePackages,
+  } satisfies LoaderInput;
+});
+
+/**
  * Loads the bundled plugins and those that the instance in `directory` declares, and provides
  * what the loader did with each one. Reads the stored entries with the instance's `SqlClient`.
  */
 export const instancePlugins = Effect.fn("Plugins.load")(function* (directory: InstanceDirectory) {
   const stored = yield* storedPlugins;
   const declared = yield* declaredPlugins(directory, stored);
-  const server = import.meta.url;
-  const contract = installedVersion(createRequire(server), CONTRACT_PACKAGE);
-  if (Option.isNone(contract)) {
-    return yield* Effect.die(new Error(`${CONTRACT_PACKAGE} isn't installed beside the server`));
-  }
-  const loads = yield* loadPlugins({
-    directory,
-    declared,
-    bundled: bundledPluginPackages,
-    server,
-    contract: contract.value,
-    adapters: pluginAdapters,
-    hostServices: hostServicePackages,
-  });
+  const input = yield* loaderInput(directory, declared);
+  const loads = yield* loadPlugins(input);
   return LoadedPlugins.layer(loads);
 });
 

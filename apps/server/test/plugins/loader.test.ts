@@ -1,5 +1,6 @@
 // @module-tag timing
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -350,9 +351,50 @@ await new Promise(() => {});`,
       });
       instancePackage([]);
       const loads = yield* load([echo()]);
-      assert.strictEqual(loads[0]?._tag, "Refused");
-      assert.include(outcomes(loads)[0]?.[2], "isn't in the instance's package.json");
+      assert.deepStrictEqual(outcomes(loads), [
+        [
+          "echo",
+          "Refused",
+          "usine-plugin-echo isn't installed; run usine plugin add usine-plugin-echo",
+        ],
+      ]);
       assert.isFalse(existsSync(marker));
+    }),
+  );
+
+  // npm has another package at the name of a plugin that comes from a Git repository.
+  it.effect("names the repository of a missing plugin that was added from Git", () =>
+    Effect.gen(function* () {
+      const plugins = join(directory, "plugins");
+      mkdirSync(plugins);
+      writeFileSync(
+        join(plugins, "package.json"),
+        jsonKey({ dependencies: { "usine-plugin-echo": "github:acme/echo#v1.0.0" } }),
+      );
+      const loads = yield* load([echo()]);
+      assert.include(outcomes(loads)[0]?.[2], "; run usine plugin add github:acme/echo#v1.0.0");
+    }),
+  );
+
+  it.effect("loads the plugin of the plugins folder before the one of the instance", () =>
+    Effect.gen(function* () {
+      const moved = fixture("usine-plugin-echo", { manifest: { version: "2.0.0" } });
+      const plugins = join(directory, "plugins");
+      mkdirSync(plugins);
+      cpSync(join(directory, "node_modules"), join(plugins, "node_modules"), {
+        recursive: true,
+        verbatimSymlinks: true,
+      });
+      writeFileSync(
+        join(plugins, "package.json"),
+        jsonKey({ dependencies: { "usine-plugin-echo": "2.0.0" } }),
+      );
+      rmSync(moved, { recursive: true });
+      fixture("usine-plugin-echo");
+      instancePackage(["usine-plugin-echo"]);
+      const [loaded] = yield* load([echo()]);
+      assert.strictEqual(loaded?._tag, "Loaded");
+      assert.deepStrictEqual(loaded?.origin.version, Option.some("2.0.0"));
     }),
   );
 

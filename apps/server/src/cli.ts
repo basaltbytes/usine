@@ -21,6 +21,7 @@ import {
   parseComputerSignIn,
 } from "./computer/command.ts";
 import { ConfigCommand, parseConfigCommand } from "./configuration/command.ts";
+import { parsePluginCommand, PluginCommand } from "./plugins/command.ts";
 // The parser synchronously makes the path of --web absolute.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { resolve } from "node:path";
@@ -78,6 +79,9 @@ export const CLI_USAGE = `Usage:
   usine config import <folder> [--message <text>]
   usine config edit <kind> <name>
   usine config log [<kind> <name>]
+  usine plugin add <source> [--entry <file>]
+  usine plugin list
+  usine plugin remove <name>
   usine up [--port <port>] [--host <address>] [--ui-url <url>] [--no-web | --web <dir>] [--allow-insecure-http] [--origin <url>] [--log-level <level>] [--allow-volatile-instance] [--detach]
   usine status
   usine sign-in [<instance-url>] [--browser | --code]
@@ -101,6 +105,7 @@ Options:
   -p, --port <port>            Listen on this port (default: 7331)
   --host <address>             Listen address (default 127.0.0.1, USINE_HOST)
   --origin <url>               Public server origin for up, or instance to contact for mcp, create-issue, or rerun-workflow
+  --entry <file>               Read the plugin's entry from this YAML file instead of the editor
   --lane <lane>                Apply a writable lane’s labels when creating the issue
   --failed                     Rerun only failed jobs and their dependents
   --ui-url <url>               Public same-site UI origin (USINE_UI_URL)
@@ -341,6 +346,7 @@ export interface CliEnvironment {
 
 export const CliCommand = Schema.Union([
   ConfigCommand,
+  PluginCommand,
   SignInCommand,
   McpCommand,
   ComputerCommand,
@@ -734,6 +740,7 @@ const rerunCommandOf = (args: ReadonlyArray<string>) =>
 
 const SUBCOMMANDS: ReadonlySet<string> = new Set([
   "config",
+  "plugin",
   "mcp",
   "computer",
   "create-issue",
@@ -829,6 +836,8 @@ export const parseCli = Effect.fn("Cli.parse")((
       return rerunCommandOf(rest);
     case "config":
       return parseConfigCommand(rest).pipe(Effect.mapError(({ message }) => usageError(message)));
+    case "plugin":
+      return parsePluginCommand(rest).pipe(Effect.mapError(({ message }) => usageError(message)));
     case "backup":
       return backupCommand(rest);
     case "export-run":

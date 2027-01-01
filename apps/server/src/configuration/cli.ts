@@ -21,12 +21,13 @@ import {
 import { ConfigParser } from "@usine/config/parser";
 import { InstanceDirectory } from "@usine/core/instance";
 import { localSqliteLayer } from "@usine/engine/local-sqlite";
-import { Config, Console, DateTime, Effect, FileSystem, Layer, Option, Path } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { Console, DateTime, Effect, Layer, Option, Path } from "effect";
 import { ConfigCommand, ConfigCommandError } from "./command.ts";
+import { editText } from "./editor.ts";
 import { configurationLayer, initializeConfiguration } from "./runtime.ts";
 import { changeBusLayer } from "@usine/core/changes";
 import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
+import { declareInEditor } from "../plugins/cli.ts";
 import { instancePluginsLayer } from "../plugins/plugins.ts";
 
 /** Runs `command` on the configuration store. */
@@ -139,15 +140,7 @@ export const runConfigCommand = Effect.fn("Cli.config")(
           return yield* ConfigCommandError.make({
             message: `Unknown ${command.entity.kind} ${command.entity.identifier}.`,
           });
-        const editor = yield* Config.option(Config.String("EDITOR")).pipe(Effect.orDie);
-        if (Option.isNone(editor) || editor.value.trim() === "")
-          return yield* ConfigCommandError.make({
-            message: "Set EDITOR to the editor command to use.",
-          });
-        const fs = yield* FileSystem.FileSystem;
-        const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "usine-config-edit-" });
         const extension = entity.key.kind === "agent" || entity.key.kind === "loop" ? "md" : "yaml";
-        const file = `${temporary}/entity.${extension}`;
         // A quarantined stored loop opens with its stored text.
         const quarantined = quarantinedStoredLoops(instance).some(
           (loop) => loop.entity.key.key === entity.key.key,
@@ -155,24 +148,11 @@ export const runConfigCommand = Effect.fn("Cli.config")(
         const formattedEntity = yield* quarantined
           ? formatQuarantinedLoop(entity)
           : formatConfigurationEntity(entity);
-        yield* fs.writeFileString(file, formattedEntity);
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const exit = yield* spawner.exitCode(
-          ChildProcess.make("sh", ["-c", `${editor.value} "$1"`, "usine-config-edit", file], {
-            stdin: "inherit",
-            stdout: "inherit",
-            stderr: "inherit",
-          }),
-        );
-        if (Number(exit) !== 0)
-          return yield* ConfigCommandError.make({
-            message: `Editor exited with status ${exit}; no revision was written.`,
-          });
+        const { text: contents } = yield* editText(formattedEntity, extension);
         const latest = yield* store.read;
         if (latest.number !== number)
           return yield* StaleRevision.make({ expected: number, actual: latest.number });
         const parser = yield* ConfigParser;
-        const contents = yield* fs.readFileString(file);
         const edited = yield* parseConfigurationEntity(parser, entity.key, contents);
         return yield* save(number, configurationDiff([entity], [edited]), Option.none());
       }
@@ -186,6 +166,12 @@ export const runConfigCommand = Effect.fn("Cli.config")(
 export const configCommand = (directory: InstanceDirectory, command: ConfigCommand) =>
   Effect.scoped(
     Effect.gen(function* () {
+      if (
+        command._tag === "ConfigEditCommand" &&
+        command.entity.kind === "plugin" &&
+        (yield* declareInEditor(directory, command.entity.identifier))
+      )
+        return;
       const database = localSqliteLayer(directory);
       const context = yield* Layer.build(
         configurationLayer.pipe(

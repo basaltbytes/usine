@@ -1,7 +1,17 @@
 import type { ConfigCommand } from "./configuration/command.ts";
+import type { PluginCommand } from "./plugins/command.ts";
 import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Config, ConfigProvider, Console, Effect, Match, References } from "effect";
+import {
+  Config,
+  ConfigProvider,
+  Console,
+  Effect,
+  identity,
+  Match,
+  Option,
+  References,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { CLI_USAGE, type CliEnvironment, packageVersion, parseCli } from "./cli.ts";
 import { failureMessage } from "./failure-message.ts";
@@ -41,6 +51,18 @@ const runCommand = Effect.fnUntraced(function* (directory: InstanceDirectory) {
     Effect.flatMap(
       Effect.promise(() => import("./configuration/cli.ts")),
       ({ configCommand }) => configCommand(directory, config),
+    );
+  // The log lines of the npm install and the trial load would hide the command's own, and the
+  // command prints why it fails.
+  const pluginCommand = (plugin: PluginCommand) =>
+    Effect.flatMap(
+      Effect.promise(() => import("./plugins/cli.ts")),
+      ({ pluginCommand }) => pluginCommand(directory, plugin),
+    ).pipe(
+      Effect.provideService(References.LogToStderr, true),
+      Option.isSome(environment.logLevel)
+        ? identity
+        : Effect.provideService(References.MinimumLogLevel, "Error"),
     );
   return yield* Match.valueTags(command, {
     ProviderCommand: (command) =>
@@ -87,6 +109,9 @@ const runCommand = Effect.fnUntraced(function* (directory: InstanceDirectory) {
     ConfigImportCommand: configurationCommand,
     ConfigEditCommand: configurationCommand,
     ConfigLogCommand: configurationCommand,
+    PluginAddCommand: pluginCommand,
+    PluginListCommand: pluginCommand,
+    PluginRemoveCommand: pluginCommand,
     HelpCommand: () => Console.log(CLI_USAGE),
     VersionCommand: () => Effect.flatMap(packageVersion(), Console.log),
     ExportRunCommand: ({ runId, output }) =>
