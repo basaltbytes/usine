@@ -1,5 +1,6 @@
 import type { UpgradeWait } from "@usine/core/upgrade";
-import type { BrainSpec, Harness } from "@usine/core/agent/brain";
+import type { BrainView } from "@usine/api/brain";
+import type { Harness } from "@usine/core/agent/brain";
 import type { OutOfMemoryKills } from "@usine/core/attempt";
 import type { SalvagePushed } from "@usine/core/attempt/salvage";
 import type { AttemptStart } from "@usine/core/attempt/start";
@@ -257,7 +258,7 @@ export const conflictingSalvageMessage = ({ ref, commit }: SalvagePushed): strin
 export const outOfMemoryLine = ({ kills, memoryMib }: OutOfMemoryKills): string =>
   `The kernel killed ${kills} ${kills === 1 ? "process" : "processes"} for memory across containers in this attempt. The last container with recorded kills had a ${memoryMib} MiB memory limit`;
 
-export const retryDescription = (brain: BrainSpec, harnessLabel: (id: Harness) => string): string =>
+export const retryDescription = (brain: BrainView, harnessLabel: (id: Harness) => string): string =>
   `Retry uses ${harnessLabel(brain.harness)} · ${brain.model} from the saved agent definition.`;
 
 export const transcriptHistoryLabel = {

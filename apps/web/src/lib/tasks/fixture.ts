@@ -1,3 +1,4 @@
+import { brainView } from "@usine/api/brain";
 import { PluginName } from "@usine/core/plugin";
 import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
@@ -65,11 +66,13 @@ const item = (
     conflicting,
   });
 
-const brain = BrainSpec.make({
-  harness: Harness.make("codex"),
-  model: ModelId.make("gpt-5.6-sol"),
-  options: { effort: Effort.make("high") },
-});
+const brain = brainView(
+  BrainSpec.make({
+    harness: Harness.make("codex"),
+    model: ModelId.make("gpt-5.6-sol"),
+    options: { effort: Effort.make("high") },
+  }),
+);
 
 const attempt = (
   runId: string,

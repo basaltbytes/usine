@@ -1,3 +1,4 @@
+import { modelLine } from "~/lib/strings";
 import { PreviewCard } from "@base-ui/react/preview-card";
 import { ArrowsClockwiseIcon, HardDrivesIcon, type Icon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
@@ -181,9 +182,7 @@ export const RunFacts = ({
       <TextTooltip text={`${harnessLabel(brain.harness)}, ${facts.agent}`}>
         <span className="flex min-w-0 items-center gap-1.5">
           <HarnessMark harness={brain.harness} />
-          <span className="truncate">
-            {brain.model} {brain.effort}
-          </span>
+          <span className="truncate">{modelLine(brain, " ")}</span>
         </span>
       </TextTooltip>
       {placement === "page" && facts.tokens !== null && (

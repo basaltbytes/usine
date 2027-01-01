@@ -4,7 +4,7 @@ import { LaneItemState, LaneName, Project } from "@usine/core/project";
 import { CheckRunName } from "@usine/core/check-run";
 import { AccessScope, RoleBinding } from "@usine/core/access";
 import { AgentPersona, AgentName, SupervisorPlacementKind } from "@usine/core/agent";
-import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { Harness } from "@usine/core/agent/brain";
 import { GatewaySlot } from "@usine/core/agent/provider";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import {
@@ -47,6 +47,7 @@ import { Can } from "@usine/core/can";
 import { LabelPreflightFinding } from "../needs/label-preflight.ts";
 import { MachineView, ProvisionerView, ProvisioningPauseView } from "../workers.ts";
 import { StreamName, streamViewFields } from "@usine/core/plugin";
+import { brainFields } from "../brain.ts";
 
 /** A Loop's selector as written: the repositories and registry tags. */
 export class LoopSelectorView extends Schema.Class<
@@ -184,12 +185,7 @@ export class AgentFileView extends Schema.Class<
   name: AgentName,
   /** The agent file path relative to the instance folder. */
   file: InstancePath,
-  /** The coding-agent CLI used by the child session. */
-  harness: Harness,
-  /** The model ID supplied to the child harness. */
-  model: ModelId,
-  /** The child model reasoning effort. */
-  effort: Effort,
+  ...brainFields,
   /** The standing instructions supplied to the agent. */
   persona: AgentPersona,
   /** The loaded Loops that use this Agent. */
@@ -552,7 +548,7 @@ export class SettingsView extends Schema.Class<
    */
   supervisorPlacement: SupervisorPlacementKind,
   /**
-   * The harness, model, and effort of the supervisor role, or null when the role is not
+   * The harness, model, and options of the supervisor role, or null when the role is not
    * configured. `ownTools` says why the harness keeps all its own tools, which the supervisor's
    * placement limits to reading for the turns that keep only read tools, or is null when the
    * harness keeps only its read and search tools.
@@ -561,9 +557,7 @@ export class SettingsView extends Schema.Class<
    */
   supervisor: Schema.NullOr(
     Schema.Struct({
-      harness: Harness,
-      model: ModelId,
-      effort: Effort,
+      ...brainFields,
       ownTools: Schema.NullOr(Schema.NonEmptyString),
       unavailable: Schema.NullOr(Schema.NonEmptyString),
     }),

@@ -1,8 +1,8 @@
 //! Runs the user's scripts: `init.js` and the plugin folders.
 //!
 //! `usine_rune_core::plugins` reads the files. This module compiles and starts them, registers
-//! what they add to the app, and draws their status bar entries, sidebar sections, cards, and
-//! inspector sections. A script never gets a reference to `AppState`: it reads copies
+//! what they add to the app, and draws their status bar entries, sidebar sections, cards, inspector
+//! sections, and pages. A script never gets a reference to `AppState`: it reads copies
 //! ([`snapshots`]), and what it asks for waits in a queue that the host empties once the script has
 //! returned ([`requests`]).
 
@@ -41,6 +41,7 @@ use usine_rune_core::plugins::{Refusal, ScriptFiles, is_app_area};
 use crate::state::Route;
 use crate::ui::desktop_plugins::create::Form;
 
+pub(crate) use cards::ShownPage;
 use engine::{Built, Cause, Compiler, Engine, Job, Running, TIME_LIMIT};
 use faults::{Limit, cut_problem};
 use log::{ScriptLine, ScriptLog};

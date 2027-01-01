@@ -1,7 +1,7 @@
 // @module-tag timing
 import { adminAccess, adminSessionJson } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
-import { enterEffort } from "~/lib/testing/effort";
+import { viewOfBrain } from "~/lib/testing/brain";
 import { AccessContext } from "~/lib/permissions";
 import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -11,7 +11,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { Harness } from "@usine/core/agent/brain";
+import { BrainRecord, Harness } from "@usine/core/agent/brain";
 import { type BrainDraft, modelCatalog } from "@usine/core/agent/model-catalog";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
@@ -73,7 +73,7 @@ const helper = {
   file: "agents/helper.md",
   harness: Harness.make("opencode"),
   model: "openai/gpt-5.6-terra",
-  effort: "low",
+  options: [{ id: "effort", label: "Effort", value: "low", valueLabel: "Low" }],
   persona: "You answer questions.",
   loops: [],
   modelWarnings: [],
@@ -137,9 +137,7 @@ const settingsValue = () => {
 const SettingsWrite = Schema.Struct({
   value: Schema.Struct({
     settings: Schema.Struct({
-      supervisor: Schema.optionalKey(
-        Schema.Struct({ harness: Schema.String, model: Schema.String, effort: Schema.String }),
-      ),
+      supervisor: BrainRecord.pipe(Schema.toEncoded, Schema.optionalKey),
     }),
   }),
 });
@@ -170,7 +168,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
           supervisor:
             instance.supervisor === null
               ? null
-              : { ...instance.supervisor, ownTools: null, unavailable: null },
+              : { ...viewOfBrain(instance.supervisor), ownTools: null, unavailable: null },
         },
       });
     case "GET /api/configuration/entities/settings/instance":
@@ -914,7 +912,8 @@ describe("the Supervisor section", () => {
     expect(page.getByText(containerNote).elements()).toHaveLength(0);
   });
 
-  it("saves the brain of the first agent that the supervisor can use before Open usine", async () => {
+  // Catches a new supervisor that takes the effort of the agent that it starts from.
+  it("saves the harness and model of the first agent that the supervisor can use, without its effort", async () => {
     await page.viewport(1280, 900);
     ready();
     mount();
@@ -929,11 +928,9 @@ describe("the Supervisor section", () => {
     await expect.element(detail).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => detail.elements()).toHaveLength(0);
-    await model().fill("gpt-5.6-terra");
-    await expect.element(effort(), { message: "the agent's effort" }).toHaveTextContent("High");
-    await enterEffort(effort(), "persistent");
+    await expect.element(effort()).toHaveTextContent("Default (Low)");
     await section().getByRole("button", { name: "Save", exact: true }).click();
-    await expect.element(section().getByText("gpt-5.6-terra · persistent")).toBeVisible();
+    await expect.element(section().getByText(developer.model, { exact: true })).toBeVisible();
     await expect.element(section().getByText(beforeActivation)).toBeVisible();
     await expect.poll(focused).toBe("Change supervisor");
     expect(instance.writes).toHaveLength(1);
@@ -942,12 +939,12 @@ describe("the Supervisor section", () => {
       message: "Configure the supervisor in setup",
       value: {
         version: 2,
-        settings: {
-          ci_poll_interval: 60,
-          web_pages: "essential",
-          supervisor: { harness: "codex", model: "gpt-5.6-terra", effort: "persistent" },
-        },
+        settings: { ci_poll_interval: 60, web_pages: "essential" },
       },
+    });
+    expect(instance.writes[0]).toHaveProperty("value.settings.supervisor", {
+      harness: "codex",
+      model: developer.model,
     });
     expect(instance.requests).not.toContain("GET /api/conversations/status");
   });
@@ -1017,13 +1014,13 @@ describe("the Supervisor section", () => {
     expect(instance.writes[1]).toMatchObject({ expected: 5 });
   });
 
-  it("starts empty with effort medium without an agent that the supervisor can use, and asks for a harness", async () => {
+  it("starts empty and without an effort, without an agent that the supervisor can use, and asks for a harness", async () => {
     await page.viewport(390, 844);
     ready({ agents: [helper] });
     mount();
     await expect.poll(() => harness().query()?.textContent).toContain("Choose…");
     await expect.element(model()).toHaveValue("");
-    await expect.element(effort()).toHaveTextContent("medium");
+    await expect.element(effort()).toHaveTextContent("Default");
     // Phones get 16px inputs, which iOS doesn't zoom into, and 44px targets.
     expect(getComputedStyle(model().element()).fontSize).toBe("16px");
     expect(harness().element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
@@ -1090,6 +1087,6 @@ describe("the Supervisor section", () => {
       centre(element.getBoundingClientRect()),
     );
     expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(1);
-    expect(row.textContent).toContain("Claude Codeclaude-sonnet-5-5 · medium");
+    expect(row.textContent).toContain("Claude Codeclaude-sonnet-5-5 · Medium");
   });
 });

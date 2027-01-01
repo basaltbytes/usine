@@ -148,7 +148,8 @@ const selectThoughtLevel = (
 };
 
 /**
- * Configures model, thinking effort, and execution mode on an opened ACP session.
+ * Configures model, thinking effort, and execution mode on an opened ACP session. A brain without an
+ * effort keeps the thinking level of the session.
  * Returns the resolved model ID reported on session events.
  */
 export const configureAntigravitySession = Effect.fn("AntigravityRuntime.configureSession")(
@@ -158,10 +159,11 @@ export const configureAntigravitySession = Effect.fn("AntigravityRuntime.configu
     brain: BrainSpec,
     nativeTools: NativeTools,
   ) {
+    const { effort } = brain.options;
     yield* Effect.annotateCurrentSpan({
       harness: brain.harness,
       model: brain.model,
-      effort: brain.options.effort,
+      effort,
       nativeTools,
     });
     const resolved = yield* resolveAntigravityModel(session, brain);
@@ -181,9 +183,14 @@ export const configureAntigravitySession = Effect.fn("AntigravityRuntime.configu
         }
       }
       const thoughtOption = findOption(configOptions, "thought_level");
-      if (Option.isSome(thoughtOption)) {
+      if (effort === undefined && Option.isSome(thoughtOption)) {
+        yield* Effect.logInfo("The brain sets no effort; keeping the session's thinking level", {
+          harnessSessionId: session.sessionId,
+          thoughtLevel: thoughtOption.value.currentValue,
+        });
+      } else if (effort !== undefined && Option.isSome(thoughtOption)) {
         const supportedLevels = (thoughtOption.value.options ?? []).map(({ value }) => value);
-        const level = selectThoughtLevel(brain.options.effort, supportedLevels);
+        const level = selectThoughtLevel(effort, supportedLevels);
         if (Option.isSome(level) && thoughtOption.value.currentValue !== level.value) {
           yield* connection.request("launch", "session/set_config_option", {
             sessionId: session.sessionId,

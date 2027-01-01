@@ -1,3 +1,4 @@
+import { brainView } from "@usine/api/brain";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { runCan, stateView } from "./support/can.ts";
 import { catalog } from "@usine/agents/harness";
@@ -118,11 +119,13 @@ const isOpen = (state: RunStateTag) =>
 
 const run = (item: ItemProjection, loop: string, state: RunStateTag) =>
   RunSummaryView.make({
-    agentBrain: BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("test-model"),
-      options: { effort: Effort.make("high") },
-    }),
+    agentBrain: brainView(
+      BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("test-model"),
+        options: { effort: Effort.make("high") },
+      }),
+    ),
     id: RunId.make(`${loop}-${item.ordinal}`),
     itemKey: item.itemKey,
     loop: LoopName.make(loop),

@@ -2,11 +2,12 @@ use crate::state::{AppState, Route};
 use crate::ui::scenes::{sample_run_summary, seed_ready_base};
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentConfigSummary, AuthMember, BoardLaneView, ConfigProjectView, ConfigurationView,
-    ConversationEventEntry, ConversationListEntry, ConversationMessageView, ConversationRecord,
-    ConversationStatusView, ConversationView, InstanceSettingsView, LoopFileView, Message,
-    PermissionRequestView, PermissionScope, RepositoryConfigView, RoleBindingView,
-    SupervisorSettingsView, TurnSourceView, TurnView, WorkerConfigurationView, WorkerSlots,
+    AgentConfigSummary, AuthMember, BoardLaneView, BrainOptionView, ConfigProjectView,
+    ConfigurationView, ConversationEventEntry, ConversationListEntry, ConversationMessageView,
+    ConversationRecord, ConversationStatusView, ConversationView, InstanceSettingsView,
+    LoopFileView, Message, PermissionRequestView, PermissionScope, RepositoryConfigView,
+    RoleBindingView, SupervisorSettingsView, TurnSourceView, TurnView, WorkerConfigurationView,
+    WorkerSlots,
 };
 
 pub(crate) fn scene_conversations(state: &mut AppState) {
@@ -98,7 +99,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
             file: "agents/coding-agent.md".to_owned(),
             harness: "default".to_owned(),
             model: "primary-model".to_owned(),
-            effort: "medium".to_owned(),
+            options: vec![BrainOptionView::effort("medium", "Medium")],
             persona: "Implements issues cleanly with unit tests.".to_owned(),
             loops: vec!["core/implement".to_owned(), "core/review".to_owned()],
             workers: None,
@@ -128,7 +129,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
             supervisor: Some(SupervisorSettingsView {
                 harness: "default".to_owned(),
                 model: "primary-model".to_owned(),
-                effort: "medium".to_owned(),
+                options: vec![BrainOptionView::effort("medium", "Medium")],
                 own_tools: Some("read-only".to_owned()),
                 unavailable: None,
             }),

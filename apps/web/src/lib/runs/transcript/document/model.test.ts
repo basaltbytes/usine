@@ -1,3 +1,5 @@
+import { sessionPayload } from "~/lib/runs/transcript/fixture";
+import { brainView } from "@usine/api/brain";
 import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
@@ -77,18 +79,18 @@ const record = (sequence: number, payload: TranscriptEventView["payload"]) =>
     payload,
   });
 const said = (sequence: number, text: string, session: AgentSession = child) =>
-  record(sequence, AttemptChannel.SessionEvent.make({ event: TextOutput.make({ session, text }) }));
+  record(sequence, sessionPayload(TextOutput.make({ session, text })));
 const delegation = [
   record(
     2,
-    AttemptChannel.SessionEvent.make({
-      event: ToolStarted.make({
+    sessionPayload(
+      ToolStarted.make({
         session: parent,
         callId: "delegate",
         tool: "subagent",
         input: { task: "Complete issue #247 end-to-end." },
       }),
-    }),
+    ),
   ),
 ];
 const attempt = (outcome: AttemptView["outcome"]) =>
@@ -100,7 +102,7 @@ const attempt = (outcome: AttemptView["outcome"]) =>
       destination: SshDestination.make("usine-worker-1"),
       port: null,
     }),
-    brain,
+    brain: brainView(brain),
     task: AttemptTask.make("Complete issue #247."),
     agent: AgentName.make("developer"),
     operatorIntervened: false,
@@ -134,10 +136,7 @@ describe("repeated final messages", () => {
       ...delegation,
       said(3, "I'll use the tackle-issue skill."),
       said(9, `[usine:blocked]\n\n${report}`),
-      record(
-        10,
-        AttemptChannel.SessionEvent.make({ event: SessionFinished.make({ session: child }) }),
-      ),
+      record(10, sessionPayload(SessionFinished.make({ session: child }))),
       said(11, `[usine:blocked]\n${report}`, parent),
       record(12, FailedTranscriptView.make({ failure })),
     ];
@@ -348,20 +347,20 @@ describe("error count", () => {
   const call = (sequence: number, callId: string, isError: boolean) => [
     record(
       sequence,
-      AttemptChannel.SessionEvent.make({
-        event: ToolStarted.make({
+      sessionPayload(
+        ToolStarted.make({
           session: child,
           callId,
           tool: "bash",
           input: { command: "pnpm lint" },
         }),
-      }),
+      ),
     ),
     record(
       sequence + 1,
-      AttemptChannel.SessionEvent.make({
-        event: ToolFinished.make({ session: child, callId, tool: "bash", output: "", isError }),
-      }),
+      sessionPayload(
+        ToolFinished.make({ session: child, callId, tool: "bash", output: "", isError }),
+      ),
     ),
   ];
   const tally = (
@@ -456,9 +455,7 @@ describe("reading place", () => {
       attemptId: second,
       receivedAt: at(6),
       direction: "outbound",
-      payload: AttemptChannel.SessionEvent.make({
-        event: TextOutput.make({ session: child, text: "Retry message." }),
-      }),
+      payload: sessionPayload(TextOutput.make({ session: child, text: "Retry message." })),
     }),
   ];
   const attempts = [
@@ -488,8 +485,8 @@ describe("GitHub changes", () => {
   const command = (sequence: number, callId: string, finished: boolean) =>
     record(
       sequence,
-      AttemptChannel.SessionEvent.make({
-        event: finished
+      sessionPayload(
+        finished
           ? ToolFinished.make({
               session: child,
               callId,
@@ -503,7 +500,7 @@ describe("GitHub changes", () => {
               tool: "command",
               input: { command: "/bin/bash -lc 'gh issue edit 247'" },
             }),
-      }),
+      ),
     );
   const label = (name: string, color: string) =>
     LabelView.make({ name: GitHubLabelName.make(name), color, description: null });
@@ -604,13 +601,13 @@ describe("connectivity", () => {
   const retry = (sequence: number, retries: number, message: string) =>
     record(
       sequence,
-      AttemptChannel.SessionEvent.make({
-        event: ProviderRetrying.make({
+      sessionPayload(
+        ProviderRetrying.make({
           session: child,
           message,
           retries: ProviderRetries.make(retries),
         }),
-      }),
+      ),
     );
   const lastAnsweredAt = DateTime.makeUnsafe(at(4));
   const worker = WorkerName.make("usine-worker-1");
@@ -686,9 +683,9 @@ describe("connectivity", () => {
       ...events,
       record(
         9,
-        AttemptChannel.SessionEvent.make({
-          event: ProviderRecovered.make({ session: child, retries: ProviderRetries.make(3) }),
-        }),
+        sessionPayload(
+          ProviderRecovered.make({ session: child, retries: ProviderRetries.make(3) }),
+        ),
       ),
       record(10, AttemptChannel.WorkerResponsive.make({ worker, lastAnsweredAt })),
     ];
@@ -714,11 +711,7 @@ describe("background work", () => {
     sequence: number,
     work: Option.Option<ReadonlyArray<BackgroundWork>>,
     session: AgentSession = child,
-  ) =>
-    record(
-      sequence,
-      AttemptChannel.SessionEvent.make({ event: BackgroundWorkUpdated.make({ session, work }) }),
-    );
+  ) => record(sequence, sessionPayload(BackgroundWorkUpdated.make({ session, work })));
   const snapshot = (
     sequence: number,
     work: ReadonlyArray<BackgroundWork>,
@@ -743,9 +736,7 @@ describe("background work", () => {
         snapshot(6, []),
         record(
           7,
-          AttemptChannel.SessionEvent.make({
-            event: SessionFinished.make({ session: child, backgroundWaitLimitPassed: true }),
-          }),
+          sessionPayload(SessionFinished.make({ session: child, backgroundWaitLimitPassed: true })),
         ),
       ],
       [attempt(null)],
@@ -798,12 +789,7 @@ describe("background work", () => {
 
   it("shows a note for an empty snapshot while the session's earlier events aren't loaded", () => {
     const launch = (sequence: number, prompt: Option.Option<string>) =>
-      record(
-        sequence,
-        AttemptChannel.SessionEvent.make({
-          event: SessionStarted.make({ session: child, prompt }),
-        }),
-      );
+      record(sequence, sessionPayload(SessionStarted.make({ session: child, prompt })));
     const firstLaunch = launch(3, Option.some("Complete issue #247 end-to-end."));
     /** The notes for `events`, a page whose Attempt has earlier events that aren't loaded. */
     const partialNotes = (events: ReadonlyArray<TranscriptEventView>) => {
@@ -846,12 +832,7 @@ describe("background work", () => {
 
   it("marks where a restarted server reopened the session", () => {
     const launch = (sequence: number, serverRestarted: boolean) =>
-      record(
-        sequence,
-        AttemptChannel.SessionEvent.make({
-          event: SessionStarted.make({ session: child, serverRestarted }),
-        }),
-      );
+      record(sequence, sessionPayload(SessionStarted.make({ session: child, serverRestarted })));
     const chapter = document(
       [launch(1, false), said(2, "Starting the gate."), launch(3, true), said(4, "Continuing.")],
       [attempt(null)],
@@ -869,8 +850,8 @@ describe("background work", () => {
     const command = (sequence: number, callId: string, finished: boolean) =>
       record(
         sequence,
-        AttemptChannel.SessionEvent.make({
-          event: finished
+        sessionPayload(
+          finished
             ? ToolFinished.make({
                 session: child,
                 callId,
@@ -884,7 +865,7 @@ describe("background work", () => {
                 tool: "command",
                 input: { command: "/bin/bash -lc 'pnpm test'" },
               }),
-        }),
+        ),
       );
     const chapter = document(
       [

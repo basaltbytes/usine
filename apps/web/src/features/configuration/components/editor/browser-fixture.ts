@@ -246,7 +246,7 @@ export const configurationEditorResponses = async (
   const known: Array<ReadDraft> = [...readDrafts];
   let exists = true;
   // What the last form saves of the agent `developer` and of a loop wrote, which later reads return.
-  let savedAgent: Schema.JsonObject = {};
+  let savedAgent: Schema.JsonObject | undefined;
   let savedLoop = storedValue("loop");
   // The value that the last form save of a repository or a worker wrote, by kind.
   const saved = new Map<string, Schema.JsonObject>();
@@ -288,9 +288,12 @@ export const configurationEditorResponses = async (
   ]);
   await page.route("**/api/views/configuration", (route) => {
     const view = Schema.decodeSync(ConfigurationAgents)(configuration);
-    const agents = view.agents.map((agent) =>
-      agent.name === "developer" ? { ...agent, ...savedAgent } : agent,
-    );
+    const agents = view.agents.map((agent) => {
+      if (agent.name !== "developer" || savedAgent === undefined) return agent;
+      const { effort, ...saved } = savedAgent;
+      const option = { id: "effort", label: "Effort", value: effort, valueLabel: effort };
+      return { ...agent, ...saved, options: effort === undefined ? [] : [option] };
+    });
     return route.fulfill({ json: { ...JSON.parse(configuration), agents } });
   });
   await page.route("**/api/workers", (route) =>
@@ -494,7 +497,7 @@ export const configurationEditorResponses = async (
             : kind === "worker"
               ? { ...storedValues.worker, max_concurrent_attempts: slots }
               : kind === "agent"
-                ? { ...storedValues.agent, ...savedAgent }
+                ? (savedAgent ?? storedValues.agent)
                 : kind === "loop"
                   ? savedLoop
                   : storedValue(kind ?? ""),

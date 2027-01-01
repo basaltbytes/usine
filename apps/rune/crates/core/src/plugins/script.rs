@@ -120,7 +120,7 @@ enum Declares {
     InCode,
     Plugin {
         about: About,
-        contributes: Contributes,
+        contributes: Box<Contributes>,
         source: PluginSource,
     },
 }
@@ -277,7 +277,7 @@ fn check_plugin(
             id,
             declares: Declares::Plugin {
                 about,
-                contributes,
+                contributes: Box::new(contributes),
                 source,
             },
             code,

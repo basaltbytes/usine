@@ -490,8 +490,12 @@ describe("Configuration view", () => {
       assert(developer !== undefined && reviewer !== undefined, "both Agents load");
       assert.strictEqual(developer.file, "agents/developer.md");
       assert.deepStrictEqual(
-        [developer.harness, developer.model, developer.effort],
-        ["codex", "gpt-5.6-sol", "high"],
+        [developer.harness, developer.model, developer.options],
+        [
+          "codex",
+          "gpt-5.6-sol",
+          [{ id: "effort", label: "Effort", value: "high", valueLabel: "High" }],
+        ],
       );
       assert.strictEqual(developer.persona, "Implement the issue, then open a pull request.\n");
       assert.deepStrictEqual([...developer.loops].sort(), ["factory/start-dev", "website/nightly"]);
@@ -652,7 +656,7 @@ describe("Configuration view", () => {
       assert.deepStrictEqual(view.settings.supervisor, {
         harness: "codex",
         model: "gpt-5.6-terra",
-        effort: "medium",
+        options: [{ id: "effort", label: "Effort", value: "medium", valueLabel: "Medium" }],
         ownTools: kept.value.reason,
         unavailable: null,
       });

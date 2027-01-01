@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 
 use crate::api::types::{
     AgentBrain, AgentSessionView, AttemptGitHubChangesView, AttemptOutcomeView, AttemptView,
-    EarlierTranscriptCursor, FailureView, GitHubChangeView, LabelView, RunCan, RunDetailView,
-    RunDurationView, RunGitHubChangesView, RunStateView, RunUsageView, RunView,
+    BrainOptionView, EarlierTranscriptCursor, FailureView, GitHubChangeView, LabelView, RunCan,
+    RunDetailView, RunDurationView, RunGitHubChangesView, RunStateView, RunUsageView, RunView,
     TranscriptEventView,
 };
 use crate::transcript::{
@@ -27,7 +27,7 @@ fn brain() -> Value {
     json!({
         "harness": "harness-a",
         "model": "model-1",
-        "effort": "medium"
+        "options": [{ "id": "effort", "label": "Effort", "value": "medium", "valueLabel": "Medium" }]
     })
 }
 
@@ -79,7 +79,7 @@ fn sample_attempt(id: &str, number: u64, outcome: Option<AttemptOutcomeView>) ->
         brain: AgentBrain {
             harness: "harness-a".to_owned(),
             model: "model-1".to_owned(),
-            effort: "medium".to_owned(),
+            options: vec![BrainOptionView::effort("medium", "Medium")],
         },
         task: "Fix #1".to_owned(),
         agent: "developer".to_owned(),
@@ -112,7 +112,7 @@ fn sample_detail(
             agent_brain: AgentBrain {
                 harness: "harness-a".to_owned(),
                 model: "model-1".to_owned(),
-                effort: "medium".to_owned(),
+                options: vec![BrainOptionView::effort("medium", "Medium")],
             },
             state: RunStateView::from("Running"),
             ci_wait: None,

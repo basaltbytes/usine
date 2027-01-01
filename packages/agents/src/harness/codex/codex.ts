@@ -107,7 +107,7 @@ import {
 } from "./app-server.ts";
 import { structuredCompletion } from "../completion.ts";
 import { codexCompletion } from "./completion.ts";
-import { checkCodexModel } from "./model.ts";
+import { checkCodexModel, effortParam } from "./model.ts";
 import { serveCodexTools } from "./tools.ts";
 import {
   lacksCodexThread,
@@ -306,7 +306,7 @@ const makeCodexSessions = Effect.gen(function* () {
       cwd: spec.cwd,
       approvalPolicy: "never",
       sandboxPolicy: turnSandbox(spec),
-      effort: spec.session.brain.options.effort,
+      ...effortParam(spec.session.brain),
     };
     const { items, inFlight, ...fromThread } = yield* restoredState(
       session.id,

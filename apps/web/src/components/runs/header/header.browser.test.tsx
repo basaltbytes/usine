@@ -96,36 +96,36 @@ const buttons = () =>
 const entries = () => [...document.querySelectorAll("[role=menuitem]")].map(text);
 
 it.each([
-  ["running", "Running 22m boat-pool start-dev claude-opus-5-6 high 265.9k tokens", []],
-  ["second", "Running 14m boat-pool start-dev claude-opus-5-6 high 265.9k tokens", []],
+  ["running", "Running 22m boat-pool start-dev claude-opus-5-6 High 265.9k tokens", []],
+  ["second", "Running 14m boat-pool start-dev claude-opus-5-6 High 265.9k tokens", []],
   [
     "approval",
-    "Waiting for approval ready-for-agent added by usine-supervisor start-dev claude-opus-5-6 high",
+    "Waiting for approval ready-for-agent added by usine-supervisor start-dev claude-opus-5-6 High",
     ["Approve"],
   ],
-  ["ci", "Waiting for CI 22m boat-pool start-dev claude-opus-5-6 high 265.9k tokens", ["PR #2048"]],
-  ["reconnecting", "Reconnecting 22m boat-pool start-dev claude-opus-5-6 high 265.9k tokens", []],
+  ["ci", "Waiting for CI 22m boat-pool start-dev claude-opus-5-6 High 265.9k tokens", ["PR #2048"]],
+  ["reconnecting", "Reconnecting 22m boat-pool start-dev claude-opus-5-6 High 265.9k tokens", []],
   [
     "failed",
-    "Failed 22m Out of memory boat-pool start-dev claude-opus-5-6 high 265.9k tokens",
+    "Failed 22m Out of memory boat-pool start-dev claude-opus-5-6 High 265.9k tokens",
     ["Edit and retry", "Retry"],
   ],
   [
     "succeeded",
-    "Succeeded 22m boat-pool start-dev claude-opus-5-6 high 265.9k tokens",
+    "Succeeded 22m boat-pool start-dev claude-opus-5-6 High 265.9k tokens",
     ["PR #2048"],
   ],
   [
     "canceled",
-    "Canceled 22m boat-pool start-dev claude-opus-5-6 high 265.9k tokens",
+    "Canceled 22m boat-pool start-dev claude-opus-5-6 High 265.9k tokens",
     ["Run again"],
   ],
   [
     "scheduled",
-    "Running 6m boat-pool Every day at 15:50 claude-sonnet-5-6 medium 265.9k tokens",
+    "Running 6m boat-pool Every day at 15:50 claude-sonnet-5-6 Medium 265.9k tokens",
     [],
   ],
-  ["review", "Running 4m boat-pool #2035 review-pr gpt-5.6-sol high 265.9k tokens", []],
+  ["review", "Running 4m boat-pool #2035 review-pr gpt-5.6-sol High 265.9k tokens", []],
 ] as const)("shows the facts and the buttons of a run that is %s", async (state, facts, shown) => {
   show(state);
   await expect.element(menu).toBeVisible();

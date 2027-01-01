@@ -1,3 +1,4 @@
+import type { BrainSpec } from "@usine/core/agent/brain";
 import { jsonKey } from "@usine/core/json-key";
 import type { PoolDescriptor } from "@usine/core/agent/pool";
 import type { AttemptSummary } from "@usine/engine/run-reader";
@@ -7,6 +8,7 @@ import type { WorkerName } from "@usine/core/worker";
 import type { RunSummary } from "@usine/engine/run-reader";
 import { Array as EffectArray, DateTime, Option } from "effect";
 import { type WorkerCapacity, workerSlotMillis } from "./workers.ts";
+import { brainView } from "@usine/api/brain";
 import type { RunUsageView, SessionUsageView } from "@usine/api/run";
 import { usageSummary } from "../usage/projection.ts";
 import {
@@ -166,6 +168,13 @@ const runGroup = (
   ),
 });
 
+/** Returns the options of a brain as text that is the same in whatever order the brain has them. */
+const optionsKey = ({ options }: BrainSpec): string =>
+  jsonKey(Object.entries(options).sort(([left], [right]) => left.localeCompare(right)));
+
+const endedCount = ({ succeeded, failed, canceled }: BrainStatisticsView["outcomes"]): number =>
+  succeeded + failed + canceled;
+
 const brainGroups = (
   pools: ReadonlyArray<PoolDescriptor>,
   runs: ReadonlyArray<RunSummary>,
@@ -180,12 +189,13 @@ const brainGroups = (
       })),
   );
   const groups = EffectArray.groupBy(ended, ({ attempt: { brain } }) =>
-    jsonKey([brain.harness, brain.model, brain.effort]),
+    jsonKey([brain.harness, brain.model, optionsKey(brain)]),
   );
-  return Object.values(groups)
-    .map((members) =>
-      BrainStatisticsView.make({
-        brain: members[0].attempt.brain,
+  return Object.entries(groups)
+    .map(([key, members]) => ({
+      key,
+      view: BrainStatisticsView.make({
+        brain: brainView(members[0].attempt.brain),
         outcomes: outcomeCounts(members.map(({ attempt }) => attemptOutcome(attempt))),
         time: durationSummary(
           members.flatMap(({ attempt }) => Option.toArray(attemptMillis(attempt))),
@@ -195,17 +205,13 @@ const brainGroups = (
           members.map(({ sessions }) => sessions),
         ),
       }),
-    )
+    }))
     .sort(
       (left, right) =>
-        right.outcomes.succeeded +
-          right.outcomes.failed +
-          right.outcomes.canceled -
-          (left.outcomes.succeeded + left.outcomes.failed + left.outcomes.canceled) ||
-        left.brain.harness.localeCompare(right.brain.harness) ||
-        left.brain.model.localeCompare(right.brain.model) ||
-        left.brain.effort.localeCompare(right.brain.effort),
-    );
+        endedCount(right.view.outcomes) - endedCount(left.view.outcomes) ||
+        left.key.localeCompare(right.key),
+    )
+    .map(({ view }) => view);
 };
 
 /** Counts `instants` per period of `starts`; instants outside every period are left out. */

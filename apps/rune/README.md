@@ -26,7 +26,7 @@ The board loads more cards when a lane has 400 pixels or less left to scroll. Us
 
 ## Desktop plugins
 
-[Customize the desktop app](../docs/src/content/docs/guides/customize-the-desktop-app.md) with `init.js`, or [write a desktop plugin](../docs/src/content/docs/guides/write-a-desktop-plugin.md). **New desktop plugin…** copies the example in `examples/desktop-plugins/hello`. Inspect the dialog with `--scene desktop-plugins`, `desktop-plugins-detail`, `desktop-plugins-detail-error`, `desktop-plugins-detail-used-key`, or `desktop-plugins-empty`, the dialog that creates a plugin with `new-desktop-plugin` or `new-desktop-plugin-exists`, and the entries of scripts with `status-bar-script`, `status-bar-script-hover`, `status-bar-script-error`, `status-bar-script-many`, `sidebar-plugin-section`, `sidebar-plugin-section-folded`, `agent-plugin-section`, `agent-plugin-section-error`, or `worker-plugin-section`. Inspect the entries of the app that scroll with `status-bar-long-instance`.
+[Customize the desktop app](../docs/src/content/docs/guides/customize-the-desktop-app.md) with `init.js`, or [write a desktop plugin](../docs/src/content/docs/guides/write-a-desktop-plugin.md). **New desktop plugin…** copies the example in `examples/desktop-plugins/hello`. Inspect the dialog with `--scene desktop-plugins`, `desktop-plugins-detail`, `desktop-plugins-detail-error`, `desktop-plugins-detail-used-key`, or `desktop-plugins-empty`, the dialog that creates a plugin with `new-desktop-plugin` or `new-desktop-plugin-exists`, and the entries of scripts with `status-bar-script`, `status-bar-script-hover`, `status-bar-script-error`, `status-bar-script-many`, `sidebar-plugin-section`, `sidebar-plugin-section-folded`, `agent-plugin-section`, `agent-plugin-section-error`, or `worker-plugin-section`. Inspect a page with `plugin-page`, `plugin-page-loading`, `plugin-page-error`, or `plugin-page-missing`, and its row in the command palette with `plugin-page-palette`. Inspect the entries of the app that scroll with `status-bar-long-instance`.
 
 ## Task and run navigation
 
@@ -127,7 +127,7 @@ The Cargo workspace contains three crates with `#![forbid(unsafe_code)]`:
   - Background Tokio runtime actor and headless live smoke test (`runtime/`)
 - **`usine-rune-plugin-contract` (`crates/plugin-contract/`)** — What scripts can import, declare, and read. See [its README](crates/plugin-contract/README.md).
 - **`usine-rune` (`src/`)** — Native GPU-rendered Rune desktop app:
-  - Script host for `init.js` and plugins: engines, limits, registration, status bar entries, sidebar sections, cards, and inspector sections (`plugins/`)
+  - Script host for `init.js` and plugins: engines, limits, registration, status bar entries, sidebar sections, cards, inspector sections, and pages (`plugins/`)
   - Semantic theme tokens (`theme.rs`, `theme/icons.rs`) and the themes that the operator chooses from (`theme/palettes/`)
   - Reusable UI primitives for pages, cards, badges, controls, forms, tables, gates, and toasts (`ui/components/`)
   - Essential-mode screens: Overview (without Statistics), Project Board, Tasks, Task detail with PR merge check and merge, Run detail with Markdown transcript and live Steer composer, Loops, conditional Supervisor Conversations (one-time approval or denial only), Setup, and `⌘K` command palette (`ui/`)
@@ -197,7 +197,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Checkbox | `Checkbox`, which shows its name beside the box | `controls`, `tokens`, `loops-drawer` |
 | Switch between views, or one of a few options | `SegmentedControl`. The segments wrap to more rows where they don't fit in one. | `controls`, `loops`, `agent-detail` |
 | One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
-| One of many options, all in view, also with a description of each | `OptionList` with `ListOption` | `controls`, `agent-detail-efforts` |
+| One of many options, all in view, also with a description of each | `OptionList` with `ListOption` | `controls`, `agent-detail-efforts`, `agent-detail-default-effort` |
 | One of many options, or another value that the operator types | `rune_kit::Combobox`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. | `conversations-effort`, `conversations-model` |
 | Tabs of a page | `page_tabs`, `page_tab`. Use `page_tabs_beside` where the row of the tabs has other content at its end. | `controls`, `instance-settings`, `task-walkthrough` |
 | Tabs of the window | `rune_kit::shell::TabStrip`, in `src/ui/shell/tabs.rs` | `controls`, `tabs`, `tabs-pinned`, `tabs-many` |

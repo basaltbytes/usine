@@ -1,3 +1,6 @@
+import { sessionView } from "@usine/api/session";
+import { sessionPayload } from "~/lib/runs/transcript/fixture";
+import { brainView } from "@usine/api/brain";
 import { Issue } from "@usine/core/step/result";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { adminAccess } from "~/lib/testing/access";
@@ -24,7 +27,7 @@ import {
   UsdAmount,
 } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask, TranscriptSequence } from "@usine/core/attempt";
-import { SessionEvent, WorkerUnresponsive } from "@usine/core/attempt/channel";
+import { WorkerUnresponsive } from "@usine/core/attempt/channel";
 import {
   SalvagePartlyPushed,
   SalvagePushed,
@@ -114,7 +117,7 @@ const attempt = (outcome: AttemptView["outcome"], salvage: AttemptView["salvage"
     number: AttemptNumber.make(1),
     worker: WorkerName.make("local"),
     workerAccess: LocalWorkerAccess.make(),
-    brain,
+    brain: brainView(brain),
     task: AttemptTask.make("Fix issue 33."),
     agent: AgentName.make("developer"),
     operatorIntervened: false,
@@ -132,7 +135,7 @@ const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
       label: "basaltbytes/usine#33",
       url: Option.some(new URL("https://github.com/basaltbytes/usine/issues/33")),
     }),
-    agentBrain: brain,
+    agentBrain: brainView(brain),
     id: RunId.make("run-33"),
     itemKey,
     loop: LoopName.make("start-dev"),
@@ -410,21 +413,25 @@ describe("Run work facts", () => {
     sessions: [
       SessionUsageView.make({
         attemptId,
-        session: parentSession,
+        session: sessionView(parentSession),
         pool: BillingPool.make("apiKeys"),
         tokens: TokenCount.make(1500),
         cost: cost(0.75, false),
       }),
       SessionUsageView.make({
         attemptId,
-        session: childSession("claude", "developer", Harness.make("claude"), "claude-opus-4-7"),
+        session: sessionView(
+          childSession("claude", "developer", Harness.make("claude"), "claude-opus-4-7"),
+        ),
         pool: BillingPool.make("claudePlan"),
         tokens: TokenCount.make(20000),
         cost: cost(1.25, true),
       }),
       SessionUsageView.make({
         attemptId: second,
-        session: childSession("codex", "reviewer", Harness.make("codex"), "gpt-5.6-sol"),
+        session: sessionView(
+          childSession("codex", "reviewer", Harness.make("codex"), "gpt-5.6-sol"),
+        ),
         pool: BillingPool.make("chatgptPlan"),
         tokens: TokenCount.make(5800),
         cost: cost(0.4, true),
@@ -686,26 +693,21 @@ describe("drawer summary", () => {
     const markup = summary(
       run({ state: runState("Running"), attempts: [attempt(null)], can: runCan({ cancel: true }) }),
       [
-        event(
-          1,
-          SessionEvent.make({ event: TextOutput.make({ session: child, text: "First step." }) }),
-        ),
+        event(1, sessionPayload(TextOutput.make({ session: child, text: "First step." }))),
         event(
           2,
-          SessionEvent.make({
-            event: TextOutput.make({ session: child, text: "Running the **tests** now." }),
-          }),
+          sessionPayload(TextOutput.make({ session: child, text: "Running the **tests** now." })),
         ),
         event(
           3,
-          SessionEvent.make({
-            event: ToolStarted.make({
+          sessionPayload(
+            ToolStarted.make({
               session: child,
               callId: "call",
               tool: "bash",
               input: { command: "pnpm test" },
             }),
-          }),
+          ),
         ),
       ],
     );
@@ -743,13 +745,13 @@ describe("drawer summary", () => {
           attemptId,
           receivedAt: "2026-09-01T12:03:00.000Z",
           direction: "outbound",
-          payload: SessionEvent.make({
-            event: ProviderRetrying.make({
+          payload: sessionPayload(
+            ProviderRetrying.make({
               session: child,
               message: "Reconnecting... waiting for network",
               retries: ProviderRetries.make(4),
             }),
-          }),
+          ),
         }),
       ],
     );

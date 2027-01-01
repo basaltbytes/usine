@@ -9,6 +9,7 @@ pub use key::TabKey;
 use serde::{Deserialize, Serialize};
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::plugins::PageId;
 
 use super::{AppState, Destination, OpenIn, RunDrawerState};
 
@@ -89,6 +90,10 @@ pub enum Route {
     Tokens,
     /// The settings of the app on this computer.
     AppSettings,
+    /// A page that a desktop plugin or `init.js` adds.
+    PluginPage {
+        id: PageId,
+    },
 }
 
 impl Route {
@@ -123,12 +128,13 @@ impl Route {
             | Self::InstanceBinding { .. }
             | Self::InstanceHistory
             | Self::Tokens
-            | Self::AppSettings => None,
+            | Self::AppSettings
+            | Self::PluginPage { .. } => None,
         }
     }
 
     /// Maps this route to its gated [`OperatorView`] (`None` for `Setup` and
-    /// `AppSettings`, which are always reachable).
+    /// `AppSettings`, which are always reachable, and for the pages of desktop plugins).
     pub fn operator_view(&self) -> Option<OperatorView> {
         match self {
             Self::Overview => Some(OperatorView::Desk),
@@ -137,7 +143,7 @@ impl Route {
             Self::RunDetail { .. } => Some(OperatorView::Project),
             Self::Loops { .. } => Some(OperatorView::Loops),
             Self::Conversations => Some(OperatorView::Conversations),
-            Self::Setup | Self::AppSettings => None,
+            Self::Setup | Self::AppSettings | Self::PluginPage { .. } => None,
             Self::NewProject
             | Self::ProjectSettings { .. }
             | Self::ProjectRepository { .. }
@@ -180,7 +186,8 @@ impl Route {
             | Self::InstanceSettings
             | Self::InstanceAccess
             | Self::InstanceHistory
-            | Self::Tokens => true,
+            | Self::Tokens
+            | Self::PluginPage { .. } => true,
             Self::TaskDetail { .. }
             | Self::RunDetail { .. }
             | Self::Conversations

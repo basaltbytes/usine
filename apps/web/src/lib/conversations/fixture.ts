@@ -1,3 +1,4 @@
+import { sessionEventView } from "@usine/api/session";
 import { ChangeNotice } from "@usine/api/changes";
 import type { ApiErrorCode, ApiErrorData } from "@usine/api/errors";
 import { GitHubUserId, PermissionGrant, ProjectScope } from "@usine/core/access";
@@ -26,6 +27,7 @@ import {
   ComputerPlace,
   HarnessReport,
   instancePlace,
+  type Place,
   OfferedModel,
   type RanOn,
   SignInLabel,
@@ -47,7 +49,6 @@ import {
   Running,
   Succeeded,
   SupervisorMessage,
-  TurnEvent,
   TurnId,
   TurnMember,
   type TurnSource,
@@ -62,7 +63,11 @@ import {
   ConversationStatusView,
   ConversationsView,
   ReadMarkerView,
+  conversationFieldsView,
   ConversationView,
+  placeView,
+  type TurnEventView,
+  turnStateView,
   EVENTS_PAGE,
   MessagePayload,
   PostedView,
@@ -214,9 +219,9 @@ const postedOf = (conversation: ConversationId, post: Post, sequence: number) =>
       message: message.sequence,
       reply: defaultFormat,
       queuedAt: at(post.minute),
-      place: post.place ?? instancePlace,
+      place: placeView(post.place ?? instancePlace),
       ranOn: post.ranOn ?? null,
-      state: post.state,
+      state: turnStateView(post.state),
       notice: post.restarted === true ? coreMessage("conversation.session_restarted", {}) : null,
     },
   };
@@ -263,15 +268,17 @@ export const conversationOf = (
       );
     }
   return {
-    conversation: Conversation.make({
-      id: conversation,
-      title: ConversationTitle.make(title),
-      scope,
-      anchor: Option.fromNullishOr(anchor),
-      createdBy: posts[0]?.member.login ?? ada.login,
-      createdAt: at(posts[0]?.minute ?? 0),
-      place: posts.at(-1)?.place ?? instancePlace,
-    }),
+    conversation: conversationFieldsView(
+      Conversation.make({
+        id: conversation,
+        title: ConversationTitle.make(title),
+        scope,
+        anchor: Option.fromNullishOr(anchor),
+        createdBy: posts[0]?.member.login ?? ada.login,
+        createdAt: at(posts[0]?.minute ?? 0),
+        place: posts.at(-1)?.place ?? instancePlace,
+      }),
+    ),
     messages,
     turns: turns.map(({ answer: _answer, sources: _sources, minute: _minute, ...turn }) => turn),
     requests: [],
@@ -374,14 +381,12 @@ export const turnEvents = (turn: string, first: number, finished: boolean) => {
         ]
       : []),
   ];
-  return events.map((event, index) =>
-    TurnEvent.make({
-      conversation: conversationId,
-      sequence: EventSequence.make(first + index),
-      turn: id,
-      event,
-    }),
-  );
+  return events.map((event, index) => ({
+    conversation: conversationId,
+    sequence: EventSequence.make(first + index),
+    turn: id,
+    event: sessionEventView(event),
+  }));
 };
 
 type Call = {
@@ -433,14 +438,12 @@ export const stepEvents = (
       }),
     ];
   });
-  return events.map((event, index) =>
-    TurnEvent.make({
-      conversation: conversationId,
-      sequence: EventSequence.make(first + index),
-      turn: id,
-      event,
-    }),
-  );
+  return events.map((event, index) => ({
+    conversation: conversationId,
+    sequence: EventSequence.make(first + index),
+    turn: id,
+    event: sessionEventView(event),
+  }));
 };
 
 export const markdownAnswer = [
@@ -469,7 +472,7 @@ export const errorResponse = <Code extends ApiErrorCode>(
 export interface ConversationServer {
   status: typeof ConversationStatusView.Type;
   conversations: Map<string, typeof ConversationView.Type>;
-  events: Map<string, ReadonlyArray<TurnEvent>>;
+  events: Map<string, ReadonlyArray<TurnEventView>>;
   /** Answers a post. The default response is a 404 for an unknown conversation. */
   post: (conversation: string, body: Schema.Json | undefined) => Promise<Response>;
   /** The read marker of `ada`, the signed-in member, per conversation. */
@@ -499,7 +502,7 @@ export const takePosts = (server: ConversationServer) => {
       );
     const payload = Schema.decodeUnknownSync(MessagePayload)(body);
     const { place: chosen } = payload;
-    const place =
+    const place: Place | undefined =
       chosen?._tag === "Computer"
         ? ComputerPlace.make({
             ...chosen,
@@ -508,7 +511,7 @@ export const takePosts = (server: ConversationServer) => {
               ComputerName.make(chosen.computer),
             member: ada.id,
           })
-        : (chosen ?? record.conversation.place);
+        : chosen;
     const count = record.messages.length + 1;
     const posted = postedOf(
       record.conversation.id,
@@ -518,13 +521,16 @@ export const takePosts = (server: ConversationServer) => {
         text: String(payload.body),
         minute: count,
         state: queued,
-        ...(place._tag === "Computer" && { place }),
+        ...(place?._tag === "Computer" && { place }),
       },
       count,
     );
     server.conversations.set(id, {
       ...record,
-      conversation: Conversation.make({ ...record.conversation, place }),
+      conversation: {
+        ...record.conversation,
+        ...(place !== undefined && { place: placeView(place) }),
+      },
       messages: [...record.messages, posted.message],
       turns: [...record.turns, posted.turn],
     });
@@ -696,7 +702,9 @@ export const conversationServer = (
     if (part === "turns" && method === "POST") {
       const [, , , , , turn, action] = url.pathname.split("/");
       const change =
-        action === "move" ? { state: queued, place: instancePlace } : { state: canceledBy(2, ada) };
+        action === "move"
+          ? { state: queued, place: instancePlace }
+          : { state: turnStateView(canceledBy(2, ada)) };
       const turns = record.turns.map((entry) =>
         entry.id === turn ? { ...entry, ...change } : entry,
       );

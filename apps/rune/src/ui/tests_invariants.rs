@@ -317,14 +317,21 @@ const MOTION_ALLOW: &[AllowRow] = &[
         "sidebar/toggle",
         "rune-kit SplitView mounts its invisible pointer-peek edge hit sensor with Transition::none() when collapsed",
     )
-    .max(2),
+    .max(3),
     AllowRow::new(
         "pop-out",
         "split/sidebar-peek-edge",
         "sidebar/toggle",
         "rune-kit SplitView unmounts its invisible pointer-peek edge hit sensor with Transition::none() when expanded",
     )
-    .max(2),
+    .max(3),
+    AllowRow::new(
+        "jump",
+        "plugin-page-ci-builds.builds@1/",
+        "sidebar/toggle-beside-plugin-page",
+        "the rows of a virtual list take their final width at once, as on the Tasks page",
+    )
+    .max(84),
     AllowRow::new(
         "pop-in",
         "page-container/",
@@ -417,6 +424,30 @@ fn plugin_card_recording() -> motion_gate::Recording {
     }
     for open in [false, true] {
         r.act("toggle sidebar beside the card", toggle_sidebar);
+        r.play(0.8);
+        assert_eq!(r.rt.state.sidebar.is_open(), open);
+    }
+    r.quiet();
+    r.play(1.2);
+    r.rec
+}
+
+fn plugin_page_recording() -> motion_gate::Recording {
+    let (rt, _rx) = build_invariant_runtime("plugin-page", true);
+    let mut r = Run::new(rt, 120.0);
+    r.idle(1.0);
+    r.step();
+    let mut elements = r.rt.elements().into_iter();
+    let list = elements.find(|e| e.key.as_deref() == Some("plugin-page-scroll"));
+    let [x, y, w, h] = list.expect("the list").rect;
+    for down in [1.0, 2.0] {
+        r.act("point into the page", |rt| {
+            rt.pointer_move(x + w / 2.0, y + h * down / 3.0);
+        });
+        r.play(0.4);
+    }
+    for open in [false, true] {
+        r.act("toggle sidebar beside the page", toggle_sidebar);
         r.play(0.8);
         assert_eq!(r.rt.state.sidebar.is_open(), open);
     }
@@ -622,6 +653,10 @@ fn motion_gate_critical_transitions() {
         (
             "sidebar/toggle-beside-plugin-card".to_owned(),
             Box::new(plugin_card_recording),
+        ),
+        (
+            "sidebar/toggle-beside-plugin-page".to_owned(),
+            Box::new(plugin_page_recording),
         ),
         (
             "run-drawer/open-close".to_owned(),

@@ -370,8 +370,8 @@ mod tests {
     use rune::{Env, Runtime};
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
-        DeskView, FactoryOverview, PollStatusView, PreflightCheckView, ProvisioningPauseView,
-        WorkerDeskView, WorkerSlots,
+        BrainOptionView, DeskView, FactoryOverview, PollStatusView, PreflightCheckView,
+        ProvisioningPauseView, WorkerDeskView, WorkerSlots,
     };
     use usine_rune_core::commands::{AppCommand, BackendEvent};
 
@@ -847,7 +847,7 @@ mod tests {
             let brain = AgentBrain {
                 harness: harness.to_owned(),
                 model: model.to_owned(),
-                effort: "high".to_owned(),
+                options: vec![BrainOptionView::effort("high", "High")],
             };
             RunningAttemptView {
                 run: RunSummaryView {
@@ -1164,7 +1164,7 @@ mod tests {
                 brain: AgentBrain {
                     harness: "harness-alpha".to_owned(),
                     model: "model-alpha-1".to_owned(),
-                    effort: "high".to_owned(),
+                    options: vec![BrainOptionView::effort("high", "High")],
                 },
                 outcomes: OutcomeCountsView {
                     succeeded: 120,

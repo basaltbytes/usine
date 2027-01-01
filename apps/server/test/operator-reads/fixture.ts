@@ -108,7 +108,7 @@ export const developer = AgentFile.make({
   name: AgentName.make("developer"),
   harness: brain.harness,
   model: brain.model,
-  options: { effort: brain.effort },
+  options: brain.options,
   persona: AgentPersona.make("Implement the issue."),
 });
 // Loop prompts make the full configuration larger than one tool result.

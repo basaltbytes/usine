@@ -1,7 +1,7 @@
 import { PencilSimpleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import type { BrainSpec, Harness } from "@usine/core/agent/brain";
-import type { EffortMode } from "@usine/core/agent/model-catalog";
+import type { BrainView } from "@usine/api/brain";
+import type { Harness } from "@usine/core/agent/brain";
 import type { ConfigurationView } from "@usine/api/configuration";
 import { type ReactNode, useRef, useState } from "react";
 import { BrandMarkIcon } from "~/components/brand-mark";
@@ -22,25 +22,22 @@ import { SupervisorForm } from "~/features/setup/components/supervisor-form";
 import { runtimeQuery } from "~/features/setup/queries";
 import { supervisorCopy } from "~/features/setup/strings";
 import { rejectionMessage } from "~/lib/api";
+import { modelLine } from "~/lib/strings";
+import { brainDraft } from "~/lib/configuration/brain";
 import { capabilitiesQuery, useHarnessShown } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 
 /**
- * Returns what the supervisor's fields start from: the brain of the first agent whose harness is
- * one of `harnesses`, whose effort stays, or an empty one whose effort follows its model.
+ * Returns what the fields of a new supervisor start from: the harness and the model of the first
+ * agent whose harness is one of `harnesses`, or empty ones. The effort starts unset.
  */
 const startingBrain = (
   configuration: ConfigurationView,
   harnesses: ReadonlyArray<Harness>,
-): { readonly initial: SupervisorDraft; readonly initialEffort: EffortMode } => {
+): SupervisorDraft => {
   const agent = configuration.agents.find(({ harness }) => harnesses.includes(harness));
-  return agent === undefined
-    ? { initial: { harness: "", model: "", effort: "medium" }, initialEffort: "automatic" }
-    : {
-        initial: { harness: agent.harness, model: agent.model, effort: agent.effort },
-        initialEffort: "explicit",
-      };
+  return { harness: agent?.harness ?? "", model: agent?.model ?? "" };
 };
 
 type SupervisorStatusProps = {
@@ -66,14 +63,14 @@ const SupervisorStatus = ({ ready, runtime }: SupervisorStatusProps) => {
 };
 
 type ConfiguredSupervisorProps = {
-  readonly brain: Pick<BrainSpec, "harness" | "model" | "effort">;
+  readonly brain: BrainView;
   /** The action that opens the fields, which the caller focuses. */
   readonly change: ReactNode;
 };
 
 /**
  * The configured supervisor as the one row of a panel: its harness's mark and name, its model and
- * effort, its status, and the action that changes it. A status that isn't ready has its reason
+ * options, its status, and the action that changes it. A status that isn't ready has its reason
  * under the line.
  */
 const ConfiguredSupervisor = ({ brain, change }: ConfiguredSupervisorProps) => {
@@ -94,7 +91,7 @@ const ConfiguredSupervisor = ({ brain, change }: ConfiguredSupervisorProps) => {
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
             <ItemTitle>{label}</ItemTitle>
             <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
-              {`${brain.model} · ${brain.effort}`}
+              {modelLine(brain)}
             </span>
           </div>
           <SupervisorStatus
@@ -138,15 +135,11 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
   };
   const configured = configuration.settings.supervisor;
   if (configured === null)
-    return <SupervisorForm {...startingBrain(configuration, harnesses)} saved={close} />;
+    return <SupervisorForm initial={startingBrain(configuration, harnesses)} saved={close} />;
   if (editing)
     return (
       <SupervisorForm
-        initial={{
-          harness: configured.harness,
-          model: configured.model,
-          effort: configured.effort,
-        }}
+        initial={brainDraft(configured)}
         saved={close}
         cancel={close}
         harnessRef={focusWhenUsable("harness")}

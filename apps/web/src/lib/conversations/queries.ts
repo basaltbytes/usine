@@ -4,9 +4,8 @@ import type {
   ConversationId,
   EventSequence,
   MessageSequence,
-  TurnEvent,
 } from "@usine/core/conversation";
-import { type ConversationsView, EVENTS_PAGE } from "@usine/api/conversation";
+import { type ConversationsView, EVENTS_PAGE, type TurnEventView } from "@usine/api/conversation";
 import { computerApi, conversationApi } from "~/lib/api";
 
 /** Whether the supervisor takes messages on this instance, and why not. */
@@ -145,8 +144,8 @@ export const conversationEventsQuery = (queryClient: QueryClient, id: Conversati
   const key = conversationEventsKey(id);
   return queryOptions({
     queryKey: key,
-    queryFn: async (): Promise<ReadonlyArray<TurnEvent>> => {
-      let events: ReadonlyArray<TurnEvent> = queryClient.getQueryData(key) ?? [];
+    queryFn: async (): Promise<ReadonlyArray<TurnEventView>> => {
+      let events: ReadonlyArray<TurnEventView> = queryClient.getQueryData(key) ?? [];
       let after: EventSequence | 0 = events.at(-1)?.sequence ?? 0;
       while (true) {
         const page = await conversationApi((client) =>

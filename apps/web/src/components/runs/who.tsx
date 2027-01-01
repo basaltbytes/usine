@@ -1,16 +1,17 @@
-import type { BrainSpec } from "@usine/core/agent/brain";
+import type { BrainView } from "@usine/api/brain";
 import { BrandMarkIcon } from "~/components/brand-mark";
 import { TextTooltip } from "~/components/text-tooltip";
+import { modelLine } from "~/lib/strings";
 import { useHarnessShown } from "~/lib/configuration/capabilities";
 
 type RunWhoProps = {
   readonly agent: string;
   /** The brain the Run's newest Attempt used, or its Agent's saved brain before any Attempt. */
-  readonly brain: Pick<BrainSpec, "harness" | "model" | "effort">;
+  readonly brain: BrainView;
 };
 
 /**
- * Renders the harness's mark, the Agent's name, then the model and effort it ran with. The
+ * Renders the harness's mark, the Agent's name, then the model and options it ran with. The
  * harness's label is the mark's tooltip and accessible name.
  */
 export const RunWho = ({ agent, brain }: RunWhoProps) => {
@@ -27,9 +28,7 @@ export const RunWho = ({ agent, brain }: RunWhoProps) => {
         </TextTooltip>
       )}
       <span>{agent}</span>
-      <span className="text-faint">
-        – {brain.model} {brain.effort}
-      </span>
+      <span className="text-faint">– {modelLine(brain, " ")}</span>
     </span>
   );
 };

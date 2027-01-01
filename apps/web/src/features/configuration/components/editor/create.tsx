@@ -202,7 +202,6 @@ export const CreationForm = ({
             <ConfigurationEditorForm
               entity={entityKey(kind, editing)}
               initial={base}
-              creating
               cancel={cancel}
               onSaved={
                 onSaved ??

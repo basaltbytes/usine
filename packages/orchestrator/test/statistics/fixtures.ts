@@ -1,4 +1,23 @@
-import { Option } from "effect";
+import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
+import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import {
+  Attempt,
+  AttemptId,
+  AttemptNumber,
+  AttemptTask,
+  OutOfMemoryKills,
+} from "@usine/core/attempt";
+import type { AttemptOutcome } from "@usine/core/attempt/outcome";
+import { type AttemptStart, StartedByEvent, StartedByRetry } from "@usine/core/attempt/start";
+import { EventId } from "@usine/core/event";
+import type { LoopName } from "@usine/core/loop";
+import { Run, RunId } from "@usine/core/run";
+import { RunApproval } from "@usine/core/run/approval";
+import type * as RunState from "@usine/core/run/state";
+import { StepName } from "@usine/core/step";
+import { ContainerMemoryMib, WorkerName } from "@usine/core/worker";
+import { AttemptSummary, RunSummary } from "@usine/engine/run-reader";
+import { DateTime, Option } from "effect";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
 import { ItemContentHash, ItemProjection } from "@usine/engine/item-projection";
@@ -78,4 +97,102 @@ export const mergedPullRequest = (number: number, mergedAt: string) =>
       comments: { totalCount: 0, nodes: [] },
       closingIssuesReferences: { totalCount: 0, nodes: [] },
     },
+  });
+
+export const at = (instant: string) => DateTime.makeUnsafe(`2026-10-${instant}:00.000Z`);
+export const opus = BrainSpec.make({
+  harness: Harness.make("claude"),
+  model: ModelId.make("claude-opus"),
+  options: { effort: Effort.make("high") },
+});
+export const gpt = BrainSpec.make({
+  harness: Harness.make("codex"),
+  model: ModelId.make("gpt-5"),
+  options: { effort: Effort.make("high") },
+});
+export const agentOf = (name: string, brain: BrainSpec) =>
+  Agent.make({
+    name: AgentName.make(name),
+    brain,
+    persona: AgentPersona.make("Work."),
+  });
+
+interface AttemptPlan {
+  readonly worker: string;
+  readonly startedAt: string;
+  readonly outcome?: AttemptOutcome;
+  readonly endedAt?: string;
+  readonly start?: AttemptStart;
+  readonly memoryKills?: number;
+  /** The agent selected for the attempt, if not the run's. */
+  readonly agent?: Agent;
+}
+
+const attempts = (runId: string, agent: Agent, plans: ReadonlyArray<AttemptPlan>) =>
+  plans.map((plan, index) =>
+    Attempt.make({
+      id: AttemptId.make(`${runId}/${index + 1}`),
+      runId: RunId.make(runId),
+      stepName: StepName.make("run"),
+      worker: WorkerName.make(plan.worker),
+      number: AttemptNumber.make(index + 1),
+      brain: (plan.agent ?? agent).brain,
+      task: AttemptTask.make("Work on it."),
+      agent: (plan.agent ?? agent).name,
+      operatorIntervened: false,
+      outOfMemory:
+        plan.memoryKills === undefined
+          ? Option.none()
+          : Option.some(
+              OutOfMemoryKills.make({
+                kills: plan.memoryKills,
+                memoryMib: ContainerMemoryMib.make(6656),
+              }),
+            ),
+      parentModel: Option.none(),
+      startedAt: at(plan.startedAt),
+      outcome: Option.fromUndefinedOr(plan.outcome),
+      endedAt: Option.map(Option.fromUndefinedOr(plan.endedAt), at),
+      salvage: Option.none(),
+      start: Option.some(
+        plan.start ??
+          (index === 0 ? StartedByEvent.make() : StartedByRetry.make({ operator: Option.none() })),
+      ),
+    }),
+  );
+
+interface RunPlan {
+  readonly id: string;
+  readonly item: number;
+  readonly loop: LoopName;
+  readonly agent: Agent;
+  readonly state: RunState.RunState;
+  readonly openedAt: string;
+  readonly closedAt?: string;
+  readonly approvedAt?: string;
+  readonly attempts?: ReadonlyArray<AttemptPlan>;
+}
+
+export const summary = (plan: RunPlan) =>
+  RunSummary.make({
+    itemKey: gitHubItemKey(repository, plan.item),
+    run: Run.make({
+      id: RunId.make(plan.id),
+      eventId: EventId.make(`event-${plan.id}`),
+      loop: plan.loop,
+      state: plan.state,
+      openedAt: at(plan.openedAt),
+    }),
+    pullRequestUrl: null,
+    attempts: attempts(plan.id, plan.agent, plan.attempts ?? []).map((attempt) =>
+      AttemptSummary.make(attempt),
+    ),
+    resolvedFailureAttemptId: Option.none(),
+    closedAt: Option.map(Option.fromUndefinedOr(plan.closedAt), at),
+    approval: Option.map(Option.fromUndefinedOr(plan.approvedAt), (approvedAt) =>
+      RunApproval.make({ approvedAt: at(approvedAt), source: Option.none() }),
+    ),
+    runAgain: Option.none(),
+    repository,
+    agent: plan.agent,
   });

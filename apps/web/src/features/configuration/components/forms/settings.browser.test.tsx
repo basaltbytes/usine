@@ -71,7 +71,7 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
     expect(changes[0]).toStrictEqual({
       settings: {
         ci_poll_interval: 60,
-        supervisor: { harness: "", model: "", effort: "medium" },
+        supervisor: { harness: "", model: "" },
       },
     });
 
@@ -139,7 +139,6 @@ it("offers, by label, only the supervisor harnesses that saving admits, and writ
         supervisor: {
           harness: "codex",
           model: suggestedModels(modelCatalog, "codex")[0]?.id,
-          effort: "medium",
         },
       },
     });

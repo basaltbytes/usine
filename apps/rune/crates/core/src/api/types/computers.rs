@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use tracing::warn;
+
+use super::{AgentBrain, EFFORT_OPTION};
 
 /// A model that a computer's agent offers.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -85,31 +86,28 @@ impl Effort {
     }
 }
 
-impl Default for Effort {
-    fn default() -> Self {
-        Self("medium".to_owned())
-    }
-}
-
-/// Reads a value that the instance refuses, such as a number in `config.json`, as the default.
-impl<'de> Deserialize<'de> for Effort {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(deserializer)?;
-        let effort = value.as_str().and_then(Self::new);
-        Ok(effort.unwrap_or_else(|| {
-            let used = Self::default();
-            warn!(%value, used = used.as_str(), "Not an effort. Using the default");
-            used
-        }))
-    }
-}
-
-/// The agent, model, and effort of a turn on a computer (`@usine/core/agent/brain::BrainSpec`).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+/// The agent, model, and effort that a member chose for a computer
+/// (`@usine/core/agent/brain::BrainRecord`). Without an effort, the agent uses its own default.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct BrainSpec {
     pub harness: String,
     pub model: String,
-    pub effort: Effort,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<Effort>,
+}
+
+impl From<&AgentBrain> for BrainSpec {
+    fn from(brain: &AgentBrain) -> Self {
+        let effort = brain
+            .options
+            .iter()
+            .find(|option| option.id == EFFORT_OPTION);
+        Self {
+            harness: brain.harness.clone(),
+            model: brain.model.clone(),
+            effort: effort.and_then(|option| Effort::new(option.value.as_str()?)),
+        }
+    }
 }
 
 /// Where a member asks a conversation's turns to run.
@@ -154,7 +152,7 @@ pub enum Place {
         name: String,
         /// The member whose computer it is. Only their turns run on it.
         member: u64,
-        brain: BrainSpec,
+        brain: AgentBrain,
     },
 }
 
@@ -165,7 +163,7 @@ impl<'de> Deserialize<'de> for Place {
             computer: String,
             name: String,
             member: u64,
-            brain: BrainSpec,
+            brain: AgentBrain,
         }
         let value = Value::deserialize(deserializer)?;
         if value.get("_tag").and_then(Value::as_str) != Some("Computer") {
@@ -194,7 +192,7 @@ impl Place {
                 computer, brain, ..
             } => PlaceChoice::Computer {
                 computer: computer.clone(),
-                brain: brain.clone(),
+                brain: brain.into(),
             },
         }
     }

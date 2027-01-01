@@ -468,8 +468,8 @@ mod tests {
     use rune::{Cx, El, Env, Runtime, col};
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
-        AgentBrain, AgentModelsView, AgentStatisticsView, AttemptCountView, BrainStatisticsView,
-        ConfigurationCapabilitiesView, CostSummaryView, DurationSummaryView,
+        AgentBrain, AgentModelsView, AgentStatisticsView, AttemptCountView, BrainOptionView,
+        BrainStatisticsView, ConfigurationCapabilitiesView, CostSummaryView, DurationSummaryView,
         HarnessPresentationView, LoopRunTimeView, LoopShareView, LoopStatisticsView,
         MachineStartsView, ModelOutcomeView, NeedsAttentionPeriodView, NeedsAttentionView,
         OutcomeCountsView, RunStatisticsView, StatisticsView, StatisticsWindow, TaskCostView,
@@ -665,7 +665,7 @@ mod tests {
                 brain: AgentBrain {
                     harness: "harness-a".to_owned(),
                     model: "model-alpha".to_owned(),
-                    effort: "high".to_owned(),
+                    options: vec![BrainOptionView::effort("high", "High")],
                 },
                 outcomes: OutcomeCountsView {
                     succeeded: 9,
@@ -877,7 +877,7 @@ mod tests {
         assert!(
             texts
                 .iter()
-                .any(|t| t.contains("Harness Alpha / model-alpha (high)"))
+                .any(|t| t.contains("Harness Alpha / model-alpha (High)"))
         );
 
         rt.click("stats-details-toggle");

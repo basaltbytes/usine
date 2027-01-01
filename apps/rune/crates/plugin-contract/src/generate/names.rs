@@ -5,7 +5,7 @@ use super::{Content, Contract, FieldSource, ShapeSource};
 pub(super) fn write(contract: &Contract) -> Result<String, String> {
     let mut out = String::from(
         "\
-//! Generated from `contract.json` and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
+//! Generated from `contract.json`, `manifest.json`, and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
 
 use serde::Deserialize;
 
@@ -88,8 +88,8 @@ fn declaration(out: &mut String, shape: &ShapeSource) -> Result<(), String> {
             out.push_str(&format!("    #[serde(rename = {:?})]\n", field.name));
         }
         let (rust_type, defaults) = match (field.r#type.as_str(), field.optional) {
-            ("id" | "text", false) => ("String".to_owned(), false),
-            ("id" | "text", true) => ("Option<String>".to_owned(), false),
+            ("id" | "text" | "icon", false) => ("String".to_owned(), false),
+            ("id" | "text" | "icon", true) => ("Option<String>".to_owned(), false),
             ("position", false) => ("u16".to_owned(), false),
             ("position", true) => ("Option<u16>".to_owned(), false),
             (other, optional) => match other.strip_suffix("[]") {
@@ -112,6 +112,7 @@ fn declaration(out: &mut String, shape: &ShapeSource) -> Result<(), String> {
             "id" => "Id".to_owned(),
             "text" => "Text".to_owned(),
             "position" => "Position".to_owned(),
+            "icon" => "Icon".to_owned(),
             other => match other.strip_suffix("[]") {
                 Some(item) => format!("List(&{})", constant(item)),
                 None => format!("Object(&{})", constant(other)),

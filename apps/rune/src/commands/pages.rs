@@ -71,6 +71,7 @@ pub(crate) fn page_call(route: &Route) -> CommandCall {
         Route::InstanceHistory => ids::NAV_HISTORY.into(),
         Route::Tokens => ids::NAV_TOKENS.into(),
         Route::AppSettings => ids::SETTINGS_OPEN.into(),
+        Route::PluginPage { id } => ids::PAGE_OPEN.on(id.as_str()),
     }
 }
 
@@ -379,7 +380,7 @@ fn opens<R: Outcome>(
 }
 
 /// Opens what `find` finds for the target.
-fn opens_destination(
+pub(super) fn opens_destination(
     id: CommandId,
     find: impl Fn(&AppState, &str) -> Option<Destination> + Clone + 'static,
 ) -> Command {

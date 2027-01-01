@@ -477,6 +477,21 @@ fn a_save_changes_only_its_own_settings_of_a_computer() {
     assert_eq!(saved["harnesses"], expected);
 }
 
+/// Catches an effort that no instance accepts and that the app can't start with, or that it changes
+/// into another one that the member didn't choose.
+#[test]
+fn an_effort_that_no_instance_accepts_is_none() {
+    let read = |effort: Value| {
+        let settings = serde_json::json!({ "agent": "codex", "effort": effort });
+        let settings = serde_json::from_value::<ComputerSettings>(settings).expect("settings");
+        settings.effort.map(|effort| effort.as_str().to_owned())
+    };
+    assert_eq!(read("persistent".into()).as_deref(), Some("persistent"));
+    for refused in [serde_json::json!(3), "  ".into(), Value::Null] {
+        assert_eq!(read(refused), None);
+    }
+}
+
 /// Catches a choice that is lost at the next launch, because the app already had that connection
 /// open in place of one that it can't read.
 #[test]

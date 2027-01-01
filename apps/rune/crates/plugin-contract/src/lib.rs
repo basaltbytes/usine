@@ -1,6 +1,7 @@
 //! What scripts of the desktop app can import, declare, and read.
 //!
-//! `contract.json` is the source, with `ui.json` for the properties of the nodes that a card draws.
+//! `contract.json` is the source, with `manifest.json` for the fields of `plugin.json` and `ui.json`
+//! for the properties of the nodes that a card draws.
 //! `cargo run -p usine-rune-plugin-contract -- --write` writes the files that follow from them, and
 //! `--check` fails when one differs.
 
@@ -72,6 +73,8 @@ pub enum Kind {
     Id,
     /// Where an entry shows in its slot, as a `u16`.
     Position,
+    /// One of [`ICONS`].
+    Icon,
     Object(&'static Declaration),
     List(&'static Declaration),
 }

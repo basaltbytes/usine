@@ -116,7 +116,7 @@
     {
       "name": "View",
       "type": "{ readonly __view: never }",
-      "doc": "A node, which the functions of `@usine/desktop/ui` return while a card or an inspector section is drawn."
+      "doc": "A node, which the functions of `@usine/desktop/ui` return while a card, an inspector section, or a page is drawn."
     },
     {
       "name": "Child",
@@ -385,7 +385,7 @@
         {
           "name": "renderRow",
           "type": "(index: number) => View | null",
-          "doc": "Draws one row, after the card or the section itself. Read data before the list, because `data` can't be read here."
+          "doc": "Draws one row, after the card, the section, or the page itself. Read data before the list, because `data` can't be read here."
         },
         {
           "name": "rowKey",

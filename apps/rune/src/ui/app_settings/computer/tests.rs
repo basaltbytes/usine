@@ -586,7 +586,7 @@ fn a_new_default_agent_brings_its_own_model() {
     click(&mut rt, "computer-default-agent");
     click(&mut rt, "codex");
     let asked = asked(&mut rx);
-    // Nobody set an effort, so new conversations have the default one of their model.
+    // Nobody set an effort, so new conversations use the default one of their agent.
     let defaults = ComputerCommand::SetDefaults {
         harness: "codex".to_owned(),
         model: "gpt-6-astra".to_owned(),

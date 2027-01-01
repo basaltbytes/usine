@@ -72,6 +72,8 @@ curl --fail-with-body https://usine.example.com/api/conversations \
 
 Use a browser session, or a token that has all of your access, like the one that connects the computer. usine refuses a message for your computer from any other token, because the answer can have files that the token can't read. usine checks the token again before the turn starts, and fails the turn if the token has lost some of your access.
 
+Leave out `effort` to run with the default of the harness.
+
 The conversation keeps that place for later messages. To change it, send `place` again, or `{ "_tag": "Instance" }` to return to the instance's supervisor. The change applies from that message's turn on. A turn that runs in another place than the one before it starts a new harness session, and usine [sends the earlier messages](/guides/ask-the-supervisor/#continue-after-a-new-session) with it.
 
 Only your turns run on your computer. When another member posts in the same conversation, their turn runs on the instance. So do the turns that [supervisor rules](/guides/ask-the-supervisor/#start-turns-from-events) start. A turn that reports the answers to permission requests runs where the turn that made them ran.

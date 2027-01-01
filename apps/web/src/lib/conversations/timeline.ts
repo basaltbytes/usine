@@ -7,11 +7,15 @@ import {
   type OutcomesMessage,
   Queued,
   type SupervisorMessage,
-  type TurnEvent,
   TurnId,
   type TurnMember,
 } from "@usine/core/conversation";
-import type { ConversationView, PermissionRequestView, TurnView } from "@usine/api/conversation";
+import type {
+  ConversationView,
+  PermissionRequestView,
+  TurnEventView,
+  TurnView,
+} from "@usine/api/conversation";
 import { Array as Arr, type DateTime, Option, Schema } from "effect";
 import type { ToolCall } from "~/lib/runs/transcript/model";
 
@@ -89,7 +93,7 @@ const requestStep = (request: PermissionRequest): RequestStep => ({
  */
 const turnActivity = (
   turn: Turn,
-  events: ReadonlyArray<TurnEvent>,
+  events: ReadonlyArray<TurnEventView>,
   requests: ReadonlyArray<PermissionRequest>,
 ): ReadonlyArray<Activity> => {
   const activity: Array<Activity> = [];
@@ -185,7 +189,7 @@ const groupActivity = (activity: ReadonlyArray<Activity>): ReadonlyArray<TurnSte
  */
 export const conversationTimeline = (
   conversation: Conversation,
-  events: ReadonlyArray<TurnEvent>,
+  events: ReadonlyArray<TurnEventView>,
 ): ReadonlyArray<TurnEntry> => {
   const turns = [...conversation.turns].sort((left, right) => left.message - right.message);
   return turns.map((turn, index) => {

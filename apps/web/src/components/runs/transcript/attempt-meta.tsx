@@ -1,3 +1,4 @@
+import type { BrainView } from "@usine/api/brain";
 import { usePoolLabel } from "~/lib/configuration/capabilities";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { DateTime, Option } from "effect";
@@ -16,6 +17,18 @@ type AttemptMetaProps = {
   readonly runTask: string;
 };
 
+type ModelValueProps = { readonly brain: BrainView };
+
+/** A brain's model, then the label of each option that it sets. */
+const ModelValue = ({ brain }: ModelValueProps) => (
+  <>
+    <Value>{brain.model}</Value>
+    {brain.options.map(({ id, valueLabel }) => (
+      <span key={id}>, {valueLabel}</span>
+    ))}
+  </>
+);
+
 export const AttemptMeta = ({ chapter, runTask }: AttemptMetaProps) => {
   const poolLabel = usePoolLabel();
   const attempt = Option.getOrUndefined(chapter.attempt);
@@ -33,7 +46,7 @@ export const AttemptMeta = ({ chapter, runTask }: AttemptMetaProps) => {
             session.agent,
             session.brain.harness,
             session.brain.model,
-            session.brain.effort,
+            session.brain.options,
           ]),
           session,
         ]),
@@ -68,11 +81,7 @@ export const AttemptMeta = ({ chapter, runTask }: AttemptMetaProps) => {
                 Child {child.agent} on <HarnessName harness={child.brain.harness} />,
               </>
             }
-            value={
-              <>
-                <Value>{child.brain.model}</Value>, {child.brain.effort} effort
-              </>
-            }
+            value={<ModelValue brain={child.brain} />}
           />
         ))}
         {children.length === 0 && attempt !== undefined && (
@@ -82,11 +91,7 @@ export const AttemptMeta = ({ chapter, runTask }: AttemptMetaProps) => {
                 Agent {attempt.agent} on <HarnessName harness={attempt.brain.harness} />,
               </>
             }
-            value={
-              <>
-                <Value>{attempt.brain.model}</Value>, {attempt.brain.effort} effort
-              </>
-            }
+            value={<ModelValue brain={attempt.brain} />}
           />
         )}
         {chapter.meters.map((meter) =>

@@ -69,6 +69,7 @@ impl PageCommand {
             page,
             title: self.title.clone(),
             subtitle,
+            icon: None,
             section: Section::Page,
         })
     }

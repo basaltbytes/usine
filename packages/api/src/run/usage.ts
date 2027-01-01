@@ -1,7 +1,8 @@
 import { BillingPool } from "@usine/core/agent/pool";
-import { AgentSession, TokenCount, UsdAmount } from "@usine/core/agent/session";
+import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
 import { type Brand, Schema } from "effect";
+import { SessionView } from "../session.ts";
 
 /**
  * A dollar cost from a harness or from usine's OpenAI price table. `estimate` is true in a pool that
@@ -28,7 +29,7 @@ export class SessionUsageView extends Schema.Class<
   /** The attempt associated with this entry. */
   attemptId: AttemptId,
   /** The parent or child session whose highest token report supplies this usage. */
-  session: AgentSession,
+  session: SessionView,
   /** The billing source for this usage. */
   pool: BillingPool,
   /** The total reported tokens, summed once per session. */

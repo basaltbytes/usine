@@ -7,9 +7,10 @@ use std::rc::Rc;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use usine_rune_core::api::types::{BoardItemLink, NeedView, RunSummaryView, StallReasonView};
+use usine_rune_core::plugins::PageId;
 
 use crate::commands::page_call;
-use crate::state::AppState;
+use crate::state::{AppState, Route};
 use crate::ui::shell;
 
 /// What a script can read, each with a revision of its own.
@@ -66,6 +67,8 @@ pub(super) struct Snapshot {
 
 pub(super) struct Snapshots {
     views: [RefCell<Snapshot>; View::ALL.len()],
+    /// The page of a script that is open. [`View::Route`] has the same value for all of them.
+    script_page: RefCell<Option<PageId>>,
     /// Tells the time that the ages in entries count to.
     pub clock: Rc<dyn Fn() -> DateTime<Utc>>,
 }
@@ -78,6 +81,7 @@ impl Default for Snapshots {
         };
         Self {
             views: std::array::from_fn(|_| RefCell::new(nothing())),
+            script_page: RefCell::default(),
             clock: Rc::new(Utc::now),
         }
     }
@@ -98,10 +102,15 @@ impl Snapshots {
 
     /// Reads the app's data again. A view that is the same keeps its revision.
     pub fn update(&self, state: &AppState) {
+        let script_page = match &state.route {
+            Route::PluginPage { id } => Some(id.clone()),
+            _ => None,
+        };
+        let other_page = self.script_page.replace(script_page.clone()) != script_page;
         for view in View::ALL {
             let value = view.read(state);
             let mut held = self.views[view as usize].borrow_mut();
-            if *held.value != value {
+            if *held.value != value || (view == View::Route && other_page) {
                 held.value = Rc::new(value);
                 held.revision += 1;
             }

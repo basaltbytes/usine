@@ -229,8 +229,7 @@ export const antigravityPrintArgs = (request: AntigravityPrintRequest): Readonly
   request.jsonSchema,
   "--model",
   request.model,
-  "--effort",
-  antigravityEffort(request.effort),
+  ...(request.effort === undefined ? [] : ["--effort", antigravityEffort(request.effort)]),
   ...(request.modelProvider === "gemini" ? ["--settings", GEMINI_API_SETTINGS.trim()] : []),
   `--print=${request.prompt}`,
 ];

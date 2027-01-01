@@ -1,10 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  type BrainDraft,
-  type EffortMode,
-  suggestedModels,
-  withHarness,
-} from "@usine/core/agent/model-catalog";
+import { type BrainDraft, suggestedModels, withHarness } from "@usine/core/agent/model-catalog";
 import { type Ref, useId } from "react";
 import { ChoiceSelect } from "~/components/configuration/choice-select";
 import { EffortSelect } from "~/components/configuration/effort-select";
@@ -17,7 +12,7 @@ import { useModelCatalog, useSettledCatalog } from "~/lib/configuration/model-ca
 import { configurationQuery } from "~/lib/configuration/queries";
 import { supervisorFieldsCopy } from "~/lib/configuration/strings";
 
-/** The supervisor's brain as typed: a harness ID, a model ID, and an effort. */
+/** The supervisor's brain as typed: a harness ID, a model ID, and an effort, if one is set. */
 export type SupervisorDraft = BrainDraft;
 
 type SupervisorField = keyof SupervisorDraft;
@@ -46,8 +41,7 @@ export const supervisorProblems = (
 
 type SupervisorFieldsProps = {
   readonly value: SupervisorDraft;
-  /** Receives the new brain, and `explicit` when the member set its effort. */
-  readonly onChange: (value: SupervisorDraft, effort?: EffortMode) => void;
+  readonly onChange: (value: SupervisorDraft) => void;
   readonly problems: ReadonlyArray<SupervisorProblem>;
   readonly disabled?: boolean;
   /**
@@ -84,8 +78,6 @@ export const SupervisorFields = ({
   const ids = { harness: useId(), model: useId(), effort: useId() };
   const errors = (field: SupervisorField) =>
     problems.filter((problem) => problem.field === field).map(({ message }) => message);
-  const change = (field: SupervisorField) => (next: string) =>
-    onChange({ ...value, [field]: next }, field === "effort" ? "explicit" : undefined);
   const ownTools = data?.harnessDetails.find(({ id }) => id === value.harness)?.ownTools ?? null;
   const row = layout === "row";
   const labels = row ? supervisorFieldsCopy.short : supervisorFieldsCopy;
@@ -137,7 +129,7 @@ export const SupervisorFields = ({
             spellCheck={false}
             aria-invalid={errors("model").length > 0}
             aria-describedby={`${ids.model}-help`}
-            onChange={(event) => change("model")(event.target.value)}
+            onChange={(event) => onChange({ ...value, model: event.target.value })}
           />
         </LabeledField>
         <LabeledField id={ids.effort} label={labels.effort} errors={errors("effort")}>
@@ -147,7 +139,7 @@ export const SupervisorFields = ({
             disabled={disabled}
             aria-invalid={errors("effort").length > 0}
             aria-describedby={`${ids.effort}-help`}
-            onChange={change("effort")}
+            onChange={(effort) => onChange({ ...value, effort })}
           />
         </LabeledField>
       </div>

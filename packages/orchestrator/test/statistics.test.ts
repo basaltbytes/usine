@@ -1,23 +1,25 @@
+import { sessionView } from "@usine/api/session";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { catalog } from "@usine/agents/harness";
 import { AttemptSummary } from "@usine/engine/run-reader";
-import { issue, mergedPullRequest } from "./statistics/fixtures.ts";
+import {
+  agentOf,
+  at,
+  gpt,
+  issue,
+  mergedPullRequest,
+  opus,
+  summary,
+} from "./statistics/fixtures.ts";
 import { MachineStarts } from "@usine/executor";
 import { WorkerStatus } from "../src/worker-status.ts";
 import { configurationLayer } from "./support/configuration.ts";
 import { assert, describe, it } from "@effect/vitest";
-import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Agent, AgentName } from "@usine/core/agent";
+import { BrainSpec } from "@usine/core/agent/brain";
 import { BillingPool, PoolDescriptor } from "@usine/core/agent/pool";
 import { AgentSessionId, ParentSession, TokenCount, UsdAmount } from "@usine/core/agent/session";
-import {
-  Attempt,
-  AttemptId,
-  AttemptNumber,
-  AttemptTask,
-  FailureResolution,
-  OutOfMemoryKills,
-} from "@usine/core/attempt";
+import { AttemptId, FailureResolution } from "@usine/core/attempt";
 import { AgentFailure, InfraFailure, MissingLabelsFailure } from "@usine/core/attempt/failure";
 import {
   AttemptCanceled,
@@ -26,20 +28,13 @@ import {
   type AttemptOutcome,
   AttemptSucceeded,
 } from "@usine/core/attempt/outcome";
-import {
-  type AttemptStart,
-  StartedByEvent,
-  StartedByInfraRetry,
-  StartedByRetry,
-} from "@usine/core/attempt/start";
+import { StartedByInfraRetry } from "@usine/core/attempt/start";
 import { EventId } from "@usine/core/event";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
-import { Run, RunId } from "@usine/core/run";
-import { RunApproval } from "@usine/core/run/approval";
+import { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
-import { StepName } from "@usine/core/step";
-import { ContainerMemoryMib, WorkerName } from "@usine/core/worker";
+import { WorkerName } from "@usine/core/worker";
 import { ProjectionRevision, RunSummary } from "@usine/engine/run-reader";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
@@ -65,111 +60,14 @@ import { RunUsageReader } from "../src/operator/usage/usage.ts";
 import { RunUsageView, SessionUsageView, UsageCostView } from "@usine/api/run";
 import { catalogPools } from "./support/pools.ts";
 
-const at = (instant: string) => DateTime.makeUnsafe(`2026-10-${instant}:00.000Z`);
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const repository = RepositoryName.make("basaltbytes/usine");
-const opus = BrainSpec.make({
-  harness: Harness.make("claude"),
-  model: ModelId.make("claude-opus"),
-  options: { effort: Effort.make("high") },
-});
-const gpt = BrainSpec.make({
-  harness: Harness.make("codex"),
-  model: ModelId.make("gpt-5"),
-  options: { effort: Effort.make("high") },
-});
-const agentOf = (name: string, brain: BrainSpec) =>
-  Agent.make({
-    name: AgentName.make(name),
-    brain,
-    persona: AgentPersona.make("Work."),
-  });
 const developer = agentOf("developer", opus);
 const reviewer = agentOf("reviewer", gpt);
 const startDev = LoopName.make("start-dev");
 const reviewPr = LoopName.make("review-pr");
 const actOnFindings = LoopName.make("act-on-findings");
-
-interface AttemptPlan {
-  readonly worker: string;
-  readonly startedAt: string;
-  readonly outcome?: AttemptOutcome;
-  readonly endedAt?: string;
-  readonly start?: AttemptStart;
-  readonly memoryKills?: number;
-  /** The agent selected for the attempt, if not the run's. */
-  readonly agent?: Agent;
-}
-
-const attempts = (runId: string, agent: Agent, plans: ReadonlyArray<AttemptPlan>) =>
-  plans.map((plan, index) =>
-    Attempt.make({
-      id: AttemptId.make(`${runId}/${index + 1}`),
-      runId: RunId.make(runId),
-      stepName: StepName.make("run"),
-      worker: WorkerName.make(plan.worker),
-      number: AttemptNumber.make(index + 1),
-      brain: (plan.agent ?? agent).brain,
-      task: AttemptTask.make("Work on it."),
-      agent: (plan.agent ?? agent).name,
-      operatorIntervened: false,
-      outOfMemory:
-        plan.memoryKills === undefined
-          ? Option.none()
-          : Option.some(
-              OutOfMemoryKills.make({
-                kills: plan.memoryKills,
-                memoryMib: ContainerMemoryMib.make(6656),
-              }),
-            ),
-      parentModel: Option.none(),
-      startedAt: at(plan.startedAt),
-      outcome: Option.fromUndefinedOr(plan.outcome),
-      endedAt: Option.map(Option.fromUndefinedOr(plan.endedAt), at),
-      salvage: Option.none(),
-      start: Option.some(
-        plan.start ??
-          (index === 0 ? StartedByEvent.make() : StartedByRetry.make({ operator: Option.none() })),
-      ),
-    }),
-  );
-
-interface RunPlan {
-  readonly id: string;
-  readonly item: number;
-  readonly loop: LoopName;
-  readonly agent: Agent;
-  readonly state: RunState.RunState;
-  readonly openedAt: string;
-  readonly closedAt?: string;
-  readonly approvedAt?: string;
-  readonly attempts?: ReadonlyArray<AttemptPlan>;
-}
-
-const summary = (plan: RunPlan) =>
-  RunSummary.make({
-    itemKey: gitHubItemKey(repository, plan.item),
-    run: Run.make({
-      id: RunId.make(plan.id),
-      eventId: EventId.make(`event-${plan.id}`),
-      loop: plan.loop,
-      state: plan.state,
-      openedAt: at(plan.openedAt),
-    }),
-    pullRequestUrl: null,
-    attempts: attempts(plan.id, plan.agent, plan.attempts ?? []).map((attempt) =>
-      AttemptSummary.make(attempt),
-    ),
-    resolvedFailureAttemptId: Option.none(),
-    closedAt: Option.map(Option.fromUndefinedOr(plan.closedAt), at),
-    approval: Option.map(Option.fromUndefinedOr(plan.approvedAt), (approvedAt) =>
-      RunApproval.make({ approvedAt: at(approvedAt), source: Option.none() }),
-    ),
-    runAgain: Option.none(),
-    repository,
-    agent: plan.agent,
-  });
 
 const succeeded = AttemptSucceeded.make();
 const failed = (message: string) => AttemptFailed.make({ failure: AgentFailure.make({ message }) });
@@ -297,11 +195,13 @@ const session = (
 ) =>
   SessionUsageView.make({
     attemptId: AttemptId.make(attempt),
-    session: ParentSession.make({
-      id: AgentSessionId.make(`${attempt}/parent`),
-      agent: AgentName.make("developer"),
-      brain,
-    }),
+    session: sessionView(
+      ParentSession.make({
+        id: AgentSessionId.make(`${attempt}/parent`),
+        agent: AgentName.make("developer"),
+        brain,
+      }),
+    ),
     pool: BillingPool.make(pool),
     tokens: TokenCount.make(tokens),
     cost:
