@@ -72,7 +72,13 @@ fn shapes(out: &mut String, contract: &Contract) -> Result<(), String> {
 fn write_field(out: &mut String, field: &FieldSource) {
     doc(out, "    ", field.doc.as_deref());
     let mark = if field.optional { "?" } else { "" };
-    out.push_str(&format!("    {}{mark}: {};\n", field.name, field.r#type));
+    let name = &field.name;
+    let name = if name.contains('.') {
+        format!("{name:?}")
+    } else {
+        name.clone()
+    };
+    out.push_str(&format!("    {name}{mark}: {};\n", field.r#type));
 }
 
 /// The shapes that `functions` name, from the module that declares them.

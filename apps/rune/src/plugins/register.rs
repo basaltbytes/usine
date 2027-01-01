@@ -6,6 +6,7 @@ use tracing::warn;
 use usine_rune_core::plugins::{ScriptId, one_line};
 
 use super::engine::ListedKey;
+use super::pages::CardSlot;
 use super::{HostedScript, PluginHost, ScriptState};
 use crate::commands::{Command, CommandCall, CommandId, no_surface_over_page};
 use crate::registry::Owner;
@@ -53,9 +54,10 @@ pub(super) struct AddedSection {
     pub position: Option<u16>,
 }
 
-/// A card of a script on Overview.
+/// What a script draws from `ui` nodes: a card on Overview, or a section of an inspector.
 #[derive(Clone)]
 pub(super) struct AddedCard {
+    pub slot: CardSlot,
     /// The ID that the script uses.
     pub id: String,
     pub title: String,
@@ -113,8 +115,9 @@ impl HostedScript {
             let cards = declared.cards.iter().zip(1..);
             added.cards = cards
                 .map(|(card, number)| AddedCard {
-                    id: card.id.clone(),
-                    title: one_line(&card.title, MAX_TITLE),
+                    slot: card.slot,
+                    id: card.id.to_owned(),
+                    title: one_line(card.title, MAX_TITLE),
                     position: card.position,
                     number,
                 })
@@ -138,6 +141,7 @@ impl HostedScript {
             let cards = listed.cards.iter();
             added.cards = cards
                 .map(|card| AddedCard {
+                    slot: card.slot,
                     id: card.id.clone(),
                     title: one_line(&card.title, MAX_TITLE),
                     position: card.position,
@@ -206,7 +210,7 @@ impl PluginHost {
         }
     }
 
-    /// A script's cards, each with its full ID.
+    /// A script's cards and inspector sections, each with its full ID.
     pub(super) fn cards_of(&self, id: &str) -> Vec<(AddedCard, String)> {
         let Some(added) = self.get(id).and_then(HostedScript::declared) else {
             return Vec::new();
@@ -318,43 +322,54 @@ impl AppState {
         }
         for (entry, position) in entries {
             let of = script.clone();
-            let mut slot_entry = Entry::optional(script.full(&entry), move |state| {
+            let entry = Entry::optional(script.full(&entry), move |state| {
                 state.script_item(of.as_str(), &entry)
             });
-            if let Some(position) = position {
-                slot_entry = slot_entry.at(position);
-            }
-            self.slots
-                .status_bar
-                .register_for(owner.clone(), slot_entry);
+            let entry = placed(entry, position);
+            self.slots.status_bar.register_for(owner.clone(), entry);
         }
         for section in sections {
             let of = script.clone();
             let full = script.full(&section.id);
             let position = section.position;
-            let mut entry = Entry::optional(full.clone(), move |state| {
+            let entry = Entry::optional(full.clone(), move |state| {
                 state.script_section(of.as_str(), &section, &full)
             });
-            if let Some(position) = position {
-                entry = entry.at(position);
-            }
+            let entry = placed(entry, position);
             self.slots.sidebar.register_for(owner.clone(), entry);
         }
         for card in cards {
             let of = script.clone();
+            let full = script.full(&card.id);
             let position = card.position;
-            let mut entry = Entry::optional(script.full(&card.id), move |state| {
-                state.script_card(of.as_str(), &card)
+            let inspector = match card.slot {
+                CardSlot::AgentInspector => &mut self.slots.agent_inspector,
+                CardSlot::WorkerInspector => &mut self.slots.worker_inspector,
+                CardSlot::Overview => {
+                    let entry =
+                        Entry::optional(full, move |state| state.script_card(of.as_str(), &card));
+                    let entry = placed(entry, position);
+                    self.slots.overview.register_for(owner.clone(), entry);
+                    continue;
+                }
+            };
+            let entry = Entry::optional(full, move |state| {
+                state.script_inspector_section(of.as_str(), &card)
             });
-            if let Some(position) = position {
-                entry = entry.at(position);
-            }
-            self.slots.overview.register_for(owner.clone(), entry);
+            inspector.register_for(owner.clone(), placed(entry, position));
         }
         let keys = keys.into_iter().filter_map(|ListedKey { chord, command }| {
             let call = command.map(|command| CommandCall::from(command.as_str()));
             Some((chord.parse::<Chord>().ok()?, call))
         });
         self.commands.register_all(&owner, added, keys.collect());
+    }
+}
+
+/// `entry` at the position that its script asks for.
+fn placed<T>(entry: Entry<T>, position: Option<u16>) -> Entry<T> {
+    match position {
+        Some(position) => entry.at(position),
+        None => entry,
     }
 }

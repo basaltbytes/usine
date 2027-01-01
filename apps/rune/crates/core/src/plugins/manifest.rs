@@ -4,7 +4,9 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde_json::Value;
-use usine_rune_plugin_contract::{self as contract, Contributes, Declaration, Kind, Manifest};
+use usine_rune_plugin_contract::{
+    self as contract, Contributes, Declaration, Kind, Manifest, SectionDeclaration,
+};
 
 use super::script::{About, ScriptId};
 use super::text::one_line;
@@ -112,15 +114,17 @@ pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
     let contributes = manifest.contributes;
     let commands = contributes.commands.iter().map(|command| &command.id);
     check_full_ids(&id, "contributes.commands", commands)?;
-    let sections = contributes.slots.sidebar.iter().map(|section| &section.id);
-    let entries = contributes.slots.status_bar.iter().map(|entry| &entry.id);
-    let cards = contributes.slots.overview.iter().map(|card| &card.id);
+    let slots = &contributes.slots;
+    let entries = slots.status_bar.iter().map(|entry| &entry.id);
+    let cards = slots.overview.iter().map(|card| &card.id);
     for (slot, ids) in [
-        ("sidebar", sections.collect::<Vec<_>>()),
+        ("sidebar", ids_of(&slots.sidebar)),
         ("status_bar", entries.collect()),
+        ("inspector.agent", ids_of(&slots.inspector_agent)),
+        ("inspector.worker", ids_of(&slots.inspector_worker)),
         ("overview", cards.collect()),
     ] {
-        let path = format!("contributes.slots.{slot}");
+        let path = place("contributes.slots", slot);
         if ids.len() > MAX_ENTRIES {
             return Err(format!("{path} has more than {MAX_ENTRIES} items"));
         }
@@ -144,17 +148,13 @@ fn check_object(
         let what = if path.is_empty() { "plugin.json" } else { path };
         return Err(format!("{what} must be an object"));
     };
-    let place = |field: &str| match path {
-        "" => field.to_owned(),
-        path => format!("{path}.{field}"),
-    };
     for name in object.keys() {
         if !declaration.fields.iter().any(|field| field.name == name) {
-            unknown.push(place(name));
+            unknown.push(place(path, name));
         }
     }
     for field in declaration.fields {
-        let path = place(field.name);
+        let path = place(path, field.name);
         let value = match object.get(field.name) {
             Some(value) => value,
             None if field.optional => continue,
@@ -191,6 +191,19 @@ fn check_object(
         }
     }
     Ok(())
+}
+
+fn ids_of(sections: &[SectionDeclaration]) -> Vec<&String> {
+    sections.iter().map(|section| &section.id).collect()
+}
+
+/// The place of `field` in the object at `path`, as in `slots["inspector.agent"]`.
+fn place(path: &str, field: &str) -> String {
+    match path {
+        "" => field.to_owned(),
+        path if field.contains('.') => format!("{path}[{field:?}]"),
+        path => format!("{path}.{field}"),
+    }
 }
 
 /// Whether the app's own commands begin with `area`, as in `nav.overview`.
@@ -239,7 +252,7 @@ mod tests {
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.3",
+        "contract": "0.4",
         "contributes": {
             "commands": [{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }],
             "slots": {

@@ -1,9 +1,9 @@
 ---
 title: Customize the desktop app
-description: Add commands, keyboard shortcuts, status bar entries, sidebar sections, and cards to the usine desktop app with init.js or a plugin folder.
+description: Add commands, keyboard shortcuts, status bar entries, sidebar sections, cards, and inspector sections to the usine desktop app with init.js or a plugin folder.
 ---
 
-Write JavaScript to add commands, keyboard shortcuts, status bar entries, sections in the sidebar, and cards on **Overview** to the [desktop app](/guides/use-the-desktop-app/). Your own script is `init.js`. To share what you made, put it in a plugin folder. The app applies a change when you save the file.
+Write JavaScript to add commands, keyboard shortcuts, status bar entries, sections in the sidebar, cards on **Overview**, and sections in the inspector of an agent or a worker to the [desktop app](/guides/use-the-desktop-app/). Your own script is `init.js`. To share what you made, put it in a plugin folder. The app applies a change when you save the file.
 
 These scripts change only your desktop app. To add streams to an instance, see [Install a plugin](/guides/install-a-plugin/).
 
@@ -164,7 +164,7 @@ A plugin declares the card in `plugin.json`, as in `"slots": { "overview": [{ "i
 
 ### Parts of a card
 
-Import these functions from `@usine/desktop/ui`, and call them only while a card draws:
+Import these functions from `@usine/desktop/ui`, and call them only while a card or an [inspector section](#add-a-section-to-an-inspector) draws:
 
 | Function | Result |
 | --- | --- |
@@ -175,7 +175,7 @@ Import these functions from `@usine/desktop/ui`, and call them only while a card
 | `each(items, key, version, draw)` | An array with one part for each item. The app draws an item again when its `version` changes. |
 | `virtualList({ count, renderRow })` | A list that draws only the rows on screen |
 | `icon(name)`, `pill(label)`, `status(state)` | An icon, a short label in a frame, and the label of a run's state |
-| `heading(title)`, `callout(text)`, `empty(message)` | A heading inside the card, a notice, and the line for an empty list |
+| `heading(title)`, `callout(text)`, `empty(message)` | A heading inside the card or section, a notice, and the line for an empty list |
 | `button(label, { onPress })`, `iconButton(icon, { label, onPress })` | A button with text, and one with only an icon |
 | `link(label, { href })` | A link that opens in the browser. With `onPress` in place of `href`, it runs your function. |
 
@@ -198,6 +198,58 @@ addEntry("overview", {
 });
 ```
 
+## Add a section to an inspector
+
+The inspector is the pane on the right of the page of an agent or a worker. Your function draws a section in it from the same [parts as a card](#parts-of-a-card), and the app draws the heading.
+
+1. Add a section for agents to `init.js`:
+
+   ```js title="init.js"
+   addEntry("inspector.agent", {
+     id: "agent-runs",
+     title: "Recent runs",
+     position: 15,
+     draw: ({ agent }) => {
+       const recent = data.overview()?.recentRuns ?? [];
+       const runs = recent.filter((run) => run.agent === agent.id);
+       if (runs.length === 0) return null;
+       return ui.col(
+         { gap: 8 },
+         ui.each(runs, "id", "state", (run) =>
+           ui.row({ align: "center", gap: 8 }, [
+             ui.text(run.item?.title ?? run.loop, { style: "ui", grow: 1, truncate: true }),
+             ui.status(run.state),
+           ]),
+         ),
+       );
+     },
+   });
+   ```
+
+2. Save the file, and open an agent that ran recently. **Recent runs** shows below **Model & execution**. If the function returns `null`, the heading goes too.
+
+For a section on the page of a worker, use the slot `"inspector.worker"`:
+
+```js title="init.js"
+addEntry("inspector.worker", {
+  id: "load",
+  title: "Load",
+  position: 15,
+  draw: ({ worker }) => {
+    const found = data.overview()?.workers.find(({ name }) => name === worker.id);
+    return found ? ui.text(`${found.used} of ${found.capacity} slots in use`) : null;
+  },
+});
+```
+
+The function gets the agent or worker of the open page, as `{ agent: { id } }` or `{ worker: { id } }`. `id` is its name. When you open another agent or worker, the app calls the function again. While neither page is open, it doesn't call the function.
+
+The app's own sections have the positions 5, 10, 20, 90, and 100 for an agent, and 10, 20, 90, and 100 for a worker. To move or hide a section, [use its full ID in `config.json`](/guides/use-the-desktop-app/#arrange-the-sidebar-status-bar-inspector-and-overview), such as `user.agent-runs`.
+
+The app draws the section again for the same reasons as a card. The inspector can be as narrow as 176 points, so truncate long texts, and set `wrap: true` on a `row` that can move its children to the next line.
+
+A plugin declares the section in `plugin.json`, as in `"slots": { "inspector.agent": [{ "id": "agent-runs", "title": "Recent runs", "position": 15 }] }`. The function goes under the same ID in `slots["inspector.agent"]` of `definePlugin`. The section shows nothing until the plugin has started.
+
 ## Make a plugin
 
 A plugin is a folder that you can copy to another computer. It declares its commands and entries in `plugin.json`, so the app lists them before the plugin's code runs. The code starts when one of its entries is on screen or one of its commands runs.
@@ -213,7 +265,7 @@ A plugin is a folder that you can copy to another computer. It declares its comm
      "id": "builds",
      "name": "Builds",
      "version": "0.1.0",
-     "contract": "0.3",
+     "contract": "0.4",
      "contributes": {
        "commands": [{ "id": "open", "title": "Show running builds", "key": "mod+shift+y" }],
        "slots": { "status_bar": [{ "id": "running", "position": 45 }] }
@@ -246,7 +298,7 @@ For completion and checks of `plugin.json` in your editor, download the [JSON sc
 
 ### Try a plugin from another folder
 
-Start the app with `--plugin-dir <folder>`. The folder can be a link, and it can appear after the start, for example when a build creates it. In such a plugin, an unknown field of a status bar entry or a sidebar section, or an unknown property in a card, is an error.
+Start the app with `--plugin-dir <folder>`. The folder can be a link, and it can appear after the start, for example when a build creates it. In such a plugin, an unknown field of a status bar entry or a sidebar section, or an unknown property in a card or an inspector section, is an error.
 
 ## Functions
 
@@ -267,9 +319,9 @@ Scripts import these from `@usine/desktop`:
 | `format.duration(milliseconds)` | A duration, such as `1 h 4 min` |
 | `format.number(value)` | A number such as `12,500` |
 
-`init.js` also imports `addCommand(command)`, `addEntry(slot, entry)`, and `bindKey(chord, command)` from `@usine/desktop/init`. The slot is `"status_bar"`, `"sidebar"`, or `"overview"`.
+`init.js` also imports `addCommand(command)`, `addEntry(slot, entry)`, and `bindKey(chord, command)` from `@usine/desktop/init`. The slot is `"status_bar"`, `"sidebar"`, `"overview"`, `"inspector.agent"`, or `"inspector.worker"`.
 
-`init.js` can have at most 100 commands, 32 status bar entries, 32 sidebar sections, 32 cards, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands, 32 status bar entries, 32 sidebar sections, and 32 cards. A script can have at most 64 listeners from `data.onChange` and `app.onRoute` together. If `init.js` adds one more entry, section, or card, or a script adds one more listener, the app leaves it out, and the script's log says so.
+`init.js` can have at most 100 commands, 32 entries in each slot, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands and 32 entries in each slot. A script can have at most 64 listeners from `data.onChange` and `app.onRoute` together. If `init.js` adds one more entry, section, or card, or a script adds one more listener, the app leaves it out, and the script's log says so.
 
 The function of a status bar entry returns `null` to show nothing, or an object with these fields. Only `text` is required:
 
@@ -351,8 +403,9 @@ To see what a script does, open **Desktop plugins…** from the account menu at 
 - If the function of a status bar entry fails, the entry shows the script's name in red. Select it to open the details.
 - If the function of a sidebar section fails, the heading stays, with `Couldn't show` under it. Select that row to open **Desktop plugins**. The app calls the function again when data that it read changes or the script runs.
 - If a card fails, `Couldn't show` and the title of the card take its place, with the file, the line, and the error. If your code throws a value that isn't an `Error`, such as a text, or an `Error` whose `stack` names no place in your script, the card shows only its text, without a file or a line. The place can also be missing if your code changes the message or the `stack` of an `Error` after it read or logged the error. The rest of **Overview** stays. The app draws the card again when data that it read changes or the script runs. To start the script again, select **Reload**.
+- If a section of an inspector fails, the same error shows under its heading, and the app's own sections stay. The error goes when you open another agent or worker for which the function works.
 - If a timer fails, its error is in the log, and the script stays on.
-- If a script works for more than 100 ms in one frame, or uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. The calls of one frame count together: up to 64 listeners, up to 32 status bar entries, up to 32 sidebar sections, the timers, and the commands that the script runs from code. Its cards together have another 100 ms in each frame. Its start, a command that you run, and a press in a card each have 100 ms of their own. Commands that you run while the script still starts share 100 ms. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
+- If a script works for more than 100 ms in one frame, or uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. The calls of one frame count together: up to 64 listeners, up to 32 status bar entries, up to 32 sidebar sections, the timers, and the commands that the script runs from code. Its cards and inspector sections together have another 100 ms in each frame. Its start, a command that you run, and a press in a card or an inspector section each have 100 ms of their own. Commands that you run while the script still starts share 100 ms. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
 - If a script blocks the window for more than five seconds, the app turns it off at the next launch. Correct the script, then turn it on in **Desktop plugins**.
 
 If the app doesn't start as expected, start it with `--no-plugins`. It then runs neither `init.js` nor any plugin.

@@ -1,9 +1,10 @@
 //! Runs the user's scripts: `init.js` and the plugin folders.
 //!
 //! `usine_rune_core::plugins` reads the files. This module compiles and starts them, registers
-//! what they add to the app, and draws their status bar entries, sidebar sections, and cards. A script never gets a
-//! reference to `AppState`: it reads copies ([`snapshots`]), and what it asks for waits in a queue
-//! that the host empties once the script has returned ([`requests`]).
+//! what they add to the app, and draws their status bar entries, sidebar sections, cards, and
+//! inspector sections. A script never gets a reference to `AppState`: it reads copies
+//! ([`snapshots`]), and what it asks for waits in a queue that the host empties once the script has
+//! returned ([`requests`]).
 
 mod api;
 mod cards;
@@ -15,6 +16,7 @@ mod frame;
 mod imports;
 mod log;
 mod nodes;
+mod pages;
 mod register;
 mod requests;
 mod sections;

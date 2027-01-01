@@ -83,7 +83,7 @@ fn declaration(out: &mut String, shape: &ShapeSource) -> Result<(), String> {
         if let Some(doc) = &field.doc {
             out.push_str(&format!("    /// {doc}\n"));
         }
-        let rust_name = field.name.trim_start_matches('$');
+        let rust_name = field.name.trim_start_matches('$').replace('.', "_");
         if rust_name != field.name {
             out.push_str(&format!("    #[serde(rename = {:?})]\n", field.name));
         }

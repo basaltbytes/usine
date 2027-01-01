@@ -19,6 +19,7 @@ use super::faults::Limit;
 use super::imports::Reach;
 use super::log::ScriptLog;
 use super::nodes::{Look, host_nodes};
+use super::pages::CardSlot;
 use super::sections::Section;
 use super::snapshots::{Snapshots, View};
 use super::trial::try_script;
@@ -238,6 +239,7 @@ pub(super) struct ListedSection {
 
 #[derive(Clone, serde::Deserialize)]
 pub(super) struct ListedCard {
+    pub slot: CardSlot,
     pub id: String,
     pub title: String,
     pub position: Option<u16>,
@@ -503,13 +505,15 @@ fn adopt(
         let commands = declared.commands.iter().map(|command| &command.id);
         let entries = declared.entries.iter().map(|entry| &entry.id);
         let sections = declared.sections.iter().map(|section| &section.id);
-        let cards = declared.cards.iter().map(|card| &card.id);
-        serde_json::json!({
-            "commands": commands.collect::<Vec<_>>(),
+        let mut slots = serde_json::json!({
             "sidebar": sections.collect::<Vec<_>>(),
             "status_bar": entries.collect::<Vec<_>>(),
-            "overview": cards.collect::<Vec<_>>(),
-        })
+        });
+        for slot in CardSlot::ALL {
+            let cards = declared.cards.iter().filter(|card| card.slot == slot);
+            slots[slot.name()] = cards.map(|card| card.id).collect();
+        }
+        serde_json::json!({ "commands": commands.collect::<Vec<_>>(), "slots": slots })
     });
     let (entry, shared) = (version.code().entry().to_owned(), Rc::clone(shared));
     move |ctx, module, _| {

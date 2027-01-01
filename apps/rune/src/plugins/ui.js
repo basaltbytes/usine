@@ -48,7 +48,7 @@ return (host, { check, callable, attempt, warn }) => {
   const COLORS = new Set(["fill", "hover", "press", "border", "color", "hoverGroupColor"]);
   // Copies the fields of the contract, because the engine has more.
   const fieldsOf = (node, holder, given) => {
-    if (!card) throw new Error("Use ui only while a card draws");
+    if (!card) throw new Error("Use ui only while a card or a section draws");
     if (given === undefined || given === null) return {};
     if (typeof given !== "object" || Array.isArray(given)) {
       throw new TypeError(`ui.${node}: its properties must be an object`);
@@ -192,7 +192,7 @@ return (host, { check, callable, attempt, warn }) => {
     // The engine keeps an item while its version is the same, so new data has to change it. The
     // item can read data that its version leaves out, such as an age.
     each(items, key, version, draw) {
-      if (!card) throw new Error("Use ui only while a card draws");
+      if (!card) throw new Error("Use ui only while a card or a section draws");
       if (typeof version !== "string") callable(version, "The version of ui.each");
       const { data } = card;
       const versionOf = typeof version === "string" ? (item) => item[version] : version;

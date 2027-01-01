@@ -3,7 +3,7 @@
 mod ages;
 mod budget;
 mod errors;
-mod lists;
+pub(super) mod lists;
 mod nodes;
 mod registered;
 
@@ -27,7 +27,7 @@ fn manifest(ids: &[&str]) -> Value {
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.3",
+        "contract": "0.4",
         "contributes": { "slots": { "overview": cards.collect::<Vec<_>>() } },
     })
 }
@@ -525,7 +525,7 @@ fn tags_draw_the_nodes_of_the_contract_and_the_engine_is_closed() {
             "id": "builds",
             "name": "Builds",
             "version": "0.1.0",
-            "contract": "0.3",
+            "contract": "0.4",
             "contributes": { "slots": { "overview": [{ "id": "a", "title": "Card a", "position": 1 }] } },
         });
         let place = Place::Plugin {

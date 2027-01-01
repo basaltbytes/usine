@@ -1,5 +1,5 @@
 {
-  "version": "0.3",
+  "version": "0.4",
   "modules": [
     {
       "name": "@usine/desktop",
@@ -12,7 +12,7 @@
         {
           "name": "commands.run",
           "signature": "(id: string, target?: string | null): Promise<RunResult>",
-          "doc": "Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry and the function that draws a card can't call this."
+          "doc": "Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry and the function that draws a card or an inspector section can't call this."
         },
         {
           "name": "data.overview",
@@ -52,7 +52,7 @@
         {
           "name": "format.relativeTime",
           "signature": "(time: string): string",
-          "doc": "An ISO 8601 time as an age, such as `5m ago`. A status bar entry, a sidebar section, or a card that shows one stays current."
+          "doc": "An ISO 8601 time as an age, such as `5m ago`. A status bar entry, a sidebar section, a card, or an inspector section that shows one stays current."
         },
         {
           "name": "format.duration",
@@ -68,7 +68,7 @@
     },
     {
       "name": "@usine/desktop/ui",
-      "doc": "The parts of a card, for the function that draws it.",
+      "doc": "The parts of a card or an inspector section, for the function that draws it.",
       "functions": [
         {
           "name": "row",
@@ -128,7 +128,7 @@
         {
           "name": "heading",
           "signature": "(title: string, props?: HeadingProps | null, children?: readonly Child[]): View",
-          "doc": "A heading inside a card, with its children at the end of the line."
+          "doc": "A heading inside a card or an inspector section, with its children at the end of the line."
         },
         {
           "name": "callout",
@@ -143,7 +143,7 @@
         {
           "name": "button",
           "signature": "(label: string, props: ButtonProps): View",
-          "doc": "A button. The card is drawn again right after a press."
+          "doc": "A button. The card or the section is drawn again right after a press."
         },
         {
           "name": "iconButton",
@@ -169,7 +169,7 @@
         {
           "name": "addEntry",
           "signature": "<S extends SlotName>(slot: S, entry: InitEntries[S]): Remove",
-          "doc": "Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries, 32 sidebar sections, and 32 cards."
+          "doc": "Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 entries in each place."
         },
         {
           "name": "bindKey",
@@ -476,12 +476,34 @@
       ]
     },
     {
+      "name": "ShownAgent",
+      "doc": "What the page on screen shows, for a section in the inspector of an agent.",
+      "fields": [
+        {
+          "name": "agent",
+          "type": "{ id: string }",
+          "doc": "`id` is the name of the agent, as in `agent` of a `Run`."
+        }
+      ]
+    },
+    {
+      "name": "ShownWorker",
+      "doc": "What the page on screen shows, for a section in the inspector of a worker.",
+      "fields": [
+        {
+          "name": "worker",
+          "type": "{ id: string }",
+          "doc": "`id` is the name of the worker, as in `name` of a `Worker`."
+        }
+      ]
+    },
+    {
       "name": "Plugin",
       "fields": [
         { "name": "commands", "type": "Record<string, () => unknown>", "optional": true },
         {
           "name": "slots",
-          "type": "{ sidebar?: Record<string, () => Rows | null | undefined>; status_bar?: Record<string, () => StatusItem | null | undefined>; overview?: Record<string, () => View | null | undefined> }",
+          "type": "{ sidebar?: Record<string, () => Rows | null | undefined>; status_bar?: Record<string, () => StatusItem | null | undefined>; \"inspector.agent\"?: Record<string, (shown: ShownAgent) => View | null | undefined>; \"inspector.worker\"?: Record<string, (shown: ShownWorker) => View | null | undefined>; overview?: Record<string, () => View | null | undefined> }",
           "optional": true
         }
       ]
@@ -558,11 +580,49 @@
       ]
     },
     {
+      "name": "InitAgentSection",
+      "fields": [
+        { "name": "id", "type": "string", "doc": "Lowercase letters, digits, and hyphens." },
+        { "name": "title", "type": "string", "doc": "The heading of the section." },
+        {
+          "name": "position",
+          "type": "number",
+          "optional": true,
+          "doc": "The app's own sections are at 5, 10, 20, 90, and 100."
+        },
+        {
+          "name": "draw",
+          "type": "(shown: ShownAgent) => View | null | undefined",
+          "doc": "Draws the section under its heading. Returns `null` to show nothing, not even the heading."
+        }
+      ]
+    },
+    {
+      "name": "InitWorkerSection",
+      "fields": [
+        { "name": "id", "type": "string", "doc": "Lowercase letters, digits, and hyphens." },
+        { "name": "title", "type": "string", "doc": "The heading of the section." },
+        {
+          "name": "position",
+          "type": "number",
+          "optional": true,
+          "doc": "The app's own sections are at 10, 20, 90, and 100."
+        },
+        {
+          "name": "draw",
+          "type": "(shown: ShownWorker) => View | null | undefined",
+          "doc": "Draws the section under its heading. Returns `null` to show nothing, not even the heading."
+        }
+      ]
+    },
+    {
       "name": "InitEntries",
       "doc": "What each place takes.",
       "fields": [
         { "name": "sidebar", "type": "InitSection" },
         { "name": "status_bar", "type": "InitEntry" },
+        { "name": "inspector.agent", "type": "InitAgentSection" },
+        { "name": "inspector.worker", "type": "InitWorkerSection" },
         { "name": "overview", "type": "InitCard" }
       ]
     }
@@ -695,8 +755,8 @@
   "slots": [
     { "name": "sidebar", "shape": "rows" },
     { "name": "status_bar", "shape": "status" },
-    { "name": "inspector.agent", "closed": "not yet" },
-    { "name": "inspector.worker", "closed": "not yet" },
+    { "name": "inspector.agent", "shape": "view" },
+    { "name": "inspector.worker", "shape": "view" },
     { "name": "overview", "shape": "view" },
     { "name": "app_settings", "closed": "not yet" },
     { "name": "menu_bar", "closed": "not yet" }
@@ -726,7 +786,7 @@
           "type": "id",
           "doc": "The section's name, which the app puts after the plugin's own."
         },
-        { "name": "title", "type": "text", "doc": "The heading over the items." },
+        { "name": "title", "type": "text", "doc": "The heading of the section." },
         {
           "name": "position",
           "type": "position",
@@ -757,6 +817,8 @@
       "fields": [
         { "name": "sidebar", "type": "SectionDeclaration[]", "optional": true },
         { "name": "status_bar", "type": "EntryDeclaration[]", "optional": true },
+        { "name": "inspector.agent", "type": "SectionDeclaration[]", "optional": true },
+        { "name": "inspector.worker", "type": "SectionDeclaration[]", "optional": true },
         { "name": "overview", "type": "CardDeclaration[]", "optional": true }
       ]
     },

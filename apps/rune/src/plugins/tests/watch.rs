@@ -156,7 +156,7 @@ impl Watched {
 }
 
 const MANIFEST: &str = r#"{
-  "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.3",
+  "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.4",
   "contributes": { "commands": [{ "id": "open", "title": "Open", "key": "mod+shift+y" }] }
 }"#;
 

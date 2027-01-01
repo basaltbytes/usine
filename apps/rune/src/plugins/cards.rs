@@ -1,4 +1,5 @@
-//! The cards that scripts draw on Overview.
+//! What scripts draw from `ui` nodes: the cards on Overview, and the sections in the inspector of an
+//! agent or a worker. Both are cards here.
 //!
 //! The view draws a card, so that a press on one of its controls shows in the same frame. Only a
 //! card that can show something else enters its script.
@@ -15,12 +16,14 @@ use super::api::Ages;
 use super::draw::Basis;
 use super::engine::Engine;
 use super::faults::{Limit, Thrown, describe};
+use super::pages::Page;
 use super::register::AddedCard;
 use super::{HostedScript, ScriptState};
+use crate::slots::InspectorSection;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::overview::{self, plugin_card};
+use crate::ui::overview::plugin_card;
 
 /// The cards that a script has drawn, by their numbers.
 #[derive(Default)]
@@ -31,6 +34,8 @@ pub(super) struct Cards {
 }
 
 struct Card {
+    /// The page that it was drawn for.
+    page: Page,
     /// What its nodes show, also those that the script kept from earlier draws.
     basis: Basis,
     /// What only the last draw read.
@@ -49,6 +54,15 @@ enum Outcome {
     Drawn,
     Nothing,
     Failed(String),
+}
+
+/// What the app shows of a card.
+enum Shown {
+    /// Its script starts.
+    Loading,
+    Body(El),
+    /// The error in place of the body.
+    Failed(El),
 }
 
 impl Cards {
@@ -70,13 +84,14 @@ impl Engine {
     fn card(
         &self,
         card: &AddedCard,
+        page: &Page,
         key: &str,
         theme: &Provided<UsineTheme>,
     ) -> Option<Result<El, String>> {
         if self.shared().look.set(theme) {
             self.script.set_palette(self.shared().look.palette());
         }
-        let is_stale = self.is_stale(card.number, theme);
+        let is_stale = self.is_stale(card.number, page, theme);
         let (draws, data) = match self.cards.held.borrow().get(&card.number) {
             None => (1, 1),
             Some(held) if !is_stale => match &held.outcome {
@@ -85,7 +100,7 @@ impl Engine {
                 Outcome::Failed(problem) => return Some(Err(problem.clone())),
             },
             Some(held) => {
-                let is_other = self.has_other_data(held, card.number, theme);
+                let is_other = self.has_other_data(held, card.number, page, theme);
                 (held.draws + 1, held.data + i64::from(is_other))
             }
         };
@@ -97,7 +112,7 @@ impl Engine {
         let version = (self.calls.draw.vm_id(), card.number, draws);
         let body = rune::memo::memo(format!("{key}-body"), version, || {
             // The memo replaces the key of what it holds, and a scroll names a list by its key.
-            let drawn = self.draw(card, key, draws, data, theme);
+            let drawn = self.draw(card, page, key, draws, data, theme);
             col().w_full().child(drawn)
         });
         let held = self.cards.held.borrow();
@@ -108,22 +123,25 @@ impl Engine {
         }
     }
 
-    /// `key` differs from the keys of all other cards on the page.
+    /// `key` differs from the keys of all other cards of the app.
     fn draw(
         &self,
         card: &AddedCard,
+        page: &Page,
         key: &str,
         draws: i64,
         data: i64,
         theme: &Provided<UsineTheme>,
     ) -> El {
         let args = [
+            Data::from(card.slot.name()),
             Data::from(card.id.as_str()),
             Data::from(card.title.as_str()),
             // `host.js` counts from one, and a manifest has few cards.
             Data::Integer(i64::try_from(card.number).unwrap_or(i64::MAX)),
             Data::Integer(draws),
             Data::Integer(data),
+            page.shown(),
         ];
         let shared = self.shared();
         shared.start_reading();
@@ -152,7 +170,8 @@ impl Engine {
             Ok(Some(body)) => (body, Outcome::Drawn),
             Ok(None) => (rune::el(), Outcome::Nothing),
             Err(problem) => {
-                tracing::warn!(card = %card.id, title = %card.title, %problem, "Card not drawn");
+                let slot = card.slot.name();
+                tracing::warn!(slot, card = %card.id, title = %card.title, %problem, "Card not drawn");
                 self.cards.news.set(true);
                 (rune::el(), Outcome::Failed(problem))
             }
@@ -173,6 +192,7 @@ impl Engine {
             _ => shared.forget_rows(card.number),
         }
         let now = Card {
+            page: page.clone(),
             basis,
             own,
             draws,
@@ -192,20 +212,29 @@ impl Engine {
         )
     }
 
-    fn is_stale(&self, number: u64, theme: &Provided<UsineTheme>) -> bool {
+    fn is_stale(&self, number: u64, page: &Page, theme: &Provided<UsineTheme>) -> bool {
         let held = self.cards.held.borrow();
         held.get(&number).is_none_or(|held| {
-            held.basis
-                .is_stale(self.version(), theme.id(), self.shared())
+            held.page != *page
+                || held
+                    .basis
+                    .is_stale(self.version(), theme.id(), self.shared())
                 || self.shared().has_old_rows(number)
         })
     }
 
     /// Whether a draw has to build every node again. After a draw without a node, nothing says any
     /// longer what the nodes before it read.
-    fn has_other_data(&self, held: &Card, number: u64, theme: &Provided<UsineTheme>) -> bool {
+    fn has_other_data(
+        &self,
+        held: &Card,
+        number: u64,
+        page: &Page,
+        theme: &Provided<UsineTheme>,
+    ) -> bool {
         let shared = self.shared();
         !matches!(held.outcome, Outcome::Drawn)
+            || held.page != *page
             || held.basis.has_other_data(theme.id(), shared)
             || shared.has_old_rows(number)
     }
@@ -247,33 +276,65 @@ fn stopped(limit: Limit) -> String {
     format!("Stopped: {}", limit.words())
 }
 
+/// The key of a card, which no other card of the app has.
+fn card_key(id: &str, card: &AddedCard) -> String {
+    sanitize_key_segment(&format!("{}-{id}.{}", card.slot.key(), card.id))
+}
+
 impl AppState {
     /// The card of a script on Overview, or `None` while it has nothing to show.
     pub(super) fn script_card(&self, id: &str, card: &AddedCard) -> Option<El> {
+        let (key, theme) = (card_key(id, card), &self.theme);
+        Some(match self.shown_card(id, card, &key)? {
+            Shown::Loading => plugin_card::loading(&key, &card.title, theme),
+            Shown::Body(body) => plugin_card::card(&key, &card.title, body, theme),
+            Shown::Failed(error) => error,
+        })
+    }
+
+    /// The section of a script in the inspector on screen, or `None` while it has nothing to show.
+    pub(super) fn script_inspector_section(
+        &self,
+        id: &str,
+        card: &AddedCard,
+    ) -> Option<Vec<InspectorSection>> {
+        let key = card_key(id, card);
+        let body = match self.shown_card(id, card, &key)? {
+            // A placeholder in the inspector of every agent would be worse than one that grows once.
+            Shown::Loading => return None,
+            Shown::Body(body) => col().key(key).w_full().child(body),
+            Shown::Failed(error) => error,
+        };
+        Some(vec![InspectorSection::new(body).title(&card.title)])
+    }
+
+    /// `None` leaves the card out. Each page draws only the cards of its own slot.
+    fn shown_card(&self, id: &str, card: &AddedCard, key: &str) -> Option<Shown> {
+        let page = Page::on_screen(self)?;
         let script = self.desktop_plugins.get(id)?;
-        let key = sanitize_key_segment(&format!("plugin-card-{id}.{}", card.id));
         let theme = &self.theme;
         let shown = match &script.state {
             ScriptState::Off | ScriptState::Refused(_) => return None,
-            ScriptState::Waiting(..) | ScriptState::Starting => {
-                return Some(plugin_card::loading(&key, &card.title, theme));
-            }
+            ScriptState::Waiting(..) | ScriptState::Starting => return Some(Shown::Loading),
             ScriptState::Stopped(stop) => Err(stop.error.clone()),
-            ScriptState::Running(running) => running.engine.card(card, &key, theme)?,
+            ScriptState::Running(running) => running.engine.card(card, &page, key, theme)?,
         };
         Some(match shown {
-            Ok(body) => plugin_card::card(&key, &card.title, body, theme),
+            Ok(body) => Shown::Body(body),
             Err(problem) => {
                 let problem = script.names(&problem);
-                plugin_card::error(&key, id, &card.title, problem, theme)
+                Shown::Failed(plugin_card::error(key, id, &card.title, problem, theme))
             }
         })
     }
 
     /// The cards of `id` on the page on screen.
     pub(super) fn cards_on_screen(&self, id: &str) -> Vec<AddedCard> {
+        let Some(page) = Page::on_screen(self) else {
+            return Vec::new();
+        };
         let mut cards = self.desktop_plugins.cards_of(id);
-        cards.retain(|(_, full)| overview::shows_section(self, full));
+        cards.retain(|(card, full)| card.slot == page.slot() && card.slot.lists(full, self));
         cards.into_iter().map(|(card, _)| card).collect()
     }
 
@@ -281,8 +342,9 @@ impl AppState {
     pub(super) fn check_cards(&mut self, id: &str) -> bool {
         let cards = self.desktop_plugins.cards_of(id).into_iter();
         let is_hidden: BTreeMap<u64, bool> = cards
-            .map(|(card, full)| (card.number, !self.slots.overview.lists(&full)))
+            .map(|(card, full)| (card.number, !card.slot.lists(&full, self)))
             .collect();
+        let page = Page::on_screen(self);
         let shown = self.cards_on_screen(id);
         let script = self.desktop_plugins.get(id);
         let Some(running) = script.and_then(HostedScript::running) else {
@@ -300,8 +362,10 @@ impl AppState {
         let drawn = |card: &&AddedCard| held.contains_key(&card.number);
         let drawn: Vec<&AddedCard> = shown.iter().filter(drawn).collect();
         drop(held);
-        drawn
-            .iter()
-            .any(|card| engine.is_stale(card.number, &self.theme))
+        let is_stale = |page| {
+            let mut drawn = drawn.iter();
+            drawn.any(|card| engine.is_stale(card.number, &page, &self.theme))
+        };
+        page.is_some_and(is_stale)
     }
 }
