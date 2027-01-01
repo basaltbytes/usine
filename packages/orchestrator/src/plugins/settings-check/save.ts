@@ -7,6 +7,7 @@ import {
 import type { UsineConfig } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import { ConfigParser } from "@usine/config/parser";
+import { PluginCatalog } from "@usine/config/plugin";
 import { ConfigFileError, InstancePath } from "@usine/core/configuration";
 import { jsonKey } from "@usine/core/json-key";
 import { settingsCheckFailed } from "../core-messages.ts";
@@ -59,6 +60,7 @@ const make = Effect.gen(function* () {
   const registry = yield* PluginRegistry;
   const { entries } = yield* HostServices;
   const checks = yield* PluginSettingsChecks;
+  const { bundled } = yield* PluginCatalog;
 
   /** Whether the facts of a host service that `plugin` lists differ between two configurations. */
   const factsChanged = Effect.fn("PluginSaveChecks.factsChanged")(function* (
@@ -83,8 +85,9 @@ const make = Effect.gen(function* () {
 
   /**
    * Runs the settings check of `plugin` on `candidate` when its entry, or the facts of a host
-   * service that it lists, differ from `current`, and returns the problems of the save. An entry
-   * that the candidate removes isn't checked.
+   * service that it lists, differ from `current`, and returns the problems of the save. Without an
+   * entry in the candidate, only a bundled plugin is checked, on its defaults, and not by the save
+   * that removes its entry.
    */
   const checkPlugin = Effect.fn("PluginSaveChecks.checkPlugin")(function* (
     plugin: AnyPlugin,
@@ -94,9 +97,10 @@ const make = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({ plugin: plugin.name });
     const after = pluginEntry(candidate, plugin.name);
     const before = Option.flatMap(current, (config) => pluginEntry(config, plugin.name));
-    if (Option.isNone(after) && Option.isSome(before)) {
-      yield* Effect.logInfo("The save removes a plugin's entry; its settings aren't checked", {
+    if (Option.isNone(after) && (Option.isSome(before) || !bundled.includes(plugin.name))) {
+      yield* Effect.logInfo("The save leaves a plugin without an entry; it isn't checked", {
         plugin: plugin.name,
+        removed: Option.isSome(before),
       });
       return [];
     }
@@ -157,7 +161,8 @@ const make = Effect.gen(function* () {
  * the candidate first: a problem that a check returns refuses the commit at
  * `plugin:<name>` and the problem's path, and so does a check without a result for a commit
  * that adds or changes that plugin's entry. A commit that changes neither a plugin's entry nor
- * the facts it reads doesn't run its check.
+ * the facts it reads doesn't run its check, and neither does one that leaves a plugin that isn't
+ * bundled without an entry.
  */
 export const pluginCheckedStore: Layer.Layer<
   ConfigurationStore,

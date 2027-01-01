@@ -4,25 +4,33 @@ The `sentry` plugin for [usine](https://github.com/basaltbytes/usine). Install i
 
 ## Configuration
 
-Install the package in your instance directory with an exact version:
+1. In Sentry, create an Internal Integration under **Settings > Developer Settings**. Under **Permissions**, set **Issue & Event** to **Read**. Choose **Read & Write** if your agents use `sentry.archive` or `sentry.resolve`. Leave the webhook off: usine reads Sentry every few minutes without it.
+2. Copy the integration's token into the instance's `.env`:
 
-```sh
-npm install --save-exact @usine/plugin-sentry
-```
+   ```sh
+   SENTRY_AUTH_TOKEN=<token>
+   ```
 
-Declare the plugin under `plugins.sentry` in `usine.yaml`, set the mapped environment variables in your instance environment or `.env` file, and restart usine.
+3. In the instance folder, install the plugin:
+
+   ```sh
+   usine plugin add @usine/plugin-sentry
+   ```
+
+4. Fill in the entry that opens in your editor, then save it. Only `token`, `organization`, and `projects` are required. Set `token` to `SENTRY_AUTH_TOKEN`, the name of the variable.
+5. Run `usine restart`.
+
+An entry with every setting, as the editor shows it:
 
 ```yaml
-plugins:
-  sentry:
-    package: "@usine/plugin-sentry"
-    secrets:
-      token: SENTRY_AUTH_TOKEN
-      client_secret: SENTRY_CLIENT_SECRET
-    organization: acme
-    projects: [api, web]
-    poll_minutes: 5
-    base_url: https://sentry.io
+package: "@usine/plugin-sentry"
+secrets:
+  token: SENTRY_AUTH_TOKEN
+  client_secret: SENTRY_CLIENT_SECRET
+organization: acme
+projects: [api, web]
+poll_minutes: 5
+base_url: https://sentry.io
 ```
 
 ### Settings and secrets
@@ -32,8 +40,31 @@ plugins:
 - **`projects`** (required): non-empty list of Sentry project slugs to poll and expose to tools.
 - **`poll_minutes`** (integer >= 1, default `5`): minutes between Sentry polls.
 - **`base_url`** (URL, default `https://sentry.io`): Sentry server URL; set this for self-hosted Sentry.
-- **`secrets.token`** (required): environment variable with a Sentry auth token (`event:read`, plus `event:write` for `sentry.archive` and `sentry.resolve`).
+- **`secrets.token`** (required): environment variable with a Sentry auth token (`event:read`, which is **Read** on **Issue & Event**, plus `event:write` for `sentry.archive` and `sentry.resolve`).
 - **`secrets.client_secret`** (optional): environment variable with the Client Secret of a Sentry Internal Integration delivering issue webhooks to `POST /webhooks/sentry`. Omit it for polling alone (the webhook route returns 503).
+
+## Try it on one issue
+
+For a first run, limit the loop to one unresolved issue with its short ID. With `backfill: true`, the loop also takes an issue that exists already:
+
+```markdown
+---
+trigger:
+  on: sentry.issue
+  if: 'item.shortId == "API-1A2"'
+  backfill: true
+repository: acme/api
+agent: triager
+tools:
+  - sentry.get_issue
+  - sentry.get_event
+---
+
+Read the latest event for {{ item.shortId }} with sentry.get_event.
+Find the cause in the repository, and explain it in the report.
+```
+
+When the run does what you expect, widen the condition as in the next example.
 
 ## Triggers, tools, and operations
 

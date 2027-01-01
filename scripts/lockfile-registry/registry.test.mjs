@@ -134,6 +134,34 @@ test("npm resolves the ranges of a packed package to the lockfile's versions, an
   assert.match(install("app").stderr, /E404[^]*pnpm-lock\.yaml resolves no app/u);
 });
 
+test("npm installs a published tarball, and gets the version of the last one without a spec", async (t) => {
+  const root = workspace(t);
+  const { environment, publish } = await start(t, root);
+  const folder = join(root, "packed");
+  const project = join(root, "project");
+  for (const created of [folder, project]) mkdirSync(created);
+  writeFileSync(join(project, "package.json"), "{}");
+  const npm = (cwd, ...args) => {
+    const { status, stdout, stderr } = spawnSync("npm", args, {
+      cwd,
+      encoding: "utf8",
+      env: environment,
+    });
+    assert.equal(status, 0, stderr);
+    return stdout;
+  };
+  for (const version of ["1.0.0", "1.1.0"]) {
+    writeFileSync(join(folder, "package.json"), JSON.stringify({ name: "@acme/packed", version }));
+    npm(folder, "pack");
+    publish(join(folder, `acme-packed-${version}.tgz`));
+  }
+  npm(project, "install", "--no-audit", "--no-fund", "@acme/packed");
+  const installed = join(project, "node_modules", "@acme", "packed", "package.json");
+  assert.equal(JSON.parse(readFileSync(installed, "utf8")).version, "1.1.0");
+  npm(project, "install", "--no-audit", "--no-fund", "@acme/packed@1.0.0");
+  assert.equal(JSON.parse(readFileSync(installed, "utf8")).version, "1.0.0");
+});
+
 // npm keeps cached answers by URL, and a later registry can listen on the same port.
 test("npm can't reuse the answers of an earlier registry", async (t) => {
   const { environment } = await start(t, workspace(t));

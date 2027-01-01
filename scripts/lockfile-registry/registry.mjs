@@ -1,5 +1,7 @@
 // A local npm registry that has only the versions that pnpm-lock.yaml resolves, so that npm installs
 // the packed workspace packages with the dependencies that the tests ran against.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
@@ -142,6 +144,22 @@ const lockedDocuments = ({ lockfile, root, importers, tools = [] }) => {
   return documents;
 };
 
+/** Returns the registry's record of a package version from its packed `tarball`. */
+const packedVersion = (tarball) => {
+  const manifest = JSON.parse(
+    execFileSync("tar", ["-xzOf", tarball, "package/package.json"], { encoding: "utf8" }),
+  );
+  const digest = createHash("sha512").update(readFileSync(tarball)).digest("base64");
+  return {
+    tarball,
+    manifest: {
+      ...manifest,
+      hasInstallScript: INSTALL_SCRIPTS.some((script) => manifest.scripts?.[script]),
+      dist: { integrity: `sha512-${digest}` },
+    },
+  };
+};
+
 /**
  * Starts a registry for npm installs of the packed `members` of the workspace, and of `tools`,
  * names of development dependencies of the workspace root. It answers "not found" for a workspace
@@ -150,7 +168,9 @@ const lockedDocuments = ({ lockfile, root, importers, tools = [] }) => {
  * `root` is the folder of the workspace.
  *
  * Returns the `environment` that npm must run in, without the settings that pnpm passes to the
- * scripts it starts and without the user's and the host's npm configuration, and `close`.
+ * scripts it starts and without the user's and the host's npm configuration, `publish`, which adds
+ * the package version of a packed tarball and tags it `latest`, and `close`. `publish` can add
+ * several versions of one tarball: `changes` has the fields that each one's record replaces.
  */
 export const startLockfileRegistry = async ({ members, tools, root = repository }) => {
   const documents = lockedDocuments({
@@ -177,6 +197,12 @@ export const startLockfileRegistry = async ({ members, tools, root = repository 
       // the registry above. npm reads a missing file as an empty one, and refuses one path for both.
       npm_config_userconfig: join(import.meta.dirname, "no-user.npmrc"),
       npm_config_globalconfig: join(import.meta.dirname, "no-global.npmrc"),
+    },
+    publish: (tarball, changes = [{}]) => {
+      const packed = packedVersion(tarball);
+      for (const change of changes) {
+        worker.postMessage({ ...packed, manifest: { ...packed.manifest, ...change } });
+      }
     },
     close: () => worker.terminate(),
   };

@@ -3,7 +3,7 @@ title: Plugins
 description: The plugins table, the bundled github and schedule plugins, the GitHub plugin's settings, loading, compatibility, settings checks, preflight, webhooks, and trust.
 ---
 
-A plugin contributes the streams that loops trigger on, such as `github.issue` or `schedule`. It can also check its settings, run a preflight, and receive webhook deliveries from its tool. usine ships with the `github`, `schedule`, and `webhook` plugins and loads other plugins from the instance folder. To install a plugin, see [Install a plugin](/guides/install-a-plugin/).
+A plugin contributes the streams that loops trigger on, such as `github.issue` or `schedule`. It can also check its settings, run a preflight, and receive webhook deliveries from its tool. usine ships with the `github`, `schedule`, and `webhook` plugins and loads the other plugins that you install with [`usine plugin add`](/reference/cli/#usine-plugin). To install a plugin, see [Install a plugin](/guides/install-a-plugin/).
 
 ## Plugins table
 
@@ -11,7 +11,7 @@ A plugin contributes the streams that loops trigger on, such as `github.issue` o
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `package` | npm package name | none | Package installed in the instance folder that holds the plugin. Required for a plugin that doesn't ship with usine, and refused for `github`, `schedule`, and `webhook`. |
+| `package` | npm package name | none | Installed package that holds the plugin. `usine plugin add` fills it in. Required for a plugin that doesn't ship with usine, and refused for `github`, `schedule`, and `webhook`. |
 | `secrets` | map of secret ID to environment variable name | `{}` | Environment variable that holds each secret of the plugin. usine reads the value from the environment over the instance `.env`. Configuration holds the variable's name, never its value. |
 | Any other key | defined by the plugin | defined by the plugin | One of the plugin's settings, written directly under the plugin's name. |
 
@@ -35,15 +35,15 @@ A save or an import checks each entry against the plugin's manifest and refuses 
 - A required secret that the entry doesn't map, or a secret that the plugin doesn't declare, is refused at `plugins.<name>.secrets.<id>`.
 - A `package` on a bundled plugin, or an entry without `package` for a plugin that doesn't ship with usine, is refused at `plugins.<name>.package`.
 
-An entry for a plugin that isn't loaded, such as one added since the last start, is saved as written. usine checks it when it loads the plugin at the next start, and a problem then is the plugin's need in **Needs attention**. A plugin that usine imported and then failed, such as on its entry's settings, still checks its entry with its manifest. The entry of a bundled plugin that isn't loaded has no `package`. A loop on a stream of a plugin that the configuration has an entry for, or that ships with usine, and that isn't loaded is quarantined, and the rest of the configuration loads. Saving such a loop checks its fields, its references, the `{{ }}` delimiters of its prompt, and its use of the tools and effects that loaded plugins provide. usine checks the rest, such as its trigger settings and its expressions, once the plugin loads, and keeps the loop quarantined if the check fails. A loop on a stream of any other plugin, such as `githb.issue`, is refused.
+An entry for a plugin that isn't loaded, such as one added since the last start, is saved as written. usine checks it when it loads the plugin at the next start, and a problem then is the plugin's need in **Needs attention**. A plugin that usine imported and then failed, such as on its entry's settings, still checks its entry with its manifest. `usine config import` and `usine config edit plugin` read the manifest of the plugin that is installed in the `plugins` folder at that moment. They refuse its entry, with the reason, when that plugin doesn't load. After the server moves to another folder, start usine once before you import the entry of a plugin. The entry of a bundled plugin that isn't loaded has no `package`. A loop on a stream of a plugin that the configuration has an entry for, or that ships with usine, and that isn't loaded is quarantined, and the rest of the configuration loads. Saving such a loop checks its fields, its references, the `{{ }}` delimiters of its prompt, and its use of the tools and effects that loaded plugins provide. usine checks the rest, such as its trigger settings and its expressions, once the plugin loads, and keeps the loop quarantined if the check fails. A loop on a stream of any other plugin, such as `githb.issue`, is refused.
 
-Only instance admins can change plugin entries. To change an entry, open the plugin's page under **Instance > Plugins**, or run `usine config edit plugin <name>`, such as `usine config edit plugin github`. On the page of a bundled plugin without an entry, **Save settings** or **Add entry** adds one. To add an entry that names a `package`, or to remove an entry, export the configuration, edit `plugins` in `usine.yaml`, and import it. See [`usine config`](/reference/configuration/config/).
+Only instance admins can change plugin entries. To change an entry, open the plugin's page under **Instance > Plugins**, or run `usine config edit plugin <name>`, such as `usine config edit plugin github`. On the page of a bundled plugin without an entry, **Save settings** or **Add entry** adds one. To add or remove a plugin with its entry, run `usine plugin add` or `usine plugin remove`. To add the entry of a plugin that is installed without one, run `usine config edit plugin <name>`.
 
 ### When a change applies
 
 | Change | When it applies |
 | --- | --- |
-| Add or remove an entry that names a `package`, or change its `package` | At the next start. The web UI refuses the change; save it with `usine config`, then run `usine restart`. |
+| Add or remove an entry that names a `package`, or change its `package` | At the next start. The web UI refuses the change; use `usine plugin add` or `usine plugin remove`, then run `usine restart`. |
 | A setting or a `secrets` mapping | On reload. usine runs the plugin's settings check and preflight again and rebuilds that plugin only. |
 | The value of a secret's variable in `.env` | At the next start. |
 
@@ -132,10 +132,22 @@ When usine opens a stored configuration that holds `settings.poll_interval` or `
 
 ## Loading
 
-`usine up` loads the bundled plugins from its own dependencies and the declared plugins from the instance folder. It reads the declared plugins from the stored configuration, or from `usine.yaml` before the first import. Before any plugin code runs, usine refuses a plugin when:
+`usine up` loads the bundled plugins from its own dependencies and the declared plugins from the `plugins` folder of the instance, where `usine plugin add` installs them. A plugin that isn't there loads from the instance's own `package.json`, and the log names the `usine plugin add` command that moves it. usine reads the declared plugins from the stored configuration, or from `usine.yaml` before the first import.
 
-- Its package isn't in the dependencies of the instance's `package.json`.
-- Its package isn't installed in the instance folder.
+`usine plugin add` writes these files in the `plugins` folder. You can commit `package.json` and `package-lock.json`:
+
+| File | Content |
+| --- | --- |
+| `package.json` | The installed plugins with their versions or repositories. |
+| `package-lock.json` | The exact version of each package, and the commit of each repository. |
+| `.npmrc` | Your npm settings for the plugins, such as a private registry. You create it. Don't commit it with a token. |
+| `node_modules`, `.installs` | The installed packages. |
+
+On another machine with these two files, run the `usine plugin add` command that `usine plugin list` prints for one of the plugins. It installs them all, at the same versions and commits. `usine plugin remove` also installs the ones that it keeps. Both commands change nothing when one of these plugins refuses its entry, and name the field to correct. If the instance hasn't imported its `usine.yaml` yet, correct the field in that file and run the command again. Until the plugins are installed, usine loads none of them, even when the instance's own `node_modules` has a copy.
+
+At each start, usine makes the installed plugins use its own copies of `effect`, `@usine/plugin`, and `@usine/github`, so they keep loading after a server upgrade that they accept. Before any plugin code runs, usine refuses a plugin when:
+
+- Its package isn't installed.
 - Its `package.json` declares no peer range on `@usine/plugin`, or a range that the server doesn't serve. See [Compatibility](#compatibility).
 - It would load a second copy of `effect`, `@usine/plugin`, or `@usine/github`, beside the server's.
 
@@ -154,7 +166,7 @@ A refused or failed plugin shows an entry in **Needs attention**, such as **Plug
 
 ## Compatibility
 
-The version of `@usine/plugin` that the server ships is the plugin contract's level: its minor during 0.x, and its major from 1.0.0. A plugin declares the levels that it supports as its peer range on `@usine/plugin`. npm checks the range when you install the plugin, and usine reads it from the plugin's `package.json` before it imports anything.
+The version of `@usine/plugin` that the server ships is the plugin contract's level: its minor during 0.x, and its major from 1.0.0. A plugin declares the levels that it supports as its peer range on `@usine/plugin`. usine reads the range from the plugin's `package.json` before it imports anything, and `usine plugin add` installs only a version that the server accepts.
 
 - **During 0.x and 1.x**, usine loads a plugin only when its range accepts the server's `@usine/plugin` version. During 0.x, a caret range accepts one minor: `^0.4.0` accepts 0.4.x only. A server at 1.x refuses a plugin for 0.x.
 - **From 2.0.0**, a server at major N also loads a plugin whose range accepts only N−1. It runs the plugin through the adapter for N−1 that ships in the server, and shows an entry such as **Plugin echo needs an update** in **Needs attention**. A plugin for N−2 or older is refused.
@@ -203,7 +215,7 @@ Plugin code runs in the usine server process, with the orchestrator's authority:
 
 ## Sentry
 
-Install `@usine/plugin-sentry` in the instance directory. Add a token with `event:read` to the server environment. Include `event:write` if an agent can archive or resolve issues.
+Install the plugin with `usine plugin add @usine/plugin-sentry`, and fill in its entry. Add a token with `event:read` to the server environment. Include `event:write` if an agent can archive or resolve issues.
 
 ```yaml title="usine.yaml"
 plugins:

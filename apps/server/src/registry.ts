@@ -1,4 +1,5 @@
 import { type Brand, Effect, Schema } from "effect";
+import semver from "semver";
 import { runCommand } from "./command.ts";
 
 const NPM_VIEW_TIMEOUT = "30 seconds";
@@ -14,11 +15,20 @@ export class PackageLookupError extends Schema.TaggedError<
 }) {}
 
 const Versions = Schema.fromJsonString(Schema.Union([Schema.String, Schema.Array(Schema.String)]));
-const Dependencies = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
+const Dependencies = Schema.Record(Schema.String, Schema.String);
+/** npm 12 prints an array of one object for one version, and earlier releases print the object. */
+const PublishedDependencies = Schema.fromJsonString(
+  Schema.Union([Dependencies, Schema.Array(Dependencies)]),
+);
 
-/** Runs `npm view <name>@<spec> <field> --json` in `directory`, so its `.npmrc` applies. */
-const npmView = (directory: string, name: string, spec: string, field: string) =>
-  runCommand("npm", ["view", `${name}@${spec}`, field, "--json"], directory, NPM_VIEW_TIMEOUT).pipe(
+/** Runs `npm view <name>@<spec> <fields> --json` in `directory`, so its `.npmrc` applies. */
+const npmView = (directory: string, name: string, spec: string, ...fields: ReadonlyArray<string>) =>
+  runCommand(
+    "npm",
+    ["view", `${name}@${spec}`, ...fields, "--json"],
+    directory,
+    NPM_VIEW_TIMEOUT,
+  ).pipe(
     Effect.mapBoth({
       onSuccess: ({ stdout }) => stdout.trim(),
       onFailure: (error) =>
@@ -66,9 +76,68 @@ export const dependenciesOf = Effect.fn("Registry.dependenciesOf")(function* (
 ) {
   const output = yield* npmView(directory, name, version, field);
   if (output === "") return {};
-  return yield* Schema.decodeEffect(Dependencies)(output).pipe(
+  const published = yield* Schema.decodeEffect(PublishedDependencies)(output).pipe(
     Effect.mapError((error) =>
       PackageLookupError.make({ packageName: name, spec: version, reason: error.message }),
     ),
+  );
+  return Schema.is(Dependencies)(published) ? published : (published[0] ?? {});
+});
+
+/** What a published version declares about the packages that it needs. */
+const PublishedManifest = Schema.Struct({
+  version: Schema.String,
+  dependencies: Schema.optionalKey(Dependencies),
+  peerDependencies: Schema.optionalKey(Dependencies),
+});
+
+/** npm prints an object for one version, or an array, which depends on the npm release. */
+const PublishedManifests = Schema.fromJsonString(
+  Schema.Union([PublishedManifest, Schema.Array(PublishedManifest)]),
+);
+
+/** How many versions of a package one `npm view` reads, which bounds its command line. */
+export const MANIFESTS_PER_READ = 500;
+
+/** Orders versions by preference: releases before prereleases, and newest first. */
+const byPreference = (left: string, right: string): number =>
+  Number(semver.prerelease(left) !== null) - Number(semver.prerelease(right) !== null) ||
+  semver.rcompare(left, right);
+
+/** Returns the published versions of `name`: releases before prereleases, each newest first. */
+export const publishedVersions = Effect.fn("Registry.publishedVersions")(function* (
+  directory: string,
+  name: string,
+) {
+  yield* Effect.annotateCurrentSpan({ name });
+  const output = yield* npmView(directory, name, "*", "versions");
+  const versions = yield* Schema.decodeEffect(Versions)(output).pipe(
+    Effect.mapError((error) =>
+      PackageLookupError.make({ packageName: name, spec: "*", reason: error.message }),
+    ),
+  );
+  return (Schema.is(Schema.String)(versions) ? [versions] : [...versions]).sort(byPreference);
+});
+
+/**
+ * Returns the manifests of the published `versions` of `name`, at most {@link MANIFESTS_PER_READ},
+ * in the order of {@link publishedVersions}.
+ */
+export const publishedManifests = Effect.fn("Registry.publishedManifests")(function* (
+  directory: string,
+  name: string,
+  versions: ReadonlyArray<string>,
+) {
+  yield* Effect.annotateCurrentSpan({ name, versions: versions.length });
+  const spec = versions.join(" || ");
+  const fields = ["name", "version", "dependencies", "peerDependencies"];
+  const output = yield* npmView(directory, name, spec, ...fields);
+  const manifests = yield* Schema.decodeEffect(PublishedManifests)(output).pipe(
+    Effect.mapError((error) =>
+      PackageLookupError.make({ packageName: name, spec, reason: error.message }),
+    ),
+  );
+  return (Schema.is(PublishedManifest)(manifests) ? [manifests] : [...manifests]).sort(
+    (left, right) => byPreference(left.version, right.version),
   );
 });

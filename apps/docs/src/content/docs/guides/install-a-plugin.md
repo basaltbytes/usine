@@ -1,63 +1,71 @@
 ---
 title: Install a plugin
-description: Install a plugin package in an instance, declare it under plugins, map its secrets, and check that it loads.
+description: Install a plugin from npm or GitHub, fill in its settings and secrets, and check that it loads.
 ---
 
-Install a plugin to give your loops the streams that it contributes. usine ships with the `github` and `schedule` plugins; this guide installs another one, such as the `echo` example plugin.
+Install a plugin to give your loops the streams that it contributes. usine ships with the `github`, `schedule`, and `webhook` plugins. This guide installs another one, such as the `echo` example plugin. It works the same with a global server and in a folder from `npm create usine`.
 
-A plugin runs in the usine server process with the orchestrator's authority: it can read every environment variable, `.usine/github-app.json`, and `.usine/runtime.sqlite`, and reach any host. Install a plugin only when you trust its author as much as usine. See [Trust](/reference/configuration/plugins/#trust).
+A plugin runs in the usine server process with the orchestrator's authority: it can read every environment variable, `.usine/github-app.json`, and `.usine/runtime.sqlite`, and reach any host. Installing it runs its install scripts. Install a plugin only when you trust its author as much as usine. See [Trust](/reference/configuration/plugins/#trust).
 
 ## Prerequisites
 
-- An instance folder that installs `@usine/server` from its own `package.json`, as `npm create usine` creates it
-- Instance admin access, and a shell in the instance folder
-- A plugin version whose peer range on `@usine/plugin` accepts the version that your server ships (see [Compatibility](/reference/configuration/plugins/#compatibility))
+- A shell in the instance folder
+- npm, also when you installed the instance folder with pnpm
+- For a plugin on GitHub, Git with access to the repository
 
 ## Procedure
 
-1. In the instance folder, install the plugin's package with an exact version:
+In a folder that installs the server itself, such as one from `npm create usine`, run each `usine <command>` on this page as `npm run usine -- <command>` or `pnpm usine <command>`.
+
+1. Choose an editor. usine opens the plugin's settings in it:
 
    ```sh
-   npm install --save-exact usine-plugin-echo
+   export EDITOR=nano
    ```
 
-   To install a package that you packed, give the path of its tarball instead of its name. usine loads a plugin only when the instance's `package.json` lists its package.
-
-2. Declare the plugin under `plugins` in `usine.yaml`. The key is the plugin's name. `package` names the package, `secrets` maps each secret of the plugin to the environment variable that holds it, and every other key is one of the plugin's settings. The plugin's README lists its name, settings, and secrets.
-
-   For an instance that has already started, export the configuration, add the entry, and import it:
+2. In the instance folder, install the plugin from npm:
 
    ```sh
-   usine config export ./configuration
+   usine plugin add usine-plugin-echo
    ```
 
-   ```yaml title="configuration/usine.yaml"
-   plugins:
-     echo:
-       package: usine-plugin-echo
-       secrets: { webhook_secret: ECHO_WEBHOOK_SECRET }
-       greeting: hello
-   ```
+   Without a version, you get the newest version for your server. To choose one, add it: `usine-plugin-echo@1.2.0`.
+
+   To install a plugin from GitHub, give its repository, with a tag, a branch, or a commit if you want one:
 
    ```sh
-   usine config import ./configuration --message "Add the echo plugin"
+   usine plugin add github:acme/usine-plugin-foo#v1.0.0
    ```
 
-   Before the first start, add the entry to the instance folder's `usine.yaml` instead. usine imports it at the first start.
+   The plugin must be at the root of the repository.
 
-3. Set each variable that `secrets` names in the instance's `.env`, or in the environment of `usine up`. Configuration holds the variable's name, never its value:
+3. Fill in the plugin's settings. The editor shows one commented line for each setting and secret:
+
+   ```yaml
+   # The echo plugin. Uncomment the lines to set.
+   package: "usine-plugin-echo"
+   # greeting: # string
+   # secrets: # environment variable names
+   #   webhook_secret: ECHO_WEBHOOK_SECRET # required: Signs each delivery to /webhooks/echo with HMAC-SHA256
+   ```
+
+   Uncomment the lines that you need, and each one marked `required`. Under `secrets`, write the name of an environment variable, never the secret. Save and close the file.
+
+   If you close it without saving, the plugin stays installed. To fill it in later, run `usine config edit plugin echo`.
+
+4. Set the variables that the command names in the instance's `.env`, or in the environment of `usine up`:
 
    ```sh
    ECHO_WEBHOOK_SECRET=<a long random string>
    ```
 
-4. Restart usine, which loads plugins when it starts:
+5. Restart usine:
 
    ```sh
    usine restart
    ```
 
-5. Add a loop on one of the plugin's streams, such as `echo.ping`. See [Write a loop](/guides/write-a-loop/).
+6. Add a loop on one of the plugin's streams, such as `echo.ping`. See [Write a loop](/guides/write-a-loop/).
 
 ## Check the result
 
@@ -74,12 +82,68 @@ Open **Needs attention**. A plugin that loads shows no entry. When usine doesn't
 
 | Reason | Fix |
 | --- | --- |
-| The package isn't in the instance's `package.json`, or isn't installed. | Run `npm install --save-exact <package>` in the instance folder. |
+| The package isn't installed. | Run the `usine plugin add` command that the reason names. |
 | The plugin's peer range on `@usine/plugin` doesn't accept the server's version. | Install a version of the plugin for your server, or upgrade usine to a release that the plugin accepts. |
-| The plugin would load a second copy of `effect` or `@usine/plugin`. | Reinstall the plugin so that it uses the instance's copies, and ask its author to declare both as peer dependencies. |
+| The plugin would load a second copy of `effect` or `@usine/plugin`. | Run `usine plugin add <package>`. If the reason stays, ask the plugin's author to declare both as peer dependencies. |
 | A setting or a secret of the entry is invalid. | Fix the entry with `usine config edit plugin <name>`, then restart. |
 
 usine runs without a plugin that it doesn't load, and quarantines the loops on that plugin's streams while its entry stays in the configuration. A plugin whose preflight fails stays stopped and shows an entry such as **Plugin echo: preflight failed**, with the findings. usine checks it again after a delay, and at once when you change its entry, such as when you map a missing secret. See [Preflight](/reference/configuration/plugins/#preflight).
+
+## When the plugin isn't installed
+
+`usine plugin add` loads the plugin once before it installs it. When it refuses the plugin, your instance is as it was. The message names the reason:
+
+| Message | Fix |
+| --- | --- |
+| `1.1.0 needs @usine/plugin ^0.5.0, and this server has 0.4.0.` | No version is for your server. Upgrade usine, or wait for a version of the plugin for it. |
+| `The root of the repository has no usine plugin.` | Ask the plugin's author to publish it to npm, or to its own repository. |
+| `The repository can't be read.` | Check the repository's name. For a private repository, check that `git clone` works. |
+| `its package is new-plugin, not old-plugin.` | The repository has another plugin at this ref. Remove the old plugin with the command in the message, then add the new one. |
+| `another command changed it` | Another `usine plugin` command finished first. Run yours again. |
+| `its default export isn't a plugin`, or another reason of the plugin | Report it to the plugin's author. |
+
+## Install a plugin without a terminal
+
+In a script, give the plugin's entry in a file:
+
+```yaml title="echo.yaml"
+secrets: { webhook_secret: ECHO_WEBHOOK_SECRET }
+greeting: hello
+```
+
+```sh
+usine plugin add usine-plugin-echo --entry echo.yaml
+```
+
+## Update or remove a plugin
+
+To change a plugin's version, install it again, then restart. Its settings stay:
+
+```sh
+usine plugin add usine-plugin-echo@1.3.0
+usine restart
+```
+
+A plugin from GitHub stays at the commit that you installed, also when its branch moves. To change it, give another tag, branch, or commit.
+
+`usine plugin list` shows the plugins that are installed, with their versions.
+
+To remove a plugin, first remove the loops on its streams, or change their triggers. Then run:
+
+```sh
+usine plugin remove echo
+usine restart
+```
+
+## Move a plugin out of package.json
+
+A plugin that you installed earlier with `npm install` in the instance folder keeps working. To manage it with `usine plugin`, install it again at its version, then remove the npm package (with `pnpm remove` in a pnpm folder). Its settings stay:
+
+```sh
+usine plugin add usine-plugin-echo@1.2.0
+npm uninstall usine-plugin-echo
+usine restart
+```
 
 ## Change a plugin's settings
 
@@ -91,7 +155,7 @@ From a shell in the instance folder, edit the plugin's entry instead:
 usine config edit plugin echo
 ```
 
-A change of a setting or of a `secrets` mapping applies without a restart: usine checks the settings, then restarts that plugin only. A change of `package`, or adding or removing an entry that names a package, applies at the next start. To remove a plugin, remove its entry with `usine config export` and `usine config import`, restart, then run `npm uninstall <package>` in the instance folder.
+A change of a setting or of a `secrets` mapping applies without a restart: usine checks the settings, then restarts that plugin only. A change of `package`, or adding or removing an entry that names a package, applies at the next start.
 
 When you upgrade usine, `usine upgrade` checks each declared plugin against the target release. See [Upgrade an instance that declares plugins](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
 

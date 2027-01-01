@@ -69,6 +69,8 @@ import {
 } from "@usine/orchestrator/runtime";
 import type { LoadedPlugins } from "@usine/orchestrator/plugins/loaded";
 import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
+import { preparePlugins } from "./plugins/folder.ts";
+import { logInstancePackages } from "./plugins/list.ts";
 import { instancePluginsLayer } from "./plugins/plugins.ts";
 import { WebUiUrl } from "@usine/orchestrator/run-checks";
 import { type WorkerPreflightFailure, WorkerStatus } from "@usine/orchestrator/worker-status";
@@ -578,6 +580,8 @@ export const up = (command: UpCommand) =>
         if (migrated)
           yield* recordStoreVersion(record.version).pipe(Effect.provideContext(databaseContext));
         const database = Layer.succeedContext(databaseContext);
+        // No other server runs here: this one holds the instance.
+        yield* preparePlugins(directory);
         // The plugins load once, before the configuration that their manifests check.
         const pluginsContext = yield* Layer.build(
           Layer.merge(instancePluginsLayer(directory), SourceFailures.layer).pipe(
@@ -585,6 +589,7 @@ export const up = (command: UpCommand) =>
           ),
         );
         const plugins = Layer.succeedContext(pluginsContext);
+        yield* logInstancePackages(directory);
         // The catalogs of the loaded plugins' streams and settings, which the HTTP API reads.
         const registryContext = yield* Layer.build(
           configurationPluginRegistry.pipe(Layer.provide(plugins)),

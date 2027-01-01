@@ -22,20 +22,19 @@ const commandLine = (command: string, args: ReadonlyArray<string>) => [command, 
 const firstLine = (text: string): string => text.trim().split("\n")[0] ?? "";
 
 /**
- * Runs a command in `cwd` and returns its exit code and output. Fails if it times out or exits
- * non-zero with a code outside `expectedExitCodes`.
+ * Runs a command in `cwd` and returns its exit code and output, whatever the code. Fails if it
+ * can't run or times out.
  */
-export const runCommand = Effect.fn("Cli.runCommand")(function* (
+export const captureCommand = Effect.fn("Cli.captureCommand")(function* (
   command: string,
   args: ReadonlyArray<string>,
   cwd: string,
   timeout: Duration.Input,
-  expectedExitCodes: ReadonlyArray<number> = [],
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const line = commandLine(command, args);
   yield* Effect.annotateCurrentSpan({ command: line, cwd });
-  const result = yield* Effect.scoped(
+  return yield* Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
         ChildProcess.make(command, args, { cwd, stdin: "ignore" }),
@@ -59,6 +58,21 @@ export const runCommand = Effect.fn("Cli.runCommand")(function* (
     Effect.timeout(timeout),
     Effect.mapError((cause) => CommandError.make({ command: line, reason: cause.message })),
   );
+});
+
+/**
+ * Runs a command in `cwd` and returns its exit code and output. Fails if it times out or exits
+ * non-zero with a code outside `expectedExitCodes`.
+ */
+export const runCommand = Effect.fn("Cli.runCommand")(function* (
+  command: string,
+  args: ReadonlyArray<string>,
+  cwd: string,
+  timeout: Duration.Input,
+  expectedExitCodes: ReadonlyArray<number> = [],
+) {
+  const line = commandLine(command, args);
+  const result = yield* captureCommand(command, args, cwd, timeout);
   if (result.exitCode !== 0 && !expectedExitCodes.includes(result.exitCode)) {
     const reason = `exited with status ${result.exitCode}: ${firstLine(result.stderr) || firstLine(result.stdout)}`;
     yield* Effect.logWarning("A command exited non-zero", { command: line, reason });

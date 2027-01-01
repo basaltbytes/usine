@@ -99,6 +99,7 @@ These steps also work on the day of a release. To create a new folder on that da
 
 After the upgrade, do the following where it applies:
 
+- **Plugins in the instance's `package.json`**: they keep working, and you have nothing to do. An upgrade keeps their versions. To manage one with `usine plugin`, [move it](/guides/install-a-plugin/#move-a-plugin-out-of-packagejson).
 - **Codex CLI**: on a local worker, or on an SSH worker without a container runtime, you have nothing to do: usine accepts `0.164.0` or later, which includes the `0.172.0` that 0.10.0 uses. If you set your own `container.image`, rebuild it with `0.177.1` after the upgrade, then select **Run preflight** on the worker. An image must have `0.177.1` or `0.164.0`: with `0.172.0`, the worker takes no attempts while an agent that uses Codex can run on it. For Cloudflare workers, [redeploy the Worker](/guides/cloudflare-sandboxes/#check-the-result) for the same reason.
 - **Server on macOS**: set `ExitTimeOut` to `420` in the LaunchAgent of the server, so that launchd doesn't kill it during the handover. See [Host usine on a Mac](/guides/host-usine-on-macos/).
 - **Upgrade helper on Linux**: add `ExecStopPost` to `usine-upgrade.service`. See [Start the server again after a killed helper](#start-the-server-again-after-a-killed-helper).
@@ -171,10 +172,16 @@ If a browser tab shows **Version mismatch** after an upgrade, select **Reload** 
 
 When the instance's `package.json` pins `@usine/server`, `usine upgrade` checks the plugins that the instance declares under `plugins` before it installs anything. The plugins that ship with the server aren't checked.
 
-For each declared plugin, the command reads the plugin's peer range on `@usine/plugin` from the package installed in the instance's `node_modules`. When the package isn't installed yet, it reads the range from the npm registry, at the version that `package.json` lists, or at `latest`. It compares each range with the `@usine/plugin` version that the target `@usine/server` release depends on.
+For each declared plugin, the command reads the plugin's peer range on `@usine/plugin` from the installed package, in the `plugins` folder or in the instance's `node_modules`. When the package isn't installed, it reads the range from the npm registry, at the version that `plugins/package.json` lists. For a plugin that isn't there, it takes the version in the instance's `package.json`, or `latest`. A plugin from GitHub must be installed: when its package is missing, `usine upgrade` changes nothing and names the `usine plugin add` command that installs it. It compares each range with the `@usine/plugin` version that the target `@usine/server` release depends on.
 
-- **During 0.x and 1.x**, a plugin must accept the release's `@usine/plugin` version. A release at 1.x serves no plugin for 0.x. If a declared plugin doesn't, `usine upgrade` changes nothing and names the plugin and the range it accepts. Update the plugin to a version that accepts the release, remove it from `plugins`, or upgrade to a release that it accepts.
+- **During 0.x and 1.x**, a plugin must accept the release's `@usine/plugin` version. A release at 1.x serves no plugin for 0.x. If a declared plugin doesn't, `usine upgrade` changes nothing and names the plugin and the range it accepts. Update the plugin with `usine plugin add` to a version that accepts the release, remove it with `usine plugin remove`, or upgrade to a release that it accepts.
 - **From 2.0.0**, a release at major N also serves a plugin whose range accepts only N−1, through the adapter that ships in the server. `usine upgrade` goes ahead and says which plugins run through the adapter. A plugin for N−2 or older is refused like a plugin that doesn't accept the release during 0.x.
+
+An upgrade keeps the version of each plugin. To update a plugin, see [Update or remove a plugin](/guides/install-a-plugin/#update-or-remove-a-plugin).
+
+`usine upgrade --check` lists the plugins that run through the adapter and those that refuse the release.
+
+The rest of this section applies only to plugins that the instance's own `package.json` lists.
 
 npm reports a plugin of the previous major as a peer conflict, because its range excludes the installed `@usine/plugin`. For each plugin that the adapter serves, `usine upgrade` writes an entry in the `overrides` of the instance's `package.json` that pins the plugin's `@usine/plugin` peer to the version that the release ships, then installs:
 
@@ -188,9 +195,7 @@ npm reports a plugin of the previous major as a peer conflict, because its range
 
 npm then installs the plugin without `--legacy-peer-deps` or `--force`, and the server's plugin loader, which reads the plugin's own peer range, decides whether the plugin loads and through which adapter. `usine upgrade` removes an entry when the plugin's range accepts the release's `@usine/plugin` version, or when the instance doesn't declare the plugin. It leaves the other `overrides` entries as they are.
 
-The command updates the entries each time it runs, also when `@usine/server` is already pinned to the target release. In that case, if an entry changes, it installs, commits `package.json` and the lockfile, and asks you to run `usine restart` when the instance is running. To add a plugin of the previous major to an instance, declare it under `plugins`, list its package in `package.json`, and run `usine upgrade`.
-
-`usine upgrade --check` lists the plugins that run through the adapter and those that refuse the release.
+The command updates the entries each time it runs, also when `@usine/server` is already pinned to the target release. In that case, if an entry changes, it installs, commits `package.json` and the lockfile, and asks you to run `usine restart` when the instance is running.
 
 ## Upgrade a global installation without a service manager
 

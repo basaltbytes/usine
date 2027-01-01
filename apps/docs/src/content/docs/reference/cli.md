@@ -186,7 +186,7 @@ With a local pin, `--check` shows the channel and its newest release. If the pin
 
 For an unmanaged global installation, `usine upgrade --check` defaults to `latest`. You can check a release, but `usine upgrade` can't install it.
 
-For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper, which downloads the package, stops the instance after its handover, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` stops the instance, backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. The restart runs the `@usine/server` that the pin installed. If the restarted instance runs another version, the command fails, names both versions and the script that ran, and prints the rollback steps. Before it installs, it refuses a release whose `@usine/plugin` version a declared plugin doesn't accept, and writes the `overrides` entries of the plugins of the previous major that the release serves through an adapter. See [Upgrade an instance](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
+For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper, which downloads the package, stops the instance after its handover, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` stops the instance, backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. It keeps the version of each plugin. The restart runs the `@usine/server` that the pin installed. If the restarted instance runs another version, the command fails, names both versions and the script that ran, and prints the rollback steps. Before it installs, it refuses a release whose `@usine/plugin` version a declared plugin doesn't accept, and writes the `overrides` entries of the plugins of the previous major that the release serves through an adapter. See [Upgrade an instance](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
 
 ## usine backup
 
@@ -329,6 +329,53 @@ usine computer sign-in claude
 See [`usine config`](/reference/configuration/config/) for `export`, `import`, `edit`, and `log`.
 
 When a release has new migrations for the engine's or the configuration's tables, `usine config` exits without a change until `usine up` has migrated the database. Other migrations, such as those of conversations, don't stop it.
+
+## usine plugin
+
+Run these commands in the instance folder, while usine runs or while it is stopped. A change applies at the next `usine restart`. See [Install a plugin](/guides/install-a-plugin/).
+
+When a release has new migrations for the engine's or the configuration's tables, `usine plugin remove` also exits without a change until `usine up` has migrated the database. So does `usine plugin add` when it would store an entry.
+
+### usine plugin add
+
+| Argument or option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `<source>` | npm package or GitHub repository | required | `<package>`, `<package>@<version or tag>`, `github:<owner>/<name>`, or `https://github.com/<owner>/<name>`. A repository can end with `#<tag, branch, or commit>`. |
+| `--entry` | file | omitted | YAML file with the plugin's settings and secrets, to use instead of the editor. Its path is relative to the instance folder. |
+| `EDITOR` | environment command | required without `--entry` | Editor that opens the plugin's settings. Without a terminal, the command opens none. |
+
+```sh
+usine plugin add @usine/plugin-sentry
+usine plugin add github:acme/usine-plugin-foo#v1.0.0
+```
+
+Installs the plugin in the `plugins` folder with npm, loads it once, and stores its settings. It doesn't change the instance's `package.json`. Without a version, it takes the newest release whose range on `@usine/plugin` accepts the server's version, or the newest prerelease when no release does. When the plugin has an entry, the command replaces its version and keeps the entry. For the same repository and ref, it installs the commit in the lockfile again. Another ref replaces the commit.
+
+When the command refuses the plugin, the installed plugins stay as they were. When you leave the editor without saving, or the settings are invalid, the plugin is installed without an entry. `usine config edit plugin <name>` then adds one.
+
+### usine plugin list
+
+```text
+NAME      PACKAGE                 VERSION  SOURCE   DECLARED
+github    @usine/plugin-github    0.0.0    bundled  no
+schedule  @usine/plugin-schedule  0.0.0    bundled  no
+webhook   @usine/plugin-webhook   0.0.0    bundled  no
+echo      usine-plugin-echo       0.1.0    npm      yes
+```
+
+`SOURCE` is `bundled`, `npm`, the repository that the plugin comes from, or `instance package.json` for a plugin that you installed in the instance folder with your package manager. `DECLARED` is `yes` when the configuration has an entry for the plugin. The server loads a bundled plugin without one. When the package of a plugin is missing, `VERSION` is `-`, and the command prints the `usine plugin add` command that installs it. To read the name of a plugin that only the instance's `package.json` lists, the command loads the plugin.
+
+### usine plugin remove
+
+| Argument | Type | Default | Description |
+| --- | --- | --- | --- |
+| `<name>` | plugin name | required | Plugin to remove, as `usine plugin list` shows it. |
+
+```sh
+usine plugin remove echo
+```
+
+Removes the plugin's entry and its package. While a loop listens to one of the plugin's streams, the command names the loop and changes nothing. A package that the instance's `package.json` lists stays there.
 
 ## Environment variables
 

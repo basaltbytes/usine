@@ -35,17 +35,24 @@ const SCENARIO_TIMEOUT_MS = 60_000;
 
 // Answers `npm view <name>@<version> version` with the version it is asked for, and
 // `npm view ... dependencies` with none, except for `@usine/server`, whose release depends on the
-// `@usine/plugin` of its own version. Records `npm install`.
+// `@usine/plugin` of its own version. With a fake-npm-12 file, prints it in an array, as npm 12 does.
+// Answers `npm view <name>@<version> peerDependencies` from the fake-registry folder where it runs,
+// as the `.npmrc` there would choose the registry. Records `npm install`.
 const FAKE_NPM = `#!/bin/sh
 if [ "$1" = view ]; then
   case "$3" in
     version) echo "\\"\${2##*@}\\"" ;;
     dependencies)
       case "$2" in
-        @usine/server@*) echo "{\\"@usine/plugin\\": \\"\${2##*@}\\"}" ;;
+        @usine/server@*)
+          dependencies="{\\"@usine/plugin\\": \\"\${2##*@}\\"}"
+          [ -e fake-npm-12 ] && dependencies="[$dependencies]"
+          echo "$dependencies"
+          ;;
         *) echo '{}' ;;
       esac
       ;;
+    peerDependencies) cat "fake-registry/$2.json" ;;
   esac
   exit 0
 fi
@@ -106,7 +113,10 @@ const overridesOf = (directory: string) =>
     readFileSync(join(directory, "package.json"), "utf8"),
   ).overrides;
 
-/** Installs a fake `fixture-plugin` package whose peer range on `@usine/plugin` is `range`. */
+/**
+ * Installs a fake `fixture-plugin` package whose peer range on `@usine/plugin` is `range` in the
+ * `node_modules` of `directory`, which is the instance or its `plugins` folder.
+ */
 const installFixture = (directory: string, range: string) => {
   const folder = join(directory, "node_modules", "fixture-plugin");
   mkdirSync(folder, { recursive: true });
@@ -349,6 +359,114 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
         );
       }),
   );
+
+  // The instance's own npm installs neither: an overrides entry there would do nothing, and the copy
+  // in node_modules isn't the one that loads.
+  it.live("reads the range of a plugin of the plugins folder, and writes no overrides", () =>
+    Effect.gen(function* () {
+      const manifest = {
+        name: "factory",
+        dependencies: { "@usine/server": "1.4.0", "fixture-plugin": "1.0.0" },
+      };
+      const directory = instance(manifest, { fixture: "fixture-plugin" });
+      installFixture(directory, "^2.0.0");
+      const plugins = join(directory, "plugins");
+      installFixture(plugins, "^1.0.0");
+      writeFileSync(
+        join(plugins, "package.json"),
+        jsonKey({ private: true, dependencies: { "fixture-plugin": "1.0.0" } }),
+      );
+
+      const refused = yield* upgrade(directory, upgradeTo("3.0.0")).pipe(
+        Effect.flip,
+        Effect.provide(sources("3.0.0")),
+      );
+      assert(refused._tag === "PluginRefusedError");
+
+      yield* upgrade(directory, upgradeTo("2.0.0")).pipe(Effect.provide(sources("2.0.0")));
+      assert.isUndefined(overridesOf(directory));
+    }),
+  );
+
+  it.live("reads a missing plugin of the plugins folder at its version, from that registry", () =>
+    Effect.gen(function* () {
+      const manifest = { name: "factory", dependencies: { "@usine/server": "0.5.0" } };
+      const directory = instance(manifest, { fixture: "fixture-plugin" });
+      const plugins = join(directory, "plugins");
+      const publish = (folder: string, version: string, range: string) => {
+        const registry = join(folder, "fake-registry");
+        mkdirSync(registry, { recursive: true });
+        writeFileSync(
+          join(registry, `fixture-plugin@${version}.json`),
+          jsonKey({ "@usine/plugin": range }),
+        );
+      };
+      publish(directory, "latest", "^0.7.0");
+      publish(directory, "1.0.0", "^0.7.0");
+      publish(plugins, "latest", "^0.7.0");
+      publish(plugins, "1.0.0", "^0.6.0");
+      writeFileSync(
+        join(plugins, "package.json"),
+        jsonKey({ private: true, dependencies: { "fixture-plugin": "1.0.0" } }),
+      );
+
+      const refused = yield* upgrade(directory, upgradeTo("0.7.0")).pipe(
+        Effect.flip,
+        Effect.provide(registrySources),
+      );
+      assert(refused._tag === "PluginRefusedError");
+      assert.include(failureMessage(refused), "@usine/plugin ^0.6.0");
+
+      yield* upgrade(directory, upgradeTo("0.6.0")).pipe(Effect.provide(registrySources));
+      assert.include(readFileSync(join(directory, "package.json"), "utf8"), "0.6.0");
+    }),
+  );
+
+  // The instance's copy and the npm package of the same name are other packages.
+  it.live("refuses a release while a plugin from a Git repository isn't installed", () =>
+    Effect.gen(function* () {
+      const manifest = { name: "factory", dependencies: { "@usine/server": "1.4.0" } };
+      const directory = instance(manifest, { fixture: "fixture-plugin" });
+      installFixture(directory, "^2.0.0");
+      const plugins = join(directory, "plugins");
+      mkdirSync(plugins);
+      writeFileSync(
+        join(plugins, "package.json"),
+        jsonKey({ private: true, dependencies: { "fixture-plugin": "github:acme/fixture#v1" } }),
+      );
+
+      const refused = yield* upgrade(directory, upgradeTo("2.0.0")).pipe(
+        Effect.flip,
+        Effect.provide(sources("2.0.0", { "fixture-plugin": "^2.0.0" })),
+      );
+
+      assert(refused._tag === "PluginRefusedError");
+      assert.include(failureMessage(refused), "run usine plugin add github:acme/fixture#v1.");
+    }),
+  );
+
+  for (const npm of ["npm 11", "npm 12"]) {
+    it.live(`moves the packages of the server with ${npm}, and no plugin package`, () =>
+      Effect.gen(function* () {
+        const manifest = {
+          name: "factory",
+          dependencies: {
+            "@usine/server": "1.4.0",
+            "@usine/plugin": "1.4.0",
+            "@usine/plugin-sentry": "0.3.0",
+          },
+        };
+        const directory = instance(manifest, {});
+        if (npm === "npm 12") writeFileSync(join(directory, "fake-npm-12"), "");
+
+        yield* upgrade(directory, upgradeTo("2.0.0")).pipe(Effect.provide(registrySources));
+
+        const text = readFileSync(join(directory, "package.json"), "utf8");
+        assert.include(text, '"@usine/plugin":"2.0.0"');
+        assert.include(text, '"@usine/plugin-sentry":"0.3.0"');
+      }),
+    );
+  }
 
   it.live("reads the range of a declared plugin that isn't installed from the registry", () =>
     Effect.gen(function* () {

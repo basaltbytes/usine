@@ -118,6 +118,8 @@ export class InstanceRecordError extends Schema.TaggedError<
 export interface InstanceFiles {
   readonly folder: string;
   readonly lock: string;
+  /** Held by a command while it changes the installed plugins. */
+  readonly pluginsLock: string;
   /** The process ID alone, for shell use such as `kill -HUP "$(cat .usine/instance.pid)"`. */
   readonly pid: string;
   readonly record: string;
@@ -142,6 +144,7 @@ export const instanceFiles = (directory: string): InstanceFiles => {
   return {
     folder,
     lock: join(folder, "instance.lock"),
+    pluginsLock: join(folder, "plugins.lock"),
     pid: join(folder, "instance.pid"),
     record: join(folder, "instance.json"),
     log: join(folder, "usine.log"),

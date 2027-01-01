@@ -19,25 +19,25 @@ import {
   parseConfigurationEntity,
 } from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
-import { configurationLedger, configurationUpgradeLedger } from "@usine/config/sqlite";
 import { InstanceDirectory } from "@usine/core/instance";
-import {
-  localSqliteLayer,
-  pendingMigrations,
-  recordStoreVersion,
-} from "@usine/engine/local-sqlite";
-import { Config, Console, DateTime, Effect, FileSystem, Layer, Option, Path } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { packageVersion } from "../cli.ts";
+import { Console, DateTime, Effect, Option, Path } from "effect";
 import { ConfigCommand, ConfigCommandError } from "./command.ts";
-import { configurationLayer, initializeConfiguration } from "./runtime.ts";
-import { changeBusLayer } from "@usine/core/changes";
-import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
-import { instancePluginsLayer } from "../plugins/plugins.ts";
+import { editText } from "./editor.ts";
+import { initializeConfiguration } from "./runtime.ts";
+import { withStoredConfiguration } from "./stored.ts";
+import { declareInEditor } from "../plugins/cli.ts";
+import { commitEntries, declaredInstallations, type ReadInstallations } from "../plugins/save.ts";
 
-/** Runs `command` on the configuration store. */
+/**
+ * Runs `command` on the configuration store. `installations` has the installs of the declared
+ * plugins from before the store loaded their manifests.
+ */
 export const runConfigCommand = Effect.fn("Cli.config")(
-  function* (directory: InstanceDirectory, command: ConfigCommand) {
+  function* (
+    directory: InstanceDirectory,
+    command: ConfigCommand,
+    installations: ReadInstallations,
+  ) {
     const path = yield* Path.Path;
     const store = yield* ConfigurationStore;
     const folder = yield* ConfigurationFolder;
@@ -45,7 +45,7 @@ export const runConfigCommand = Effect.fn("Cli.config")(
       const current = yield* store.read;
       if (Option.isNone(current.instance)) {
         const imported = yield* folder.load(InstanceDirectory.make(path.resolve(command.folder)));
-        const revision = yield* store.commit({
+        const revision = yield* commitEntries(directory, installations, {
           expected: current.number,
           changes: configurationDiff([], configurationEntities(imported)),
           message: command.message,
@@ -78,7 +78,7 @@ export const runConfigCommand = Effect.fn("Cli.config")(
           yield* Console.log("No configuration changes.");
           return;
         }
-        const revision = yield* store.commit({
+        const revision = yield* commitEntries(directory, installations, {
           expected,
           changes,
           message,
@@ -145,15 +145,7 @@ export const runConfigCommand = Effect.fn("Cli.config")(
           return yield* ConfigCommandError.make({
             message: `Unknown ${command.entity.kind} ${command.entity.identifier}.`,
           });
-        const editor = yield* Config.option(Config.String("EDITOR")).pipe(Effect.orDie);
-        if (Option.isNone(editor) || editor.value.trim() === "")
-          return yield* ConfigCommandError.make({
-            message: "Set EDITOR to the editor command to use.",
-          });
-        const fs = yield* FileSystem.FileSystem;
-        const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "usine-config-edit-" });
         const extension = entity.key.kind === "agent" || entity.key.kind === "loop" ? "md" : "yaml";
-        const file = `${temporary}/entity.${extension}`;
         // A quarantined stored loop opens with its stored text.
         const quarantined = quarantinedStoredLoops(instance).some(
           (loop) => loop.entity.key.key === entity.key.key,
@@ -161,24 +153,11 @@ export const runConfigCommand = Effect.fn("Cli.config")(
         const formattedEntity = yield* quarantined
           ? formatQuarantinedLoop(entity)
           : formatConfigurationEntity(entity);
-        yield* fs.writeFileString(file, formattedEntity);
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const exit = yield* spawner.exitCode(
-          ChildProcess.make("sh", ["-c", `${editor.value} "$1"`, "usine-config-edit", file], {
-            stdin: "inherit",
-            stdout: "inherit",
-            stderr: "inherit",
-          }),
-        );
-        if (Number(exit) !== 0)
-          return yield* ConfigCommandError.make({
-            message: `Editor exited with status ${exit}; no revision was written.`,
-          });
+        const { text: contents } = yield* editText(formattedEntity, extension);
         const latest = yield* store.read;
         if (latest.number !== number)
           return yield* StaleRevision.make({ expected: number, actual: latest.number });
         const parser = yield* ConfigParser;
-        const contents = yield* fs.readFileString(file);
         const edited = yield* parseConfigurationEntity(parser, entity.key, contents);
         return yield* save(number, configurationDiff([entity], [edited]), Option.none());
       }
@@ -189,43 +168,25 @@ export const runConfigCommand = Effect.fn("Cli.config")(
   ),
 );
 
-export const configCommand = (directory: InstanceDirectory, command: ConfigCommand) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const version = yield* packageVersion();
-      const existing = yield* pendingMigrations(directory, version, {
-        atStart: [configurationLedger, configurationUpgradeLedger],
-        inRuntime: [],
-      });
-      const pending = Option.match(existing, {
-        onNone: () => [],
-        onSome: (store) => store.pending,
-      });
-      if (pending.length > 0) {
-        yield* Effect.logInfo("Configuration command stopped before a migration without a backup", {
-          instanceDirectory: directory,
-          migrations: pending,
-        });
-        return yield* ConfigCommandError.make({
-          message:
-            "Nothing changed: the runtime store is from an older version. Run usine up first.",
-        });
-      }
-      const databaseContext = yield* Layer.build(localSqliteLayer(directory));
-      if (Option.isNone(existing))
-        yield* recordStoreVersion(version).pipe(Effect.provideContext(databaseContext));
-      const database = Layer.succeedContext(databaseContext);
-      const context = yield* Layer.build(
-        configurationLayer.pipe(
-          Layer.provide(
-            Layer.merge(instancePluginsLayer(directory), SourceFailures.layer).pipe(
-              Layer.provide(database),
-              Layer.provide(changeBusLayer),
-            ),
-          ),
-          Layer.provide(database),
-        ),
-      );
-      return yield* runConfigCommand(directory, command).pipe(Effect.provideContext(context));
-    }),
+export const configCommand = Effect.fn("Cli.configCommand")(function* (
+  directory: InstanceDirectory,
+  command: ConfigCommand,
+) {
+  if (
+    command._tag === "ConfigEditCommand" &&
+    command.entity.kind === "plugin" &&
+    (yield* declareInEditor(directory, command.entity.identifier))
+  )
+    return;
+  const savesEntries =
+    command._tag === "ConfigImportCommand" ||
+    (command._tag === "ConfigEditCommand" && command.entity.kind === "plugin");
+  const installations: ReadInstallations = savesEntries
+    ? yield* declaredInstallations(directory)
+    : new Map();
+  yield* withStoredConfiguration(
+    directory,
+    Option.none(),
+    runConfigCommand(directory, command, installations),
   );
+});

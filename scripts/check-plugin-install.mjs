@@ -7,6 +7,7 @@
 // --save-exact; declares it with a loop on echo.ping; starts usine up; and sends a signed delivery
 // to /webhooks/echo. It fails unless a run opens from echo.ping, and when @usine/plugin-sentry is
 // already in the instance's node_modules. Then it installs Sentry and runs the triage fixture.
+// Last, plugin-install/commands.mjs checks usine plugin add, list, and remove.
 // Fails when an npm install takes a version that pnpm-lock.yaml doesn't resolve.
 //
 // Usage: node scripts/check-plugin-install.mjs [scratch-directory]
@@ -23,7 +24,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -37,6 +37,8 @@ import {
   repository,
   run,
 } from "./packed-workspace.mjs";
+import { checkPluginCommands } from "./plugin-install/commands.mjs";
+import { freePort } from "./plugin-install/free-port.mjs";
 
 const scratch = resolve(process.argv[2] ?? mkdtempSync(join(tmpdir(), "usine-plugin-install-")));
 const tarballs = join(scratch, "tarballs");
@@ -68,10 +70,8 @@ const members = [
 const packed = packPackages(members, tarballs);
 // The example plugin builds with typescript. create-usine also reads the user agent in this
 // environment to choose its installer.
-const { environment: npmEnvironment } = await startLockfileRegistry({
-  members,
-  tools: ["typescript"],
-});
+const registry = await startLockfileRegistry({ members, tools: ["typescript"] });
+const { environment: npmEnvironment } = registry;
 const npm = (args, cwd) => run("npm", ["--no-audit", "--no-fund", ...args], cwd, npmEnvironment);
 
 const packedNames = [...packed.keys(), PLUGIN];
@@ -196,16 +196,6 @@ for (const shared of ["effect", "@usine/plugin"]) {
   if (copies.length !== 1) failures.push(`The instance has ${copies.length} copies of ${shared}.`);
 }
 
-const freePort = () =>
-  new Promise((done, failed) => {
-    const listener = createServer();
-    listener.once("error", failed);
-    listener.listen(0, "127.0.0.1", () => {
-      const { port } = listener.address();
-      listener.close(() => done(port));
-    });
-  });
-
 // A GitHub App that usine never reaches: the runtime, which serves plugin webhooks, needs App
 // credentials to start, and GitHub requests fail without stopping it.
 const { privateKey } = generateKeyPairSync("rsa", {
@@ -327,3 +317,5 @@ run(process.execPath, ["sentry-triage.mjs"], instance, {
   SENTRY_AUTH_TOKEN: "fixture-token",
   SENTRY_CLIENT_SECRET: "fixture-client-secret",
 });
+
+await checkPluginCommands({ scratch, packed, echo, registry });

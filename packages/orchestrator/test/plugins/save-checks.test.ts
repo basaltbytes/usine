@@ -87,6 +87,26 @@ const tokenPlugin = (name: string, seen: Ref.Ref<ReadonlyArray<string>>) =>
     ),
   });
 
+/** The plugin `name`, which reads the GitHub facts and whose check refuses an unset `project`. */
+const requiringPlugin = (name: string) => {
+  const unset = {
+    code: MessageCode.make(`${name}.project_unset`),
+    data: Schema.Struct({}),
+    title: Option.some(MessageTemplate.make("Project not set")),
+    template: MessageTemplate.make("Set a project."),
+  };
+  return testPlugin(name, {
+    settings: Schema.Struct({ project: Schema.optionalKey(Schema.String) }),
+    messages: [unset],
+    uses: [HostServiceName.make("github")],
+    checkSettings: Option.some(
+      Effect.map(PluginSettings<{ readonly project?: string }>(), ({ project }) =>
+        project === undefined ? [{ path: ["project"], code: unset.code, data: {} }] : [],
+      ),
+    ),
+  });
+};
+
 /** The `hanging` plugin, which reads the GitHub facts and whose check never returns. */
 const hangingPlugin = testPlugin("hanging", {
   settings: Settings,
@@ -103,16 +123,17 @@ const unreachable = HttpClient.make((request) =>
 );
 
 /**
- * Builds the configuration store of `plugins` and returns it unwrapped, as the store that seeds
+ * Builds the configuration store of the bundled `plugins` and those `installed` in the instance, and returns it unwrapped, as the store that seeds
  * a stored configuration, and wrapped by the plugins' settings checks, over the GitHub facts.
  */
 const stores = (
   plugins: ReadonlyArray<AnyPlugin>,
   services: Layer.Layer<HostServices>,
   http = unreachable,
+  installed: ReadonlyArray<AnyPlugin> = [],
 ) =>
   Effect.gen(function* () {
-    const registry = bundledRegistry(plugins).pipe(Layer.provideMerge(services));
+    const registry = bundledRegistry(plugins, installed).pipe(Layer.provideMerge(services));
     const parser = ConfigParser.layer.pipe(
       Layer.provide(MarcbachmannCelLayer),
       Layer.provideMerge(registry),
@@ -276,6 +297,26 @@ describe("The plugins' settings checks at a save", () => {
       ]);
       const after = yield* store.read;
       assert.strictEqual(after.number, before.number);
+    }).pipe(Effect.scoped),
+  );
+
+  // A bundled plugin runs on its defaults. Another one without an entry is one whose entry was
+  // removed: its check refused the removal that is also the first import, and later changes of the
+  // facts that it reads.
+  it.effect("check a plugin without an entry only when it is bundled", () =>
+    Effect.gen(function* () {
+      const { store } = yield* stores([requiringPlugin("shipped")], gitHubHostFacts, unreachable, [
+        requiringPlugin("added"),
+      ]);
+      const unset = yield* seed(store, {}).pipe(Effect.result);
+      assert.deepStrictEqual(
+        refusal(unset).map(({ entity, path }) => [entity, path]),
+        [[InstancePath.make("plugin:shipped"), ["project"]]],
+      );
+      yield* seed(store, { shipped: { project: "api" } });
+      const personal = yield* identityChange(store, "personal");
+      const identity = yield* commitPastTimeout(store, [personal]);
+      assert.isTrue(Result.isSuccess(identity));
     }).pipe(Effect.scoped),
   );
 

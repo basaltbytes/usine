@@ -1,6 +1,7 @@
 import type { InstanceDirectory } from "@usine/core/instance";
 import { Config, Effect, FileSystem, Option } from "effect";
-import { VolatileInstanceDirectoryError, volatileRoot, volatileRoots } from "../cli.ts";
+import { VolatileInstanceDirectoryError } from "../cli.ts";
+import { volatileRoot, volatileRoots } from "../path.ts";
 import { refuseWindowsDriveInstance } from "./windows-drive.ts";
 
 const refuseVolatileInstance = Effect.fn("Server.refuseVolatileInstance")(function* (
