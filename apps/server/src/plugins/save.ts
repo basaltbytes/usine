@@ -61,30 +61,24 @@ const entryProblems = (
   );
 };
 
-/**
- * Commits `request`. Each plugin entry that it adds or changes is checked against the plugin that
- * is installed at the moment of the commit, while no other command changes the plugins. An entry
- * whose package isn't installed is kept as written, and so is one whose package only the
- * instance's own `package.json` lists and that has no readable manifest. `installations` has the
- * installs from before the command loaded their manifests.
- *
- * Fails, and stores nothing, when an entry doesn't match the manifest of its plugin, when its
- * package is in the `plugins` folder and its manifest can't be read, or when the install of its
- * plugin changed since the command read it. Can't be interrupted once it has the lock on the
- * plugins.
- */
-export const commitEntries = Effect.fn("PluginSave.commit")(function* (
-  directory: InstanceDirectory,
-  installations: ReadInstallations,
-  request: ConfigurationCommit,
-) {
-  const store = yield* ConfigurationStore;
-  const entries = request.changes.flatMap(({ key, after }) =>
+/** Returns the plugin entries that `changes` adds or changes. */
+const savedEntries = (changes: ConfigurationCommit["changes"]): ReadonlyArray<DeclaredPlugin> =>
+  changes.flatMap(({ key, after }) =>
     key.kind === "plugin" && Option.isSome(after)
       ? [{ name: key.identifier, entry: after.value }]
       : [],
   );
-  if (entries.length === 0) return yield* store.commit(request);
+
+/**
+ * Loads the plugin of each entry that `request` adds or changes. Returns the check of
+ * {@link commitEntries}, to run before the commit while no other command changes the plugins.
+ */
+export const loadEntries = Effect.fn("PluginSave.load")(function* (
+  directory: InstanceDirectory,
+  installations: ReadInstallations,
+  request: ConfigurationCommit,
+) {
+  const entries = savedEntries(request.changes);
   yield* Effect.annotateCurrentSpan({ plugins: entries.map(({ name }) => name) });
   const input = yield* loaderInput(directory, []);
   // A plugin can take long to load, so the lock isn't held yet.
@@ -119,7 +113,7 @@ export const commitEntries = Effect.fn("PluginSave.commit")(function* (
       };
     }),
   );
-  const check = Effect.gen(function* () {
+  return Effect.fn("PluginSave.check")(function* () {
     for (const { declared, unchanged } of read) {
       if (yield* unchanged) continue;
       const { name } = declared;
@@ -149,8 +143,30 @@ export const commitEntries = Effect.fn("PluginSave.commit")(function* (
       return yield* ConfigurationInvalid.make({ problems });
     }
   });
+});
+
+/**
+ * Commits `request`. Each plugin entry that it adds or changes is checked against the plugin that
+ * is installed at the moment of the commit, while no other command changes the plugins. An entry
+ * whose package isn't installed is kept as written, and so is one whose package only the
+ * instance's own `package.json` lists and that has no readable manifest. `installations` has the
+ * installs from before the command loaded their manifests.
+ *
+ * Fails, and stores nothing, when an entry doesn't match the manifest of its plugin, when its
+ * package is in the `plugins` folder and its manifest can't be read, or when the install of its
+ * plugin changed since the command read it. Can't be interrupted once it has the lock on the
+ * plugins.
+ */
+export const commitEntries = Effect.fn("PluginSave.commit")(function* (
+  directory: InstanceDirectory,
+  installations: ReadInstallations,
+  request: ConfigurationCommit,
+) {
+  const store = yield* ConfigurationStore;
+  if (savedEntries(request.changes).length === 0) return yield* store.commit(request);
+  const check = yield* loadEntries(directory, installations, request);
   return yield* exclusively(
     directory,
-    Effect.uninterruptible(check.pipe(Effect.andThen(store.commit(request)))),
+    Effect.uninterruptible(check().pipe(Effect.andThen(store.commit(request)))),
   );
 });

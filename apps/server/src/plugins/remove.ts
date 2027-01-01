@@ -7,7 +7,6 @@ import { undeclarePlugin } from "./entry.ts";
 import { readSnapshot, stagePlugins, whileUnchanged } from "./folder.ts";
 import { loadKept } from "./kept.ts";
 import { type ListedPlugin, readPlugins } from "./list.ts";
-import { readDeclaredPlugins } from "./plugins.ts";
 
 /** A plugin wasn't removed, and the instance is as it was. */
 export class PluginNotRemovedError extends Schema.TaggedError<
@@ -64,7 +63,11 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
   };
   if (installed === undefined) {
     yield* undeclarePlugin(directory, name, check, (removal) =>
-      whileUnchanged(directory, snapshot, Effect.uninterruptible(removal)),
+      whileUnchanged(
+        directory,
+        snapshot,
+        Effect.uninterruptible(removal.check().pipe(Effect.andThen(removal.commit))),
+      ),
     );
   } else {
     // npm runs after the entry is read, so that a change saved meanwhile refuses the removal.
@@ -80,15 +83,16 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
           yield* staged.commit({
             names,
             check: Effect.gen(function* () {
-              const latest = yield* readDeclaredPlugins(directory);
-              const kept = yield* keptRefusal(latest);
+              yield* removal.check();
+              // The commit stores these entries, or fails when the stored ones changed.
+              const kept = yield* keptRefusal(removal.kept);
               if (Option.isNone(kept)) return;
               return yield* PluginNotRemovedError.make({
                 message: `${name} wasn't removed: ${kept.value}`,
               });
             }),
             // The entry goes last: if the process is killed before that, the same command removes it.
-            last: removal,
+            last: removal.commit,
           });
         }),
       ),

@@ -1,13 +1,10 @@
 import {
-  type ConfigurationChange,
-  type ConfigurationCommit,
   configurationEntities,
   ConfigurationEntity,
   ConfigurationEntityId,
   ConfigurationEntityKey,
   ConfigurationInvalid,
   ConfigurationStore,
-  configurationDiff,
   StaleRevision,
 } from "@usine/config/configuration";
 import { parseConfigurationEntity } from "@usine/config/folder-codec";
@@ -16,17 +13,16 @@ import { ConfigParser } from "@usine/config/parser";
 import { ConfigFileError, InstancePath } from "@usine/core/configuration";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { jsonKey } from "@usine/core/json-key";
-import { localActor } from "@usine/core/operator";
 import type { PluginName } from "@usine/core/plugin";
 import type { AnyPlugin } from "@usine/orchestrator/plugins/registry";
 import { manifestJson } from "@usine/plugin/manifest";
 import { Effect, Option, Predicate, Schema } from "effect";
-import { initializeConfiguration } from "../configuration/runtime.ts";
+import { commitOf, readConfiguration } from "../configuration/runtime.ts";
 import { withStoredConfiguration } from "../configuration/stored.ts";
 import { PluginCommandError } from "./command.ts";
 import type { Installation } from "./folder.ts";
-import type { InstalledPlugin } from "./loader.ts";
-import { commitEntries } from "./save.ts";
+import type { DeclaredPlugin, InstalledPlugin } from "./loader.ts";
+import { commitEntries, loadEntries } from "./save.ts";
 
 const SettingsSchema = Schema.Struct({
   properties: Schema.Record(Schema.String, Schema.Json).pipe(Schema.optionalKey),
@@ -96,25 +92,11 @@ export const entryTemplate = Effect.fn("PluginEntry.template")(function* (
 const entryKey = (name: PluginName) =>
   ConfigurationEntityKey.make({ kind: "plugin", identifier: ConfigurationEntityId.make(name) });
 
-/** Returns the commit of `changes` by the local admin. */
-const commitOf = (
-  expected: ConfigurationCommit["expected"],
-  changes: ReadonlyArray<ConfigurationChange>,
-  message: string,
-): ConfigurationCommit => ({
-  expected,
-  changes,
-  message: Option.some(message),
-  actor: Option.some(localActor),
-});
-
-const entitiesOf = (instance: LoadedInstance, key: ConfigurationEntityKey) =>
-  configurationEntities(instance).filter((entity) => entity.key.key === key.key);
-
 /**
  * Stores the entry of `undeclared` that `write` returns as YAML, as a configuration revision, and
- * returns the entry. Stores nothing when `write` returns `None`. Fills in `package` when the text
- * has none. Fails without a revision when the plugin has an entry, when the configuration changes
+ * returns the entry. Before the first import, that revision has the rest of the instance folder's
+ * configuration. Stores nothing when `write` returns `None`. Fills in `package` when the text has
+ * none. Fails without a revision when the plugin has an entry, when the configuration changes
  * while `write` runs, when the install is no longer `installation`, and when the entry doesn't match
  * the plugin's manifest or names another package.
  */
@@ -127,9 +109,10 @@ export const declarePlugin = Effect.fn("PluginEntry.declare")(
   ) {
     const { origin, plugin } = undeclared;
     yield* Effect.annotateCurrentSpan({ plugin: origin.name, package: origin.package });
-    const { instance, number } = yield* initializeConfiguration(directory);
+    const current = yield* readConfiguration(directory);
+    const entities = configurationEntities(current.instance);
     const key = entryKey(origin.name);
-    if (entitiesOf(instance, key).length > 0) {
+    if (entities.some((entity) => entity.key.key === key.key)) {
       return yield* PluginCommandError.make({
         message: `${origin.name} already has an entry. It is unchanged.`,
       });
@@ -163,9 +146,9 @@ export const declarePlugin = Effect.fn("PluginEntry.declare")(
       directory,
       new Map([[origin.package, installation]]),
       commitOf(
-        number,
-        configurationDiff([], [ConfigurationEntity.make({ key, value })]),
-        `Declared the plugin ${origin.name}`,
+        current,
+        [...entities, ConfigurationEntity.make({ key, value })],
+        Option.some(`Declared the plugin ${origin.name}`),
       ),
     );
     if (Option.isSome(plugin.checkSettings)) {
@@ -179,11 +162,18 @@ export const declarePlugin = Effect.fn("PluginEntry.declare")(
     withStoredConfiguration(directory, Option.some(undeclared), effect),
 );
 
-/** Removes an entry in one transaction, or only checks that the configuration didn't change. */
-type EntryRemoval = Effect.Effect<
-  void,
-  Effect.Error<ReturnType<ConfigurationStore["Service"]["commit"]>>
->;
+/** The removal of an entry, to run while no other command changes the plugins. */
+interface EntryRemoval {
+  /** The plugin entries that the configuration keeps. */
+  readonly kept: ReadonlyArray<DeclaredPlugin>;
+  /** Checks the entries that `commit` saves. Runs before the installed plugins change. */
+  readonly check: Effect.Success<ReturnType<typeof loadEntries>>;
+  /** Removes the entry in one transaction, or only checks that the configuration didn't change. */
+  readonly commit: Effect.Effect<
+    void,
+    Effect.Error<ReturnType<ConfigurationStore["Service"]["commit"]>>
+  >;
+}
 
 const removeEntry = Effect.fn("PluginEntry.undeclare")(function* <E, R, E2, R2>(
   directory: InstanceDirectory,
@@ -193,28 +183,34 @@ const removeEntry = Effect.fn("PluginEntry.undeclare")(function* <E, R, E2, R2>(
 ) {
   yield* Effect.annotateCurrentSpan({ plugin: name });
   const store = yield* ConfigurationStore;
-  const { instance, number } = yield* initializeConfiguration(directory);
-  const before = entitiesOf(instance, entryKey(name));
-  yield* check(instance, before.length > 0);
-  // `publish` holds the lock on the plugins, and a removal has no entry to check.
-  const removal = store
-    .commit(commitOf(number, configurationDiff(before, []), `Removed the plugin ${name}`))
-    .pipe(Effect.asVoid);
+  const current = yield* readConfiguration(directory);
+  const entities = configurationEntities(current.instance);
+  const after = entities.filter(({ key }) => key.key !== entryKey(name).key);
+  yield* check(current.instance, after.length < entities.length);
+  const request = commitOf(current, after, Option.some(`Removed the plugin ${name}`));
   const unchanged = store.read.pipe(
-    Effect.flatMap((latest) =>
-      latest.number === number
+    Effect.flatMap(({ number }) =>
+      number === current.number
         ? Effect.void
-        : Effect.fail(StaleRevision.make({ expected: number, actual: latest.number })),
+        : Effect.fail(StaleRevision.make({ expected: current.number, actual: number })),
     ),
   );
-  yield* publish(before.length === 0 ? unchanged : removal);
+  yield* publish({
+    kept: after.flatMap(({ key, value }) =>
+      key.kind === "plugin" ? [{ name: key.identifier, entry: value }] : [],
+    ),
+    // Before the first import, the commit also saves the entries that stay.
+    check: yield* loadEntries(directory, new Map(), request),
+    commit: request.changes.length === 0 ? unchanged : Effect.asVoid(store.commit(request)),
+  });
 });
 
 /**
- * Removes the entry of the plugin `name`, if it has one, as a configuration revision. Runs
- * `check` on the stored configuration first, and removes nothing when it fails. `publish` runs the
- * removal together with the changes that belong to it. The removal fails when the configuration
- * changed since `check`.
+ * Removes the entry of the plugin `name`, if it has one, as a configuration revision. Before the
+ * first import, that revision has the rest of the instance folder's configuration. Runs `check` on
+ * the configuration first, and stores nothing when it fails. `publish` runs the removal together
+ * with the changes that belong to it. The removal fails when the configuration changed since
+ * `check`.
  */
 export const undeclarePlugin = <E, R, E2, R2>(
   directory: InstanceDirectory,

@@ -3,6 +3,9 @@ import { localActor } from "@usine/core/operator";
 import { LoadedInstance } from "@usine/config/instance";
 import { InstancePath } from "@usine/config/file";
 import {
+  type ConfigurationCommit,
+  type ConfigurationEntity,
+  type ConfigurationRevisionNumber,
   ConfigurationStore,
   ConfigurationStoreError,
   configurationDiff,
@@ -107,11 +110,37 @@ export const configurationLayerWith = (candidates: ReadonlyArray<KnownPlugin>) =
  */
 export const configurationLayer = configurationLayerWith([]);
 
+/** The configuration of an instance, which its store doesn't have before the first import. */
+interface InstanceConfiguration {
+  readonly instance: LoadedInstance;
+  /** The number of the stored revision, or zero before the first import. */
+  readonly number: ConfigurationRevisionNumber;
+  /** The message of the revision that first stores `instance`, or `None` once it's stored. */
+  readonly initial: Option.Option<string>;
+}
+
 /**
- * Imports files only while the configuration tables are empty. Each `read`, `parse`, and `store`
- * step logs `Configuration step finished` with its duration and outcome.
+ * Returns the commit, by the local admin, that gives the configuration `current` the entities
+ * `after`. Before the first import it stores all of them in that one revision, so a change that is
+ * refused leaves the files of the instance folder to import.
  */
-export const initializeConfiguration = Effect.fn("Server.initializeConfiguration")(function* (
+export const commitOf = (
+  { instance, number, initial }: InstanceConfiguration,
+  after: ReadonlyArray<ConfigurationEntity>,
+  message: Option.Option<string>,
+): ConfigurationCommit => ({
+  expected: number,
+  changes: configurationDiff(Option.isSome(initial) ? [] : configurationEntities(instance), after),
+  message: Option.some([...Option.toArray(initial), ...Option.toArray(message)].join(". ")),
+  actor: Option.some(localActor),
+});
+
+/**
+ * Returns the stored configuration, or, before the first import, the one of the files in the
+ * instance folder, which it parses and doesn't store. Each `read`, `parse`, and `store` step logs
+ * `Configuration step finished` with its duration and outcome.
+ */
+export const readConfiguration = Effect.fn("Server.readConfiguration")(function* (
   directory: InstanceDirectory,
 ) {
   yield* Effect.annotateCurrentSpan({ directory });
@@ -150,11 +179,11 @@ export const initializeConfiguration = Effect.fn("Server.initializeConfiguration
     );
     const saved = yield* read;
     if (Option.isSome(saved.instance))
-      return { instance: saved.instance.value, number: saved.number };
+      return { instance: saved.instance.value, number: saved.number, initial: Option.none() };
   }
   if (Option.isSome(current.instance)) {
     yield* Effect.logInfo("Loaded stored configuration", { revision: current.number });
-    return { instance: current.instance.value, number: current.number };
+    return { instance: current.instance.value, number: current.number, initial: Option.none() };
   }
   const folder = yield* ConfigurationFolder;
   const hasFiles = yield* Effect.flatMap(FileSystem.FileSystem, (fs) =>
@@ -184,31 +213,45 @@ export const initializeConfiguration = Effect.fn("Server.initializeConfiguration
       });
     }),
   );
-  const importedEntities = configurationEntities(imported);
+  yield* Effect.logInfo("Read the configuration before its first import", { hasFiles });
+  return {
+    instance: imported,
+    number: current.number,
+    initial: Option.some(
+      hasFiles ? "Imported from the instance folder" : "Initialized empty configuration",
+    ),
+  };
+});
+
+/** {@link readConfiguration}, and stores the configuration before the first import. */
+export const initializeConfiguration = Effect.fn("Server.initializeConfiguration")(function* (
+  directory: InstanceDirectory,
+) {
+  yield* Effect.annotateCurrentSpan({ directory });
+  const current = yield* readConfiguration(directory);
+  if (Option.isNone(current.initial)) return current;
   yield* timedStep(
     "store",
-    commitEntries(directory, new Map(), {
-      expected: current.number,
-      actor: Option.some(localActor),
-      message: Option.some(
-        hasFiles ? "Imported from the instance folder" : "Initialized empty configuration",
-      ),
-      changes: configurationDiff([], importedEntities),
-    }),
+    commitEntries(
+      directory,
+      new Map(),
+      commitOf(current, configurationEntities(current.instance), Option.none()),
+    ),
   ).pipe(
     Effect.catchTag("StaleRevision", () =>
       Effect.logInfo("Another process imported the configuration first"),
     ),
   );
-  const initialized = yield* read;
+  const store = yield* ConfigurationStore;
+  const initialized = yield* timedStep("read", store.read);
   if (Option.isNone(initialized.instance))
     return yield* ConfigurationStoreError.make({
       operation: "initialize configuration",
       cause: "Configuration is empty after import",
     });
-  yield* Effect.logInfo(
-    hasFiles ? "Imported initial configuration" : "Initialized empty configuration",
-    { revision: initialized.number },
-  );
+  yield* Effect.logInfo("Stored the initial configuration", {
+    revision: initialized.number,
+    message: current.initial.value,
+  });
   return { instance: initialized.instance.value, number: initialized.number };
 });
