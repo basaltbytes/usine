@@ -54,11 +54,11 @@ fn the_effort_changes_only_when_the_member_changes_it() {
     );
 }
 
-/// Catches a typed effort that picks `Default (Low)` because that label has the same text, and one
-/// named `default` that the app takes for no effort.
+/// Catches a typed effort that picks `Default (Low)` because that label has the same text, one named
+/// `default` that the app takes for no effort, and one that loses a part that reads as a prefix.
 #[test]
 fn a_typed_effort_is_sent_as_typed() {
-    for typed in ["low", "default"] {
+    for typed in ["low", "default", "effort:low"] {
         let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
             let codex = report("codex", &[("gpt-6.3-astra", "Astra")]);
             on_remote(state, true, vec![codex]);
@@ -68,12 +68,15 @@ fn a_typed_effort_is_sent_as_typed() {
         if typed == "low" {
             enter(&mut rt, "conv-effort", typed);
         } else {
-            // The first entry is the choice without an effort, and the next one the typed text.
+            // For `default`, the first entry is the choice without an effort.
             click(&mut rt, "conv-effort");
             rt.paste(typed);
             frame(&mut rt);
             click(&mut rt, "conv-effort-option-typed");
-            assert_eq!(name(&rt, "conv-effort"), "Effort: default");
+            assert_eq!(
+                name(&rt, "conv-effort"),
+                format!("Effort: {typed}").as_str()
+            );
         }
         send(&mut rt, "What needs me?");
         let place = created(&mut rx).flatten().expect("a place");
