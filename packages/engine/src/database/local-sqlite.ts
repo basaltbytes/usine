@@ -11,6 +11,7 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { fileURLToPath } from "node:url";
 import * as SQLiteDrizzle from "drizzle-orm/effect-sqlite-node";
 import { migrate } from "drizzle-orm/effect-sqlite-node/migrator";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
   type Brand,
   Context,
@@ -53,6 +54,8 @@ import { SqliteReader, type SqliteReaderState } from "./sqlite-reader/status.ts"
 export { SqliteReader, SqliteReaderState } from "./sqlite-reader/status.ts";
 
 const migrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url));
+
+const migrationsTable = "usine_migrations";
 
 const startupError = (operation: string, cause: unknown) =>
   EnginePersistenceError.make({ operation, cause });
@@ -151,7 +154,7 @@ export const localSqliteLayer = (instanceDirectory: InstanceDirectory) => {
       yield* drizzle.run(foreignKeys.disable).execute();
       yield* migrate(drizzle, {
         migrationsFolder,
-        migrationsTable: "usine_migrations",
+        migrationsTable,
       }).pipe(Effect.ensuring(drizzle.run(foreignKeys.enable).execute().pipe(Effect.orDie)));
       return drizzle;
     }).pipe(Effect.mapError((cause) => startupError("initialize local database", cause))),
@@ -287,6 +290,54 @@ export const runtimeStoreReaderLayer = (
   instanceDirectory: InstanceDirectory,
 ): Layer.Layer<SqlClient.SqlClient, EnginePersistenceError> =>
   existingSqliteLayer(instanceDirectory);
+
+const AppliedMigrations = Schema.Array(Schema.Struct({ name: Schema.NullOr(Schema.String) }));
+
+/**
+ * Returns the names of the migrations that `localSqliteLayer` would apply to an existing
+ * `.usine/runtime.sqlite`, without changing the file. Returns none when the file doesn't exist or
+ * no migration was ever applied to it, because no version has data in it.
+ */
+export const pendingMigrations = Effect.fn("LocalSqlite.pendingMigrations")(function* (
+  instanceDirectory: InstanceDirectory,
+) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory });
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const none: ReadonlyArray<string> = [];
+  const exists = yield* fileSystem
+    .exists(runtimeStorePath(path, instanceDirectory))
+    .pipe(Effect.mapError((cause) => startupError("open existing local database", cause)));
+  if (!exists) return none;
+  return yield* Effect.gen(function* () {
+    const context = yield* Layer.build(existingSqliteLayer(instanceDirectory));
+    const client = Context.get(context, SqlClient.SqlClient);
+    const ledger =
+      yield* client`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ${migrationsTable}`;
+    if (ledger.length === 0) return none;
+    const named = (yield* migrationNameColumn(client)).length > 0;
+    // A ledger without names is from an earlier Drizzle, which the migrator also upgrades.
+    const rows = yield* named
+      ? client`SELECT name FROM ${client(migrationsTable)}`
+      : client`SELECT NULL AS name FROM ${client(migrationsTable)}`;
+    if (rows.length === 0) return none;
+    const applied = new Set(
+      (yield* Schema.decodeUnknownEffect(AppliedMigrations)(rows)).map(({ name }) => name),
+    );
+    const known = yield* Effect.try({
+      try: () => readMigrationFiles({ migrationsFolder }),
+      catch: (cause) => startupError("read the migration files", cause),
+    });
+    return known.flatMap(({ name }) => (applied.has(name) ? [] : [name]));
+  }).pipe(
+    Effect.scoped,
+    Effect.mapError((cause) =>
+      cause._tag === "EnginePersistenceError"
+        ? cause
+        : startupError("read the migrations of the local database", cause),
+    ),
+  );
+});
 
 /** Returns a layer that opens an existing `.usine/runtime.sqlite` read-only, without initializing or migrating it. */
 export const runReaderLayer = (
