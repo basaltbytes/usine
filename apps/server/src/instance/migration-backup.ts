@@ -1,19 +1,19 @@
 import type { InstanceDirectory } from "@usine/core/instance";
-import { pendingMigrations } from "@usine/engine/local-sqlite";
+import { backup, pendingMigrations } from "@usine/engine/local-sqlite";
 import {
   type Brand,
+  Console,
   DateTime,
   Effect,
   FileSystem,
   Option,
   Path,
-  PlatformError,
+  type PlatformError,
   Schema,
 } from "effect";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's FileSystem has no change time.
-import { stat } from "node:fs/promises";
-import { backup, backupStamp } from "../backup.ts";
+import { backedUp, storeBackupName } from "../backup.ts";
 import { type InstanceFiles, instanceFiles } from "./record.ts";
+import { storeLedgers } from "./store-ledgers.ts";
 
 /** The runtime store couldn't be backed up before its migration, which didn't run. */
 export class MigrationBackupError extends Schema.TaggedError<
@@ -24,116 +24,163 @@ export class MigrationBackupError extends Schema.TaggedError<
   reason: Schema.String,
 }) {}
 
-/** How many backups of `backupBeforeMigration` stay. */
-const KEPT_BACKUPS = 2;
+/** The version in a backup's name when the store doesn't say which version wrote it. */
+const UNKNOWN_WRITER = "unknown";
+const COMPARED_BYTES = 1024 * 1024;
 
-/** The backups in `.usine/backups/` of `usine upgrade` and of `backupBeforeMigration`. */
-const BACKUP = /^runtime-\d{8}T\d{6}Z-.+\.sqlite$/u;
-/**
- * The backups of `backupBeforeMigration` alone. `usine upgrade` has the version that wrote the store
- * in this place. A start doesn't know that version, so the name has the one that migrates.
- */
-const MIGRATION_BACKUP = /^runtime-\d{8}T\d{6}Z-before-.+\.sqlite$/u;
-
-/** Returns the size and times of `path`, or `None` if it can't be read. */
-const fileTimes = (path: string) =>
-  Effect.tryPromise({
-    try: () => stat(path),
-    catch: (cause) =>
-      PlatformError.systemError({
-        _tag: "Unknown",
-        module: "FileSystem",
-        method: "stat",
-        pathOrDescriptor: path,
-        cause,
-      }),
-  }).pipe(
-    Effect.tapError(({ message }) =>
-      Effect.logDebug("Could not read the times of a file", { path, reason: message }),
-    ),
-    Effect.option,
-  );
-
-/**
- * Returns when the store last changed, in milliseconds since the epoch. The change time also covers
- * a store that was put back with its old modification time. SQLite creates an empty `-wal` file when
- * it only reads, so that one doesn't count.
- */
-const lastWrite = Effect.fn("MigrationBackup.lastWrite")(function* (store: string) {
-  const database = yield* fileTimes(store);
-  const wal = (yield* fileTimes(`${store}-wal`)).pipe(Option.filter(({ size }) => size > 0));
-  // Without the times of the store, no backup counts as newer.
-  if (Option.isNone(database)) return Number.POSITIVE_INFINITY;
-  const files = [database.value, ...Option.toArray(wal)];
-  return Math.max(...files.flatMap(({ mtimeMs, ctimeMs }) => [mtimeMs, ctimeMs]));
+/** A backup that `backupBeforeMigration` wrote. */
+const MigrationBackup = Schema.Struct({
+  name: Schema.NonEmptyString,
+  /** The version that last opened the copied store. */
+  writer: Schema.NonEmptyString,
+  /** The `fileIdentity` of the backup, which a file that replaces it doesn't have. */
+  identity: Schema.NonEmptyString,
 });
+type MigrationBackup = typeof MigrationBackup.Type;
+/** The content of `.usine/migration-backups.json`, oldest backup first. */
+const MigrationBackups = MigrationBackup.pipe(Schema.Array, Schema.fromJsonString);
 
-/** Returns the names in `folder`, or none if it can't be read. */
-const namesIn = Effect.fn("MigrationBackup.namesIn")(function* (folder: string) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  return yield* fileSystem
-    .readDirectory(folder)
-    .pipe(
+/** Succeeds with `missing` if a file or folder doesn't exist, and logs every other failure. */
+const readable =
+  <A>(path: string, missing: A) =>
+  <R>(effect: Effect.Effect<A, PlatformError.PlatformError | Schema.SchemaError, R>) =>
+    effect.pipe(
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(missing)),
       Effect.catch((error) =>
-        Effect.logDebug("Could not list a backup folder", { folder, reason: error.message }).pipe(
-          Effect.as<ReadonlyArray<string>>([]),
-        ),
+        Effect.logWarning("Could not read a file of the earlier backups", {
+          path,
+          reason: error.message,
+        }).pipe(Effect.as(missing)),
       ),
     );
-});
+
+/** Returns whether the regular files `left` and `right` have the same bytes. */
+const sameContent = Effect.fn("MigrationBackup.sameContent")(function* (
+  left: string,
+  right: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const [a, b] = [yield* fileSystem.stat(left), yield* fileSystem.stat(right)];
+  // Opening a pipe would wait for its writer.
+  if (a.type !== "File" || b.type !== "File" || a.size !== b.size) return false;
+  const [first, second] = [yield* fileSystem.open(left), yield* fileSystem.open(right)];
+  while (true) {
+    const x = yield* first.readAlloc(COMPARED_BYTES);
+    const y = yield* second.readAlloc(COMPARED_BYTES);
+    if (Option.isNone(x) || Option.isNone(y)) return Option.isNone(x) && Option.isNone(y);
+    if (Buffer.compare(x.value, y.value) !== 0) return false;
+  }
+}, Effect.scoped);
 
 /** Returns the paths where `usine upgrade`, an earlier start, and the upgrade helper write backups. */
 const backupPaths = Effect.fn("MigrationBackup.backupPaths")(function* (files: InstanceFiles) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const backups = (yield* namesIn(files.backups)).filter((name) => BACKUP.test(name));
-  const helper = (yield* namesIn(files.upgrade)).filter((name) => name.startsWith("backup."));
-  // The helper's backup, also when USINE_UPGRADE_BACKUP_DIR puts it in another folder.
-  const plan = yield* fileSystem.readFileString(path.join(files.upgrade, "restore-plan")).pipe(
-    Effect.map((text) => text.trim()),
-    Effect.option,
-    Effect.map(Option.filter((folder) => path.isAbsolute(folder))),
+  const namesIn = (folder: string) =>
+    fileSystem.readDirectory(folder).pipe(readable<ReadonlyArray<string>>(folder, []));
+  const planPath = path.join(files.upgrade, "restore-plan");
+  // Names the helper's backup, also when USINE_UPGRADE_BACKUP_DIR puts it in another folder.
+  const plan = yield* fileSystem.readFileString(planPath).pipe(
+    Effect.map((text) => [text.trim()]),
+    readable<ReadonlyArray<string>>(planPath, []),
   );
+  const helper = (yield* namesIn(files.upgrade)).filter((name) => name.startsWith("backup."));
   return [
-    ...backups.map((name) => path.join(files.backups, name)),
-    ...[...helper.map((name) => path.join(files.upgrade, name)), ...Option.toArray(plan)].map(
-      (folder) => path.join(folder, "runtime.sqlite"),
+    ...(yield* namesIn(files.backups)).map((name) => path.join(files.backups, name)),
+    ...[...helper.map((name) => path.join(files.upgrade, name)), ...plan].map((folder) =>
+      path.join(folder, "runtime.sqlite"),
     ),
   ];
 });
 
-/** Returns a backup that was finished after the last write to `store`. */
-const currentBackup = Effect.fn("MigrationBackup.currentBackup")(function* (
+/** Returns another backup with the content of `written`, which is a copy of the current store. */
+const identicalBackup = Effect.fn("MigrationBackup.identicalBackup")(function* (
   files: InstanceFiles,
-  store: string,
+  written: string,
 ) {
-  const written = yield* lastWrite(store);
   for (const candidate of yield* backupPaths(files)) {
-    const times = yield* fileTimes(candidate);
-    if (Option.exists(times, ({ mtimeMs }) => mtimeMs > written)) return Option.some(candidate);
+    if (candidate === written) continue;
+    const same = yield* sameContent(written, candidate).pipe(readable(candidate, false));
+    if (same) return Option.some(candidate);
   }
   return Option.none<string>();
 });
 
-/** Removes the older backups of `backupBeforeMigration`. A failure leaves them for the next one. */
-const removeOlderBackups = Effect.fn("MigrationBackup.removeOlder")(function* (
+/** Returns a path in `.usine/backups/` that no file has. */
+const freePath = Effect.fn("MigrationBackup.freePath")(function* (
   files: InstanceFiles,
-  written: string,
+  writer: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  // The one just written stays, also after the clock went back.
-  const others = (yield* namesIn(files.backups))
-    .filter((name) => MIGRATION_BACKUP.test(name) && name !== written)
-    .sort()
-    .reverse();
-  for (const name of others.slice(KEPT_BACKUPS - 1)) {
-    const older = path.join(files.backups, name);
-    yield* fileSystem.remove(older, { force: true }).pipe(
-      Effect.andThen(Effect.logInfo("Removed an older migration backup", { path: older })),
+  const pathAt = (time: DateTime.Utc) => path.join(files.backups, storeBackupName(time, writer));
+  let time = yield* DateTime.now;
+  // `usine upgrade` or an earlier start can have written a backup in the same second.
+  while (yield* fileSystem.exists(pathAt(time))) time = DateTime.add(time, { seconds: 1 });
+  return pathAt(time);
+});
+
+/** Returns what distinguishes the file at `path` from one that replaces it, or `None` without one. */
+const fileIdentity = Effect.fn("MigrationBackup.fileIdentity")(function* (path: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  return yield* fileSystem.stat(path).pipe(
+    Effect.map(({ ino, mtime, size }) =>
+      Option.all([ino, mtime]).pipe(
+        Option.map(([inode, modified]) => `${inode}-${size}-${modified.getTime()}`),
+      ),
+    ),
+    readable(path, Option.none<string>()),
+  );
+});
+
+/**
+ * Records the backup `name` and removes the older recorded ones but one. Never removes a file that
+ * isn't recorded or that replaced a recorded one. A failure leaves the older backups.
+ */
+const keepNewest = Effect.fn("MigrationBackup.keepNewest")(function* (
+  files: InstanceFiles,
+  name: string,
+  writer: string,
+  version: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const recorded = yield* fileSystem
+    .readFileString(files.migrationBackups)
+    .pipe(
+      Effect.flatMap(Schema.decodeEffect(MigrationBackups)),
+      readable<ReadonlyArray<MigrationBackup>>(files.migrationBackups, []),
+    );
+  const present: Array<MigrationBackup> = [];
+  for (const entry of recorded) {
+    const current = yield* fileIdentity(path.join(files.backups, entry.name));
+    if (Option.contains(current, entry.identity)) present.push(entry);
+    else
+      yield* Effect.logInfo("A migration backup was removed or replaced", { backup: entry.name });
+  }
+  const identity = yield* fileIdentity(path.join(files.backups, name));
+  if (Option.isNone(identity))
+    return yield* Effect.logWarning("Could not identify the new migration backup", { name });
+
+  const entries = [...present, { name, writer, identity: identity.value }];
+  const staging = `${files.migrationBackups}.tmp`;
+  const encoded = yield* Schema.encodeEffect(MigrationBackups)(entries);
+  yield* fileSystem.writeFileString(staging, encoded, { mode: 0o600 });
+  yield* fileSystem.rename(staging, files.migrationBackups);
+
+  const older = present.reverse();
+  // This version already opened the store, so an earlier migration of it failed. Each retry can
+  // write a backup, and those must not replace the one of the version before.
+  const previous = writer === version ? older.find((entry) => entry.writer !== version) : undefined;
+  const kept = previous ?? older[0];
+  for (const entry of older) {
+    if (entry === kept) continue;
+    const backup = path.join(files.backups, entry.name);
+    yield* fileSystem.remove(backup, { force: true }).pipe(
+      Effect.andThen(Effect.logInfo("Removed an older migration backup", { path: backup })),
       Effect.catch((error) =>
         Effect.logWarning("Could not remove an older migration backup", {
-          path: older,
+          path: backup,
           reason: error.message,
         }),
       ),
@@ -142,8 +189,8 @@ const removeOlderBackups = Effect.fn("MigrationBackup.removeOlder")(function* (
 });
 
 /**
- * Writes a backup of the runtime store to `.usine/backups/` if `version` is about to migrate it and
- * no backup is newer than its last write. Keeps the two newest backups that it wrote. Call it with
+ * Writes a backup of the runtime store to `.usine/backups/` if `version` is about to migrate it,
+ * unless another backup has the same content. Keeps two of the backups that it wrote. Call it with
  * the instance lock, before the store opens. Fails before the migration if it can't write the
  * backup.
  */
@@ -155,32 +202,51 @@ export const backupBeforeMigration = Effect.fn("Server.backupBeforeMigration")(f
   const path = yield* Path.Path;
   const files = instanceFiles(directory);
   yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, version });
-  const pending = yield* pendingMigrations(directory);
-  if (pending.length === 0) {
-    yield* Effect.logDebug("No backup: the runtime store has no pending migration", { directory });
-    return;
-  }
-  const current = yield* currentBackup(files, path.join(files.folder, "runtime.sqlite"));
-  if (Option.isSome(current)) {
-    yield* Effect.logInfo("No backup: one is newer than the runtime store", {
+  const store = yield* pendingMigrations(directory, version, storeLedgers);
+  if (Option.isNone(store))
+    return yield* Effect.logInfo("No backup: the runtime store is new", { directory });
+  const { pending } = store.value;
+  if (pending.length === 0)
+    return yield* Effect.logInfo("No backup: the runtime store has no pending migration", {
       directory,
-      backup: current.value,
-      migrations: pending.length,
     });
-    return;
-  }
-  const now = yield* DateTime.now;
-  const name = `runtime-${backupStamp(now)}-before-${version}.sqlite`;
-  const destination = path.join(files.backups, name);
-  const failed = (reason: string) => MigrationBackupError.make({ path: destination, reason });
+  const writer = Option.getOrElse(store.value.writer, () => UNKNOWN_WRITER);
+  const failed = (destination: string) => (error: { readonly message: string }) =>
+    MigrationBackupError.make({ path: destination, reason: error.message });
+  yield* fileSystem
+    .makeDirectory(files.backups, { recursive: true, mode: 0o700 })
+    .pipe(Effect.mapError(failed(files.backups)));
+  const destination = yield* freePath(files, writer).pipe(Effect.mapError(failed(files.backups)));
   yield* Effect.logInfo("Backing up the runtime store before its migration", {
     directory,
     destination,
-    migrations: pending.length,
+    migrations: pending,
   });
-  yield* fileSystem
-    .makeDirectory(files.backups, { recursive: true, mode: 0o700 })
-    .pipe(Effect.mapError(({ message }) => failed(message)));
-  yield* backup(directory, destination).pipe(Effect.mapError(({ reason }) => failed(reason)));
-  yield* removeOlderBackups(files, name);
+  yield* backup(directory, destination).pipe(
+    Effect.mapError(({ reason }) => MigrationBackupError.make({ path: destination, reason })),
+  );
+  const existing = yield* identicalBackup(files, destination);
+  if (Option.isSome(existing)) {
+    yield* Effect.logInfo("No second backup: one has the same content", {
+      directory,
+      backup: existing.value,
+    });
+    return yield* fileSystem.remove(destination).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not remove the second backup", {
+          path: destination,
+          reason: error.message,
+        }),
+      ),
+    );
+  }
+  yield* Console.log(backedUp(destination));
+  yield* keepNewest(files, path.basename(destination), writer, version).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Could not record the migration backup, so the older ones stay", {
+        directory,
+        reason: error.message,
+      }),
+    ),
+  );
 });

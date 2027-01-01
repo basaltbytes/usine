@@ -45,7 +45,7 @@ import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubPolling } from "@usine/github/polling";
 import { ServerUpgrades, UpgradeError } from "./upgrade/control.ts";
 import { systemUpgradePlatform } from "./upgrade/platform.ts";
-import { localSqliteLayer, SqliteReader } from "@usine/engine/local-sqlite";
+import { localSqliteLayer, recordStoreVersion, SqliteReader } from "@usine/engine/local-sqlite";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
 import { EnginePersistenceError } from "@usine/engine/engine";
 import { configurationLayer, initializeConfiguration } from "./configuration/runtime.ts";
@@ -570,6 +570,7 @@ export const up = (command: UpCommand) =>
         if (process.platform === "darwin") yield* warnIfSystemSleeps();
         yield* backupBeforeMigration(directory, record.version);
         const databaseContext = yield* Layer.build(localSqliteLayer(directory));
+        yield* recordStoreVersion(record.version).pipe(Effect.provideContext(databaseContext));
         const database = Layer.succeedContext(databaseContext);
         // The plugins load once, before the configuration that their manifests check.
         const pluginsContext = yield* Layer.build(

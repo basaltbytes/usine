@@ -19,10 +19,16 @@ import {
   parseConfigurationEntity,
 } from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
+import { configurationLedger, configurationUpgradeLedger } from "@usine/config/sqlite";
 import { InstanceDirectory } from "@usine/core/instance";
-import { localSqliteLayer, pendingMigrations } from "@usine/engine/local-sqlite";
+import {
+  localSqliteLayer,
+  pendingMigrations,
+  recordStoreVersion,
+} from "@usine/engine/local-sqlite";
 import { Config, Console, DateTime, Effect, FileSystem, Layer, Option, Path } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { packageVersion } from "../cli.ts";
 import { ConfigCommand, ConfigCommandError } from "./command.ts";
 import { configurationLayer, initializeConfiguration } from "./runtime.ts";
 import { changeBusLayer } from "@usine/core/changes";
@@ -186,22 +192,29 @@ export const runConfigCommand = Effect.fn("Cli.config")(
 export const configCommand = (directory: InstanceDirectory, command: ConfigCommand) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const pending = yield* pendingMigrations(directory);
+      const version = yield* packageVersion();
+      const existing = yield* pendingMigrations(directory, version, [
+        configurationLedger,
+        configurationUpgradeLedger,
+      ]);
+      const pending = Option.match(existing, {
+        onNone: () => [],
+        onSome: (store) => store.pending,
+      });
       if (pending.length > 0) {
-        // At the debug level, because the command's error says the same on the same terminal.
-        yield* Effect.logDebug(
-          "Configuration command stopped before a migration without a backup",
-          {
-            instanceDirectory: directory,
-            migrations: pending.length,
-          },
-        );
+        yield* Effect.logInfo("Configuration command stopped before a migration without a backup", {
+          instanceDirectory: directory,
+          migrations: pending,
+        });
         return yield* ConfigCommandError.make({
           message:
             "Nothing changed: the runtime store is from an older version. Run usine up first.",
         });
       }
-      const database = localSqliteLayer(directory);
+      const databaseContext = yield* Layer.build(localSqliteLayer(directory));
+      if (Option.isNone(existing))
+        yield* recordStoreVersion(version).pipe(Effect.provideContext(databaseContext));
+      const database = Layer.succeedContext(databaseContext);
       const context = yield* Layer.build(
         configurationLayer.pipe(
           Layer.provide(

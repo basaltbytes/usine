@@ -41,7 +41,7 @@ If you scaffolded a pinned folder with `create-usine`, run local commands throug
 | `usine stop` | Stop the instance; `--wait` waits for running attempts to finish. |
 | `usine restart` | Stop the instance and start it again in the background. |
 | `usine upgrade` | Upgrade a pinned `@usine/server` install; `--check` previews the target release. |
-| `usine config` | Export, import, edit, or inspect configuration revisions (`export`, `import`, `edit`, `log`). |
+| `usine config` | Export, import, edit, or inspect configuration revisions (`export`, `import`, `edit`, `log`). After an upgrade with new migrations, run `usine up` first. |
 | `usine sign-in` | Create an operator token via browser or GitHub device code. |
 | `usine sign-in-link` | Print a one-time browser sign-in link for the local instance. |
 | `usine login` / `logout` | Connect or disconnect a model provider (`--api-key` reads an API key). |

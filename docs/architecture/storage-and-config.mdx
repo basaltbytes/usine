@@ -35,6 +35,7 @@ An instance folder with bootstrap or exported files and the default `local` work
   - instance.pid the pid of the process that has the lock
   - unfinished-attempts.json the runs whose attempts the last stopped process left open
   - instance.json the pid, port, version, start time, and command line of that process
+  - migration-backups.json the backups that usine up wrote before a migration
   - instance-id the UUID that labels this instance's attempt containers
   - usine.log the output of a usine up that usine up --detach or usine restart started
   - github-app.json app_id and private_key, mode 0600
@@ -56,6 +57,7 @@ An instance folder with bootstrap or exported files and the default `local` work
 | `.usine/instance.json`                                                   | the instance record: pid, port, version, start time, and command line, which `usine restart` runs again | `holdInstance` in `apps/server/src/instance/lock.ts` ([#154](https://github.com/basaltbytes/usine/issues/154))                                                                                                                                                                        |
 | `.usine/instance-id`                                                     | the instance ID, a UUID that every `usine up` of the folder reuses, which labels its attempt containers | `instanceIdOf` in `apps/server/src/instance/id.ts` ([#589](https://github.com/basaltbytes/usine/issues/589))                                                                                                                                                                          |
 | `.usine/unfinished-attempts.json` | the pid of the last process that stopped and the runs whose attempts it left open, which the stopping CLI prints | `leaveUnfinished` in `apps/server/src/instance/unfinished.ts` |
+| `.usine/migration-backups.json` | the backups that `usine up` wrote before a migration, which decide what it can remove | `backupBeforeMigration` in `apps/server/src/instance/migration-backup.ts` |
 | `.usine/usine.log`                                                       | the output of a background `usine up`, appended, with owner-only permissions                            | `startDetached` in `apps/server/src/detach.ts` ([#154](https://github.com/basaltbytes/usine/issues/154))                                                                                                                                                                              |
 | `.usine/github-app.json`                                                 | `app_id` and `private_key`; must be a regular file with mode 0600                                       | the operator; read by [local-secrets.ts:42](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/github/src/local-secrets.ts#L42)                                                                                                              |
 | `.usine/workers/<worker>/repos`, `attempts`, `turbo`                     | local worker caches, worktrees, Turbo cache                                                             | [local.ts:103](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/executor/src/local/local.ts#L103)                                                                                                                                          |
@@ -243,7 +245,14 @@ export const attempts = snakeCase.table(
 
 `usine backup <path>` copies `runtime.sqlite` and moves the copy into place with a hard link, so it never overwrites an existing file ([backup.ts](https://github.com/basaltbytes/usine/blob/main/apps/server/src/backup.ts)). It doesn't copy `durable.sqlite`.
 
-`usine up` calls `backupBeforeMigration` ([migration-backup.ts](https://github.com/basaltbytes/usine/blob/main/apps/server/src/instance/migration-backup.ts)) with the instance lock and before `localSqliteLayer` opens the store. It writes `.usine/backups/runtime-<time>-before-<version>.sqlite` when `pendingMigrations` returns a name, unless a backup's modification time is after the store's last write. That write is the latest modification or change time of `runtime.sqlite` and of a non-empty `-wal` file. The candidates are the backups in `.usine/backups/` and `.usine/upgrade/`, and the one in `.usine/upgrade/restore-plan`. `usine config` also opens the store with `localSqliteLayer`, so it stops when a migration is pending.
+`usine up` calls `backupBeforeMigration` ([migration-backup.ts](https://github.com/basaltbytes/usine/blob/main/apps/server/src/instance/migration-backup.ts)) with the instance lock and before `localSqliteLayer` opens the store. It writes a backup when `pendingMigrations` finds a migration that one of the store's ledgers doesn't have: Drizzle's `usine_migrations`, `usine_step_output_migrations`, or one in [store-ledgers.ts](https://github.com/basaltbytes/usine/blob/main/apps/server/src/instance/store-ledgers.ts). A new `Migrator` ledger must be added there.
+
+- **Name:** `.usine/backups/runtime-<time>-<writer>.sqlite`, as `usine upgrade` names its backups. The writer comes from the table `usine_store_version`, where each start records its version. A store without that table gives `unknown`.
+- **Ledgers that never started:** setup mode doesn't open every store, so a ledger can be absent from a store that the same version already opened. That one isn't pending.
+- **No second copy:** `VACUUM INTO` gives the same bytes for the same store, so the start compares its copy with the files in `.usine/backups/`, `.usine/upgrade/backup.*/`, and the folder in `.usine/upgrade/restore-plan`, and removes its own if one is equal.
+- **Older backups:** `.usine/migration-backups.json` lists the backups that the starts wrote, with the inode, size, and modification time of each. Only a file that still matches its entry is removed.
+
+`usine config` also opens the store with `localSqliteLayer`, so it stops when a migration of the engine or of the configuration is pending.
 
 ## Durable storage
 

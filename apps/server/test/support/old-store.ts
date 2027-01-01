@@ -24,8 +24,14 @@ export const backupsOf = Effect.fn("test.backupsOf")(function* (directory: strin
   return (yield* fileSystem.exists(folder)) ? (yield* fileSystem.readDirectory(folder)).sort() : [];
 });
 
-/** Replaces the runtime store with one that the version before the last migration wrote. */
-export const writeOldStore = Effect.fn("test.writeOldStore")(function* (directory: string) {
+/**
+ * Replaces the runtime store with one that the version before the last migration wrote, and that
+ * holds `note`.
+ */
+export const writeOldStore = Effect.fn("test.writeOldStore")(function* (
+  directory: string,
+  note = "",
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const store = storePath(directory);
@@ -48,6 +54,8 @@ export const writeOldStore = Effect.fn("test.writeOldStore")(function* (director
       database.exec(sql);
       record.run(name);
     }
+    database.exec("CREATE TABLE test_notes (note TEXT NOT NULL)");
+    database.prepare("INSERT INTO test_notes VALUES (?)").run(note);
   } finally {
     database.close();
   }
@@ -69,3 +77,59 @@ export const storeVersion = Effect.fn("test.storeVersion")(function* (path: stri
     database.close();
   }
 });
+
+/** Returns the notes in the database at `path`, in the order of their writes. */
+export const notesIn = (path: string) => {
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    return database
+      .prepare("SELECT note FROM test_notes ORDER BY rowid")
+      .all()
+      .map(({ note }) => String(note));
+  } finally {
+    database.close();
+  }
+};
+
+/** Takes the last step-output migration back, whose ledger isn't the one of Drizzle. */
+export const undoStepOutputMigration = (directory: string) => {
+  const database = new DatabaseSync(storePath(directory));
+  try {
+    database.exec(`DELETE FROM usine_step_output_migrations WHERE migration_id = 3;
+      DROP TABLE usine_step_outputs;
+      CREATE TABLE usine_step_outputs (
+        attempt_id TEXT NOT NULL, run_id TEXT NOT NULL, step_name TEXT NOT NULL,
+        name TEXT NOT NULL, type TEXT NOT NULL, repository TEXT NOT NULL COLLATE NOCASE,
+        item_number INTEGER, "commit" TEXT, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+        body BLOB NOT NULL, created_at TEXT NOT NULL, pruned_at TEXT, PRIMARY KEY (attempt_id, name))`);
+  } finally {
+    database.close();
+  }
+};
+
+/** Returns the ID of the last step-output migration in the database at `path`. */
+export const lastStepOutputMigration = (path: string) => {
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    return database
+      .prepare("SELECT max(migration_id) AS latest FROM usine_step_output_migrations")
+      .get()?.latest;
+  } finally {
+    database.close();
+  }
+};
+
+/** Returns the tables in the database at `path` that are ledgers of Effect's `Migrator`. */
+export const ledgersIn = (path: string) => {
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    return database
+      .prepare(
+        "SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table' AND c.name = 'migration_id' ORDER BY m.name",
+      )
+      .all()
+      .map(({ name }) => String(name));
+  } finally {
+    database.close();
+  }
+};

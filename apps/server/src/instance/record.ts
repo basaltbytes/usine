@@ -125,6 +125,8 @@ export interface InstanceFiles {
   readonly log: string;
   /** The backups that `usine upgrade` and the start before a migration write. */
   readonly backups: string;
+  /** The backups that the starts before a migration wrote. */
+  readonly migrationBackups: string;
   /** The folder of the managed upgrade helper. */
   readonly upgrade: string;
   /** The instance's ID, which every `usine up` of the folder reuses. */
@@ -144,6 +146,7 @@ export const instanceFiles = (directory: string): InstanceFiles => {
     record: join(folder, "instance.json"),
     log: join(folder, "usine.log"),
     backups: join(folder, "backups"),
+    migrationBackups: join(folder, "migration-backups.json"),
     upgrade: join(folder, "upgrade"),
     id: join(folder, "instance-id"),
     waitForAttempts: join(folder, "wait-for-attempts"),
