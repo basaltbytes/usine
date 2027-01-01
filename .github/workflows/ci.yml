@@ -632,7 +632,7 @@ jobs:
           toolchain: 1.99.1
           components: clippy, rustfmt
       - run: cargo fmt --manifest-path apps/rune/Cargo.toml --all --check
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-nextest@0.9.154,cargo-deny@0.22.3
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
