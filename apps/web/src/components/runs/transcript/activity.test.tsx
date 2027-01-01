@@ -1,3 +1,4 @@
+import { sessionView } from "@usine/api/session";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentName } from "@usine/core/agent";
 import { AgentSessionId, ParentSession } from "@usine/core/agent/session";
@@ -26,15 +27,17 @@ const session: TranscriptSession = {
   latestSequence: TranscriptSequence.make(1),
   receivedAt: startedAt,
   attemptId: AttemptId.make("attempt-1"),
-  session: ParentSession.make({
-    id: AgentSessionId.make("parent"),
-    agent: AgentName.make("developer"),
-    brain: BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("gpt-5"),
-      options: { effort: Effort.make("high") },
+  session: sessionView(
+    ParentSession.make({
+      id: AgentSessionId.make("parent"),
+      agent: AgentName.make("developer"),
+      brain: BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-5"),
+        options: { effort: Effort.make("high") },
+      }),
     }),
-  }),
+  ),
   harnessSession: Option.none(),
   prompt: Option.none(),
   status: "Live",

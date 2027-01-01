@@ -70,7 +70,9 @@ const AgentRow = ({ agent }: AgentRowProps) => {
           <ModelWarningMark warnings={agent.modelWarnings} />
         </span>
       </TableCell>
-      <TableCell className="hidden sm:table-cell">{agent.effort}</TableCell>
+      <TableCell className="hidden sm:table-cell">
+        {agent.options.map(({ valueLabel }) => valueLabel).join(" · ")}
+      </TableCell>
       <FillCell tone="muted" className="hidden whitespace-normal md:table-cell">
         {agent.loops.length === 0 ? "No loop" : agent.loops.join(", ")}
       </FillCell>
@@ -150,7 +152,7 @@ type AgentFactsProps = {
   readonly agent: AgentFileView;
   /** The project under which a loop without a project in its name opens. */
   readonly fallback: string;
-  /** Whether the harness, model, and effort are listed; false on a page whose form has them. */
+  /** Whether the harness, model, and options are listed; false on a page whose form has them. */
   readonly brain: boolean;
   /** Whether the reader sees the agent's worker targets. */
   readonly workerTargets: boolean;
@@ -166,7 +168,11 @@ const AgentFacts = ({ agent, fallback, brain, workerTargets }: AgentFactsProps) 
         <Fact label="Model">
           <code className="font-mono text-xs">{agent.model}</code>
         </Fact>
-        <Fact label="Effort">{agent.effort}</Fact>
+        {agent.options.map(({ id, label, valueLabel }) => (
+          <Fact key={id} label={label}>
+            {valueLabel}
+          </Fact>
+        ))}
         {workerTargets && (
           <WorkersFact workers={agent.workers} any={workerTargetsCopy.anyLoopAllows} />
         )}

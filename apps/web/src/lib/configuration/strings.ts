@@ -5,7 +5,6 @@ export const chooseLabel = "Choose…";
 
 /** The control that chooses one of the suggested values, or another. */
 export const valueSelectCopy = {
-  default: "Default",
   use: (value: string) => `Use "${value}"`,
 };
 

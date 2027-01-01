@@ -124,7 +124,7 @@ const BrainControls = ({ computer, place, disabled, change }: BrainControlsProps
       <EffortSelect
         aria-label={sentence("effort")}
         size="compact"
-        brain={brain}
+        brain={{ harness: brain.harness, model: brain.model, effort: brain.options.effort }}
         disabled={disabled}
         onChange={(effort) => change({ effort })}
       />
@@ -146,12 +146,12 @@ type RunsOnProps = {
  * computer, who has no choice.
  */
 export const RunsOn = ({ places, value, change, disabled = false }: RunsOnProps) => {
-  const { catalog, computers, instance } = places;
+  const { computers, instance } = places;
   const chosen = value._tag === "Computer" ? value : undefined;
   if (computers.length === 0 && chosen === undefined) return null;
   const computer = chosen && computerOf(computers, chosen.computer);
   const move = (target: Computer, next: BrainChoice = {}) => {
-    const place = onComputer(catalog, target, changedBrain(value, next));
+    const place = onComputer(target, changedBrain(value, next));
     if (place !== undefined) change(place);
   };
   return (

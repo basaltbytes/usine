@@ -3,7 +3,7 @@ import { type ConversationId, defaultFormat, type TurnId } from "@usine/core/con
 import { instancePlace } from "@usine/core/computer";
 import { useRefreshConversation } from "~/hooks/use-refresh-conversation";
 import { conversationApi } from "~/lib/api";
-import { placePayload, type TurnAction } from "~/lib/conversations/computers";
+import { placeChoice, placePayload, type TurnAction } from "~/lib/conversations/computers";
 import type { TurnEntry } from "~/lib/conversations/timeline";
 
 /**
@@ -35,7 +35,7 @@ export const useTurnActions = (id: ConversationId) => {
             body: message.body,
             format: message.format,
             reply: { format: defaultFormat },
-            place: action === "tryAgain" ? placePayload(turn.place) : instancePlace,
+            place: action === "tryAgain" ? placePayload(placeChoice(turn.place)) : instancePlace,
           },
         }),
       );

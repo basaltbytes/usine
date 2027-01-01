@@ -9,7 +9,7 @@ import {
   RanOn,
   SignInLabel,
 } from "@usine/core/computer";
-import { Conversation, Failed, LimitReached } from "@usine/core/conversation";
+import { Failed, LimitReached } from "@usine/core/conversation";
 import { DateTime, Option, Schema } from "effect";
 import { afterEach, assert, beforeEach, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -114,7 +114,7 @@ it("sends a new conversation to the chosen computer with its agent, model, and e
     .toBeVisible();
   await expect
     .element(page.getByRole("combobox", { name: "Effort" }), { message: "the model's default" })
-    .toHaveTextContent("Low");
+    .toHaveTextContent("Default (Low)");
   await page.getByRole("combobox", { name: "Effort" }).click();
   await page.getByRole("option", { name: /^Extra high/u }).click();
   await expect
@@ -150,9 +150,9 @@ const enterModel = async (text: string) => {
   await page.getByRole("option", { name: `Use "${text}"` }).click();
 };
 
-// Catches a composer that offers only the reported models, that sends another model than the entered
-// one, or that offers or posts before the catalog gives the default effort.
-it("sends the entered model and effort, once the catalog has loaded", async () => {
+// Catches a composer that waits for the catalog, that offers only the reported models, or that sends
+// another model than the entered one.
+it("offers the reported models while the catalog loads, and sends the entered model and effort", async () => {
   const loadComputers = hold("/api/computers");
   const loadCatalog = hold("/api/configuration/models");
   const failures: Array<unknown> = [];
@@ -167,14 +167,13 @@ it("sends the entered model and effort, once the catalog has loaded", async () =
     const setupReason = () => page.getByText(notSetUp.reason).elements();
     await expect.poll(setupReason).not.toHaveLength(0);
     loadComputers();
-    // The footer drops the reason in the render that could show the message box, because only the
-    // catalog is missing then.
-    await expect.poll(setupReason).toHaveLength(0);
-    expect(page.getByRole("textbox", { name: "Message" }).elements()).toHaveLength(0);
-    loadCatalog();
+    await expect.element(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     const model = page.getByRole("combobox", { name: "Model" });
     await model.click();
     const options = page.getByRole("listbox").getByRole("option");
+    await expect.poll(() => options.elements()).toHaveLength(2);
+    loadCatalog();
+    await expect.poll(() => options.elements().length).toBeGreaterThan(2);
     await expect.element(options.first()).toHaveTextContent("Opus 5.6");
     const names = options.elements().map((option) => option.textContent);
     expect(names.slice(0, 2)).toEqual(["Opus 5.6", "Sonnet 5.5"]);
@@ -192,7 +191,7 @@ it("sends the entered model and effort, once the catalog has loaded", async () =
       .element(page.getByRole("alert"))
       .toHaveTextContent("An effort can have at most 64 characters.");
     await userEvent.keyboard("{Enter}");
-    await expect.element(effort).toHaveTextContent("Medium");
+    await expect.element(effort).toHaveTextContent("Default");
     await enterEffort(effort, "experimental");
     await expect.element(model).toHaveTextContent("claude-next");
     await send("What needs me?");
@@ -340,7 +339,7 @@ it("replies on a chosen computer with a chosen model, then keeps the conversatio
     {
       _tag: "Computer",
       computer: "laptop",
-      brain: { harness: "claude", model: "claude-sonnet-5-5", effort: "medium" },
+      brain: { harness: "claude", model: "claude-sonnet-5-5" },
     },
   ]);
   await expect.element(messages().getByText("On my computer")).toBeVisible();
@@ -351,7 +350,7 @@ it("replies on a chosen computer with a chosen model, then keeps the conversatio
   assert(record !== undefined);
   browser.server.conversations.set(conversationId, {
     ...record,
-    conversation: Conversation.make({ ...record.conversation, place: instancePlace }),
+    conversation: { ...record.conversation, place: instancePlace },
   });
   await browser.queryClient.invalidateQueries({ queryKey: conversationKey(conversationId) });
   await expect.element(runsOn().getByText("Instance")).toBeVisible();

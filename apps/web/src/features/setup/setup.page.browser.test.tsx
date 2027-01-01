@@ -1,6 +1,7 @@
 // @module-tag timing
 import { adminAccess, adminSessionJson } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
+import { viewOfBrain } from "~/lib/testing/brain";
 import { enterEffort } from "~/lib/testing/effort";
 import { AccessContext } from "~/lib/permissions";
 import { SetupState } from "@usine/api/setup";
@@ -73,7 +74,7 @@ const helper = {
   file: "agents/helper.md",
   harness: Harness.make("opencode"),
   model: "openai/gpt-5.6-terra",
-  effort: "low",
+  options: [{ id: "effort", label: "Effort", value: "low", valueLabel: "Low" }],
   persona: "You answer questions.",
   loops: [],
   modelWarnings: [],
@@ -138,7 +139,11 @@ const SettingsWrite = Schema.Struct({
   value: Schema.Struct({
     settings: Schema.Struct({
       supervisor: Schema.optionalKey(
-        Schema.Struct({ harness: Schema.String, model: Schema.String, effort: Schema.String }),
+        Schema.Struct({
+          harness: Schema.String,
+          model: Schema.String,
+          effort: Schema.optionalKey(Schema.String),
+        }),
       ),
     }),
   }),
@@ -170,7 +175,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
           supervisor:
             instance.supervisor === null
               ? null
-              : { ...instance.supervisor, ownTools: null, unavailable: null },
+              : { ...viewOfBrain(instance.supervisor), ownTools: null, unavailable: null },
         },
       });
     case "GET /api/configuration/entities/settings/instance":
@@ -1017,13 +1022,13 @@ describe("the Supervisor section", () => {
     expect(instance.writes[1]).toMatchObject({ expected: 5 });
   });
 
-  it("starts empty with effort medium without an agent that the supervisor can use, and asks for a harness", async () => {
+  it("starts empty and without an effort, without an agent that the supervisor can use, and asks for a harness", async () => {
     await page.viewport(390, 844);
     ready({ agents: [helper] });
     mount();
     await expect.poll(() => harness().query()?.textContent).toContain("Choose…");
     await expect.element(model()).toHaveValue("");
-    await expect.element(effort()).toHaveTextContent("medium");
+    await expect.element(effort()).toHaveTextContent("Default");
     // Phones get 16px inputs, which iOS doesn't zoom into, and 44px targets.
     expect(getComputedStyle(model().element()).fontSize).toBe("16px");
     expect(harness().element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
@@ -1090,6 +1095,6 @@ describe("the Supervisor section", () => {
       centre(element.getBoundingClientRect()),
     );
     expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(1);
-    expect(row.textContent).toContain("Claude Codeclaude-sonnet-5-5 · medium");
+    expect(row.textContent).toContain("Claude Codeclaude-sonnet-5-5 · Medium");
   });
 });

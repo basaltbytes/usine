@@ -1,4 +1,4 @@
-import type { BrainSpec } from "@usine/core/agent/brain";
+import type { BrainView } from "@usine/api/brain";
 import type { ProjectId } from "@usine/core/project";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
@@ -42,7 +42,7 @@ export interface RunningRow {
   readonly word: string;
   readonly status: "running" | "waiting" | "failed";
   /** The harness and model, or null if they aren't known, such as for a deleted agent. */
-  readonly brain: BrainSpec | null;
+  readonly brain: BrainView | null;
   readonly worker: string | null;
   /** The start of the newest attempt, or null before the first one. */
   readonly startedAt: string | null;

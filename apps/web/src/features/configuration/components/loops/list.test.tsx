@@ -7,7 +7,7 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import { accessOf, adminGrants } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceScope, PermissionGrant } from "@usine/core/access";
 import { AccessContext } from "~/lib/permissions";
 import { ProjectDetail } from "~/features/configuration/components/projects/detail";
@@ -158,7 +158,7 @@ describe("Loops page", () => {
       "Trigger uses an undeclared label: urgent. usine creates only declared labels; declare one in the Flow view.",
     );
     assert.include(markup, 'href="/configuration/agents/developer"');
-    assert.include(page, "Codex · gpt-5.6-sol · high");
+    assert.include(page, "Codex · gpt-5.6-sol · High");
     assert.include(markup, 'href="/configuration/settings/repositories/basaltbytes/site"');
     assert.include(page, "Required");
     assert.include(page, "3 runs per item before a reset");
@@ -550,7 +550,9 @@ describe("Settings page", () => {
                 supervisor: {
                   harness: Harness.make("claude"),
                   model: ModelId.make("claude-sonnet-5-5"),
-                  effort: Effort.make("medium"),
+                  options: [
+                    { id: "effort", label: "Effort", value: "medium", valueLabel: "Medium" },
+                  ],
                   ownTools: null,
                   unavailable:
                     "Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host",
@@ -562,7 +564,7 @@ describe("Settings page", () => {
         reader,
       ),
     );
-    assert.include(page, "settings.supervisor Claude Code · claude-sonnet-5-5 · medium");
+    assert.include(page, "settings.supervisor Claude Code · claude-sonnet-5-5 · Medium");
     assert.include(
       page,
       "Supervisor tools Read and search Read and search tools only, inside a read-only container.",
@@ -587,7 +589,9 @@ describe("Settings page", () => {
                 supervisor: {
                   harness: Harness.make("codex"),
                   model: ModelId.make("gpt-6-astra"),
-                  effort: Effort.make("medium"),
+                  options: [
+                    { id: "effort", label: "Effort", value: "medium", valueLabel: "Medium" },
+                  ],
                   ownTools,
                   unavailable: null,
                 },

@@ -485,7 +485,6 @@ export const templateValues = {
     name: "beta",
     harness: "codex",
     model: "gpt-6-astra",
-    effort: "low",
     persona:
       "\nComplete one repository task at a time. Follow the repository instructions, run the required checks, and record any blocker on the issue or pull request.\n",
   },

@@ -2,14 +2,15 @@ import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ParentSession, type AgentSessionEvent } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask, TranscriptSequence } from "@usine/core/attempt";
-import { SessionEvent } from "@usine/core/attempt/channel";
+import { sessionEventView } from "@usine/api/session";
+import { brainView } from "@usine/api/brain";
 import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { AttemptView, LocalWorkerAccess, RunView } from "@usine/api/run";
-import { TranscriptEventView } from "@usine/api/transcript";
+import { SessionEventPayload, TranscriptEventView } from "@usine/api/transcript";
 import { runCan } from "~/lib/testing/run-can";
 import { runState } from "~/lib/testing/run-state";
 
@@ -23,13 +24,16 @@ export const parent = ParentSession.make({
     options: { effort: Effort.make("high") },
   }),
 });
+/** Returns the transcript payload of `event`, as the server sends it. */
+export const sessionPayload = (event: AgentSessionEvent) =>
+  SessionEventPayload.make({ event: sessionEventView(event) });
 export const record = (sequence: number, event: AgentSessionEvent) =>
   TranscriptEventView.make({
     sequence: TranscriptSequence.make(sequence),
     attemptId,
     receivedAt: new Date(Date.UTC(2026, 8, 6, 12, 0, sequence)).toISOString(),
     direction: "outbound",
-    payload: SessionEvent.make({ event }),
+    payload: sessionPayload(event),
   });
 
 export const liveAttempt = AttemptView.make({
@@ -37,7 +41,7 @@ export const liveAttempt = AttemptView.make({
   number: AttemptNumber.make(1),
   worker: WorkerName.make("local"),
   workerAccess: LocalWorkerAccess.make(),
-  brain: parent.brain,
+  brain: brainView(parent.brain),
   task: AttemptTask.make("Read the conversation"),
   agent: parent.agent,
   operatorIntervened: false,
@@ -49,7 +53,7 @@ export const liveAttempt = AttemptView.make({
 export const runView = (id: RunId, attempts: ReadonlyArray<AttemptView>) =>
   RunView.make({
     item: rawItemRef(ItemKey.make("item")),
-    agentBrain: parent.brain,
+    agentBrain: brainView(parent.brain),
     id,
     itemKey: ItemKey.make("item"),
     loop: LoopName.make("implement"),

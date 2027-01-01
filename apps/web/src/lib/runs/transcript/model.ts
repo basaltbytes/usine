@@ -1,13 +1,5 @@
-import type {
-  AgentSession,
-  AgentSessionEvent,
-  BackgroundWork,
-  BackgroundWorkUpdated,
-  HarnessSession,
-  ProviderRecovered,
-  ProviderRetrying,
-  SessionFinished,
-} from "@usine/core/agent/session";
+import type { SessionEventView, SessionView } from "@usine/api/session";
+import type { BackgroundWork, HarnessSession } from "@usine/core/agent/session";
 import type { Harness } from "@usine/core/agent/brain";
 import type { AttemptId } from "@usine/core/attempt";
 import type { AttemptView } from "@usine/api/run";
@@ -41,6 +33,11 @@ interface TranscriptPosition {
   readonly receivedAt: string;
 }
 
+type EventOf<Tag extends SessionEventView["_tag"]> = Extract<
+  SessionEventView,
+  { readonly _tag: Tag }
+>;
+
 /**
  * The source of a notice: a session event, a provider retry or recovery, a session's background
  * work, a server restart, an operator input receipt, or an Attempt envelope.
@@ -48,9 +45,9 @@ interface TranscriptPosition {
 type NoticeOrigin =
   | {
       readonly _tag: "Session";
-      readonly session: AgentSession;
+      readonly session: SessionView;
       readonly event: Exclude<
-        AgentSessionEvent["_tag"],
+        SessionEventView["_tag"],
         | "ReasoningOutput"
         | "ToolStarted"
         | "ToolFinished"
@@ -61,16 +58,16 @@ type NoticeOrigin =
     }
   | {
       readonly _tag: "Provider";
-      readonly session: AgentSession;
-      readonly event: ProviderRetrying | ProviderRecovered;
+      readonly session: SessionView;
+      readonly event: EventOf<"ProviderRetrying" | "ProviderRecovered">;
     }
   | {
       readonly _tag: "Background";
-      readonly session: AgentSession;
+      readonly session: SessionView;
       /** A snapshot of the session's background work, or the finish that its wait limit caused. */
-      readonly event: BackgroundWorkUpdated | SessionFinished;
+      readonly event: EventOf<"BackgroundWorkUpdated" | "SessionFinished">;
     }
-  | { readonly _tag: "ServerRestart"; readonly session: AgentSession }
+  | { readonly _tag: "ServerRestart"; readonly session: SessionView }
   | { readonly _tag: "Operator"; readonly operator: string }
   | { readonly _tag: "Envelope"; readonly payload: TranscriptEventView["payload"] };
 
@@ -127,7 +124,7 @@ type SessionStatus = "Live" | "Finished" | "Stopped";
 /** One session's activity, scoped to its Attempt so that retries do not share state. */
 export interface TranscriptSession extends TranscriptPosition {
   readonly _tag: "Session";
-  readonly session: AgentSession;
+  readonly session: SessionView;
   readonly harnessSession: Option.Option<HarnessSession>;
   readonly prompt: Option.Option<string>;
   readonly status: SessionStatus;
@@ -177,7 +174,7 @@ const workKinds = {
  * Returns a snapshot of background work as text, for example `Background work: Watch CI
  * (command)`. An empty snapshot means that nothing runs; `None` means that it isn't reported.
  */
-const backgroundWorkText = (work: BackgroundWorkUpdated["work"]): string =>
+const backgroundWorkText = (work: EventOf<"BackgroundWorkUpdated">["work"]): string =>
   Option.match(work, {
     onNone: () => "Background work not reported",
     onSome: (running) =>

@@ -11,6 +11,7 @@ import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { configurationJson } from "~/lib/configuration/fixture";
 import { AccessContext } from "~/lib/permissions";
 import { adminAccess, adminSessionJson } from "~/lib/testing/access";
+import { viewOfBrain } from "~/lib/testing/brain";
 import { enterEffort } from "~/lib/testing/effort";
 import { SetupPage } from "./setup.page";
 import "~/index.css";
@@ -69,7 +70,9 @@ const answer = async (request: Request): Promise<Response> => {
         settings: {
           ...configurationJson.settings,
           supervisor:
-            supervisor === null ? null : { ...supervisor, ownTools: null, unavailable: null },
+            supervisor === null
+              ? null
+              : { ...viewOfBrain(supervisor), ownTools: null, unavailable: null },
         },
       });
     case "GET /api/configuration/entities/settings/instance":
@@ -141,24 +144,25 @@ const chooseHarness = async (name: string) => {
 const change = () => section().getByRole("button", { name: "Change supervisor", exact: true });
 const save = () => section().getByRole("button", { name: "Save", exact: true });
 
-// Catches a setup page that saves a supervisor without an agent to start from with another effort
-// than the default one of its model, or that replaces the effort that the member set.
+// Catches a setup page that saves a supervisor without an agent to start from with an effort that the
+// member didn't set, or that replaces the one that they set.
 it.each([
-  { chosen: undefined, model: "gpt-6-astra", effort: "low" },
-  { chosen: "experimental", model: "gpt-6-sol", effort: "experimental" },
-])("saves an empty supervisor with effort $effort", async ({ chosen, model, effort }) => {
+  { effort: undefined, model: "gpt-6-astra" },
+  { effort: "experimental", model: "gpt-6-sol" },
+])("saves an empty supervisor with effort $effort", async ({ effort, model }) => {
   await page.viewport(1280, 900);
   mount();
   await chooseHarness("Codex");
   await expect.element(control("Model")).toHaveValue(suggestedModels(modelCatalog, "codex")[0]?.id);
   await control("Model").fill("gpt-6-astra");
-  await expect.element(control("Effort")).toHaveTextContent("Low");
-  if (chosen !== undefined) await enterEffort(control("Effort"), chosen);
+  await expect.element(control("Effort")).toHaveTextContent("Default (Low)");
+  if (effort !== undefined) await enterEffort(control("Effort"), effort);
   await control("Model").fill(model);
   await save().click();
   await expect.poll(() => writes).toHaveLength(1);
-  expect(writes[0]).toMatchObject({
-    value: { settings: { ...settings, supervisor: { harness: "codex", model, effort } } },
+  expect(writes[0]).toHaveProperty("value.settings", {
+    ...settings,
+    supervisor: { harness: "codex", model, ...(effort !== undefined && { effort }) },
   });
 });
 

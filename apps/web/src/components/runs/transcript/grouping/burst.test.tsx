@@ -1,3 +1,5 @@
+import { sessionPayload } from "~/lib/runs/transcript/fixture";
+import { brainView } from "@usine/api/brain";
 import { runCan } from "~/lib/testing/run-can";
 import type { ReactNode } from "react";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
@@ -25,7 +27,6 @@ import { RunId } from "@usine/core/run";
 import { AttemptId, AttemptNumber, AttemptTask, TranscriptSequence } from "@usine/core/attempt";
 import {
   Sequence,
-  SessionEvent,
   Intervention,
   InterventionApplied,
   InterventionRejected,
@@ -78,7 +79,7 @@ const record = (sequence: number, event: AgentSessionEvent, attemptId = attempt)
     attemptId,
     receivedAt: new Date(Date.UTC(2026, 8, 6, 12, 0, sequence)).toISOString(),
     direction: "outbound",
-    payload: SessionEvent.make({ event }),
+    payload: sessionPayload(event),
   });
 
 const finished = (
@@ -547,7 +548,7 @@ it("renders a held child from session state when its activity is outside the loa
     number: AttemptNumber.make(1),
     worker: WorkerName.make("local"),
     workerAccess: LocalWorkerAccess.make(),
-    brain,
+    brain: brainView(brain),
     task: AttemptTask.make("Task"),
     agent: parent.agent,
     operatorIntervened: false,
@@ -558,7 +559,7 @@ it("renders a held child from session state when its activity is outside the loa
   });
   const run = RunView.make({
     item: rawItemRef(ItemKey.make("item")),
-    agentBrain: brain,
+    agentBrain: brainView(brain),
     id: RunId.make("run-31"),
     itemKey: ItemKey.make("item"),
     loop: LoopName.make("implement"),
