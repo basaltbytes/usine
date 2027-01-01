@@ -212,6 +212,28 @@ fn loop_behind_another_run_stays_in_flight_with_a_pending_status() {
     );
 }
 
+/// Catches a failure that waits for the operator and that the row hides behind a paused loop.
+#[test]
+fn an_idle_task_that_needs_the_operator_says_so() {
+    let mut task = make_task("acme/core", 42, "issue-open", None);
+    let stalls = [StalledItemView {
+        repository: task.repository.clone(),
+        loop_name: "core/review".to_owned(),
+        item: task.items[0].clone(),
+        reason: StallReasonView::LoopPaused,
+        action: None,
+    }];
+    assert!(matches!(
+        compute_task_status(&task, &[], &stalls),
+        TaskStatus::Idle(_)
+    ));
+    task.needs_you = true;
+    assert!(matches!(
+        compute_task_status(&task, &[], &stalls),
+        TaskStatus::NeedsAttention
+    ));
+}
+
 #[test]
 fn filters_out_zero_run_tasks_and_orders_nine_statuses_into_four_groups() {
     let (tx, _rx) = mpsc::unbounded_channel();
@@ -394,10 +416,6 @@ fn filters_out_zero_run_tasks_and_orders_nine_statuses_into_four_groups() {
     assert!(matches!(rows[6].status, TaskStatus::NeedsAttention));
     assert!(matches!(rows[7].status, TaskStatus::Done));
     assert!(matches!(rows[8].status, TaskStatus::Ended(_)));
-    assert_eq!(
-        task_counts(&rows).as_deref(),
-        Some("5 in flight · 1 needs attention · 1 done")
-    );
 }
 
 /// Catches a task that hides the run that opened its issue, or the item that the run came from.

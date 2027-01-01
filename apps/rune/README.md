@@ -18,7 +18,7 @@ Inspect the setup flow with `--scene setup-access-problems`, `setup-workflows-wi
 
 [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
-In **Loops > Flow**, open **Loop actions** beside **Preview** to edit the loop source, view its history, or delete it after confirmation. Use `--scene loops-menu` and `--scene loops-source` to inspect the menu and the text editor. Use `--scene loops-plugin` and `--scene loops-plugin-only` to inspect loops on the stream of a plugin, and `--scene loops-flow-opened-issue` and `--scene loops-drawer-opened-issue` to inspect a loop that labels the issue that its run opened.
+In **Loops > Flow**, open **Loop actions** beside **Preview** to edit the loop source, view its history, or delete it after confirmation. Use `--scene loops-menu` and `--scene loops-source` to inspect the menu and the text editor. Use `--scene loops-plugin` and `--scene loops-plugin-only` to inspect loops on the stream of a plugin, and `--scene loops-flow-opened-issue` and `--scene loops-drawer-opened-issue` to inspect a loop that labels the issue that its run opened. Use `--scene loops-flow-sources` to inspect the marks that show where the items of a loop or a label come from.
 
 ## Projects and board lanes
 
@@ -198,15 +198,15 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Switch between views, or one of a few options | `SegmentedControl`. The segments wrap to more rows where they don't fit in one. | `controls`, `loops`, `agent-detail` |
 | One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
 | One of many options, all in view, also with a description of each | `OptionList` with `ListOption` | `controls`, `agent-detail-efforts` |
-| One of many options, or another value that the operator types | `rune_kit::Combobox`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. | `conversations-effort`, `conversations-model` |
-| Tabs of a page | `page_tabs`, `page_tab`. Use `page_tabs_beside` where the row of the tabs has other content at its end. | `controls`, `instance-settings`, `task-walkthrough` |
+| One of many options, or another value that the operator types | `ValueSelect`. Show what it builds with `build_trigger`, as a field or around a button of yours, and its list with `ThemedOverlay::mount`. | `agent-detail-models`, `project-settings-add-label`, `conversations-effort` |
+| Tabs of a page | `page_tabs`, `page_tab`. Use `page_tabs_beside` where the row of the tabs has other content at its end. | `controls`, `instance-settings-tab-hover`, `instance-settings-tab-focus`, `task-walkthrough` |
 | Tabs of the window | `rune_kit::shell::TabStrip`, in `src/ui/shell/tabs.rs` | `controls`, `tabs`, `tabs-pinned`, `tabs-many` |
 | Menu | `rune_kit::Menu`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. If an item opens a page, use `mount_with_pages`, so that a middle click opens it in a tab behind. `MenuItemExt::chord` shows the key of an item. | `board-menu-lanes`, `loops-menu`, `task-menu-run` |
 | Entry of a menu with an icon or an ID at its end, or that asks before it acts | `MenuRow`, with `Menu::custom` | `run-header-menu`, `run-header-menu-confirm` |
 | Card beside what the pointer rests on | `mount_hover_card`. `HoverCards` in the state opens and closes it. | `run-header-card`, `sidebar-running-card` |
 | Card with controls, which a press and the keyboard open too | `CardControl` | `task-merge-refused-run` |
 | Menu of a row | `El::row_menu`, in `src/ui/components/row_menu.rs` | `tasks-row-menu`, `inbox-menu` |
-| Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `agent-detail` |
+| Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `conversations-new` |
 | Link to another site | `external_pill`, `item_mark_el` | `controls`, `task` |
 | Return to the end of a transcript | `jump_pill`, `floating_pill` | `controls`, `run-long-output` |
 | Text field | `rune_kit::TextInput`, `rune_kit::TextArea` | `controls` |
@@ -215,12 +215,13 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Label, hint, and error of a field | `field_block`, `field_row`, `field_divider` | `controls`, `instance-settings` |
 | Buttons of a dialog | `dialog_footer` | `controls` |
 | State, count, tag, or name | `status_badge`, `count_pill`, `tone_pill`, `mono_chip`, `worker_pill`, `Pill` | `controls` |
-| GitHub label | `project_label_chip`, `described_label_chip`, `github_label_chip`, `label_pill` | `controls`, `board` |
+| GitHub label | `project_label_chip`, `described_label_chip`, `github_label_chip`, `label_pill`. In a form that has many labels, `quiet_label_pill`. | `controls`, `board`, `project-settings` |
 | State or capacity without a word | `state_dot`, `tone_dot`, `slot_bars` | `controls` |
 | How much of a whole is done or used | `ProgressBar` | `controls`, `overview-stats`, `task-walkthrough` |
 | The same, in a line of text or keys | `ProgressRing`. Give it a tooltip with the numbers. | `controls`, `conversations-context-low` |
 | Wait for something that has no measure | `usine_mark_running_el`, beside the words that say what the app waits for | `controls`, `sidebar` |
 | Mark of usine, a repository, or a provider | `usine_mark_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
+| Mark of the tool that a plugin connects to, such as GitHub | `plugin_mark_el` | `loops-flow-sources` |
 | Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help` | `controls`, `task-palette` |
 | Error, warning, or note | `Callout` | `controls` |
 | Notice that disappears | `AppState::push_toast` | `controls` |

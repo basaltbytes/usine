@@ -11,8 +11,6 @@ type PageHeadingProps = {
   readonly titleHidden?: boolean;
   /** Content before the title, centred on its first line, such as a repository mark. */
   readonly leading?: ReactNode;
-  /** The count text next to the title, for example `5 loops`. */
-  readonly counts?: string | undefined;
   readonly children?: ReactNode;
   readonly actions?: ReactNode;
   readonly className?: string;
@@ -22,7 +20,6 @@ export const PageHeading = ({
   title,
   titleHidden = false,
   leading,
-  counts,
   children,
   actions,
   className,
@@ -45,7 +42,6 @@ export const PageHeading = ({
       )}
       <span className="min-w-0">{title}</span>
     </h1>
-    {counts !== undefined && <p className="text-sm text-muted-foreground tabular-nums">{counts}</p>}
     {children}
     {actions !== undefined && (
       <div className="ml-auto flex items-center gap-2 self-center">{actions}</div>

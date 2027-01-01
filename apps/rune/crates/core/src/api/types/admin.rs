@@ -115,8 +115,6 @@ pub struct UpgradeEffectView {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct UpgradeProgressView {
     #[serde(default)]
-    pub running: Option<String>,
-    #[serde(default)]
     pub available: Option<String>,
     #[serde(default)]
     pub phase: Option<String>,
@@ -492,14 +490,14 @@ mod tests {
                 { "run": "run-1", "effect": "resumes", "reason": "Its agent runs." }
             ],
             "effect": {
-                "now": "1 attempt stops its current command and resumes.",
-                "idle": "The upgrade waits until 1 attempt finishes."
+                "now": "1 running attempt will be interrupted, then resume.",
+                "idle": "Waits for 1 running attempt to finish."
             }
         }))
         .expect("upgrade view");
         assert_eq!(
             upgrade.effect.as_ref().map(|effect| effect.now.as_str()),
-            Some("1 attempt stops its current command and resumes.")
+            Some("1 running attempt will be interrupted, then resume.")
         );
         assert_eq!(
             upgrade.outcome,

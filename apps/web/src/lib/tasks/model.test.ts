@@ -18,13 +18,7 @@ import { BoardTaskView, TaskOpeningView, boardTaskRuns } from "@usine/api/board"
 import { RunSummaryView } from "@usine/api/run";
 import { Option } from "effect";
 import { assert, describe, it } from "vitest";
-import {
-  attemptsDuration,
-  type TaskRow,
-  taskCounts,
-  taskRows,
-  taskTotals,
-} from "~/lib/tasks/model";
+import { attemptsDuration, type TaskRow, taskRows, taskTotals } from "~/lib/tasks/model";
 import {
   boardOverview,
   boardOverviewResolved,
@@ -121,7 +115,6 @@ describe("Tasks list model", () => {
       [18, "Idle"],
       [6, "Done"],
     ]);
-    assert.strictEqual(taskCounts(rows), "4 in flight, 1 done");
     assert.deepStrictEqual(rows[0] && rows[0].task.loopStates, [
       { loop: LoopName.make("plan"), state: runState("Succeeded") },
       { loop: LoopName.make("implement"), state: runState("Running") },
@@ -152,7 +145,6 @@ describe("Tasks list model", () => {
       [18, "Idle"],
       [6, "Done"],
     ]);
-    assert.strictEqual(taskCounts(attention), "3 in flight, 1 needs attention, 1 done");
 
     // After the failure is resolved and nothing is stalled, the status is the last Run's outcome.
     const ended = taskRows(lanes(boardOverviewResolved()), []);
@@ -163,7 +155,6 @@ describe("Tasks list model", () => {
     ]);
     const failed = ended[3]?.status;
     assert.strictEqual(failed?._tag === "Ended" && failed.run.state._tag, "Failed");
-    assert.strictEqual(taskCounts(ended), "3 in flight, 1 done");
   });
 
   it("orders a Task whose waiting Run was canceled just now by the cancel, not by when the Run opened", () => {
@@ -176,7 +167,7 @@ describe("Tasks list model", () => {
     ]);
   });
 
-  it("keeps a Task in flight only while its stall waits on the operator, and counts an idle one as needing attention only while the operator is needed", () => {
+  it("keeps a Task in flight only while its stall waits on the operator, and says that an idle one needs attention only while the operator is needed", () => {
     const statusOf = (
       number: number,
       reason: StalledItemView["reason"],
@@ -211,14 +202,12 @@ describe("Tasks list model", () => {
     });
     assert.strictEqual(statusOf(28, failure, resolved), "Idle");
 
-    // An earlier failure on #18 needs the operator, so the heading counts it as needing attention;
-    // its status is still the stall's.
+    // An earlier failure on #18 needs the operator, which the idle stall doesn't say.
     const attention = changeTasks(boardOverview(), (task) =>
       task.number === 18 ? BoardTaskView.make({ ...task, needsYou: true }) : task,
     );
     const rows = taskRows(lanes(attention), boardStalled());
-    assert.strictEqual(rows.find(({ task }) => task.number === 18)?.status._tag, "Idle");
-    assert.strictEqual(taskCounts(rows), "4 in flight, 1 needs attention, 1 done");
+    assert.strictEqual(rows.find(({ task }) => task.number === 18)?.status._tag, "NeedsAttention");
   });
 
   it("keeps a Task in flight on any of its failures that waits on the operator, though the desk lists a resolved one first", () => {
@@ -277,16 +266,14 @@ describe("Tasks list model", () => {
     assert(pinned?._tag === "Stalled");
     assert.strictEqual(pinned.stall.loop, LoopName.make("review"));
     assert.strictEqual(pinned.run.id, RunId.make("run-pinned"));
-    assert.strictEqual(taskCounts(rows), "4 in flight, 1 done");
 
     // After the review's failure is also resolved, #28 needs nothing from the operator: it is idle
-    // on the desk's first failure, the audit's, and the heading does not count it.
+    // on the desk's first failure, the audit's.
     const resolved = withAudit(boardOverviewResolved());
     const settled = taskRows(lanes(resolved), deskOf(resolved));
     const idle = settled.find(({ task }) => task.number === 28)?.status;
     assert(idle?._tag === "Idle");
     assert.strictEqual(idle.stall.loop, LoopName.make("audit"));
-    assert.strictEqual(taskCounts(settled), "3 in flight, 1 done");
   });
 
   it("counts a Run that opened several issues once in the totals", () => {

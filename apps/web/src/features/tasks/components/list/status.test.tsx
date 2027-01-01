@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assert, it } from "vitest";
 import { boardOverview } from "~/lib/projects/fixture";
 import { WithRouter } from "~/lib/testing/memory-router";
-import { taskCounts, taskRows } from "~/lib/tasks/model";
+import { taskRows } from "~/lib/tasks/model";
 import { Status } from "./status";
 import { runState } from "~/lib/testing/run-state";
 
@@ -53,7 +53,6 @@ it("keeps a handed-off task in flight with the fix run status and link", () => {
   const row = rows[0];
   assert(row !== undefined);
   assert.strictEqual(row.status._tag, "Running");
-  assert.strictEqual(taskCounts(rows), "1 in flight");
   const markup = renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <WithRouter>

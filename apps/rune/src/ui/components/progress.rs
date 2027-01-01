@@ -112,7 +112,8 @@ impl ProgressRing {
             true,
             RING_LINE,
             LineCap::Butt,
-            theme.colors.surface,
+            // So thin a line in the color of the bar's track would leave only its used part in sight.
+            theme.colors.surface_active,
         );
         let shape = if self.part > 0.0 {
             shape.stroke_with(

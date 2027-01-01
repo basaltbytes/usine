@@ -8,7 +8,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper stop (requires GNU tools and f
     const result = run("bad-final-backup");
     expect(result.failed).toBe(true);
     assert(result.record.status === "failed");
-    expect(result.record.reason).toContain("The previous version runs again");
+    expect(result.record.reason).toContain("The previous version is running again");
     expect(result.running).toBe("@usine/server@1.0.0");
     expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
   });
@@ -25,7 +25,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper stop (requires GNU tools and f
       expect(result.failed).toBe(true);
       assert(result.record.status === "failed");
       expect(result.record.reason).toBe(
-        "Could not stop the server. The previous version runs again and no package was changed. Check the upgrade service output.",
+        "Could not stop the server. The previous version is running again. Check the upgrade service output.",
       );
       expect(result.running).toBe("@usine/server@1.0.0");
       expect(result.commands.trimEnd().split("\n").at(-1)).toBe("start usine.service");

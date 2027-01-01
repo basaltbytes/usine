@@ -1,4 +1,4 @@
-use super::form::agent_form_body;
+use super::form::{agent_form_body, mount_models};
 use super::{build_agent_json, harness_badge_el};
 use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
@@ -19,19 +19,6 @@ const EFFORT_W: f32 = 92.0;
 // ---------------------------------------------------------------------------
 // List View Components
 // ---------------------------------------------------------------------------
-
-fn agent_counts_subtitle(valid: usize, invalid: usize) -> String {
-    let base = if valid == 1 {
-        "1 agent".to_owned()
-    } else {
-        format!("{valid} agents")
-    };
-    if invalid > 0 {
-        format!("{base}, {invalid} not loaded")
-    } else {
-        base
-    }
-}
 
 fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -> El {
     let mut list = Callout::danger().title(if invalid.len() == 1 {
@@ -198,10 +185,11 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
 // ---------------------------------------------------------------------------
 
 /// Renders `Route::Agents`.
-pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
+pub fn list_view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
     if state.entity_editor.create_kind.as_deref() == Some("agent") {
         let id = state.entity_editor.identifier.clone();
         let form_body = agent_form_body(state, &id, theme);
+        mount_models(state, &id, overlays);
         let panel = create_entity_panel(
             state,
             EditorLayout::Page(vec![]),
@@ -233,7 +221,6 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         .as_ref()
         .map_or(&[], |cfg| cfg.invalid_agents.as_slice());
 
-    let subtitle = agent_counts_subtitle(valid_agents.len(), invalid_agents.len());
     let new_btn = state.is_admin().then(|| {
         Button::new("New agent")
             .icon(&icons::PLUS)
@@ -246,18 +233,11 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .key("agents-new-button")
     });
 
-    let mut content =
-        col()
-            .key("agents-list-content")
-            .w_full()
-            .gap(16.0)
-            .child(settings_page_header(
-                state,
-                "Agents",
-                Some(&subtitle),
-                new_btn,
-                theme,
-            ));
+    let mut content = col()
+        .key("agents-list-content")
+        .w_full()
+        .gap(16.0)
+        .child(settings_page_header(state, "Agents", None, new_btn, theme));
 
     if !invalid_agents.is_empty() {
         content = content.child(invalid_agents_alert_card(invalid_agents, theme));

@@ -196,7 +196,7 @@ describe("usine computer for the app that starts it", () => {
         const ended = yield* next;
         assert(ended._tag === "Ended");
         assert.strictEqual(ended.reason, "refused");
-        assert.include(ended.message, "This token has less access than you");
+        assert.include(ended.message, "This token has less access than your account");
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );

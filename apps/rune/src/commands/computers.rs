@@ -43,9 +43,9 @@ fn own_computer() -> Vec<Command> {
         })
         .titled(|s| {
             let title = if s.computers.this.settings.enabled {
-                "Stop running my conversations on this computer"
+                "Stop running conversations on this computer"
             } else {
-                "Run my conversations on this computer"
+                "Run conversations on this computer"
             };
             title.into()
         })

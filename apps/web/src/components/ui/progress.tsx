@@ -80,7 +80,7 @@ function ProgressRing({
       {...props}
     >
       <svg viewBox="0 0 20 20" fill="none" strokeWidth={2.5} aria-hidden className="-rotate-90">
-        <circle cx={10} cy={10} r={8.75} className="stroke-muted" />
+        <circle cx={10} cy={10} r={8.75} className="stroke-accent" />
         <circle
           cx={10}
           cy={10}

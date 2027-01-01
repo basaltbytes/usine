@@ -784,7 +784,7 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
         assert!(
             rt.elements()
                 .iter()
-                .any(|e| e.text.as_deref() == Some("0 loops, 1 not loaded"))
+                .any(|e| e.text.as_deref() == Some("Not loaded"))
         );
         click_key(&mut rt, "open-quarantined-core_broken");
         assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(

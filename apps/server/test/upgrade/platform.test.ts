@@ -136,7 +136,7 @@ it.live.each(["node", "flock"])(
           for (const state of ["activating", "active", "deactivating"]) {
             writeFileSync(join(folder, "helper-state"), state);
             const busy = yield* platform.value.preflight.pipe(Effect.flip);
-            expect(busy.message, state).toContain("still archives the backup of the last upgrade");
+            expect(busy.message, state).toContain("The last upgrade is still finishing.");
           }
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
       } finally {

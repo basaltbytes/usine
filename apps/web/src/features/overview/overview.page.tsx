@@ -11,7 +11,6 @@ import { useNow } from "~/hooks/use-now";
 import { NeedsYou } from "~/components/needs-you/needs-you";
 import { attentionQuery, overviewQuery } from "~/lib/overview";
 import {
-  deskCounts,
   lastCheckedLabel,
   noProjectsCopy,
   overviewRefreshFailed,
@@ -81,7 +80,7 @@ export const Desk = () => {
   return (
     <Page width="full" list>
       <div className="flex flex-col gap-9 pb-2">
-        <PageHeading title="Overview" counts={deskCounts(desk.data)} />
+        <PageHeading title="Overview" />
         {overview.projects.length === 0 && <NoProjects />}
         {showsStatistics(overview.webPages) && <Statistics />}
         <DeskNeedsYou

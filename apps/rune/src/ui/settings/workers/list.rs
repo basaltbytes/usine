@@ -265,12 +265,6 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
     }
 
     let (workers, _) = workers_snapshot(state);
-    let subtitle = if workers.len() == 1 {
-        "1 worker".to_owned()
-    } else {
-        format!("{} workers", workers.len())
-    };
-
     let new_btn = state.is_admin().then(|| {
         Button::new("New worker")
             .icon(&icons::PLUS)
@@ -283,18 +277,11 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .key("workers-new-button")
     });
 
-    let mut content =
-        col()
-            .key("workers-list-content")
-            .w_full()
-            .gap(16.0)
-            .child(settings_page_header(
-                state,
-                "Workers",
-                Some(&subtitle),
-                new_btn,
-                theme,
-            ));
+    let mut content = col()
+        .key("workers-list-content")
+        .w_full()
+        .gap(16.0)
+        .child(settings_page_header(state, "Workers", None, new_btn, theme));
 
     if let Some(err) = state.workers_ui.error.as_deref()
         && workers.is_empty()

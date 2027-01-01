@@ -40,7 +40,8 @@ fn lists_start_at_one_distance_from_the_header_line() {
 }
 
 /// Catches a line under the tabs that stops after the last tab, or before the size of the change
-/// beside the tabs of a walkthrough, and a line on another side of the tabs.
+/// beside the tabs of a walkthrough, a line on another side of the tabs, a mark of the open tab that
+/// isn't as wide as its label, and a first label that doesn't start where the page does.
 #[test]
 fn the_line_under_the_tabs_spans_the_page() {
     let theme = UsineTheme::mocha();
@@ -58,10 +59,19 @@ fn the_line_under_the_tabs_spans_the_page() {
             let (rt, _rx) = mount_scene(scene, size, |_| {});
             let elements = rt.elements();
             let context = format!("{scene} {size:?}");
-            let tab = elements
+            let tab_of =
+                |e: &ElementInfo| ancestors(&elements, e).find(|i| elements[*i].role == "tab");
+            let (tab, mark) = elements
                 .iter()
-                .find(|e| e.role == "tab" && e.border_color == Some(theme.colors.accent))
+                .filter(|e| e.fill == theme.colors.accent)
+                .find_map(|e| Some((&elements[tab_of(e)?], e)))
                 .unwrap_or_else(|| panic!("{context} has no open tab"));
+            let labels = || elements.iter().filter(|e| e.text.is_some());
+            let label = labels().find(|e| e.path.starts_with(&tab.path));
+            let [from, _, to, bottom] = edges(label.expect("a label").rect);
+            let [mark_from, _, mark_to, mark_bottom] = edges(mark.rect);
+            assert_eq!([mark_from, mark_to], [from, to], "{context}");
+            assert!(mark_bottom > bottom, "{context}");
             let line = ancestors(&elements, tab)
                 .map(|i| &elements[i])
                 .find(|e| e.border_color == Some(theme.colors.border_subtle))
@@ -70,6 +80,8 @@ fn the_line_under_the_tabs_spans_the_page() {
             let [left, _, right, bottom] = edges(line.rect);
             let [start, _, end, _] = edges(header.rect);
             assert_eq!([left, right], [start, end], "{context}");
+            let first = labels().find(|e| tab_of(e).is_some()).expect("a label");
+            assert_eq!(edges(first.rect)[0], start, "{context}");
             assert_eq!(bottom, edges(tab.rect)[3], "{context}");
             let drawn = drawn_edges(&rt, line);
             assert_eq!(drawn, [false, false, false, true], "{context}");

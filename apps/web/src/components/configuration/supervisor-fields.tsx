@@ -11,11 +11,11 @@ import { EffortSelect } from "~/components/configuration/effort-select";
 import { harnessChoices } from "~/components/configuration/harness-choices";
 import { InfoHint } from "~/components/info-hint";
 import { LabeledField } from "~/components/configuration/labeled-field";
-import { SuggestedInput } from "~/components/configuration/suggested-input";
+import { ValueSelect } from "~/components/configuration/value-select";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { useModelCatalog, useSettledCatalog } from "~/lib/configuration/model-catalog";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { supervisorFieldsCopy } from "~/lib/configuration/strings";
+import { modelSelectCopy, supervisorFieldsCopy } from "~/lib/configuration/strings";
 
 /** The supervisor's brain as typed: a harness ID, a model ID, and an effort. */
 export type SupervisorDraft = BrainDraft;
@@ -128,16 +128,15 @@ export const SupervisorFields = ({
           />
         </LabeledField>
         <LabeledField id={ids.model} label={labels.model} errors={errors("model")}>
-          <SuggestedInput
+          <ValueSelect
             id={ids.model}
-            suggestions={suggestedModels(catalog, value.harness)}
+            choices={suggestedModels(catalog, value.harness)}
             value={value.model}
+            search={modelSelectCopy.search}
             disabled={disabled}
-            autoComplete="off"
-            spellCheck={false}
             aria-invalid={errors("model").length > 0}
             aria-describedby={`${ids.model}-help`}
-            onChange={(event) => change("model")(event.target.value)}
+            onChange={change("model")}
           />
         </LabeledField>
         <LabeledField id={ids.effort} label={labels.effort} errors={errors("effort")}>

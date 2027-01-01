@@ -294,6 +294,7 @@ static SCENES: &[SceneEntry] = &[
         "loops-flow-opened-issue",
         detail::scene_loops_flow_opened_issue,
     ),
+    ("loops-flow-sources", detail::scene_loops_flow_sources),
     (
         "loops-drawer-opened-issue",
         detail::scene_loops_drawer_opened_issue,
@@ -365,11 +366,16 @@ static SCENES: &[SceneEntry] = &[
     ("overview-recent-menu", row_menus::overview_recent),
     ("cancel-run", row_menus::cancel_run),
     ("project-settings", scene_project_settings),
+    (
+        "project-settings-add-label",
+        full::selects::project_add_label,
+    ),
     ("agents", scene_agents),
     ("agent-detail", scene_agent_detail),
     ("agent-detail-unsaved", full::scene_agent_unsaved),
     ("agent-detail-effort", full::scene_agent_effort),
     ("agent-detail-efforts", full::scene_agent_efforts),
+    ("agent-detail-models", full::selects::agent_models),
     (
         "agent-detail-unlisted-model",
         full::scene_agent_unlisted_model,
@@ -385,6 +391,8 @@ static SCENES: &[SceneEntry] = &[
     ("worker-run-menu", row_menus::worker),
     ("plugins", scene_plugins),
     ("instance-settings", scene_instance_settings),
+    ("instance-settings-tab-hover", full::selects::tab_hover),
+    ("instance-settings-tab-focus", full::selects::tab_focus),
     (
         "instance-settings-upgrading",
         scene_instance_settings_upgrading,

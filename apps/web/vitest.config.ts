@@ -409,7 +409,7 @@ export default mergeConfig(
                           json: {
                             code: "usine.upgrade_refused",
                             data: { detail: rejection },
-                            message: `usine refused the upgrade request: "${rejection}"`,
+                            message: `Upgrade request failed. ${rejection}`,
                           },
                         });
                   });
@@ -429,7 +429,7 @@ export default mergeConfig(
                         : JSON.stringify({
                             code: "usine.upgrade_refused",
                             data: { detail: rejection || "Unexpected upgrade timing" },
-                            message: `usine refused the upgrade request: "${rejection || "Unexpected upgrade timing"}"`,
+                            message: `Upgrade request failed. ${rejection || "Unexpected upgrade timing"}`,
                           }),
                     });
                   });

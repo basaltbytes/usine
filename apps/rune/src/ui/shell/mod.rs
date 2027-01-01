@@ -511,7 +511,7 @@ fn main_content(
             }
             Route::Loops { project } => loops::view(state, project, theme, cx, overlays),
             Route::Conversations => conversations::view(state, theme),
-            Route::Setup => setup::view(state, theme),
+            Route::Setup => setup::view(state, theme, overlays),
             Route::NewProject => settings::project::new_project_view(state, theme, overlays),
             Route::ProjectSettings { project } => {
                 settings::project::settings_view(state, project, theme, overlays)

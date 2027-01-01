@@ -137,9 +137,9 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
         state.phase === "failed"
           ? state.message
           : state.phase === "waiting"
-            ? `Waiting for running attempts to finish before upgrading to ${state.target}. No new attempts will start.`
+            ? `Upgrading to ${state.target} after running attempts finish. No new attempts start until then.`
             : state.phase === "installing"
-              ? `Upgrading to ${state.target}. The server will restart briefly and this page will reconnect.`
+              ? `Upgrading to ${state.target}. Reconnects automatically after the restart.`
               : null,
       outcome: Option.getOrNull(result),
       attempts,
@@ -232,7 +232,9 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
       if (phase === "waiting" || phase === "installing")
         return yield* UpgradeError.make({
           message:
-            "An upgrade was already requested. Cancel it in Settings or with DELETE /api/upgrade while it is waiting.",
+            phase === "waiting"
+              ? "An upgrade is already waiting. Cancel it in Settings first."
+              : "An upgrade is already in progress.",
         });
       yield* platform.preflight.pipe(
         Effect.andThen(platform.checkDependencies(target.value)),
@@ -296,7 +298,7 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
       if (current.phase !== "waiting") {
         yield* Effect.logInfo("Upgrade cancellation rejected", { phase: current.phase });
         return yield* UpgradeError.make({
-          message: "Only a waiting upgrade can be canceled. Installation may already have started.",
+          message: "No waiting upgrade to cancel. Installation may have started.",
         });
       }
       yield* Effect.annotateCurrentSpan({ target: current.target });

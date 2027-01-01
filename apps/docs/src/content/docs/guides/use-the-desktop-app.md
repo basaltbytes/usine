@@ -155,7 +155,7 @@ A token without the `workflow` scope can still sign in, but GitHub rejects pushe
 
 Under **Model connections**, sign in to providers or save API keys for your worker targets.
 
-Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, select a suggested model and effort or enter others, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
+Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, select a model and effort or enter others, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
 
 ## Navigate the app
 
@@ -386,6 +386,8 @@ In project **Settings**, **Project repositories** lists each repository's lane c
 
 Admins can select **New repository** to register a repository with the instance. Add it to the project under **Identity & repositories** and save the changes.
 
+Under **Board lanes**, choose the labels and item states of each lane. **Add label** lists the labels of the project's repositories that the lane doesn't have. You can enter any other label.
+
 To change the column order on the board, drag the handle beside a lane under **Board lanes**, or use the up and down buttons. Select **Save changes** to apply the new order.
 
 On **Board**, scroll within a lane to load more cards. **Loading tasks…** appears as you approach the end of the list. If the next page fails to load, select **Retry** in that lane.
@@ -448,7 +450,7 @@ On **Board** and **Loops**, a divider separates the fixed heading and actions fr
 
 If a table is wider than the window, a scroll bar at its lower edge stays visible. Drag the bar or scroll sideways to reach the other columns and their buttons.
 
-In **Loops > Flow**, the canvas has the loops that start on a label, or that add or remove one through `labels` or a [`github.labels` effect](/reference/configuration/loops/#effects). An outcome that labels the issue that its run opened shows **Opened issue** beside its name. When a row has more label changes than fit, it ends with the number of the others, such as **+2**. Hover over the row to see all of them. Every other loop is listed below the canvas: loops that start on a schedule with their cron expression, and the rest with their stream, such as `sentry.issue`. They stay in view while a loop's drawer is open. The drawer lists the loop's effects of this kind under **github.labels**. To change them, edit the loop's YAML.
+In **Loops > Flow**, the canvas has the loops that start on a label, or that add or remove one through `labels` or a [`github.labels` effect](/reference/configuration/loops/#effects). Each label and loop shows the mark of where its items come from, such as GitHub or Sentry, beside the issue or pull request icon. An outcome that labels the issue that its run opened shows **Opened issue** beside its name. When a row has more label changes than fit, it ends with the number of the others, such as **+2**. Hover over the row to see all of them. Every other loop is listed below the canvas: loops that start on a schedule with their cron expression, and the rest with their stream, such as `sentry.issue`. They stay in view while a loop's drawer is open. The drawer lists the loop's effects of this kind under **github.labels**. To change them, edit the loop's YAML.
 
 When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane. If you can't move a card, you can't drag it, and its menu has no **Move to**.
 
@@ -600,8 +602,8 @@ These commands work on any page where they apply:
 | `conversation.run-on:instance`, `conversation.run-on:computer:<computer ID>` | Choose [where the open conversation runs](#choose-where-a-conversation-runs) | None |
 | `conversation.set-agent:<agent>`, `conversation.set-model:<model>`, `conversation.set-effort:<effort>` | Choose the agent (`claude` or `codex`), model, or effort, such as `high`, of the open conversation on a computer | None |
 | `turn.run-on-instance[:<turn ID>]`, `turn.try-again[:<turn ID>]`, `turn.cancel[:<turn ID>]` | Run a message that waits or failed on the instance, send it again, or cancel one that waits. Without an ID, the command acts on the latest one. | None |
-| `computer.toggle` | Turn **Run my conversations on this computer** on or off, and show **Supervisor** in **App settings**. If the page on screen has unsaved changes, the switch moves before the app asks about them. | None |
-| `computer.accept` | Answer **Use this computer** to the offer, which turns **Run my conversations on this computer** on | None |
+| `computer.toggle` | Turn **Run conversations on this computer** on or off, and show **Supervisor** in **App settings**. If the page on screen has unsaved changes, the switch moves before the app asks about them. | None |
+| `computer.accept` | Answer **Use this computer** to the offer, which turns **Run conversations on this computer** on | None |
 | `computer.decline` | Answer **Not now** to the offer to use this computer | None |
 | `computer.check` | Check the agents on this computer again | None |
 | `computer.set-agent:<agent>`, `computer.set-model:<model>`, `computer.set-effort:<effort>` | Choose the defaults for new conversations on this computer | None |
@@ -822,7 +824,7 @@ When you're connected to a remote instance, the supervisor can run on your compu
    - **Can't be checked**: usine can't use the agent's folder on this computer. Make sure that you can write to it, and select **Check again**.
 
    **Check again** also finds an agent that you installed in a new folder of your login shell's `PATH`, or that moved to another one. It updates every connection whose switch is on, so **Runs on** soon shows the same in the app and in the web UI. In the app, you can choose this computer in **Runs on** as soon as the row says **Signed in**, while the instance still gets the result. If an instance doesn't answer, select **Check again** once more.
-3. Turn on **Run my conversations on this computer**. Below the switch, the app says **Connecting…**, **Connected**, or **Not connected** while it tries again.
+3. Turn on **Run conversations on this computer**. Below the switch, the app says **Connecting…**, **Connected**, or **Not connected** while it tries again.
 
 Your computer runs your conversations while the app is open, for each connection whose switch is on, also while another connection is open. It goes on when you [close the window](#close-the-window-or-quit) and the app stays behind its icon. When you quit, conversations on this computer wait until you open the app again. If a conversation is running, the app asks before it quits: **Quit** stops it, and **Keep running** returns to the app.
 
@@ -841,7 +843,7 @@ The app keeps the ID of this computer in `computer-id` in its data folder, and t
 
 If you give a connection another `id` in `config.json` while the app can't read or save `computer-ids.json`, your keychain keeps the change, and the app saves it later, also after a restart. If the file has a different ID for the connection by then, the app doesn't change that ID, and doesn't connect this computer on the connection, even if you change the `id` back. To use the ID that the connection had, remove the entries of its old and new `id` from the file, and select **Check again**. To use the ID in the file, disconnect, and sign in again. If another connection got the old `id`, it waits until you do one of these, and then keeps its own ID.
 
-If the instance refuses this computer, **Supervisor** says why and what to do, such as which side to update. After you fix the cause, select **Check again**. The app also tries again when it reconnects to the instance. If the instance says that the token has less access than you, see the [prerequisites](/guides/run-the-supervisor-on-your-computer/#prerequisites).
+If this computer can't connect, **Supervisor** shows why and what to do, such as which side to update. After you fix the cause, select **Check again**. The app also tries again when it reconnects to the instance. If the message is **This token has less access than your account**, see the [prerequisites](/guides/run-the-supervisor-on-your-computer/#prerequisites).
 
 The app saves the switch, the name, and the defaults for each connection as `computer`, in its entry under `connections` in `usine-rune/config.json`. It saves the paths for all connections as `harnesses.claude.path` and `harnesses.codex.path`.
 
@@ -877,7 +879,7 @@ When a loop reaches its cycle budget, **Overview** shows charged and refunded ru
 
 ## Check for a server upgrade
 
-In **Instance > Settings**, select **Check** under **Server upgrades** to check the instance's configured release channel. This requires permission to check for upgrades. Checking leaves the running version in place. If the server can't manage its own upgrades, the section has no **Check** and names the commands to use instead: `usine status` and `usine upgrade`.
+In **Instance > Settings**, select **Check** under **Server upgrades** to check the instance's configured release channel. This requires permission to check for upgrades. Checking leaves the running version in place. If the server can't manage its own upgrades, the section has no **Check** and shows the command to run instead: `usine upgrade`.
 
 The app waits up to 120 seconds for the answer to **Check** or **Upgrade now**. If no answer comes, the app reads the upgrade status and shows an error only when no upgrade is waiting or installing.
 

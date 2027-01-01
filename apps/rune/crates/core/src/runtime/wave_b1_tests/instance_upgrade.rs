@@ -17,7 +17,7 @@ use crate::runtime::instance_upgrade::UpgradeStep;
 const BEHIND: &str = "0.13.9";
 /// The release of the app that `ClockedApp` launches.
 const CURRENT: &str = "0.14.0";
-const EFFECT: &str = "2 attempts stop their current command and resume.";
+const EFFECT: &str = "2 running attempts will be interrupted, then resume.";
 
 /// A fake instance that refuses another version as a real one does, and upgrades when a test says.
 struct Instance {
@@ -41,7 +41,7 @@ fn upgrade_view(phase: &str, message: Option<&str>) -> Value {
 }
 
 fn installing() -> Value {
-    upgrade_view("installing", Some("usine upgrades to 0.14.0."))
+    upgrade_view("installing", Some("Upgrading to 0.14.0."))
 }
 
 impl Instance {
@@ -211,7 +211,7 @@ fn confirmation() -> InstanceUpgrade {
 fn running() -> InstanceUpgrade {
     InstanceUpgrade::Running {
         phase: Some(UpgradePhase::Installing),
-        message: Some("usine upgrades to 0.14.0.".to_owned()),
+        message: Some("Upgrading to 0.14.0.".to_owned()),
     }
 }
 
@@ -354,7 +354,7 @@ async fn a_failed_upgrade_ends_with_its_message() {
             "npm can't install it.",
         ),
         // The instance is back on its release after a rollback.
-        ("idle", None, "Upgrade from 0.13.9 to 0.14.0 failed"),
+        ("idle", None, "Upgrade to 0.14.0 failed."),
     ] {
         let instance = Instance::start().await;
         let app = ClockedApp::launch(&[&instance.origin]);
@@ -446,7 +446,7 @@ async fn a_request_without_an_answer_is_the_failure_only_when_no_upgrade_started
     let app = ClockedApp::launch(&[&instance.origin]);
     assert_eq!(app.confirmed().await, running());
     instance.answer_read(200, idle);
-    let rolled_back = failed("Upgrade from 0.13.9 to 0.14.0 failed");
+    let rolled_back = failed("Upgrade to 0.14.0 failed.");
     assert_eq!(app.polled().await, rolled_back);
 }
 

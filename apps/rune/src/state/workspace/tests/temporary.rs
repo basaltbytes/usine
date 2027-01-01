@@ -469,7 +469,7 @@ fn the_palette_shows_this_computer_in_a_normal_tab() {
         rt
     };
     let commands = [
-        ("Stop running my conversations", "computer.toggle"),
+        ("Stop running conversations", "computer.toggle"),
         (
             "Sign in to Claude Code from",
             "computer.terminal-sign-in:claude",

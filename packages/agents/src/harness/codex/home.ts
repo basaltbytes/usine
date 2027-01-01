@@ -77,7 +77,7 @@ export const keychainSignIn = Effect.fn("CodexRuntime.keychainSignIn")(function*
   );
   return exitCode === 0
     ? Option.some(
-        'Codex keeps its sign-in in the keychain, where usine can\'t use it. Add cli_auth_credentials_store = "file" to the config.toml of Codex, then run codex login.',
+        'Keychain sign-in isn\'t supported. Set cli_auth_credentials_store = "file" in the config.toml of Codex, then run codex login.',
       )
     : Option.none<string>();
 });
