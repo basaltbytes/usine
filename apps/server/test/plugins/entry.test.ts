@@ -8,7 +8,7 @@ import { Operations } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
 import { Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
-import { declarePlugin, entryTemplate } from "../../src/plugins/entry.ts";
+import { declarePlugin, entryTemplate, undeclarePlugin } from "../../src/plugins/entry.ts";
 import type { InstalledPlugin } from "../../src/plugins/loader.ts";
 import { readDeclaredPlugins } from "../../src/plugins/plugins.ts";
 
@@ -96,11 +96,13 @@ describe("declarePlugin", () => {
       const inOtherEditor = declarePlugin(
         directory,
         installed,
+        Option.none(),
         Effect.succeedSome(entryOf("theirs")),
       );
       const error = yield* declarePlugin(
         directory,
         installed,
+        Option.none(),
         inOtherEditor.pipe(Effect.as(Option.some(entryOf("ours")))),
       ).pipe(Effect.flip);
       assert.strictEqual(error._tag, "StaleRevision");
@@ -110,6 +112,7 @@ describe("declarePlugin", () => {
       const late = yield* declarePlugin(
         directory,
         installed,
+        Option.none(),
         Effect.succeedSome(entryOf("ours")),
       ).pipe(Effect.flip);
       assert.strictEqual(late._tag, "PluginCommandError");
@@ -118,19 +121,55 @@ describe("declarePlugin", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live("stores no entry that isn't saved or that names another package", () =>
+  it.live(
+    "stores no entry that isn't saved, that names another package, or that the manifest refuses",
+    () =>
+      Effect.gen(function* () {
+        const directory = yield* instanceFolder;
+        const unsaved = yield* declarePlugin(
+          directory,
+          installed,
+          Option.none(),
+          Effect.succeedNone,
+        );
+        assert.deepStrictEqual(unsaved, Option.none());
+        const error = yield* declarePlugin(
+          directory,
+          installed,
+          Option.none(),
+          Effect.succeedSome(`package: usine-plugin-other\n${entryOf("ours")}`),
+        ).pipe(Effect.flip);
+        assert.strictEqual(error._tag, "ConfigurationInvalid");
+        const incomplete = yield* declarePlugin(
+          directory,
+          installed,
+          Option.none(),
+          Effect.succeedSome("secrets: { token: TRACKER_TOKEN }\n"),
+        ).pipe(Effect.flip);
+        assert.strictEqual(incomplete._tag, "ConfigurationInvalid");
+        const stored = yield* organizations(directory);
+        assert.deepStrictEqual(stored, []);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("undeclarePlugin", () => {
+  it.live("refuses when a plugin without an entry gets one during its removal", () =>
     Effect.gen(function* () {
       const directory = yield* instanceFolder;
-      const unsaved = yield* declarePlugin(directory, installed, Effect.succeedNone);
-      assert.deepStrictEqual(unsaved, Option.none());
-      const error = yield* declarePlugin(
+      const error = yield* undeclarePlugin(
         directory,
-        installed,
-        Effect.succeedSome(`package: usine-plugin-other\n${entryOf("ours")}`),
+        plugin.name,
+        () => Effect.void,
+        (removal) =>
+          declarePlugin(
+            directory,
+            installed,
+            Option.none(),
+            Effect.succeedSome(entryOf("theirs")),
+          ).pipe(Effect.andThen(removal)),
       ).pipe(Effect.flip);
-      assert.strictEqual(error._tag, "ConfigurationInvalid");
-      const stored = yield* organizations(directory);
-      assert.deepStrictEqual(stored, []);
+      assert.strictEqual(error._tag, "StaleRevision");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

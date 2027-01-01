@@ -7,6 +7,7 @@ import {
   ConfigurationInvalid,
   ConfigurationStore,
   configurationDiff,
+  StaleRevision,
 } from "@usine/config/configuration";
 import { parseConfigurationEntity } from "@usine/config/folder-codec";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -18,10 +19,11 @@ import { localActor } from "@usine/core/operator";
 import type { PluginName } from "@usine/core/plugin";
 import type { AnyPlugin } from "@usine/orchestrator/plugins/registry";
 import { manifestJson } from "@usine/plugin/manifest";
-import { Effect, Option, Predicate, Schema } from "effect";
+import { Effect, Equal, Option, Predicate, Schema } from "effect";
 import { initializeConfiguration } from "../configuration/runtime.ts";
 import { withStoredConfiguration } from "../configuration/stored.ts";
 import { PluginCommandError } from "./command.ts";
+import { exclusively, type Installation, readInstallation } from "./folder.ts";
 import type { InstalledPlugin } from "./loader.ts";
 
 const SettingsSchema = Schema.Struct({
@@ -113,16 +115,17 @@ const entitiesOf = (instance: LoadedInstance, key: ConfigurationEntityKey) =>
  * Stores the entry of `undeclared` that `write` returns as YAML, as a configuration revision, and
  * returns the entry. Stores nothing when `write` returns `None`. Fills in `package` when the text
  * has none. Fails without a revision when the plugin has an entry, when the configuration changes
- * while `write` runs, and when the entry doesn't match the plugin's manifest or names another
- * package.
+ * while `write` runs, when the install is no longer `installation`, and when the entry doesn't match
+ * the plugin's manifest or names another package.
  */
 export const declarePlugin = Effect.fn("PluginEntry.declare")(
   function* <E, R>(
     directory: InstanceDirectory,
     undeclared: InstalledPlugin,
+    installation: Option.Option<Installation>,
     write: Effect.Effect<Option.Option<string>, E, R>,
   ) {
-    const { origin } = undeclared;
+    const { origin, plugin } = undeclared;
     yield* Effect.annotateCurrentSpan({ plugin: origin.name, package: origin.package });
     const { instance, number } = yield* initializeConfiguration(directory);
     const key = entryKey(origin.name);
@@ -156,18 +159,35 @@ export const declarePlugin = Effect.fn("PluginEntry.declare")(
       return yield* invalid(`Expected package: ${origin.package}.`);
     }
     const value = { package: origin.package, ...fields };
-    yield* commit(
-      number,
-      configurationDiff([], [ConfigurationEntity.make({ key, value })]),
-      `Declared the plugin ${origin.name}`,
-    );
+    const store = Effect.gen(function* () {
+      const current = yield* readInstallation(directory, origin.package);
+      if (!Equal.equals(current, installation)) {
+        yield* Effect.logInfo("Refused an entry: another command changed the plugin first", {
+          plugin: origin.name,
+        });
+        return yield* PluginCommandError.make({
+          message: `Another command changed ${origin.name}. Its entry wasn't saved.`,
+        });
+      }
+      yield* commit(
+        number,
+        configurationDiff([], [ConfigurationEntity.make({ key, value })]),
+        `Declared the plugin ${origin.name}`,
+      );
+    });
+    yield* exclusively(directory, Effect.uninterruptible(store));
+    if (Option.isSome(plugin.checkSettings)) {
+      yield* Effect.logInfo("The plugin checks its settings at the next start, with its secrets", {
+        plugin: origin.name,
+      });
+    }
     return Option.some<Schema.JsonObject>(value);
   },
   (effect, directory, undeclared) =>
     withStoredConfiguration(directory, Option.some(undeclared), effect),
 );
 
-/** Removes an entry in one transaction. */
+/** Removes an entry in one transaction, or only checks that the configuration didn't change. */
 type EntryRemoval = Effect.Effect<
   void,
   Effect.Error<ReturnType<ConfigurationStore["Service"]["commit"]>>
@@ -188,7 +208,14 @@ const removeEntry = Effect.fn("PluginEntry.undeclare")(function* <E, R, E2, R2>(
     Effect.provideService(ConfigurationStore, store),
     Effect.asVoid,
   );
-  yield* publish(before.length === 0 ? Effect.void : removal);
+  const unchanged = store.read.pipe(
+    Effect.flatMap((latest) =>
+      latest.number === number
+        ? Effect.void
+        : Effect.fail(StaleRevision.make({ expected: number, actual: latest.number })),
+    ),
+  );
+  yield* publish(before.length === 0 ? unchanged : removal);
 });
 
 /**

@@ -196,12 +196,15 @@ ${before}`,
     noPlugin(manifest, copy);
   });
 
-  /** Returns how to run the CLI at `entryPoint` in the instance folder `directory`. */
-  const instanceOf = (directory, entryPoint) => {
+  /**
+   * Returns how to run the CLI at `entryPoint` in the instance folder `directory`, with `variables`
+   * in its environment.
+   */
+  const instanceOf = (directory, entryPoint, variables = {}) => {
     const command = (args, env = {}) =>
       spawnSync(process.execPath, [entryPoint, ...args], {
         cwd: directory,
-        env: { ...environment, ...env },
+        env: { ...environment, ...variables, ...env },
         encoding: "utf8",
       });
     const succeeded = (args, { status, stdout, stderr }) => {
@@ -214,6 +217,21 @@ ${before}`,
     };
     const usine = (...args) => succeeded(args, command(args));
     const refused = (...args) => failed(args, command(args));
+    /**
+     * Runs `usine plugin add` in a pseudo-terminal, where it opens `editor`, and returns what it
+     * prints.
+     */
+    const addedInTerminal = (source, editor) => {
+      const spawnTerminal =
+        "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))";
+      const args = ["plugin", "add", source];
+      const { status, stdout, stderr } = spawnSync(
+        "python3",
+        ["-c", spawnTerminal, process.execPath, entryPoint, ...args],
+        { cwd: directory, env: { ...environment, EDITOR: editor }, encoding: "utf8" },
+      );
+      return succeeded(args, { status, stdout: stdout.replaceAll("\r\n", "\n"), stderr });
+    };
     const edit = ["config", "edit", "plugin", "echo"];
     /** Runs `usine config edit plugin echo` with the shell command `editor` as the editor. */
     const edited = (editor) => succeeded(edit, command(edit, { EDITOR: editor }));
@@ -303,6 +321,7 @@ ${before}`,
       plugins,
       usine,
       refused,
+      addedInTerminal,
       edited,
       editRefused,
       saving,
@@ -479,6 +498,20 @@ Answer the ping {{ item.ping.id }}.
       "a plugin that its repository's prepare script builds stays at its commit until another ref",
     );
 
+    git("checkout", "--quiet", "-b", "renamed");
+    writeFileSync(
+      join(repository, "package.json"),
+      JSON.stringify({ ...manifest, name: "usine-plugin-renamed" }),
+    );
+    git("commit", "--quiet", "--all", "--message", "Rename the package");
+    const beforeRename = contentsOf(next.plugins);
+    assert.match(
+      next.refused("plugin", "add", `${source}#renamed`),
+      /its package is usine-plugin-renamed, not usine-plugin-echo\. Run usine plugin remove echo first\./u,
+    );
+    assert.equal(contentsOf(next.plugins), beforeRename);
+    passed("a ref with another package doesn't replace the installed plugin");
+
     // Sentry checks its settings with its token, which the admin sets after the command.
     const sentryEntry = join(folder, "sentry.yaml");
     writeFileSync(
@@ -495,6 +528,68 @@ projects: [api]
     assert.equal(next.listed("sentry")[4], "yes");
     assert.equal(next.listed("echo")[4], "yes");
     passed("a plugin is declared before its secrets are set, beside another plugin");
+
+    const terminal = join(folder, "terminal-instance");
+    mkdirSync(terminal);
+    const interactive = instanceOf(terminal, entryPoint);
+    const template = join(folder, "template.yaml");
+    const copyTemplate = join(folder, "copy-template.sh");
+    writeFileSync(copyTemplate, `cp "$1" ${JSON.stringify(template)}\n`);
+    assert.match(
+      interactive.addedInTerminal(`${ECHO}@0.1.0`, `sh ${JSON.stringify(copyTemplate)}`),
+      /Run usine config edit plugin echo to declare it\.\n$/u,
+    );
+    const shown = readFileSync(template, "utf8");
+    assert.match(shown, /^package: "usine-plugin-echo"$/mu);
+    assert.match(shown, /^#   webhook_secret: ECHO_WEBHOOK_SECRET # required/mu);
+    assert.equal(interactive.listed("echo")[4], "no");
+    assert.match(
+      interactive.addedInTerminal(`${ECHO}@0.1.0`, interactive.saving(ENTRY)),
+      /Run usine restart to load it\.\n$/u,
+    );
+    assert.match(interactive.exported(), /greeting: hello/u);
+    passed(
+      "usine plugin add opens the plugin's settings in a terminal, and stores them once saved",
+    );
+
+    // The package's install script runs another usine command while npm installs the package.
+    publish(echo, (manifest) => {
+      Object.assign(manifest, { name: "usine-plugin-slow", version: "1.0.0" });
+      manifest.scripts.postinstall = 'sh "$USINE_CHECK_DURING_INSTALL"';
+    });
+    const overtaken = join(folder, "overtaken-instance");
+    mkdirSync(overtaken);
+    const during = join(folder, "during-install.sh");
+    const overtaking = instanceOf(overtaken, entryPoint, { USINE_CHECK_DURING_INSTALL: during });
+    const usineDuring = (...args) =>
+      writeFileSync(
+        during,
+        `cd ${JSON.stringify(overtaken)} && ${[process.execPath, entryPoint, ...args].map((arg) => JSON.stringify(arg)).join(" ")}\n`,
+      );
+    const claimed = join(folder, "claimed");
+    overtaking.usine("config", "export", claimed);
+    const claimedFile = join(claimed, "usine.yaml");
+    const unclaimed = readFileSync(claimedFile, "utf8");
+    assert(unclaimed.includes("plugins: {}"), "The new instance declares a plugin");
+    writeFileSync(
+      claimedFile,
+      unclaimed.replace("plugins: {}", `plugins: { echo: { package: ${ECHO} } }`),
+    );
+    usineDuring("config", "import", claimed);
+    assert.match(
+      overtaking.refused("plugin", "add", "usine-plugin-slow", "--entry", entry),
+      /usine-plugin-echo is already the plugin echo\./u,
+    );
+    usineDuring("plugin", "add", `${ECHO}@0.1.0`);
+    overtaking.usine("plugin", "remove", "echo");
+    assert.match(
+      overtaking.refused("plugin", "add", "usine-plugin-slow", "--entry", entry),
+      /another command changed it/u,
+    );
+    assert.deepEqual(overtaking.listed("echo"), ["echo", ECHO, "0.1.0", "npm", "no"]);
+    passed(
+      "usine plugin add refuses when another command changes the plugins or the entries first",
+    );
 
     const empty = join(folder, "empty-instance");
     mkdirSync(empty);

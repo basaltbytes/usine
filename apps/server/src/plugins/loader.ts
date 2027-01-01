@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PluginEntryFromYaml, type KnownPlugin, pluginEntryProblems } from "@usine/config/plugin";
+import { PluginEntryFromYaml, pluginEntryProblems } from "@usine/config/plugin";
 import { PluginName } from "@usine/core/plugin";
 import { FIRST_ADAPTING_MAJOR, type PluginAdapter } from "@usine/orchestrator/plugins/adapters";
 import {
@@ -14,7 +14,7 @@ import {
   type PluginLoad,
   type PluginOrigin,
 } from "@usine/orchestrator/plugins/loaded";
-import { admitPlugins, type AnyPlugin } from "@usine/orchestrator/plugins/registry";
+import { admitPlugins, type AnyPlugin, knownPlugin } from "@usine/orchestrator/plugins/registry";
 import { manifestJson } from "@usine/plugin/manifest";
 import { Cause, Duration, Effect, Layer, Option, Predicate, Result, Schema } from "effect";
 import { resolve as resolveImport } from "import-meta-resolve";
@@ -250,15 +250,8 @@ export const entryRefusal = (
 ): Option.Option<string> => {
   const decoded = Schema.decodeUnknownOption(PluginEntryFromYaml)(entry);
   if (Option.isNone(decoded)) return Option.some(`its entry under plugins isn't a table`);
-  const known: KnownPlugin = {
-    name: plugin.name,
-    settings: plugin.settings,
-    secrets: plugin.secrets,
-    secretSettings: plugin.secretSettings ?? [],
-    bundled,
-  };
   const problems = pluginEntryProblems(
-    { plugins: [known], bundled: [] },
+    { plugins: [knownPlugin(plugin, bundled)], bundled: [] },
     plugin.name,
     decoded.value,
   );

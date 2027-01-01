@@ -11,6 +11,7 @@ import {
 import { ConfigurationFolder } from "@usine/config/folder-codec";
 import { migrateProjects } from "@usine/config/project";
 import { ConfigParser } from "@usine/config/parser";
+import { type KnownPlugin, PluginCatalog } from "@usine/config/plugin";
 import { sqliteConfigurationLayer } from "@usine/config/sqlite";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
@@ -24,10 +25,15 @@ import { pluginCheckedStore } from "@usine/orchestrator/plugins/save-checks";
 import { PluginSettingsChecks } from "@usine/orchestrator/plugins/settings-check";
 import { FetchHttpClient } from "effect/http";
 
-const parser = ConfigParser.layer.pipe(
-  Layer.provide(MarcbachmannCelLayer),
-  Layer.provide(configurationPluginRegistry),
-);
+/** The catalog of the loaded plugins' manifests, with `candidates`. */
+const catalogWith = (candidates: ReadonlyArray<KnownPlugin>) =>
+  Layer.effect(
+    PluginCatalog,
+    Effect.map(PluginCatalog, ({ plugins, bundled }) => ({
+      plugins: [...plugins, ...candidates],
+      bundled,
+    })),
+  );
 
 const controlledStore = configurationLoopControlLayer.pipe(
   Layer.provide(sqliteConfigurationLayer),
@@ -77,15 +83,28 @@ const checkedStore = pluginCheckedStore.pipe(
 );
 
 /**
+ * Returns {@link configurationLayer}, whose parser also checks the entries of `candidates`, which
+ * are plugins that the server didn't load. A commit doesn't run their settings checks.
+ */
+export const configurationLayerWith = (candidates: ReadonlyArray<KnownPlugin>) =>
+  Layer.mergeAll(checkedStore, ConfigurationFolder.layer).pipe(
+    Layer.provideMerge(
+      ConfigParser.layer.pipe(
+        Layer.provide(MarcbachmannCelLayer),
+        Layer.provide(catalogWith(candidates)),
+        Layer.provide(configurationPluginRegistry),
+      ),
+    ),
+    Layer.provide(NodeServices.layer),
+  );
+
+/**
  * Provides the configuration store, whose commits run the loaded plugins' settings checks, and
  * the parser, which checks the plugins' entries against their manifests. Requires the instance's
  * database, the loaded plugins (`LoadedPlugins`), and `SourceFailures`, where a check without a
  * result shows.
  */
-export const configurationLayer = Layer.mergeAll(checkedStore, ConfigurationFolder.layer).pipe(
-  Layer.provideMerge(parser),
-  Layer.provide(NodeServices.layer),
-);
+export const configurationLayer = configurationLayerWith([]);
 
 /**
  * Imports files only while the configuration tables are empty. Each `read`, `parse`, and `store`

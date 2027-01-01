@@ -2,7 +2,12 @@ import { factoryStreams } from "../factory/streams.ts";
 import { acceptsPluginTool } from "@usine/agents/harness";
 import { ToolRegistry } from "@usine/config/tool";
 import { EffectRegistry } from "@usine/config/effect";
-import { CORE_ENTRY_KEYS, type KnownPlugins, PluginCatalog } from "@usine/config/plugin";
+import {
+  CORE_ENTRY_KEYS,
+  type KnownPlugin,
+  type KnownPlugins,
+  PluginCatalog,
+} from "@usine/config/plugin";
 import { CORE_TRIGGER_KEYS, makeStreamCatalog, StreamCatalog } from "@usine/config/stream";
 import { coreNamespaces } from "@usine/api/messages";
 import { checkEntry } from "@usine/core/message";
@@ -234,6 +239,12 @@ export const admitPlugins = Effect.fn("PluginRegistry.admit")(function* (
   return { admitted, refused } as const;
 });
 
+/** Returns what the entry of `plugin` is checked against. */
+export const knownPlugin = (
+  { name, settings, secrets, secretSettings }: AnyPlugin,
+  bundled: boolean,
+): KnownPlugin => ({ name, settings, secrets, secretSettings: secretSettings ?? [], bundled });
+
 /**
  * The settings and secrets that a configuration's entries are checked against: those of each
  * plugin that the loader imported, loaded or failed after its import under its own name, with the
@@ -245,15 +256,7 @@ const knownPlugins = (loads: ReadonlyArray<PluginLoad>): KnownPlugins => ({
       Option.filter(importedPlugin(load), ({ name }) => name === load.origin.name),
       {
         onNone: () => [],
-        onSome: ({ name, settings, secrets, secretSettings }) => [
-          {
-            name,
-            settings,
-            secrets,
-            secretSettings: secretSettings ?? [],
-            bundled: load.origin.bundled,
-          },
-        ],
+        onSome: (plugin) => [knownPlugin(plugin, load.origin.bundled)],
       },
     ),
   ),

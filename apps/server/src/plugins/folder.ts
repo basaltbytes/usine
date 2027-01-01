@@ -7,19 +7,30 @@ import {
   DateTime,
   Duration,
   Effect,
+  Equal,
   Exit,
   FileSystem,
   Option,
   Path,
   type PlatformError,
   Ref,
+  Schedule,
   Schema,
   SchemaGetter,
   type Scope,
 } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 import { captureCommand, type CommandError, runCommand } from "../command.ts";
-import { installedVersion, pluginsFolder, realPackage, sharedPackages } from "./loader.ts";
+import { holdFileLock } from "../file-lock.ts";
+import { instanceFiles } from "../instance/record.ts";
+import {
+  homeVersion,
+  installedVersion,
+  pluginHome,
+  pluginsFolder,
+  realPackage,
+  sharedPackages,
+} from "./loader.ts";
 import { serverModule } from "./plugins.ts";
 
 const INSTALL_TIMEOUT = "15 minutes";
@@ -33,6 +44,12 @@ const SHARED = ".shared";
 
 /** An install that isn't the current one and is newer than this can still be in progress. */
 const IN_PROGRESS = Duration.hours(1);
+
+/** How often a command tries again to take the lock that another one holds. */
+const LOCK_RETRY = Duration.millis(100);
+
+/** How long it tries. The holder can wait for the settings checks of a configuration commit. */
+const LOCK_WAIT = Duration.seconds(30);
 
 /** A file of the instance's `plugins` folder couldn't be read or written. */
 export class PluginsFolderError extends Schema.TaggedError<
@@ -117,14 +134,148 @@ const parseManifest = (path: string, text: string) =>
     Effect.mapError(folderError(path)),
   );
 
-/** Reads the `package.json` of the `plugins` folder of `directory`, or an empty one. */
-export const readPluginsManifest = Effect.fn("PluginsFolder.readManifest")(function* (
-  directory: string,
-) {
+/** What the `plugins` folder had installed when a command read it. */
+export interface PluginsSnapshot {
+  readonly manifest: PluginsManifest;
+  /** The text of each file that records the installed plugins, or `None` for one that is missing. */
+  readonly texts: {
+    readonly manifest: Option.Option<string>;
+    readonly lockfile: Option.Option<string>;
+  };
+}
+
+const pluginFiles = Effect.fn("PluginsFolder.files")(function* (directory: string) {
   const path = yield* Path.Path;
-  const file = path.join(pluginsFolder(directory), "package.json");
-  const text = yield* readText(file);
-  return Option.isNone(text) ? emptyManifest : yield* parseManifest(file, text.value);
+  const plugins = pluginsFolder(directory);
+  return {
+    manifest: path.join(plugins, "package.json"),
+    lockfile: path.join(plugins, "package-lock.json"),
+  };
+});
+
+const readTexts = Effect.fn("PluginsFolder.readTexts")(function* (directory: string) {
+  const files = yield* pluginFiles(directory);
+  return {
+    manifest: yield* readText(files.manifest),
+    lockfile: yield* readText(files.lockfile),
+  };
+});
+
+/** Reads what the `plugins` folder of the instance in `directory` has installed. */
+export const readSnapshot = Effect.fn("PluginsFolder.readSnapshot")(function* (directory: string) {
+  const files = yield* pluginFiles(directory);
+  const texts = yield* readTexts(directory);
+  const manifest = Option.isNone(texts.manifest)
+    ? emptyManifest
+    : yield* parseManifest(files.manifest, texts.manifest.value);
+  return { manifest, texts } satisfies PluginsSnapshot;
+});
+
+/** Reads the `package.json` of the `plugins` folder of `directory`, or an empty one. */
+export const readPluginsManifest = (directory: string) =>
+  readSnapshot(directory).pipe(Effect.map(({ manifest }) => manifest));
+
+/**
+ * Runs `change` while no other process runs one for the instance in `directory`, and waits for one
+ * that does. `change` is short: npm and the editor run before it.
+ */
+export const exclusively = Effect.fn("PluginsFolder.exclusively")(function* <A, E, R>(
+  directory: string,
+  change: Effect.Effect<A, E, R>,
+) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory });
+  const fileSystem = yield* FileSystem.FileSystem;
+  const { folder, pluginsLock } = instanceFiles(directory);
+  yield* fileSystem
+    .makeDirectory(folder, { recursive: true })
+    .pipe(Effect.mapError(folderError(folder)));
+  const hold = holdFileLock(pluginsLock);
+  yield* hold.pipe(
+    Effect.catchTag("FileLockedError", () =>
+      Effect.logInfo("Waiting for another command that changes the plugins", {
+        lock: pluginsLock,
+      }).pipe(
+        Effect.andThen(
+          hold.pipe(
+            Effect.retry({
+              schedule: Schedule.spaced(LOCK_RETRY),
+              times: Duration.toMillis(LOCK_WAIT) / Duration.toMillis(LOCK_RETRY),
+              while: ({ _tag }) => _tag === "FileLockedError",
+            }),
+          ),
+        ),
+      ),
+    ),
+    Effect.mapError((error) =>
+      PluginsFolderError.make({
+        path: pluginsFolder(directory),
+        reason: error._tag === "FileLockedError" ? "another command is changing it" : error.message,
+      }),
+    ),
+  );
+  return yield* change;
+}, Effect.scoped);
+
+/** Runs `change` {@link exclusively}, or fails when the installed plugins aren't those of `snapshot`. */
+export const whileUnchanged = <A, E, R>(
+  directory: string,
+  snapshot: PluginsSnapshot,
+  change: Effect.Effect<A, E, R>,
+) =>
+  exclusively(
+    directory,
+    Effect.gen(function* () {
+      const current = yield* readTexts(directory);
+      if (!Equal.equals(current, snapshot.texts)) {
+        yield* Effect.logInfo("Refused a change: another command changed the plugins first");
+        return yield* PluginsFolderError.make({
+          path: pluginsFolder(directory),
+          reason: "another command changed it",
+        });
+      }
+      return yield* change;
+    }),
+  );
+
+const Lockfile = Schema.fromJsonString(
+  Schema.Struct({
+    packages: Schema.Record(
+      Schema.String,
+      Schema.Struct({ resolved: Schema.optionalKey(Schema.String) }),
+    ),
+  }),
+);
+
+/** What tells an install of one plugin package from another one. */
+export interface Installation {
+  /** Whether usine installed it, rather than the instance's own `package.json`. */
+  readonly managed: boolean;
+  readonly spec: string;
+  readonly version: Option.Option<string>;
+  /** Where the lockfile of the `plugins` folder takes it from, with the commit of a repository. */
+  readonly resolved: Option.Option<string>;
+}
+
+/** Returns the install of the plugin package `name` in `directory`, or `None` without one. */
+export const readInstallation = Effect.fn("PluginsFolder.readInstallation")(function* (
+  directory: string,
+  name: string,
+) {
+  const home = pluginHome({ directory }, name);
+  if (Option.isNone(home)) return Option.none<Installation>();
+  const { lockfile } = yield* readTexts(directory);
+  return Option.some<Installation>({
+    managed: home.value.managed,
+    spec: home.value.spec,
+    version: homeVersion(home.value),
+    resolved: lockfile.pipe(
+      Option.filter(() => home.value.managed),
+      Option.flatMap(Schema.decodeOption(Lockfile)),
+      Option.flatMap(({ packages }) =>
+        Option.fromUndefinedOr(packages[`node_modules/${name}`]?.resolved),
+      ),
+    ),
+  });
 });
 
 /** A label of npm's own before the text of a line, such as `notarget` or `E404`. */
@@ -253,13 +404,18 @@ export interface StagedPlugins {
     packageName: string,
   ) => Effect.Effect<void, NpmError | PluginsFolderError, Services>;
   /**
-   * Replaces the installed plugins, whose names are then `names`, by package, and then runs `last`.
-   * When either one fails, the `plugins` folder is as it was. Can't be interrupted.
+   * Replaces the installed plugins, and returns what `last` returns. When a step fails, the
+   * `plugins` folder is as it was. Fails when another command changed the installed plugins since
+   * the snapshot. Can't be interrupted once it has the lock.
    */
-  readonly commit: <E, R>(
-    names: Readonly<Record<string, PluginName>>,
-    last: Effect.Effect<void, E, R>,
-  ) => Effect.Effect<void, PluginsFolderError | E, Services | R>;
+  readonly commit: <A, E, R, E2, R2>(change: {
+    /** The names of the plugins that are then installed, by package. */
+    readonly names: Readonly<Record<string, PluginName>>;
+    /** Runs before the folder changes, and refuses the change when it fails. */
+    readonly check: Effect.Effect<void, E, R>;
+    /** Runs once the folder changed. */
+    readonly last: Effect.Effect<A, E2, R2>;
+  }) => Effect.Effect<A, PluginsFolderError | E | E2, Services | R | R2>;
 }
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner;
@@ -288,16 +444,18 @@ const undoable = <A, R, R2>(
   );
 
 /**
- * Copies the installed plugins of the instance in `directory` for a change. Without a commit, the
+ * Copies the installed plugins of the instance in `directory`, which `snapshot` read, for a change.
+ * Without a commit, the
  * copy is removed with the scope and the `plugins` folder is as it was. A running server keeps the
  * files that it loaded: a commit leaves the install that it replaces in place, and the next start
  * removes it.
  */
 export const stagePlugins: (
   directory: string,
+  snapshot: PluginsSnapshot,
 ) => Effect.Effect<StagedPlugins, PluginsFolderError, Services | Scope.Scope> = Effect.fn(
   "PluginsFolder.stage",
-)(function* (directory: string) {
+)(function* (directory: string, snapshot: PluginsSnapshot) {
   yield* Effect.annotateCurrentSpan({ instanceDirectory: directory });
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -311,13 +469,9 @@ export const stagePlugins: (
         reason: error._tag === "CommandError" ? error.reason : error.message,
       }),
     );
-  const manifestFile = path.join(plugins, "package.json");
-  const lockfile = path.join(plugins, "package-lock.json");
+  const files = yield* pluginFiles(directory);
   const modules = path.join(plugins, "node_modules");
-  const before = { manifest: yield* readText(manifestFile), lockfile: yield* readText(lockfile) };
-  const installed = Option.isNone(before.manifest)
-    ? emptyManifest
-    : yield* parseManifest(manifestFile, before.manifest.value);
+  const { manifest: installed, texts: before } = snapshot;
 
   const committed = yield* Ref.make(false);
   const created = !(yield* inFolder(fileSystem.exists(plugins)));
@@ -454,8 +608,8 @@ export const stagePlugins: (
       );
     }
     for (const [file, stagedFile, previous] of [
-      [lockfile, stagedLockfile, before.lockfile],
-      [manifestFile, stagedManifest, before.manifest],
+      [files.lockfile, stagedLockfile, before.lockfile],
+      [files.manifest, stagedManifest, before.manifest],
     ] as const) {
       const next = yield* fileSystem.readFileString(stagedFile);
       yield* undoable(
@@ -477,27 +631,26 @@ export const stagePlugins: (
     );
   });
 
-  const commit: StagedPlugins["commit"] = Effect.fn("PluginsFolder.commit")(function* (
+  const commit: StagedPlugins["commit"] = Effect.fn("PluginsFolder.commit")(function* ({
     names,
+    check,
     last,
-  ) {
-    const current = yield* readText(manifestFile);
-    if (Option.getOrNull(current) !== Option.getOrNull(before.manifest)) {
-      return yield* PluginsFolderError.make({
-        path: manifestFile,
-        reason: "another command changed it",
+  }) {
+    const change = Effect.gen(function* () {
+      yield* check;
+      const manifest = yield* readStaged;
+      yield* writeStaged({
+        ...manifest,
+        allowScripts: scriptsOf(manifest),
+        usine: { plugins: names },
       });
-    }
-    const manifest = yield* readStaged;
-    yield* writeStaged({
-      ...manifest,
-      allowScripts: scriptsOf(manifest),
-      usine: { plugins: names },
+      const result = yield* inFolder(publish).pipe(Effect.andThen(last), Effect.scoped);
+      yield* Ref.set(committed, true);
+      yield* Effect.logInfo("Installed the plugins", { install: staged, plugins: names });
+      return result;
     });
-    yield* inFolder(publish).pipe(Effect.andThen(last), Effect.scoped);
-    yield* Ref.set(committed, true);
-    yield* Effect.logInfo("Installed the plugins", { install: staged, plugins: names });
-  }, Effect.uninterruptible);
+    return yield* whileUnchanged(directory, snapshot, Effect.uninterruptible(change));
+  });
 
   return { directory: staged, installed, install, restore, uninstall, commit };
 });
@@ -541,9 +694,14 @@ export const preparePlugins = Effect.fn("PluginsFolder.prepare")(function* (dire
   const modules = path.join(plugins, "node_modules");
   const logged =
     (message: string) =>
-    <R>(effect: Effect.Effect<void, PlatformError.PlatformError, R>) =>
+    <R>(effect: Effect.Effect<void, PlatformError.PlatformError | PluginsFolderError, R>) =>
       effect.pipe(
-        Effect.tapError((error) => Effect.logError(message, { plugins, message: error.message })),
+        Effect.tapError((error) =>
+          Effect.logError(message, {
+            plugins,
+            message: error._tag === "PluginsFolderError" ? error.reason : error.message,
+          }),
+        ),
         Effect.ignore,
       );
   yield* Effect.gen(function* () {
@@ -554,7 +712,9 @@ export const preparePlugins = Effect.fn("PluginsFolder.prepare")(function* (dire
       yield* Effect.logInfo("Linked the plugins to the packages of this server", { linked });
     }
   }).pipe(logged("Could not link the plugins to the packages of this server"));
-  yield* removeOldInstalls(plugins).pipe(
+  if (!(yield* fileSystem.exists(plugins).pipe(Effect.orElseSucceed(() => false)))) return;
+  // A change that fails goes back to the install that it replaced.
+  yield* exclusively(directory, removeOldInstalls(plugins)).pipe(
     logged("Could not remove the plugin installs that were replaced"),
   );
 });

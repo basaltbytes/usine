@@ -36,7 +36,8 @@ const SCENARIO_TIMEOUT_MS = 60_000;
 // Answers `npm view <name>@<version> version` with the version it is asked for, and
 // `npm view ... dependencies` with none, except for `@usine/server`, whose release depends on the
 // `@usine/plugin` of its own version. With a fake-npm-12 file, prints it in an array, as npm 12 does.
-// Records `npm install`.
+// Answers `npm view <name>@<version> peerDependencies` from the fake-registry folder where it runs,
+// as the `.npmrc` there would choose the registry. Records `npm install`.
 const FAKE_NPM = `#!/bin/sh
 if [ "$1" = view ]; then
   case "$3" in
@@ -51,6 +52,7 @@ if [ "$1" = view ]; then
         *) echo '{}' ;;
       esac
       ;;
+    peerDependencies) cat "fake-registry/$2.json" ;;
   esac
   exit 0
 fi
@@ -383,6 +385,40 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
 
       yield* upgrade(directory, upgradeTo("2.0.0")).pipe(Effect.provide(sources("2.0.0")));
       assert.isUndefined(overridesOf(directory));
+    }),
+  );
+
+  it.live("reads a missing plugin of the plugins folder at its version, from that registry", () =>
+    Effect.gen(function* () {
+      const manifest = { name: "factory", dependencies: { "@usine/server": "0.5.0" } };
+      const directory = instance(manifest, { fixture: "fixture-plugin" });
+      const plugins = join(directory, "plugins");
+      const publish = (folder: string, version: string, range: string) => {
+        const registry = join(folder, "fake-registry");
+        mkdirSync(registry, { recursive: true });
+        writeFileSync(
+          join(registry, `fixture-plugin@${version}.json`),
+          jsonKey({ "@usine/plugin": range }),
+        );
+      };
+      publish(directory, "latest", "^0.7.0");
+      publish(directory, "1.0.0", "^0.7.0");
+      publish(plugins, "latest", "^0.7.0");
+      publish(plugins, "1.0.0", "^0.6.0");
+      writeFileSync(
+        join(plugins, "package.json"),
+        jsonKey({ private: true, dependencies: { "fixture-plugin": "1.0.0" } }),
+      );
+
+      const refused = yield* upgrade(directory, upgradeTo("0.7.0")).pipe(
+        Effect.flip,
+        Effect.provide(registrySources),
+      );
+      assert(refused._tag === "PluginRefusedError");
+      assert.include(failureMessage(refused), "@usine/plugin ^0.6.0");
+
+      yield* upgrade(directory, upgradeTo("0.6.0")).pipe(Effect.provide(registrySources));
+      assert.include(readFileSync(join(directory, "package.json"), "utf8"), "0.6.0");
     }),
   );
 

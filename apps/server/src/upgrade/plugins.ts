@@ -29,7 +29,7 @@ import { type PackageLookupError, dependenciesOf, resolveVersion } from "../regi
 
 /**
  * Where `usine upgrade` reads plugin compatibility from: the npm registry, which `npm view` reads
- * in the instance folder so that its `.npmrc` applies.
+ * in `folder` so that its `.npmrc` applies.
  */
 export class PluginUpgradeSources extends Context.Service<
   PluginUpgradeSources,
@@ -39,7 +39,7 @@ export class PluginUpgradeSources extends Context.Service<
      * when it depends on none.
      */
     readonly releaseContract: (
-      directory: string,
+      folder: string,
       target: string,
     ) => Effect.Effect<Option.Option<string>, PackageLookupError>;
     /**
@@ -47,7 +47,7 @@ export class PluginUpgradeSources extends Context.Service<
      * else as a dependency, or `None` when it declares none.
      */
     readonly publishedRange: (
-      directory: string,
+      folder: string,
       name: string,
       spec: string,
     ) => Effect.Effect<Option.Option<string>, PackageLookupError>;
@@ -282,7 +282,7 @@ const logVerdict = (verdict: PluginVerdict, contract: string) => {
 /**
  * Reads how the release `target` serves each plugin that the instance in `directory` declares:
  * the plugin's peer range on `@usine/plugin` from its installed package, in the `plugins` folder or
- * the instance's own, or from the npm registry
+ * the instance's own, or from the npm registry of the folder that lists it
  * when it isn't installed, against the `@usine/plugin` version that the release ships. Returns
  * the instance's `package.json` text with the `overrides` entries that let npm install the
  * plugins that an adapter serves, and without those of plugins that are current or no longer
@@ -318,10 +318,10 @@ export const planPlugins = Effect.fn("Upgrade.planPlugins")(function* (
         (home) => home.managed,
       );
       const installed = installedContractRange(directory, plugin.package);
-      const spec = Option.match(managed, {
-        onNone: () => specOf(manifest, plugin.package),
-        onSome: (home) => home.spec,
-      });
+      const { folder, spec } = Option.getOrElse(managed, () => ({
+        folder: directory,
+        spec: specOf(manifest, plugin.package),
+      }));
       if (Option.isNone(installed) && Option.isSome(managed) && isGitSpec(spec)) {
         // npm has another package at the name of a plugin that comes from a Git repository.
         const missing: PluginVerdict = {
@@ -335,7 +335,7 @@ export const planPlugins = Effect.fn("Upgrade.planPlugins")(function* (
       }
       const range = yield* Option.match(installed, {
         onSome: Effect.succeed,
-        onNone: () => sources.publishedRange(directory, plugin.package, spec),
+        onNone: () => sources.publishedRange(folder, plugin.package, spec),
       }).pipe(Effect.result);
       const verdict = Result.match(range, {
         onFailure: ({ packageName, spec, reason }): PluginVerdict => ({

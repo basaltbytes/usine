@@ -10,6 +10,7 @@ import {
   type PluginRemoveCommand,
 } from "./command.ts";
 import { declarePlugin, entryTemplate } from "./entry.ts";
+import { readInstallation } from "./folder.ts";
 import { installCommand, type ListedPlugin, pluginName, readPlugins, sourceLabel } from "./list.ts";
 import { type InstalledPlugin, loadCandidate } from "./loader.ts";
 import { loaderInput, readDeclaredPlugins } from "./plugins.ts";
@@ -164,12 +165,13 @@ export const declareInEditor = Effect.fn("Cli.declarePlugin")(function* (
     (candidate) => candidate.name === name && candidate.place !== "server" && !candidate.declared,
   );
   if (plugin === undefined) return false;
+  const installation = yield* readInstallation(directory, plugin.package);
   const input = yield* loaderInput(directory, declared);
   const load = yield* loadCandidate(input, plugin.package);
   if (load._tag !== "Loaded") {
     return yield* PluginCommandError.make({ message: `${name} doesn't load: ${load.reason}.` });
   }
-  const entry = yield* declarePlugin(directory, load, editEntry(load));
+  const entry = yield* declarePlugin(directory, load, installation, editEntry(load));
   if (Option.isNone(entry)) {
     yield* Console.log("No configuration changes.");
     return true;

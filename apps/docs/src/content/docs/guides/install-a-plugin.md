@@ -98,6 +98,8 @@ usine runs without a plugin that it doesn't load, and quarantines the loops on t
 | `1.1.0 needs @usine/plugin ^0.5.0, and this server has 0.4.0.` | No version is for your server. Upgrade usine, or wait for a version of the plugin for it. |
 | `The root of the repository has no usine plugin.` | Ask the plugin's author to publish it to npm, or to its own repository. |
 | `The repository can't be read.` | Check the repository's name. For a private repository, check that `git clone` works. |
+| `its package is new-plugin, not old-plugin.` | The repository has another plugin at this ref. Remove the old plugin with the command in the message, then add the new one. |
+| `another command changed it` | Another `usine plugin` command finished first. Run yours again. |
 | `its default export isn't a plugin`, or another reason of the plugin | Report it to the plugin's author. |
 
 ## Install a plugin without a terminal

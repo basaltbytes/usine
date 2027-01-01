@@ -22,7 +22,7 @@ import {
   pluginHome,
 } from "./loader.ts";
 import { declarePlugin } from "./entry.ts";
-import { type StagedPlugins, stagePlugins } from "./folder.ts";
+import { readInstallation, readSnapshot, type StagedPlugins, stagePlugins } from "./folder.ts";
 import { bundledPluginPackages, loaderInput, readDeclaredPlugins } from "./plugins.ts";
 import { isFromRepository, isSameRef, type PluginSource, sourceText } from "./source.ts";
 
@@ -98,6 +98,7 @@ const installSource = Effect.fn("PluginAdd.installSource")(function* (
   }
   const fromRepository = (specs: Readonly<Record<string, string>>) =>
     Object.keys(specs).filter((name) => isFromRepository(specs[name] ?? "", source.repository));
+  const replaced = fromRepository(staged.installed.dependencies);
   const known = Object.values(staged.installed.dependencies).some((spec) =>
     isSameRef(spec, source),
   );
@@ -113,7 +114,7 @@ const installSource = Effect.fn("PluginAdd.installSource")(function* (
       : staged.install({
           spec: sourceText(source),
           scripts: source.repository,
-          without: fromRepository(staged.installed.dependencies),
+          without: replaced,
         })
   ).pipe(
     Effect.catchTag("NpmError", (error) => {
@@ -134,6 +135,14 @@ const installSource = Effect.fn("PluginAdd.installSource")(function* (
     return yield* PluginNotInstalledError.make({
       source: sourceText(source),
       reason: "npm installed no package from it.",
+    });
+  }
+  const other = replaced.find((packageName) => packageName !== name);
+  if (other !== undefined) {
+    const names: Readonly<Record<string, PluginName>> = staged.installed.usine.plugins;
+    return yield* PluginNotInstalledError.make({
+      source: sourceText(source),
+      reason: `its package is ${name}, not ${other}. Run usine plugin remove ${names[other] ?? other} first.`,
     });
   }
   return name;
@@ -199,12 +208,13 @@ export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
   entry: Option.Option<(plugin: InstalledPlugin) => Effect.Effect<Option.Option<string>, E, R>>,
 ) {
   yield* Effect.annotateCurrentSpan({ source: sourceText(source) });
+  const snapshot = yield* readSnapshot(directory);
   const declared = yield* readDeclaredPlugins(directory);
   const refuse = (reason: string) =>
     PluginNotInstalledError.make({ source: sourceText(source), reason: sentence(reason) });
-  const plugin = yield* Effect.scoped(
+  const { plugin, installation } = yield* Effect.scoped(
     Effect.gen(function* () {
-      const staged = yield* stagePlugins(directory);
+      const staged = yield* stagePlugins(directory, snapshot);
       const input = { ...(yield* loaderInput(directory, declared)), plugins: staged.directory };
       const packageName = yield* installSource(staged, source, input);
       const load = yield* loadCandidate(input, packageName);
@@ -220,26 +230,30 @@ export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
             : load.reason,
         );
       }
-      const problem = conflict(load, staged.installed.usine.plugins, declared);
-      if (Option.isSome(problem)) return yield* refuse(problem.value);
-      yield* staged.commit(
-        {
-          ...staged.installed.usine.plugins,
-          [packageName]: load.origin.name,
-        },
-        Effect.void,
-      );
-      return load;
+      const installed = staged.installed.usine.plugins;
+      return yield* staged.commit({
+        names: { ...installed, [packageName]: load.origin.name },
+        // The entries can have changed while npm ran.
+        check: Effect.gen(function* () {
+          const latest = yield* readDeclaredPlugins(directory);
+          const problem = conflict(load, installed, latest);
+          if (Option.isSome(problem)) return yield* refuse(problem.value);
+        }),
+        last: readInstallation(directory, packageName).pipe(
+          Effect.map((installation) => ({ plugin: load, installation })),
+        ),
+      });
     }),
   );
-  const existing = declared.find(({ name }) => name === plugin.origin.name);
+  const latest = yield* readDeclaredPlugins(directory);
+  const existing = latest.find(({ name }) => name === plugin.origin.name);
   if (existing !== undefined) {
     const kept = Schema.decodeUnknownOption(Schema.JsonObject)(existing.entry);
     return { plugin, kept: true, entry: Result.succeed(kept) };
   }
   const stored = yield* Option.match(entry, {
     onNone: () => Effect.succeedNone,
-    onSome: (write) => declarePlugin(directory, plugin, write(plugin)),
+    onSome: (write) => declarePlugin(directory, plugin, installation, write(plugin)),
   }).pipe(Effect.result);
   return { plugin, kept: false, entry: stored };
 });

@@ -4,11 +4,12 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { jsonKey } from "@usine/core/json-key";
 import { PluginName } from "@usine/core/plugin";
-import { Effect, FileSystem, Option, Path } from "effect";
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, PlatformError } from "effect";
 import {
   npmReason,
   preparePlugins,
   readPluginsManifest,
+  readSnapshot,
   stagePlugins,
 } from "../../src/plugins/folder.ts";
 import { realPackage } from "../../src/plugins/loader.ts";
@@ -94,43 +95,138 @@ const pluginsFixture = Effect.gen(function* () {
   return { directory, plugins };
 });
 
+const stage = Effect.fnUntraced(function* (directory: string) {
+  const snapshot = yield* readSnapshot(directory);
+  return yield* stagePlugins(directory, snapshot);
+});
+
+/** What the `plugins` folder holds, except the installs that aren't current. */
+const stateOf = Effect.fnUntraced(function* (plugins: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return {
+    entries: yield* fileSystem.readDirectory(plugins, { recursive: true }),
+    manifest: yield* fileSystem.readFileString(path.join(plugins, "package.json")),
+    lockfile: yield* fileSystem.readFileString(path.join(plugins, "package-lock.json")),
+    modules: yield* fileSystem.realPath(path.join(plugins, "node_modules")),
+  };
+});
+
 describe("stagePlugins", () => {
   it.live(
     "puts the folder back when the step after the switch fails, from a folder or a link",
     () =>
       Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
         const { directory, plugins } = yield* pluginsFixture;
-        const modules = path.join(plugins, "node_modules");
-        const commit = (last: Effect.Effect<void, string>) =>
+        const uninstall = (last: Effect.Effect<void, string>) =>
           Effect.scoped(
             Effect.gen(function* () {
-              const staged = yield* stagePlugins(directory);
-              yield* staged.commit(names, last);
+              const staged = yield* stage(directory);
+              yield* staged.uninstall(echo);
+              yield* staged.commit({ names: {}, check: Effect.void, last });
             }),
           );
-        const state = Effect.gen(function* () {
-          return {
-            entries: yield* fileSystem.readDirectory(plugins, { recursive: true }),
-            manifest: yield* fileSystem.readFileString(path.join(plugins, "package.json")),
-            modules: yield* fileSystem.realPath(modules),
-          };
-        });
+        const state = stateOf(plugins);
 
         const first = yield* state;
-        const failure = yield* commit(Effect.fail("the store refused")).pipe(Effect.flip);
+        const failure = yield* uninstall(Effect.fail("the store refused")).pipe(Effect.flip);
         assert.strictEqual(failure, "the store refused");
         const restored = yield* state;
         assert.deepStrictEqual(restored, first);
 
-        yield* commit(Effect.void);
+        yield* uninstall(Effect.void);
         const linked = yield* state;
         assert.notStrictEqual(linked.modules, first.modules);
-        yield* commit(Effect.fail("the store refused")).pipe(Effect.flip);
+        assert.notStrictEqual(linked.lockfile, first.lockfile);
+        yield* uninstall(Effect.fail("the store refused")).pipe(Effect.flip);
         const relinked = yield* state;
         assert.deepStrictEqual(relinked, linked);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    { timeout: 60_000 },
+  );
+
+  it.live("changes nothing when the current install can't be read", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { directory, plugins } = yield* pluginsFixture;
+      const first = yield* stateOf(plugins);
+      const unreadable = {
+        ...fileSystem,
+        readLink: (file: string) =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "readLink",
+              pathOrDescriptor: file,
+            }),
+          ),
+      };
+      const error = yield* stage(directory).pipe(
+        Effect.flatMap((staged) => staged.commit({ names, check: Effect.void, last: Effect.void })),
+        Effect.scoped,
+        Effect.provideService(FileSystem.FileSystem, unreadable),
+        Effect.flip,
+      );
+      assert.strictEqual(error._tag, "PluginsFolderError");
+      const after = yield* stateOf(plugins);
+      assert.deepStrictEqual(after, first);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("keeps the folder and the entry together when the command is interrupted", () =>
+    Effect.gen(function* () {
+      const { directory } = yield* pluginsFixture;
+      const removed = yield* Deferred.make<void>();
+      const answered = yield* Deferred.make<void>();
+      const staged = yield* stage(directory);
+      // The store commits the removal of the entry, and then answers.
+      const last = Deferred.succeed(removed, undefined).pipe(
+        Effect.andThen(Deferred.await(answered)),
+      );
+      const command = yield* staged
+        .commit({ names: {}, check: Effect.void, last })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(removed);
+      const interruption = yield* command.pipe(Fiber.interrupt, Effect.forkChild);
+      yield* Effect.sleep("50 millis");
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(interruption);
+      const { usine } = yield* readPluginsManifest(directory);
+      assert.deepStrictEqual(usine.plugins, {});
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("refuses the second of two changes that overlap while the first one switches", () =>
+    Effect.gen(function* () {
+      const { directory } = yield* pluginsFixture;
+      const checking = yield* Deferred.make<void>();
+      const checked = yield* Deferred.make<void>();
+      const first = yield* stage(directory);
+      const second = yield* stage(directory);
+      const theirs = { [echo]: PluginName.make("theirs") };
+      const winner = yield* Effect.forkChild(
+        first.commit({
+          names: theirs,
+          check: Deferred.succeed(checking, undefined).pipe(
+            Effect.andThen(Deferred.await(checked)),
+          ),
+          last: Effect.void,
+        }),
+      );
+      yield* Deferred.await(checking);
+      const loser = yield* Effect.forkChild(
+        second.commit({ names: {}, check: Effect.void, last: Effect.void }).pipe(Effect.flip),
+      );
+      const early = yield* Fiber.join(loser).pipe(Effect.timeoutOption("500 millis"));
+      assert.deepStrictEqual(early, Option.none());
+      yield* Deferred.succeed(checked, undefined);
+      yield* Fiber.join(winner);
+      const error = yield* Fiber.join(loser);
+      assert.strictEqual(error.reason, "another command changed it");
+      const { usine } = yield* readPluginsManifest(directory);
+      assert.deepStrictEqual(usine.plugins, theirs);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("keeps the fields of npm, and the change of another command", () =>
@@ -138,14 +234,16 @@ describe("stagePlugins", () => {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { directory, plugins } = yield* pluginsFixture;
-      const staged = yield* stagePlugins(directory);
-      const other = yield* stagePlugins(directory);
-      yield* staged.commit(names, Effect.void);
+      const staged = yield* stage(directory);
+      const other = yield* stage(directory);
+      yield* staged.commit({ names, check: Effect.void, last: Effect.void });
       const written = yield* readPluginsManifest(directory);
       assert.deepStrictEqual(written.overrides, manifest.overrides);
 
       const before = yield* fileSystem.readFileString(path.join(plugins, "package.json"));
-      const error = yield* other.commit({}, Effect.void).pipe(Effect.flip);
+      const error = yield* other
+        .commit({ names: {}, check: Effect.void, last: Effect.void })
+        .pipe(Effect.flip);
       assert.strictEqual(error.reason, "another command changed it");
       const after = yield* fileSystem.readFileString(path.join(plugins, "package.json"));
       assert.strictEqual(after, before);

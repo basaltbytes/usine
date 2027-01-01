@@ -4,7 +4,7 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import type { PluginName } from "@usine/core/plugin";
 import { type Brand, Effect, Option, Schema } from "effect";
 import { undeclarePlugin } from "./entry.ts";
-import { stagePlugins } from "./folder.ts";
+import { readSnapshot, stagePlugins, whileUnchanged } from "./folder.ts";
 import { type ListedPlugin, readPlugins } from "./list.ts";
 
 /** A plugin wasn't removed, and the instance is as it was. */
@@ -37,6 +37,7 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
   name: PluginName,
 ) {
   yield* Effect.annotateCurrentSpan({ plugin: name });
+  const snapshot = yield* readSnapshot(directory);
   const plugins = yield* readPlugins(directory);
   const named = plugins.filter((plugin) => plugin.name === name);
   if (named.some(({ place }) => place === "server")) {
@@ -59,16 +60,20 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
       : Effect.fail(PluginNotRemovedError.make({ message: `No plugin is named ${name}.` }));
   };
   if (installed === undefined) {
-    yield* undeclarePlugin(directory, name, check, (removal) => removal);
+    yield* undeclarePlugin(directory, name, check, (removal) =>
+      whileUnchanged(directory, snapshot, Effect.uninterruptible(removal)),
+    );
   } else {
     yield* Effect.scoped(
       Effect.gen(function* () {
-        const staged = yield* stagePlugins(directory);
+        const staged = yield* stagePlugins(directory, snapshot);
         yield* staged.uninstall(installed.package);
         const installedNames: Readonly<Record<string, PluginName>> = staged.installed.usine.plugins;
         const { [installed.package]: _removed, ...names } = installedNames;
         // The entry goes last: if the process is killed before that, the same command removes it.
-        yield* undeclarePlugin(directory, name, check, (removal) => staged.commit(names, removal));
+        yield* undeclarePlugin(directory, name, check, (removal) =>
+          staged.commit({ names, check: Effect.void, last: removal }),
+        );
       }),
     );
   }
