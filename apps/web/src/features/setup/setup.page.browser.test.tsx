@@ -2,6 +2,7 @@
 import { adminAccess, adminSessionJson } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
 import { enterEffort } from "~/lib/testing/effort";
+import { enterModel } from "~/lib/testing/model";
 import { AccessContext } from "~/lib/permissions";
 import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -81,8 +82,6 @@ const helper = {
 
 /** The agents of `configurationJson`, after one that the supervisor can't use. */
 const roster = [helper, ...configurationJson.agents];
-
-const developer: BrainDraft = { harness: "codex", model: "gpt-5.6-sol", effort: "high" };
 
 /** The personal option while gh isn't signed in. */
 const signedOut = {
@@ -919,7 +918,7 @@ describe("the Supervisor section", () => {
     ready();
     mount();
     await expect.poll(() => harness().query()?.textContent).toContain("Codex");
-    await expect.element(model()).toHaveValue(developer.model);
+    await expect.element(model()).toHaveTextContent("GPT-5.6-Sol");
     // The fields say nothing about a status: there's no supervisor to check yet.
     expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
     // A click opens the harness's detail, so a tap on a phone does too.
@@ -929,7 +928,7 @@ describe("the Supervisor section", () => {
     await expect.element(detail).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => detail.elements()).toHaveLength(0);
-    await model().fill("gpt-5.6-terra");
+    await enterModel(model(), "gpt-5.6-terra");
     await expect.element(effort(), { message: "the agent's effort" }).toHaveTextContent("High");
     await enterEffort(effort(), "persistent");
     await section().getByRole("button", { name: "Save", exact: true }).click();
@@ -1022,11 +1021,10 @@ describe("the Supervisor section", () => {
     ready({ agents: [helper] });
     mount();
     await expect.poll(() => harness().query()?.textContent).toContain("Choose…");
-    await expect.element(model()).toHaveValue("");
+    await expect.element(model()).toHaveTextContent("Choose…");
     await expect.element(effort()).toHaveTextContent("medium");
-    // Phones get 16px inputs, which iOS doesn't zoom into, and 44px targets.
-    expect(getComputedStyle(model().element()).fontSize).toBe("16px");
-    expect(harness().element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    for (const target of [harness(), model()])
+      expect(target.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     await section().getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(section().getByRole("alert")).toHaveTextContent("Choose a harness.");
     await expect.element(harness()).toHaveAttribute("aria-invalid", "true");
@@ -1043,7 +1041,7 @@ describe("the Supervisor section", () => {
     await change().click();
     await expect.poll(() => harness().query()?.textContent).toContain("Claude Code");
     await expect.poll(() => document.activeElement).toBe(harness().element());
-    await expect.element(model()).toHaveValue("claude-sonnet-5-5");
+    await expect.element(model()).toHaveTextContent("Sonnet 5.5");
     await section().getByRole("button", { name: "Cancel" }).click();
     await expect.element(change()).toBeVisible();
     await expect.poll(focused).toBe("Change supervisor");

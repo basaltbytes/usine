@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use crate::ui::settings::editor::DraftCheck;
 use rune::{TextEdit, Tx};
+use rune_kit::ComboboxState;
 use usine_rune_core::api::types::{ConfigProblem, ConfigurationDraftView};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionSummary,
@@ -186,6 +187,8 @@ pub struct EntityEditorState {
     pub dirty: bool,
     pub form_value: serde_json::Value,
     pub form_inputs: HashMap<String, TextEdit>,
+    /// The lists of the form's selects, by the key of the select.
+    pub value_lists: HashMap<String, ComboboxState>,
     pub lane_rects: HashMap<usize, [f32; 4]>,
     pub lane_drop_slot: Option<usize>,
     pub saving: bool,
@@ -234,6 +237,7 @@ impl Default for EntityEditorState {
             dirty: false,
             form_value: serde_json::Value::Null,
             form_inputs: HashMap::new(),
+            value_lists: HashMap::new(),
             lane_rects: HashMap::new(),
             lane_drop_slot: None,
             saving: false,

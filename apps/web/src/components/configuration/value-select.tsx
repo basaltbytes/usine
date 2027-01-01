@@ -1,5 +1,6 @@
+import { PlusIcon } from "@phosphor-icons/react";
 import type { ModelOptionChoice } from "@usine/core/agent/model-catalog";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -10,19 +11,29 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "~/components/ui/combobox";
-import { valueSelectCopy } from "~/lib/configuration/strings";
+import { chooseLabel, valueSelectCopy } from "~/lib/configuration/strings";
 import { cn } from "~/lib/utils";
+
+export type SelectChoice = ModelOptionChoice & {
+  /** Goes before the label, such as a mark. */
+  readonly leading?: ReactNode;
+};
 
 /** Whether `choice` answers to `text`, by its label or its value. */
 const matches = ({ id, label }: ModelOptionChoice, text: string) =>
   [id, label].some((name) => name.toLowerCase().includes(text.toLowerCase()));
 
-type ValueChoiceProps = { readonly choice: ModelOptionChoice };
+/** Whether `text` is the whole label or value of `choice`, which then comes first. */
+const matchesExactly = ({ id, label }: ModelOptionChoice, text: string) =>
+  [id, label].some((name) => name.toLowerCase() === text.toLowerCase());
+
+type ValueChoiceProps = { readonly choice: SelectChoice };
 
 const ValueChoice = ({ choice }: ValueChoiceProps) => (
   <span className="flex min-w-0 flex-col pr-5">
     <span className="flex items-center gap-1.5">
-      {choice.label}
+      {choice.leading}
+      <span className="min-w-0 truncate">{choice.label}</span>
       {choice.default === true && <Badge variant="secondary">{valueSelectCopy.default}</Badge>}
     </span>
     {choice.description !== undefined && (
@@ -32,7 +43,7 @@ const ValueChoice = ({ choice }: ValueChoiceProps) => (
 );
 
 export type ValueSelectProps = {
-  readonly choices: ReadonlyArray<ModelOptionChoice>;
+  readonly choices: ReadonlyArray<SelectChoice>;
   readonly value: string;
   readonly onChange: (value: string) => void;
   /** The name and the placeholder of the box that takes the typed text. */
@@ -40,8 +51,11 @@ export type ValueSelectProps = {
   /** Returns why the typed text can't be a value, or `undefined` when it can. */
   readonly refusal?: (typed: string) => string | undefined;
   readonly disabled?: boolean | undefined;
-  /** `compact` is a control of a toolbar, and `field`, the default, fills its form field. */
-  readonly size?: "field" | "compact";
+  /**
+   * `compact` is a control of a toolbar, `field`, the default, fills its form field, and `add` is a
+   * button that adds the chosen value to a list.
+   */
+  readonly size?: "field" | "compact" | "add";
   readonly id?: string;
   readonly "aria-label"?: string;
   readonly "aria-describedby"?: string;
@@ -62,7 +76,11 @@ export const ValueSelect = ({
   const [query, setQuery] = useState("");
   const refusalId = useId();
   const typed = query.trim();
-  const found = choices.filter((choice) => matches(choice, typed)).map(({ id }) => id);
+  const exact = (choice: SelectChoice) => matchesExactly(choice, typed);
+  const matching = choices.filter((choice) => matches(choice, typed));
+  const found = [...matching.filter(exact), ...matching.filter((choice) => !exact(choice))].map(
+    ({ id }) => id,
+  );
   const listed = choices.some(({ id }) => id === typed);
   const refused = typed === "" || listed ? undefined : refusal?.(typed);
   const labelOf = (id: string) => choices.find((choice) => choice.id === id)?.label ?? id;
@@ -83,20 +101,32 @@ export const ValueSelect = ({
     >
       <ComboboxTrigger
         {...trigger}
+        caret={size !== "add"}
         render={
           <Button
-            variant="outline"
+            variant={size === "add" ? "ghost" : "outline"}
             size={size === "field" ? "disclosure" : "sm"}
             className={cn(
               "min-w-0 justify-between",
-              size === "field" ? "w-full" : "max-w-44 max-sm:h-11 pointer-coarse:h-11",
+              size === "field" && "w-full",
+              size === "compact" && "max-w-44",
+              size !== "field" && "max-sm:h-11 pointer-coarse:h-11",
             )}
           />
         }
       >
-        <span className="truncate">{labelOf(value)}</span>
+        {size === "add" ? (
+          <>
+            <PlusIcon />
+            {trigger["aria-label"]}
+          </>
+        ) : value === "" ? (
+          <span className="truncate text-muted-foreground">{chooseLabel}</span>
+        ) : (
+          <span className="truncate">{labelOf(value)}</span>
+        )}
       </ComboboxTrigger>
-      <ComboboxContent align={size === "field" ? "start" : "end"} className="min-w-64">
+      <ComboboxContent align={size === "compact" ? "end" : "start"} className="min-w-64">
         <ComboboxInput
           showTrigger={false}
           aria-label={search}

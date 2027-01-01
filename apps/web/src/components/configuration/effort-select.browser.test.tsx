@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 // oxlint-disable-next-line usine/web-import-direction -- Both apps read the cases of the package that owns the catalog.
 import cases from "../../../../../packages/core/test/fixtures/model-options.json" with { type: "json" };
 import {
@@ -15,21 +15,24 @@ import {
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
-import { suggestionsOf } from "~/lib/testing/suggestions";
 import "~/index.css";
 
 let unmount = () => {};
 afterEach(() => unmount());
+
+const catalog = Schema.decodeUnknownSync(ModelCatalog)(cases.catalog);
+const labels = new Map<string, string>(
+  Object.values(catalog)
+    .flatMap(({ models }) => models)
+    .map(({ id, label }) => [id, label]),
+);
 
 const mount = (brain: SupervisorDraft) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
-  client.setQueryData(
-    modelCatalogQuery().queryKey,
-    Schema.decodeUnknownSync(ModelCatalog)(cases.catalog),
-  );
+  client.setQueryData(modelCatalogQuery().queryKey, catalog);
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -46,7 +49,7 @@ const mount = (brain: SupervisorDraft) => {
   );
 };
 
-/** Returns the text of each effort that the open list offers. */
+/** Returns the text of each choice that the open list offers. */
 const offered = () =>
   page
     .getByRole("option")
@@ -56,8 +59,9 @@ const offered = () =>
 // The desktop app builds its control from the same cases, so both offer the same.
 it.each(cases.controls)("shows $name", async ({ brain, models, shown, choices }) => {
   mount(brain);
-  const model = page.getByRole("combobox", { name: "Supervisor model" });
-  expect(suggestionsOf(model.element())).toEqual(models);
+  await page.getByRole("combobox", { name: "Supervisor model" }).click();
+  await expect.poll(offered).toEqual(models.map((id) => labels.get(id)));
+  await userEvent.keyboard("{Escape}");
   const effort = page.getByRole("combobox", { name: "Supervisor effort" });
   await expect.element(effort).toHaveTextContent(shown);
   await effort.click();

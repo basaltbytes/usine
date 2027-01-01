@@ -1,4 +1,4 @@
-use super::form::agent_form_body;
+use super::form::{agent_form_body, mount_models};
 use super::{build_agent_json, harness_badge_el};
 use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
@@ -198,10 +198,11 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
 // ---------------------------------------------------------------------------
 
 /// Renders `Route::Agents`.
-pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
+pub fn list_view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
     if state.entity_editor.create_kind.as_deref() == Some("agent") {
         let id = state.entity_editor.identifier.clone();
         let form_body = agent_form_body(state, &id, theme);
+        mount_models(state, &id, overlays);
         let panel = create_entity_panel(
             state,
             EditorLayout::Page(vec![]),

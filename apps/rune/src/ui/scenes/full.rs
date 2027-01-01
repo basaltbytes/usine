@@ -4,6 +4,7 @@
 mod access;
 mod configuration;
 mod plugins;
+pub(super) mod selects;
 mod statistics;
 
 use crate::state::{AppState, EntityEditorState, Route};
