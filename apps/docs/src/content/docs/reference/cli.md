@@ -351,15 +351,25 @@ See [`usine config`](/reference/configuration/config/) for `export`, `import`, `
 | `USINE_UPGRADE_BACKUP_KEEP` | integer ≥ 1 | `3` | Number of successful managed-upgrade backups to keep. |
 | `USINE_UPGRADE_BACKUP_HOOK` | absolute executable path | none | Optional post-upgrade hook invoked by the upgrade helper to archive backups off-host. |
 | Worker credential variables | secret strings | required when configured | Provider tokens, API keys, gateway admin tokens, and Access credentials referenced by worker definitions. |
-| `HTTPS_PROXY`, `HTTP_PROXY` | proxy URL | Pi's global `httpProxy` setting, then none | Proxy for the requests that `usine up` sends to GitHub, during setup and afterward. Each unset variable takes Pi's setting, so HTTPS requests, such as those to GitHub, use `HTTP_PROXY` only when both `HTTPS_PROXY` and Pi's setting are unset. The lowercase names take precedence. Set these variables in the environment of the process; `usine up` doesn't read them from `.env`. |
-| `NO_PROXY` | comma-separated hosts | none | Hosts that these requests reach without the proxy. The lowercase name takes precedence. Set it in the environment of the process, not in `.env`. |
+| `HTTPS_PROXY`, `HTTP_PROXY` | proxy URL | Pi's global `httpProxy` setting, then none | Proxy for the requests that `usine up` sends to GitHub, during setup and afterward. See [Proxy selection](#proxy-selection). Set these variables in the environment of the process; `usine up` doesn't read them from `.env`. |
+| `NO_PROXY` | comma-separated hosts | none | Hosts that these requests reach without the proxy. The lowercase name takes precedence, even when it's empty. Set it in the environment of the process, not in `.env`. |
 | `OTEL_RESOURCE_ATTRIBUTES` | percent-encoded `key=value` list | empty | Extra OpenTelemetry resource attributes when tracing is enabled. |
 
 Child processes receive a restricted environment rather than all orchestrator secrets.
 
+### Proxy selection
+
+For the proxy variables, an empty value differs from an unset variable. `usine up` selects the proxy in this order:
+
+1. If `HTTPS_PROXY` or `HTTP_PROXY` is unset, it takes the value of Pi's global `httpProxy` setting. An empty variable stays empty.
+2. If the lowercase `https_proxy` or `http_proxy` is set, even to an empty value, it replaces the uppercase variable.
+3. HTTPS requests, such as those to GitHub, use the resulting HTTPS value. If that value is empty or unset, they use the resulting HTTP value. If both are empty or unset, they use no proxy.
+
+For example, with `HTTP_PROXY` and Pi's setting both set and the lowercase names unset, HTTPS requests use Pi's proxy when `HTTPS_PROXY` is unset, and `HTTP_PROXY` when `HTTPS_PROXY` is empty. To use no proxy, set both `HTTPS_PROXY` and `HTTP_PROXY` to an empty value, and leave the lowercase names unset or empty.
+
 ### Environment file
 
-Every command reads `.env` in the instance folder, with shell environment variables taking precedence and empty values treated as unset. Lines use `KEY=value` (with optional `export` prefix); quote values containing `#`. Single, double, and backtick quotes are supported (`\n` expands to a newline in double quotes), and `$` substitutions stay literal. Keep `.env` at mode `0600` and excluded from Git; restart the orchestrator after editing it.
+Every command reads `.env` in the instance folder, with shell environment variables taking precedence and empty values treated as unset, except for the [proxy variables](#proxy-selection). Lines use `KEY=value` (with optional `export` prefix); quote values containing `#`. Single, double, and backtick quotes are supported (`\n` expands to a newline in double quotes), and `$` substitutions stay literal. Keep `.env` at mode `0600` and excluded from Git; restart the orchestrator after editing it.
 
 ### Reload
 
