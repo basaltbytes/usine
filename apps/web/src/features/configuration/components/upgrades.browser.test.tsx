@@ -535,3 +535,28 @@ it("disables Check with the reason when the member may read the status but not c
   await expect.element(checkButton).toBeDisabled();
   await expect.element(checkButton).toHaveAccessibleDescription(message);
 });
+
+it("offers no check, nor the reason it is refused, when the server can't manage upgrades", async () => {
+  const message = "You need the admin permission on the instance.";
+  mountUpgrades(UpgradeView.make({ ...current, supported: false }), {
+    access: {
+      ...adminAccess,
+      can: {
+        ...adminAccess.can,
+        checkUpgrade: refused(
+          Message.make({ code: MessageCode.make("access.denied"), data: {}, message }),
+        ),
+      },
+    },
+  });
+  await expect
+    .element(
+      page.getByText(
+        "App upgrades require a global npm install managed by systemd or launchd. Use usine status and usine upgrade for this instance.",
+        { exact: true },
+      ),
+    )
+    .toBeVisible();
+  await expect.element(checkButton).not.toBeInTheDocument();
+  await expect.element(page.getByText(message, { exact: true })).not.toBeInTheDocument();
+});

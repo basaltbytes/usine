@@ -193,7 +193,7 @@ export const upgradeNow = "Upgrade now";
 export const upgradeAfterAttempts = "Wait for running attempts";
 export const upgradeChanges = "View changes";
 export const upgradeUnsupported =
-  "App upgrades require a global npm install managed by systemd. Use usine status and usine upgrade for this instance.";
+  "App upgrades require a global npm install managed by systemd or launchd. Use usine status and usine upgrade for this instance.";
 export const upgradeCurrent = "No newer version is available.";
 /** Replaces the upgrade status when the last read of it failed with `reason`. */
 export const upgradeStale = (reason: string) =>
