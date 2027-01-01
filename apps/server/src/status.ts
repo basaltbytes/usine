@@ -223,10 +223,7 @@ const runningLines = Effect.fn("Cli.statusRunning")(function* (
     const version = yield* packageVersion().pipe(Effect.option);
     if (Option.isSome(version) && version.value !== record.version) {
       lines.push(
-        field(
-          "installed",
-          `${SERVER_PACKAGE} ${version.value}. To run it, run usine backup <file>, then usine restart.`,
-        ),
+        field("installed", `${SERVER_PACKAGE} ${version.value}. Run usine restart to run it.`),
       );
     }
   }

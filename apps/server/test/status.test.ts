@@ -412,17 +412,14 @@ describe("usine status", () => {
     }),
   );
 
-  it.live("says to back up before the restart that runs a newly installed version", () =>
+  it.live("says to restart to run a newly installed version", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
       const port = yield* fakeOperatorApi([]);
       yield* holdInstance(directory, recordFor(port, process.argv[1]));
       const report = yield* status(directory);
       const installed = report.lines.find((entry) => entry.startsWith("  installed "));
-      assert.match(
-        installed ?? "",
-        /@usine\/server \S+\. To run it, run usine backup <file>, then usine restart\.$/u,
-      );
+      assert.match(installed ?? "", /@usine\/server \S+\. Run usine restart to run it\.$/u);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
