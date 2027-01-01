@@ -29,7 +29,7 @@ describe("stop requests on standard input", { timeout: SCENARIO_TIMEOUT_MS }, ()
       yield* files.writeFileString(handover, "never");
       const port = yield* freePort;
       const server = yield* startWithInput(directory, FIXTURE, ["--port", String(port)]);
-      yield* started(directory);
+      yield* started(directory, server);
       yield* server.write("something else\n");
       yield* server.write("stop\n");
       yield* handingOver(directory);
@@ -49,7 +49,7 @@ describe("stop requests on standard input", { timeout: SCENARIO_TIMEOUT_MS }, ()
       yield* files.writeFileString(handover, "never");
       const port = yield* freePort;
       const server = yield* startWithInput(directory, FIXTURE, ["--port", String(port)]);
-      yield* started(directory);
+      yield* started(directory, server);
       yield* server.write("stop\n");
       yield* handingOver(directory);
       yield* files.remove(handover);
@@ -76,7 +76,7 @@ describe("stop requests on standard input", { timeout: SCENARIO_TIMEOUT_MS }, ()
       const port = yield* freePort;
       const args = ["--port", String(port), "--no-web", "--allow-volatile-instance"];
       const server = yield* startWithInput(directory, CLI, args, requests);
-      yield* started(directory);
+      yield* started(directory, server);
       yield* server.write("stop\n");
       if (stops) {
         const code = yield* server.exited;
