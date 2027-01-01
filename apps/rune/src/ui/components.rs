@@ -25,6 +25,7 @@ mod switch;
 mod table;
 mod tabs;
 mod toasts;
+mod value_select;
 
 pub use badges::{
     MONO_CHIP_MAX_W, count_pill, item_mark_el, item_mark_width, item_state_icon, mono_chip,
@@ -55,7 +56,9 @@ pub use keycap::{
     key_legend, keycaps, keycaps_on, keycaps_on_accent, keycaps_width, struck_keycaps,
     tooltip_look, with_shortcut_help,
 };
-pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
+pub use labels::{
+    described_label_chip, github_label_chip, label_pill, project_label_chip, quiet_label_pill,
+};
 pub(crate) use menu::menu_surface;
 pub use menu::{MenuItemExt, MenuRow, mount_with_pages};
 pub use option_list::{ListOption, OptionList};
@@ -73,6 +76,7 @@ pub use switch::Switch;
 pub(crate) use table::{Column, DataTable, data_table, table_content};
 pub(crate) use tabs::{page_tab, page_tabs, page_tabs_beside};
 pub use toasts::mount_toasts;
+pub use value_select::{TYPED_LABEL, TYPED_MODEL, TypedValue, ValueChoice, ValueSelect};
 
 pub use link_routing::{InAppPage, open_external_url, open_markdown_link, resolve_in_app_route};
 pub(crate) use link_routing::{

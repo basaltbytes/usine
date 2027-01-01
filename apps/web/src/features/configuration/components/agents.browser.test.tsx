@@ -24,7 +24,7 @@ import { configurationQuery } from "~/lib/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { enterEffort } from "~/lib/testing/effort";
-import { suggestionsOf } from "~/lib/testing/suggestions";
+import { enterModel } from "~/lib/testing/model";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -134,11 +134,12 @@ it("shows the sentences above the form of the agent, and none on another agent's
 
 const model = () => page.getByRole("combobox", { name: "Model", exact: true });
 const effort = () => page.getByRole("combobox", { name: "Effort", exact: true });
+const firstClaude = suggestedModels(modelCatalog, "claude")[0];
 
 it("saves an effort that isn't suggested, and shows it in the agents list and in the form", async () => {
   await mount("/configuration/agents/developer");
   await expect.element(effort()).toHaveTextContent("High");
-  await model().fill("claude-opus-5-6");
+  await enterModel(model(), "claude-opus-5-6");
   await enterEffort(effort(), "experimental");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
@@ -166,13 +167,13 @@ const startAgent = async () => {
 it("gives a new agent the default effort of its model until the member sets one", async () => {
   await startAgent();
   await expect.element(effort()).toHaveTextContent("Low");
-  await model().fill("gpt-6-sol");
+  await enterModel(model(), "gpt-6-sol");
   await expect.element(effort()).toHaveTextContent("Medium");
-  await model().fill("gpt-6-astra");
+  await enterModel(model(), "gpt-6-astra");
   await expect.element(effort()).toHaveTextContent("Low");
   await effort().click();
   await page.getByRole("option", { name: /^Extra high/u }).click();
-  await model().fill("gpt-6-sol");
+  await enterModel(model(), "gpt-6-sol");
   await expect.element(effort()).toHaveTextContent("Extra high");
 });
 
@@ -186,35 +187,38 @@ const chooseClaudeCode = async () => {
 // Catches a new agent that is saved with a model of the harness that its form started with, or that
 // loses the model that the member typed.
 it.each([
-  { typed: undefined, saved: suggestedModels(modelCatalog, "claude")[0]?.id },
-  { typed: "my-gateway-model", saved: "my-gateway-model" },
-])("saves $saved after a change of the harness (typed: $typed)", async ({ typed, saved }) => {
-  assert(saved !== undefined);
-  await startAgent();
-  await expect.element(model()).toHaveValue("gpt-6-astra");
-  if (typed !== undefined) await model().fill(typed);
-  await chooseClaudeCode();
-  await expect.element(model()).toHaveValue(saved);
-  expect(await savedPayload()).toMatchObject({
-    value: {
-      harness: "claude",
-      model: saved,
-      effort: defaultEffort(modelCatalog, { harness: "claude", model: saved }),
-    },
-  });
-});
+  { typed: undefined, saved: firstClaude?.id, shown: firstClaude?.label },
+  { typed: "my-gateway-model", saved: "my-gateway-model", shown: "my-gateway-model" },
+])(
+  "saves $saved after a change of the harness (typed: $typed)",
+  async ({ typed, saved, shown }) => {
+    assert(saved !== undefined && shown !== undefined);
+    await startAgent();
+    await expect.element(model()).toHaveTextContent("GPT-6-Astra");
+    if (typed !== undefined) await enterModel(model(), typed);
+    await chooseClaudeCode();
+    await expect.element(model()).toHaveTextContent(shown);
+    expect(await savedPayload()).toMatchObject({
+      value: {
+        harness: "claude",
+        model: saved,
+        effort: defaultEffort(modelCatalog, { harness: "claude", model: saved }),
+      },
+    });
+  },
+);
 
 // Catches a change of the harness that replaces the effort that the member set.
 it("keeps the effort that the member set when the harness of a new agent changes", async () => {
   await startAgent();
-  await model().fill("gpt-6-sol");
+  await enterModel(model(), "gpt-6-sol");
   await effort().click();
   await page.getByRole("option", { name: /^Extra high/u }).click();
   await chooseClaudeCode();
   expect(await savedPayload()).toMatchObject({
     value: {
       harness: "claude",
-      model: suggestedModels(modelCatalog, "claude")[0]?.id,
+      model: firstClaude?.id,
       effort: "xhigh",
     },
   });
@@ -223,7 +227,7 @@ it("keeps the effort that the member set when the harness of a new agent changes
 // Catches a look at the text that counts as a choice of the effort, and an edit of it that doesn't.
 it("keeps the effort of a new agent on its model's default until the member edits its text", async () => {
   await startAgent();
-  await model().fill("gpt-6-sol");
+  await enterModel(model(), "gpt-6-sol");
   await expect.element(effort()).toHaveTextContent("Medium");
   const text = page.getByRole("textbox", { name: "Configuration text" });
   await page.getByRole("button", { name: "Edit as text" }).click();
@@ -232,14 +236,14 @@ it("keeps the effort of a new agent on its model's default until the member edit
   assert(source instanceof HTMLTextAreaElement);
   const sol = source.value;
   await page.getByRole("button", { name: "Edit as form" }).click();
-  await model().fill("gpt-6-astra");
+  await enterModel(model(), "gpt-6-astra");
   await expect.element(effort()).toHaveTextContent("Low");
 
   await page.getByRole("button", { name: "Edit as text" }).click();
   await text.fill(sol);
   await page.getByRole("button", { name: "Edit as form" }).click();
-  await expect.element(model()).toHaveValue("gpt-6-sol");
-  await model().fill("gpt-6-astra");
+  await expect.element(model()).toHaveTextContent("GPT-6-Sol");
+  await enterModel(model(), "gpt-6-astra");
   await expect.element(effort()).toHaveTextContent("Medium");
 });
 
@@ -304,7 +308,7 @@ it.each([
     await startAgent();
     await expect.element(effort()).toHaveTextContent("low");
     if (chosen !== undefined) await enterEffort(effort(), chosen);
-    await model().fill("gpt-6-sol");
+    await enterModel(model(), "gpt-6-sol");
     await expect.element(save()).toBeDisabled();
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await (loads ? loadCatalog : failCatalog)();
@@ -326,7 +330,7 @@ it.each([{ loads: true }, { loads: false }])(
     await chooseClaudeCode();
     await expect
       .element(model())
-      .toHaveValue(loads ? suggestedModels(modelCatalog, "claude")[0]?.id : "gpt-6-astra");
+      .toHaveTextContent(loads ? (firstClaude?.label ?? "") : "gpt-6-astra");
   },
 );
 
@@ -342,7 +346,7 @@ const source = () => page.getByRole("textbox", { name: "Configuration text" });
 /** Starts an agent with the model Sol while the catalog loads, and shows its text. */
 const startAsText = async () => {
   await startAgent();
-  await model().fill("gpt-6-sol");
+  await enterModel(model(), "gpt-6-sol");
   await page.getByRole("button", { name: "Edit as text" }).click();
   await expect.element(source()).toHaveValue(expect.stringContaining("effort: low"));
 };
@@ -456,15 +460,22 @@ it("suggests the harness's models of the catalog, then the ones of its other age
     }),
   );
   await mount("/configuration/agents/developer");
-  await expect.element(model()).toBeVisible();
-  const listed = suggestedModels(modelCatalog, "codex").map(({ id }) => id);
-  expect(listed).toContain(developer.model);
-  expect(suggestionsOf(model().element())).toEqual([...listed, "gpt-tuned"]);
+  const listed = suggestedModels(modelCatalog, "codex");
+  expect(listed.map(({ id }) => id)).toContain(developer.model);
+  await model().click();
+  await expect
+    .poll(() =>
+      page
+        .getByRole("option")
+        .elements()
+        .map((option) => option.textContent),
+    )
+    .toEqual([...listed.map(({ label }) => label), "gpt-tuned"]);
 });
 
 // Catches a form that replaces the stored effort when only the model changes.
 it("keeps the effort of a stored agent when its model changes", async () => {
   await mount("/configuration/agents/developer");
-  await model().fill("gpt-6-astra");
+  await enterModel(model(), "gpt-6-astra");
   await expect.element(effort()).toHaveTextContent("High");
 });

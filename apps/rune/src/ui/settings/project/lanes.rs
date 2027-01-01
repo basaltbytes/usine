@@ -5,14 +5,18 @@ use super::{
     form_project_repositories,
 };
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    Checkbox, Pill, compact_empty_state, item_state_icon, label_pill, surface_card,
+    Checkbox, Pill, TYPED_LABEL, ValueChoice, ValueSelect, compact_empty_state, item_state_icon,
+    quiet_label_pill, surface_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{field_divider, field_problem, settings_card};
-use rune::{Cursor, El, TextEdit, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
+use crate::ui::settings::editor::{field_problem, settings_card};
+use rune::{El, TextEdit, col, row, text};
+use rune_kit::{
+    Button, ButtonVariant, Combobox, ComboboxState, ControlSize, IconButton, IconButtonVariant,
+    TextInput,
+};
 use std::collections::HashMap;
 use usine_rune_core::api::types::RepositoryLabelView;
 use usine_rune_core::flow::{FlowLane, FlowLaneSource, lanes_array_json};
@@ -100,46 +104,198 @@ pub(super) fn project_label_suggestions(
 // Shared Project Form Body (used by New Project wizard & Project Settings)
 // ---------------------------------------------------------------------------
 
-pub(super) fn state_source_chip(
-    key: String,
-    state_name: &str,
-    removable: bool,
-    on_remove: Option<impl Fn(&mut AppState) + 'static>,
-    theme: &UsineTheme,
-) -> El {
-    let tone = theme.colors.item_state_tone(state_name);
-    let glyph = item_state_icon("", state_name);
+const ADD_LABEL: &str = "Add label";
+const LABELS_W: f32 = 280.0;
+/// Fits the names of the rows of a lane, so that what they have starts at one line.
+const ROW_NAME_W: f32 = 48.0;
+/// The height of a line in a row of a lane.
+const LINE_H: f32 = 24.0;
 
-    let mut pill = Pill::new(state_name).tone(tone).icon(glyph, tone);
-    if removable && let Some(cb) = on_remove {
-        pill = pill.removable(
-            format!("{key}-rm"),
-            format!("Remove {state_name}"),
-            cb,
-            theme,
-        );
-    }
-    pill.build(theme).key(key)
+/// A state that a lane lists, in the look of its labels.
+pub(super) fn state_source_chip(state_name: &str, theme: &UsineTheme) -> El {
+    Pill::new(state_name)
+        .icon(item_state_icon("", state_name), theme.colors.text_muted)
+        .build(theme)
 }
 
-fn removable_label_chip(
-    key: String,
-    label_name: &str,
-    hex_color: Option<&str>,
-    disabled: bool,
-    on_remove: impl Fn(&mut AppState) + 'static,
-    theme: &UsineTheme,
-) -> El {
-    let mut pill = label_pill(label_name, hex_color);
-    if !disabled {
-        pill = pill.removable(
-            format!("{key}-rm"),
-            format!("Remove {label_name}"),
-            on_remove,
-            theme,
-        );
+/// Changes the lane at `index` of the form.
+fn change_lane(
+    state: &mut AppState,
+    project_id: &str,
+    index: usize,
+    change: impl FnOnce(&mut FlowLane),
+) {
+    let mut lanes = form_project_lanes(&state.entity_editor.form_value);
+    let Some(lane) = lanes.get_mut(index) else {
+        return;
+    };
+    change(lane);
+    let project = ensure_project_object(state, project_id);
+    project.insert("lanes".to_owned(), lanes_array_json(&lanes));
+    state.entity_editor.changed();
+}
+
+fn has_label(lane: &FlowLane, name: &str) -> bool {
+    lane.sources.iter().any(|source| {
+        matches!(source, FlowLaneSource::Label { label, .. } if label.eq_ignore_ascii_case(name))
+    })
+}
+
+fn is_state(source: &FlowLaneSource, name: &str) -> bool {
+    matches!(source, FlowLaneSource::State { state, .. } if state == name)
+}
+
+fn add_label_key(project_id: &str, index: usize) -> String {
+    format!(
+        "project-lane-add-label-{}-{index}",
+        sanitize_key_segment(project_id)
+    )
+}
+
+/// A select of the labels that `lane` doesn't have, or any other label. It adds what it gets.
+fn add_label_select(
+    state: &AppState,
+    project_id: &str,
+    index: usize,
+    lane: &FlowLane,
+    labels: &[RepositoryLabelView],
+) -> Combobox<AppState> {
+    let theme = &state.theme;
+    let choices = labels.iter().filter(|label| !has_label(lane, &label.name));
+    let choices = choices
+        .map(|label| ValueChoice::new(&label.name, &label.name).dot(theme.label_ink(&label.color)));
+    let project = project_id.to_owned();
+    let trigger = Button::new(ADD_LABEL)
+        .icon(&icons::PLUS)
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .build(&theme.kit);
+    ValueSelect::new(add_label_key(project_id, index), ADD_LABEL, &TYPED_LABEL)
+        .choices(choices)
+        .build_in_form(state, move |s, name, _| {
+            change_lane(s, &project, index, |lane| {
+                if !has_label(lane, name) {
+                    lane.sources.push(FlowLaneSource::label(name.to_owned()));
+                }
+            });
+        })
+        .disabled(state.entity_editor.is_writing())
+        .width(LABELS_W)
+        .trigger(trigger)
+}
+
+/// Shows the labels to add to a lane while their list is open.
+pub(super) fn mount_labels(state: &AppState, project_id: &str, overlays: &mut Vec<El>) {
+    let editor = &state.entity_editor;
+    let lists = &editor.value_lists;
+    let is_open = |index: &usize| {
+        let list = lists.get(&add_label_key(project_id, *index));
+        list.is_some_and(ComboboxState::is_open)
+    };
+    let lanes = form_project_lanes(&editor.form_value);
+    if let Some(index) = (0..lanes.len()).find(is_open) {
+        let repositories = form_project_repositories(&editor.form_value);
+        let (labels, _) = project_label_suggestions(state, project_id, &repositories);
+        add_label_select(state, project_id, index, &lanes[index], &labels)
+            .mount(&state.theme, overlays);
     }
-    pill.build(theme).key(key)
+}
+
+/// A row of a lane: its name, and `items` in as many lines as they need.
+fn lane_row(name: &'static str, gap: f32, items: Vec<El>, theme: &UsineTheme) -> El {
+    let name = text(name)
+        .font(theme.kit.ty.small)
+        .color(theme.colors.text_muted);
+    row()
+        .w_full()
+        .gap(8.0)
+        .items_start()
+        .child(
+            row()
+                .w(ROW_NAME_W)
+                .h(LINE_H)
+                .shrink_by(0.0)
+                .center_y()
+                .child(name),
+        )
+        .child(
+            row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .min_h(LINE_H)
+                .gap(gap)
+                .flex_wrap()
+                .center_y()
+                .children(items),
+        )
+}
+
+fn labels_row(
+    state: &AppState,
+    project_id: &str,
+    index: usize,
+    lane: &FlowLane,
+    labels: &[RepositoryLabelView],
+    colors: &HashMap<String, String>,
+) -> El {
+    let theme = &state.theme;
+    let busy = state.entity_editor.is_writing();
+    let safe_id = sanitize_key_segment(project_id);
+    let sources = lane.sources.iter().enumerate();
+    let chips = sources.filter_map(|(position, source)| {
+        let FlowLaneSource::Label { label: name, .. } = source else {
+            return None;
+        };
+        let color = colors.get(&name.to_ascii_lowercase()).map(String::as_str);
+        let key = format!("project-lane-{safe_id}-{index}-lbl-{position}");
+        let mut chip = quiet_label_pill(name, color, theme);
+        if !busy {
+            let project = project_id.to_owned();
+            chip = chip.removable(
+                format!("{key}-rm"),
+                format!("Remove {name}"),
+                move |s: &mut AppState| {
+                    change_lane(s, &project, index, |lane| {
+                        if position < lane.sources.len() {
+                            lane.sources.remove(position);
+                        }
+                    });
+                },
+                theme,
+            );
+        }
+        Some(chip.build(theme).key(key))
+    });
+    let mut items: Vec<_> = chips.collect();
+    let add = add_label_select(state, project_id, index, lane, labels);
+    // Alone, the icon of the button starts where a label would.
+    let inset = if items.is_empty() { -12.0 } else { -6.0 };
+    items.push(add.build_trigger(&theme.kit).shrink_by(0.0).ml(inset));
+    lane_row("Labels", 6.0, items, theme)
+}
+
+fn states_row(state: &AppState, project_id: &str, index: usize, lane: &FlowLane) -> El {
+    let theme = &state.theme;
+    let safe_id = sanitize_key_segment(project_id);
+    let boxes = LANE_ITEM_STATES.iter().map(|&name| {
+        let project = project_id.to_owned();
+        let listed = lane.sources.iter().any(|source| is_state(source, name));
+        Checkbox::new(name, listed)
+            .disabled(state.entity_editor.is_writing())
+            .on_toggle(move |s| {
+                change_lane(s, &project, index, |lane| {
+                    if listed {
+                        lane.sources.retain(|source| !is_state(source, name));
+                    } else {
+                        lane.sources.push(FlowLaneSource::state(name.to_owned()));
+                    }
+                });
+            })
+            .build(theme)
+            .key(format!("project-lane-state-{safe_id}-{index}-{name}"))
+    });
+    lane_row("States", 16.0, boxes.collect(), theme)
 }
 
 pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
@@ -250,13 +406,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 })
                 .on_change(move |s: &mut AppState, _| {
                     let val = s.entity_editor.form_input(&name_key_change).text.clone();
-                    let mut next = form_project_lanes(&s.entity_editor.form_value);
-                    if let Some(slot) = next.get_mut(idx) {
-                        slot.name = val;
-                    }
-                    let obj = ensure_project_object(s, &id_lane_name);
-                    obj.insert("lanes".to_owned(), lanes_array_json(&next));
-                    s.entity_editor.changed();
+                    change_lane(s, &id_lane_name, idx, |lane| lane.name = val);
                 })
                 .build(&theme.kit)
                 .key(format!("project-lane-name-{safe_id}-{idx}"));
@@ -274,7 +424,12 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     busy,
                     theme,
                 ))
-                .child(Pill::new(format!("#{}", idx + 1)).build(theme))
+                .child(
+                    text(format!("{}", idx + 1))
+                        .font(theme.tabular_xs())
+                        .color(theme.detail_ink)
+                        .w(16.0),
+                )
                 .child(col().grow(1.0).shrink().min_w(140.0).child(lane_name_input))
                 .child(
                     IconButton::new(&icons::ARROW_UP)
@@ -320,165 +475,6 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                         .key(format!("project-lane-rm-{safe_id}-{idx}")),
                 );
 
-            // Active source chips
-            let mut active_sources = row().w_full().gap(6.0).flex_wrap().center_y();
-            if lane.sources.is_empty() {
-                active_sources = active_sources.child(compact_empty_state(
-                    "No sources yet. Add a label or item state below.",
-                    theme,
-                ));
-            } else {
-                for (s_idx, src) in lane.sources.iter().enumerate() {
-                    let id_rm_src = project_id.to_owned();
-                    match src {
-                        FlowLaneSource::Other(_) => continue,
-                        FlowLaneSource::Label { label: lbl, .. } => {
-                            let hex = color_map.get(&lbl.to_ascii_lowercase()).map(String::as_str);
-                            active_sources = active_sources.child(removable_label_chip(
-                                format!("project-lane-{safe_id}-{idx}-lbl-{s_idx}"),
-                                lbl,
-                                hex,
-                                busy,
-                                move |s: &mut AppState| {
-                                    let mut next = form_project_lanes(&s.entity_editor.form_value);
-                                    if let Some(l) = next.get_mut(idx)
-                                        && s_idx < l.sources.len()
-                                    {
-                                        l.sources.remove(s_idx);
-                                        let obj = ensure_project_object(s, &id_rm_src);
-                                        obj.insert("lanes".to_owned(), lanes_array_json(&next));
-                                        s.entity_editor.changed();
-                                    }
-                                },
-                                theme,
-                            ));
-                        }
-                        FlowLaneSource::State { state: st, .. } => {
-                            active_sources = active_sources.child(state_source_chip(
-                                format!("project-lane-{safe_id}-{idx}-st-{s_idx}"),
-                                st,
-                                !busy,
-                                Some(move |s: &mut AppState| {
-                                    let mut next = form_project_lanes(&s.entity_editor.form_value);
-                                    if let Some(l) = next.get_mut(idx)
-                                        && s_idx < l.sources.len()
-                                    {
-                                        l.sources.remove(s_idx);
-                                        let obj = ensure_project_object(s, &id_rm_src);
-                                        obj.insert("lanes".to_owned(), lanes_array_json(&next));
-                                        s.entity_editor.changed();
-                                    }
-                                }),
-                                theme,
-                            ));
-                        }
-                    }
-                }
-            }
-
-            let mut states = row().w_full().gap(16.0).flex_wrap().center_y().child(
-                text("States:")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.text_muted),
-            );
-            for &st in LANE_ITEM_STATES {
-                let active = lane
-                    .sources
-                    .iter()
-                    .any(|s| matches!(s, FlowLaneSource::State { state: cur, .. } if cur == st));
-                let id_toggle_st = project_id.to_owned();
-                let st_owned = st.to_owned();
-                let checkbox = Checkbox::new(st, active)
-                    .disabled(busy)
-                    .on_toggle(move |s| {
-                        let mut next = form_project_lanes(&s.entity_editor.form_value);
-                        let Some(lane) = next.get_mut(idx) else {
-                            return;
-                        };
-                        let is_same = |source: &FlowLaneSource| {
-                            matches!(source, FlowLaneSource::State { state, .. } if *state == st_owned)
-                        };
-                        if let Some(pos) = lane.sources.iter().position(is_same) {
-                            lane.sources.remove(pos);
-                        } else {
-                            lane.sources.push(FlowLaneSource::state(st_owned.clone()));
-                        }
-                        let obj = ensure_project_object(s, &id_toggle_st);
-                        obj.insert("lanes".to_owned(), lanes_array_json(&next));
-                        s.entity_editor.changed();
-                    });
-                states = states.child(
-                    checkbox
-                        .build(theme)
-                        .key(format!("project-lane-state-{safe_id}-{idx}-{st}")),
-                );
-            }
-
-            // Inline label input + Add button
-            let new_lbl_key = format!("project.lane.{idx}.new_label");
-            let new_lbl_edit = ed.form_input(&new_lbl_key);
-            let new_lbl_key_edit = new_lbl_key.clone();
-            let new_lbl_key_submit = new_lbl_key.clone();
-            let new_lbl_key_btn = new_lbl_key.clone();
-            let id_lbl_submit = project_id.to_owned();
-            let id_lbl_btn = project_id.to_owned();
-
-            let add_label_action = move |s: &mut AppState, key: &str, pid: &str| {
-                let raw = s.entity_editor.form_input(key).text.clone();
-                let trimmed = raw.trim().to_owned();
-                if trimmed.is_empty() {
-                    return;
-                }
-                let mut next = form_project_lanes(&s.entity_editor.form_value);
-                if let Some(l) = next.get_mut(idx) {
-                    let exists = l.sources.iter().any(|src| {
-                        matches!(src, FlowLaneSource::Label { label: cur, .. } if cur.eq_ignore_ascii_case(&trimmed))
-                    });
-                    if !exists {
-                        l.sources.push(FlowLaneSource::label(trimmed));
-                        let obj = ensure_project_object(s, pid);
-                        obj.insert("lanes".to_owned(), lanes_array_json(&next));
-                        s.entity_editor.changed();
-                    }
-                }
-                s.entity_editor
-                    .form_inputs
-                    .insert(key.to_owned(), TextEdit::default());
-            };
-
-            let label_input_row = row()
-                .w_full()
-                .gap(6.0)
-                .center_y()
-                .child(
-                    col().grow(1.0).shrink().min_w(160.0).child(
-                        TextInput::new(&new_lbl_edit)
-                            .placeholder("Add GitHub label name…")
-                            .width(None)
-                            .read_only(busy)
-                            .on_edit(move |s: &mut AppState| {
-                                s.entity_editor.form_input_mut(new_lbl_key_edit.clone())
-                            })
-                            .on_submit(move |s: &mut AppState, _| {
-                                add_label_action(s, &new_lbl_key_submit, &id_lbl_submit);
-                            })
-                            .build(&theme.kit)
-                            .key(format!("project-lane-lbl-input-{safe_id}-{idx}")),
-                    ),
-                )
-                .child(
-                    Button::new("Add label")
-                        .icon(&icons::PLUS)
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Small)
-                        .disabled(busy || new_lbl_edit.text.trim().is_empty())
-                        .on_press(move |s: &mut AppState| {
-                            add_label_action(s, &new_lbl_key_btn, &id_lbl_btn);
-                        })
-                        .build(&theme.kit)
-                        .key(format!("project-lane-lbl-add-{safe_id}-{idx}")),
-                );
-
             let mut lane_card = surface_card(col(), theme)
                 .key(format!("project-lane-card-{safe_id}-{idx}"))
                 .w_full()
@@ -496,7 +492,16 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 );
             }
 
-            lane_card = lane_card.child(active_sources);
+            lane_card = lane_card
+                .child(labels_row(
+                    state,
+                    project_id,
+                    idx,
+                    lane,
+                    &label_suggestions,
+                    &color_map,
+                ))
+                .child(states_row(state, project_id, idx, lane));
 
             if let Some(err) = field_problem(state, &format!("lanes.{idx}.sources")) {
                 lane_card = lane_card.child(
@@ -506,65 +511,6 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                         .color(theme.ink(theme.colors.run_failed))
                         .wrap(),
                 );
-            }
-
-            lane_card = lane_card
-                .child(field_divider(theme))
-                .child(states)
-                .child(label_input_row);
-
-            // Clickable label suggestions from `config_catalog.repo_labels` & declared labels
-            let available_suggestions: Vec<&RepositoryLabelView> = label_suggestions
-                .iter()
-                .filter(|lbl| {
-                    !lane.sources.iter().any(|src| {
-                        matches!(src, FlowLaneSource::Label { label: cur, .. } if cur.eq_ignore_ascii_case(&lbl.name))
-                    })
-                })
-                .collect();
-            if !available_suggestions.is_empty() {
-                let mut sug_row = row().w_full().gap(4.0).flex_wrap().center_y().child(
-                    text("Suggestions:")
-                        .font(theme.kit.ty.small)
-                        .color(theme.detail_ink),
-                );
-                for (sug_idx, lbl) in available_suggestions.into_iter().take(16).enumerate() {
-                    let lbl_name = lbl.name.clone();
-                    let id_sug = project_id.to_owned();
-                    let color_opt = (!lbl.color.is_empty()).then_some(lbl.color.as_str());
-                    let mut sug_btn = label_pill(&lbl.name, color_opt)
-                        .pressable()
-                        .build(theme)
-                        .key(format!("project-lane-sug-{safe_id}-{idx}-{sug_idx}"))
-                        .role("button")
-                        .label(format!("Add label {}", lbl.name));
-                    if busy {
-                        sug_btn = sug_btn.opacity(0.5);
-                    } else {
-                        sug_btn = sug_btn
-                            .cursor(Cursor::Pointer)
-                            .focusable(true)
-                            .on_press(move |s: &mut AppState| {
-                                let mut next = form_project_lanes(&s.entity_editor.form_value);
-                                if let Some(l) = next.get_mut(idx) {
-                                    let exists = l.sources.iter().any(|src| {
-                                        matches!(src, FlowLaneSource::Label { label: cur, .. } if cur.eq_ignore_ascii_case(&lbl_name))
-                                    });
-                                    if !exists {
-                                        l.sources.push(FlowLaneSource::label(lbl_name.clone()));
-                                        let obj = ensure_project_object(s, &id_sug);
-                                        obj.insert(
-                                            "lanes".to_owned(),
-                                            lanes_array_json(&next),
-                                        );
-                                        s.entity_editor.changed();
-                                    }
-                                }
-                            });
-                    }
-                    sug_row = sug_row.child(sug_btn);
-                }
-                lane_card = lane_card.child(sug_row);
             }
 
             body = body.child(reorder::drop_target(

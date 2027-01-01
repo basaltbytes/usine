@@ -131,6 +131,18 @@ fn workers_control(
     Some(list)
 }
 
+/// Shows the list of the agent's model while it is open.
+pub(super) fn mount_models(state: &AppState, agent_name: &str, overlays: &mut Vec<El>) {
+    let harness = current_harness(state);
+    let models = configured_models(state, &harness);
+    brain_form(agent_name).mount_models(state, &harness, &models, overlays);
+}
+
+fn current_harness(state: &AppState) -> String {
+    let default = default_harness_id(&state.capabilities);
+    form_str(&state.entity_editor.form_value, "harness", &default)
+}
+
 pub(super) fn execution_section(
     state: &AppState,
     agent_name: &str,
@@ -139,8 +151,7 @@ pub(super) fn execution_section(
     let ed = &state.entity_editor;
     let busy = ed.is_writing();
 
-    let def_harness = default_harness_id(&state.capabilities);
-    let current_harness = form_str(&ed.form_value, "harness", &def_harness);
+    let current_harness = current_harness(state);
     let form = brain_form(agent_name);
     let models = configured_models(state, &current_harness);
     let model = form.model_control(state, &current_harness, &models, busy, theme);

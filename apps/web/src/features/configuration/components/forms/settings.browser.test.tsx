@@ -14,6 +14,7 @@ import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { enterEffort } from "~/lib/testing/effort";
+import { enterModel } from "~/lib/testing/model";
 import "~/index.css";
 
 const renderSettings = (
@@ -77,9 +78,8 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
 
     await page.getByRole("combobox", { name: "Supervisor harness", exact: true }).click();
     await page.getByRole("option", { name: "Claude Code", exact: true }).click();
-    await page
-      .getByRole("combobox", { name: "Supervisor model", exact: true })
-      .fill("claude-opus-5");
+    const model = page.getByRole("combobox", { name: "Supervisor model", exact: true });
+    await enterModel(model, "claude-opus-5");
     const effort = page.getByRole("combobox", { name: "Supervisor effort", exact: true });
     await enterEffort(effort, "persistent");
     expect(changes.at(-1)).toStrictEqual({
@@ -91,9 +91,7 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
 
     await supervisor.click();
     await expect.element(supervisor).not.toBeChecked();
-    await expect
-      .element(page.getByRole("combobox", { name: "Supervisor model", exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(model).not.toBeInTheDocument();
     expect(changes.at(-1)).toStrictEqual({ settings: { ci_poll_interval: 60 } });
   } finally {
     unmount();

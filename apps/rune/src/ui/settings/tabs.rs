@@ -37,27 +37,28 @@ pub fn project_settings_tabs(state: &AppState, project: &str, theme: &UsineTheme
             if p == project
     );
 
-    let mut bar = page_tabs(format!("project-settings-tabs-{safe_project}"), theme)
-        .child(settings_tab_button(
+    let mut tabs = vec![
+        settings_tab_button(
             format!("project-tab-general-{safe_project}"),
             "General",
             on_general,
             ids::NAV_PROJECT_SETTINGS.on(project),
             theme,
-        ))
-        .child(settings_tab_button(
+        ),
+        settings_tab_button(
             format!("project-tab-access-{safe_project}"),
             "Access",
             on_access,
             ids::NAV_PROJECT_ACCESS.on(project),
             theme,
-        ));
+        ),
+    ];
 
     let history = Route::ProjectHistory {
         project: project.to_owned(),
     };
     if state.can_access_route(&history) {
-        bar = bar.child(settings_tab_button(
+        tabs.push(settings_tab_button(
             format!("project-tab-history-{safe_project}"),
             "History",
             state.route == history,
@@ -66,7 +67,7 @@ pub fn project_settings_tabs(state: &AppState, project: &str, theme: &UsineTheme
         ));
     }
 
-    bar
+    page_tabs(format!("project-settings-tabs-{safe_project}"), tabs, theme)
 }
 
 /// Renders the `General | Access | History` tab strip for the instance's Settings pages.
@@ -84,10 +85,10 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
     );
     let on_history = matches!(&state.route, Route::InstanceHistory);
 
-    let mut bar = page_tabs("instance-settings-tabs", theme);
+    let mut tabs = Vec::new();
 
     if state.is_admin() {
-        bar = bar.child(settings_tab_button(
+        tabs.push(settings_tab_button(
             "instance-tab-general".to_owned(),
             "General",
             on_general,
@@ -95,7 +96,7 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
             theme,
         ));
     }
-    bar = bar.child(settings_tab_button(
+    tabs.push(settings_tab_button(
         "instance-tab-access".to_owned(),
         "Access",
         on_access,
@@ -103,7 +104,7 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
         theme,
     ));
     if state.is_admin() {
-        bar = bar.child(settings_tab_button(
+        tabs.push(settings_tab_button(
             "instance-tab-history".to_owned(),
             "History",
             on_history,
@@ -112,5 +113,5 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
         ));
     }
 
-    bar
+    page_tabs("instance-settings-tabs", tabs, theme)
 }

@@ -4,14 +4,16 @@ import { type BrainDraft, modelCatalog, suggestedModels } from "@usine/core/agen
 import { Suspense } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, onTestFinished } from "vitest";
+import { afterEach, assert, beforeEach, expect, it, onTestFinished } from "vitest";
 import { page } from "vitest/browser";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { configurationJson } from "~/lib/configuration/fixture";
+import { modelSelectCopy } from "~/lib/configuration/strings";
 import { AccessContext } from "~/lib/permissions";
 import { adminAccess, adminSessionJson } from "~/lib/testing/access";
 import { enterEffort } from "~/lib/testing/effort";
+import { enterModel } from "~/lib/testing/model";
 import { SetupPage } from "./setup.page";
 import "~/index.css";
 
@@ -150,11 +152,13 @@ it.each([
   await page.viewport(1280, 900);
   mount();
   await chooseHarness("Codex");
-  await expect.element(control("Model")).toHaveValue(suggestedModels(modelCatalog, "codex")[0]?.id);
-  await control("Model").fill("gpt-6-astra");
+  await expect
+    .element(control("Model"))
+    .toHaveTextContent(suggestedModels(modelCatalog, "codex")[0]?.label ?? "");
+  await enterModel(control("Model"), "gpt-6-astra");
   await expect.element(control("Effort")).toHaveTextContent("Low");
   if (chosen !== undefined) await enterEffort(control("Effort"), chosen);
-  await control("Model").fill(model);
+  await enterModel(control("Model"), model);
   await save().click();
   await expect.poll(() => writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
@@ -175,8 +179,8 @@ it("changes a configured supervisor after the read of the catalog fails", async 
   await expect.element(control("Harness")).toBeEnabled();
   await expect.poll(() => document.activeElement).toBe(control("Harness").element());
   await chooseHarness("Claude Code");
-  await expect.element(control("Model")).toHaveValue(configured.model);
-  await control("Model").fill("my-gateway-model");
+  await expect.element(control("Model")).toHaveTextContent(configured.model);
+  await enterModel(control("Model"), "my-gateway-model");
   await save().click();
   await expect.poll(() => writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
@@ -215,7 +219,12 @@ it.each(["Harness", "Model"])(
     if (focused === "Model") await control("Model").click();
     release();
     await expect.element(control("Harness")).toBeEnabled();
-    await expect.poll(() => document.activeElement).toBe(control(focused).element());
+    // The open list of the models has the focus in its search.
+    const target =
+      focused === "Model"
+        ? page.getByRole("combobox", { name: modelSelectCopy.search })
+        : control(focused);
+    await expect.poll(() => document.activeElement).toBe(target.element());
   },
 );
 
@@ -229,18 +238,19 @@ it("keeps the effort of a configured supervisor, and its harness during the save
   mount();
   await change().click();
   await chooseHarness("Claude Code");
-  const model = suggestedModels(modelCatalog, "claude")[0]?.id;
-  await expect.element(control("Model")).toHaveValue(model);
+  const model = suggestedModels(modelCatalog, "claude")[0];
+  assert(model !== undefined);
+  await expect.element(control("Model")).toHaveTextContent(model.label);
   await save().click();
   await expect.poll(() => writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
-    value: { settings: { supervisor: { harness: "claude", model, effort: "xhigh" } } },
+    value: { settings: { supervisor: { harness: "claude", model: model.id, effort: "xhigh" } } },
   });
   await expect.element(control("Harness")).toBeDisabled();
   await control("Harness").click({ force: true });
   expect(page.getByRole("option").elements()).toEqual([]);
   expect(control("Harness").element().textContent).toContain("Claude Code");
-  await expect.element(control("Model")).toHaveValue(model);
+  await expect.element(control("Model")).toHaveTextContent(model.label);
   release();
   await expect.element(change()).toBeVisible();
 });

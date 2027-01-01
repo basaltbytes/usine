@@ -722,11 +722,10 @@ fn a_blank_supervisor_effort_is_sent_blank_and_a_padded_one_is_trimmed() {
 /// A supervisor that is disabled and enabled again starts from the defaults, not from the text
 /// typed for the one before.
 #[test]
-fn enabling_the_supervisor_again_drops_its_unsaved_model_and_effort() {
+fn enabling_the_supervisor_again_drops_its_unsaved_effort() {
     let (state, mut rx) = make_instance_state();
     let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    replace_text(&mut rt, "instance-field-settings.supervisor.model", "typed");
     replace_text(
         &mut rt,
         "instance-field-settings.supervisor.effort",

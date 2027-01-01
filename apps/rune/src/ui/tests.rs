@@ -86,6 +86,21 @@ pub(crate) fn shifted(c: char) -> KeyEvent {
 }
 
 /// Runs a command that has to be available.
+/// Opens the select `key`, types `text` in its list, and takes the first entry.
+pub(crate) fn enter_value(rt: &mut Runtime<AppState>, key: &str, text: &str) {
+    let frame = |rt: &mut Runtime<AppState>| {
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    };
+    rt.click(&format!("{key}-trigger"));
+    frame(rt);
+    rt.paste(text);
+    frame(rt);
+    rt.key(KeyEvent::from(Key::Enter));
+    frame(rt);
+}
+
 pub(crate) fn run(state: &mut AppState, call: impl Into<CommandCall>) {
     let call = call.into();
     let ran = state.run_command(call.clone(), &mut Tx::default());

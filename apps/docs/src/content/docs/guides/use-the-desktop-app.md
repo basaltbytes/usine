@@ -155,7 +155,7 @@ A token without the `workflow` scope can still sign in, but GitHub rejects pushe
 
 Under **Model connections**, sign in to providers or save API keys for your worker targets.
 
-Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, select a suggested model and effort or enter others, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
+Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, select a model and effort or enter others, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
 
 ## Navigate the app
 
@@ -385,6 +385,8 @@ Hover over a project in the sidebar to see its repository count when it has more
 In project **Settings**, **Project repositories** lists each repository's lane count, GitHub label status, and matching loops. **Proposed** means the repository has no configured lanes. The status includes declared labels and labels used by lanes. A label can count as both missing and failed.
 
 Admins can select **New repository** to register a repository with the instance. Add it to the project under **Identity & repositories** and save the changes.
+
+Under **Board lanes**, choose the labels and item states of each lane. **Add label** lists the labels of the project's repositories that the lane doesn't have. You can enter any other label.
 
 To change the column order on the board, drag the handle beside a lane under **Board lanes**, or use the up and down buttons. Select **Save changes** to apply the new order.
 

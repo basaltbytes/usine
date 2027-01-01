@@ -13,14 +13,14 @@ use usine_rune_core::flow::{FlowLane, FlowLaneSource, lanes_array_json};
 use crate::commands::ids;
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::UsineTheme;
-use crate::ui::components::{compact_empty_state, github_label_chip};
+use crate::ui::components::{compact_empty_state, quiet_label_pill};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, fact_row, field_divider, settings_card, settings_page,
 };
 use crate::ui::settings::tabs::project_settings_tabs;
-use lanes::{board_lanes_card, project_label_suggestions, state_source_chip};
+use lanes::{board_lanes_card, mount_labels, project_label_suggestions, state_source_chip};
 use repositories::{identity_and_repos_card, project_repositories_card};
 
 /// Valid `LaneItemState` values matching `packages/config/src/board.ts`.
@@ -234,21 +234,15 @@ fn project_read_body(state: &AppState, project_id: &str, theme: &UsineTheme) -> 
     } else {
         for (idx, lane) in lanes.iter().enumerate() {
             let mut chips = row().gap(6.0).flex_wrap().center_y();
-            for (s_idx, src) in lane.sources.iter().enumerate() {
+            for src in &lane.sources {
                 match src {
                     FlowLaneSource::Other(_) => continue,
                     FlowLaneSource::Label { label: lbl, .. } => {
                         let hex = color_map.get(&lbl.to_ascii_lowercase()).map(String::as_str);
-                        chips = chips.child(github_label_chip(lbl, hex, theme));
+                        chips = chips.child(quiet_label_pill(lbl, hex, theme).build(theme));
                     }
                     FlowLaneSource::State { state: st, .. } => {
-                        chips = chips.child(state_source_chip(
-                            format!("ro-lane-{idx}-st-{s_idx}"),
-                            st,
-                            false,
-                            None::<fn(&mut AppState)>,
-                            theme,
-                        ));
+                        chips = chips.child(state_source_chip(st, theme));
                     }
                 }
             }
@@ -284,8 +278,9 @@ fn project_read_body(state: &AppState, project_id: &str, theme: &UsineTheme) -> 
 // ---------------------------------------------------------------------------
 
 /// Renders `Route::NewProject`.
-pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
+pub fn new_project_view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
     let id = state.entity_editor.identifier.clone();
+    mount_labels(state, &id, overlays);
     let form_body = project_form_body(state, &id, true, theme);
 
     let content = create_entity_panel(
@@ -321,8 +316,9 @@ pub fn settings_view(
     state: &AppState,
     project: &str,
     theme: &UsineTheme,
-    _overlays: &mut Vec<El>,
+    overlays: &mut Vec<El>,
 ) -> El {
+    mount_labels(state, project, overlays);
     let is_admin = state.is_admin();
     let can_edit = state.can_edit_entity("project", Some(project));
     let history = Route::ProjectHistory {
@@ -413,7 +409,7 @@ mod tests {
     use usine_rune_core::api::types::{
         ConfigLaneSourceView, ConfigLaneView, ConfigProjectView, ConfigurationEntityKey,
         ConfigurationEntityView, ConfigurationView, PermissionGrant, PermissionScope,
-        RepositoryConfigView, RepositoryLabelView,
+        RepositoryConfigView,
     };
     use usine_rune_core::commands::AppCommand;
 
@@ -569,14 +565,6 @@ mod tests {
             ],
             ..ConfigurationView::default()
         });
-        state.config_catalog.repo_labels.insert(
-            "acme/core".to_owned(),
-            vec![RepositoryLabelView {
-                name: "in-progress".to_owned(),
-                color: "0e8a16".to_owned(),
-                description: None,
-            }],
-        );
         state.entity_editor.kind = "project".to_owned();
         state.entity_editor.identifier = "core".to_owned();
         state.entity_editor.entity = Some(ConfigurationEntityView {
@@ -623,7 +611,6 @@ mod tests {
         );
         assert!(texts.iter().any(|t| t.contains("Core Platform")));
         assert!(texts.iter().any(|t| t.contains("acme/core")));
-        assert!(texts.iter().any(|t| t.contains("in-progress")));
         // Non-admin cannot add repositories, so unassigned picker is absent
         assert!(rt.find("project-add-repo-core-acme_unassigned").is_none());
         // Non-admin maintainer CAN add lanes and toggle states
@@ -719,6 +706,32 @@ mod tests {
         assert_eq!(
             saved_lanes(&mut rt, &mut rx),
             json!([lanes[1], lanes[2], lanes[0]])
+        );
+    }
+
+    /// Catches a list without the labels on GitHub or with one that the lane has, a lane that loses a
+    /// label of the list or a typed one, and one that gets a label twice.
+    #[test]
+    fn a_lane_gets_listed_and_typed_labels_once() {
+        let (mut rt, mut rx) = lane_editor();
+        rt.click("project-lane-add-label-core-0-trigger");
+        rt.frame(1.0 / 60.0);
+        let labels = &rt.state.config_catalog.repo_labels["acme/core"];
+        let expected: Vec<_> = labels.iter().map(|label| label.name.clone()).collect();
+        assert_eq!(expected[0], "ready");
+        for (index, name) in expected[1..].iter().enumerate() {
+            let key = format!("project-lane-add-label-core-0-option-{index}");
+            let option = crate::ui::tests_layout::accessibility_node(&rt, &key);
+            assert_eq!(option["name"], name.as_str());
+        }
+        rt.key(rune::Key::Escape.into());
+        rt.frame(1.0 / 60.0);
+        for label in ["working", "typed by hand", "READY"] {
+            crate::ui::tests::enter_value(&mut rt, "project-lane-add-label-core-0", label);
+        }
+        assert_eq!(
+            saved_lanes(&mut rt, &mut rx)[0]["sources"],
+            json!([{"label": "ready"}, {"label": "working"}, {"label": "typed by hand"}])
         );
     }
 

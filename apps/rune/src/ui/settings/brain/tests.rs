@@ -1,6 +1,6 @@
 //! The brain controls of the agent form and of the supervisor settings, as the operator uses them.
 
-use rune::Runtime;
+use rune::{Key, Runtime};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{
@@ -13,7 +13,7 @@ use usine_rune_core::commands::{
 
 use super::BrainField;
 use crate::state::{AppState, EditorSlot};
-use crate::ui::tests::shortcut;
+use crate::ui::tests::{enter_value, shortcut};
 use crate::ui::tests_design::keyed;
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
@@ -45,7 +45,6 @@ struct Form {
     path: &'static str,
     harness: &'static str,
     model: &'static str,
-    models: &'static str,
     effort: &'static str,
     efforts: &'static str,
 }
@@ -74,8 +73,7 @@ impl Form {
                 identifier: "coding-agent",
                 path: "",
                 harness: "agent-harness-picker-coding-agent",
-                model: "agent-model-input-coding-agent",
-                models: "agent-model-sug-coding-agent",
+                model: "agent-model-coding-agent",
                 effort: "agent-effort-input-coding-agent",
                 efforts: "agent-effort-coding-agent",
             }
@@ -88,8 +86,7 @@ impl Form {
                 identifier: "instance",
                 path: "/settings/supervisor",
                 harness: "instance-supervisor-harness",
-                model: "instance-field-settings.supervisor.model",
-                models: "instance-supervisor-model",
+                model: "instance-supervisor-model",
                 effort: "instance-field-settings.supervisor.effort",
                 efforts: "instance-supervisor-effort",
             }
@@ -147,8 +144,7 @@ impl Form {
             identifier: "builder",
             path: "",
             harness: "agent-harness-picker-builder",
-            model: "agent-model-input-builder",
-            models: "agent-model-sug-builder",
+            model: "agent-model-builder",
             effort: "agent-effort-input-builder",
             efforts: "agent-effort-builder",
             ..Self::mount("agents", |_| {})
@@ -218,7 +214,7 @@ impl Form {
                 let index = index.expect("a harness of the form");
                 self.click(&format!("{}/segment{index}", self.harness));
             }
-            BrainField::Model => self.type_in(self.model, value),
+            BrainField::Model => enter_value(&mut self.rt, self.model, value),
             BrainField::Effort => self.type_in(self.effort, value),
         }
     }
@@ -356,12 +352,18 @@ fn both_forms_offer_what_the_web_app_offers() {
             let title = format!("{}: {}", form.kind, case["name"]);
             form.load_catalog(&shared["catalog"]);
             assert_eq!(form.effort(), case["brain"]["effort"], "{title}");
-            let models = case["models"].as_array().expect("models");
-            for (index, model) in models.iter().enumerate() {
-                let pill = accessibility_node(&form.rt, &format!("{}-{index}", form.models));
-                let name = format!("Use model {}", model.as_str().expect("a text"));
-                assert_eq!(pill["name"], name.as_str(), "{title}");
+            form.click(&format!("{}-trigger", form.model));
+            let listed = &shared["catalog"][case["brain"]["harness"].as_str().expect("a text")];
+            let listed = listed["models"].as_array().into_iter().flatten();
+            let listed: Vec<_> = listed.map(|model| &model["label"]).collect();
+            assert_eq!(case["models"].as_array().map(Vec::len), Some(listed.len()));
+            for (index, label) in listed.into_iter().enumerate() {
+                let option =
+                    accessibility_node(&form.rt, &format!("{}-option-{index}", form.model));
+                assert_eq!(option["name"], label.as_str().expect("a text"), "{title}");
             }
+            form.rt.key(Key::Escape.into());
+            form.frame();
 
             let choices: Vec<ModelOptionChoice> =
                 serde_json::from_value(case["choices"].clone()).expect("choices");
@@ -438,8 +440,13 @@ fn a_change_of_the_harness_leaves_the_model_that_the_web_app_leaves() {
             assert_eq!(brain["harness"], harness, "{title}");
             assert_eq!(brain["model"], case["model"], "{title}");
             assert_eq!(brain["effort"], case["brain"]["effort"], "{title}");
-            let model = case["model"].as_str().expect("a text");
-            assert!(model.is_empty() || form.shows(form.model, model), "{title}");
+            let model = case["model"].as_str().expect("a text").trim();
+            let listed = form.rt.state.model_catalog.models(harness).iter();
+            let listed = listed.map(|model| (model.id.as_str(), model.label.as_str()));
+            let shown = listed.chain([("", "Choose…")]).find(|(id, _)| *id == model);
+            let shown = shown.map_or(model, |(_, label)| label).to_owned();
+            let select = format!("{}-trigger", form.model);
+            assert!(form.shows(&select, &shown), "{title}: {shown}");
         }
     }
 }
@@ -449,15 +456,17 @@ fn a_change_of_the_harness_leaves_the_model_that_the_web_app_leaves() {
 #[test]
 fn a_new_agent_gets_a_model_of_its_new_harness() {
     let shared = shared_cases();
-    for (model, saves, effort) in [
-        ("gpt-deep", "claude-large", "high"),
-        ("my-gateway-model", "my-gateway-model", "medium"),
+    let typed = "my-gateway-model";
+    for (model, saves, shown, effort) in [
+        ("gpt-deep", "claude-large", "Claude Large", "high"),
+        (typed, typed, typed, "medium"),
     ] {
         let mut form = Form::create();
         form.load_catalog(&shared["catalog"]);
         form.set(BrainField::Model, model);
         form.set(BrainField::Harness, "claude");
-        assert!(form.shows(form.model, saves), "{model}");
+        let select = format!("{}-trigger", form.model);
+        assert!(form.shows(&select, shown), "{model}");
         let saved = form.save();
         assert_eq!(saved["harness"], "claude", "{model}");
         assert_eq!(saved["model"], saves, "{model}");
@@ -474,9 +483,10 @@ fn a_harness_without_models_clears_the_typed_model() {
     for mut form in Form::stored(&brain) {
         form.load_catalog(&shared["catalog"]);
         form.set(BrainField::Model, "gpt-deep");
-        assert!(form.shows(form.model, "gpt-deep"), "{}", form.kind);
+        let select = format!("{}-trigger", form.model);
+        assert!(form.shows(&select, "GPT Deep"), "{}", form.kind);
         form.set(BrainField::Harness, "pi");
-        assert!(!form.shows(form.model, "gpt-deep"), "{}", form.kind);
+        assert!(form.shows(&select, "Choose…"), "{}", form.kind);
         let saved = form.save();
         assert_eq!(saved["harness"], "pi", "{}", form.kind);
         assert_eq!(saved["model"], "", "{}", form.kind);

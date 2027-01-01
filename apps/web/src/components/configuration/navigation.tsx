@@ -206,8 +206,9 @@ export const InstanceMenu = () => {
   );
 };
 
+/** The `before` box lights under the pointer and has the focus ring. The label and its line are 8px inside it. */
 const tabClass =
-  "relative flex h-10 items-center text-sm text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:bottom-0 aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-foreground";
+  "relative isolate flex h-10 items-center px-2 text-sm font-medium text-muted-foreground outline-none transition-colors duration-150 before:absolute before:inset-x-0 before:inset-y-1.5 before:-z-10 before:rounded-md before:transition-colors before:duration-150 hover:text-foreground hover:before:bg-muted/60 focus-visible:before:ring-2 focus-visible:before:ring-ring/70 focus-visible:before:ring-inset aria-[current=page]:text-foreground aria-[current=page]:before:bg-transparent aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 aria-[current=page]:after:bottom-0 aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-foreground";
 
 /**
  * The tabs of a project's or the instance's Settings, above the page: General, Access, and
@@ -227,7 +228,7 @@ export const SettingsTabs = () => {
   return (
     <nav
       aria-label={navigationCopy.settings}
-      className="flex shrink-0 gap-5 border-b border-border px-4 md:px-5"
+      className="flex shrink-0 gap-1 border-b border-border px-2 md:px-3"
     >
       {inProject
         ? projectPages.map(({ to, tab }) => (
