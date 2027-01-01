@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import type { InstanceDirectory } from "@usine/core/instance";
+import { ReleaseVersion } from "@usine/core/upgrade";
 import {
   type Brand,
   Console,
@@ -26,7 +27,7 @@ import {
   currentLaunch,
   instanceFiles,
 } from "./instance/record.ts";
-import { readStartAnswer } from "./instance/operator-api.ts";
+import { type StartAnswer, readStartAnswer } from "./instance/operator-api.ts";
 import { probeInstance } from "./instance/state.ts";
 import { configuredLaunchdService } from "./instance/launchd.ts";
 import {
@@ -139,9 +140,9 @@ export class StartedInstance extends Schema.Class<
   port: Port,
   /**
    * The `@usine/server` version that the process answered, or else the one in its record. `None` if
-   * neither can be read.
+   * neither is a release version.
    */
-  version: Schema.Option(Schema.NonEmptyString),
+  version: Schema.Option(ReleaseVersion),
   /** The entry point in the process's record, or the one that was launched if it has no record. */
   script: Schema.NonEmptyString,
   /** The service that started the process, whose manager captures its output. */
@@ -149,6 +150,18 @@ export class StartedInstance extends Schema.Class<
     Schema.withConstructorDefault(Effect.succeed(Option.none<ServiceUnit>())),
   ),
 }) {}
+
+/**
+ * Returns the release version that a started process answered, or else the one in its record. A
+ * version that isn't a release, from either source, counts as absent.
+ */
+const startedVersion = (
+  answer: StartAnswer,
+  record: Option.Option<InstanceRecord>,
+): Option.Option<ReleaseVersion> =>
+  Option.orElse(answer.version, () =>
+    Option.flatMap(record, ({ version }) => Schema.decodeOption(ReleaseVersion)(version)),
+  );
 
 type StartOutcome =
   | { readonly _tag: "Listening"; readonly started: StartedInstance }
@@ -234,9 +247,7 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
             pid: pid.value,
             host: launch.host,
             port: launch.port,
-            version: Option.orElse(answer.value.version, () =>
-              Option.map(record, ({ version }) => version),
-            ),
+            version: startedVersion(answer.value, record),
             script: Option.match(record, {
               onNone: () => launch.script,
               onSome: (held) => held.launch.script,
@@ -396,14 +407,14 @@ export const startUnit = Effect.fn("Cli.startUnit")(function* (
     while (true) {
       const state = yield* probeInstance(directory);
       if (state._tag === "Running" && state.record.pid !== previous) {
-        const { pid, version, launch } = state.record;
+        const { pid, launch } = state.record;
         const answer = yield* readStartAnswer(launch);
         if (Option.isSome(answer)) {
           return StartedInstance.make({
             pid,
             port: launch.port,
             host: launch.host,
-            version: Option.orElse(answer.value.version, () => Option.some(version)),
+            version: startedVersion(answer.value, Option.some(state.record)),
             script: launch.script,
             unit: Option.some(unit),
           });

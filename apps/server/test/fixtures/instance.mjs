@@ -15,7 +15,8 @@
 // If `fixture-older` exists, it answers HTTP 404 for the views and leaves no count, as a release from
 // before them does. If `fixture-unrecorded` exists, it holds the instance with only
 // `.usine/instance.pid`, without a record. It reports the version in `USINE_FIXTURE_VERSION`, which an entry point that
-// imports it can set.
+// imports it can set. If `fixture-version-answer` exists, GET /api/version answers its
+// content instead, while the record keeps the version.
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -103,7 +104,11 @@ const listen = (port, started, answered) =>
         }
         if (request.url === "/api/version") {
           response.writeHead(200, { "content-type": "application/json" });
-          response.end(JSON.stringify(version));
+          response.end(
+            existsSync(fixtureFile("fixture-version-answer"))
+              ? readFileSync(fixtureFile("fixture-version-answer"), "utf8")
+              : JSON.stringify(version),
+          );
           return;
         }
         if (request.headers.authorization !== `Bearer ${"l".repeat(43)}`) {

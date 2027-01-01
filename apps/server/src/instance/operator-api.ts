@@ -3,6 +3,7 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { readAdminToken } from "../auth/local.ts";
 import { RunId } from "@usine/core/run";
 import { plainText } from "@usine/core/message";
+import { ReleaseVersion } from "@usine/core/upgrade";
 import { type Brand, type DateTime, Effect, Option, Redacted, Schema, SchemaGetter } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { readRecord, instanceFiles } from "./record.ts";
@@ -257,12 +258,12 @@ export const gatewayTokenVariables = Effect.fn("Instance.gatewayTokenVariables")
   return [...new Set(configuration.workers.flatMap(({ gateway }) => gateway?.adminTokenEnv ?? []))];
 });
 
-const decodeVersion = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.NonEmptyString));
+const decodeVersion = Schema.decodeUnknownOption(Schema.fromJsonString(ReleaseVersion));
 
 /** What a started `usine up` answers to `GET /api/version`. */
 export interface StartAnswer {
-  /** The `@usine/server` version of the process, or `None` if the body isn't a version. */
-  readonly version: Option.Option<string>;
+  /** The `@usine/server` version of the process, or `None` if the body isn't a release version. */
+  readonly version: Option.Option<ReleaseVersion>;
 }
 
 /**

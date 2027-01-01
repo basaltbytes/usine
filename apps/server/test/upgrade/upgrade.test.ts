@@ -35,6 +35,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  Logger,
   Option,
   PlatformError,
 } from "effect";
@@ -344,9 +345,72 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       const message = failureMessage(error);
       assert.include(
         message,
-        `Expected @usine/server 2.0.0, but the instance runs 1.0.0 from ${linkedEntryPoint(directory)}.`,
+        `Expected @usine/server 2.0.0, but the instance runs 1.0.0 from ${linkedEntryPoint(directory)}. Before you roll back, stop the instance with usine stop.\n\nTo roll back to 1.0.0:`,
       );
-      assert.include(message, "To roll back to 1.0.0:");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.live.each([
+    {
+      name: "the answered version over the one in the record",
+      answer: '"1.5.0"',
+      stale: false,
+      runs: "1.5.0",
+    },
+    {
+      name: "the version in the record when the answer isn't a version",
+      answer: "null",
+      stale: true,
+      runs: "1.0.0",
+    },
+  ])("fails on $name", ({ answer, stale, runs }) =>
+    Effect.gen(function* () {
+      const { directory } = yield* pinnedInstance();
+      if (stale) writeFileSync(join(directory, "fake-npm-stale"), "");
+      writeFileSync(join(directory, "fixture-version-answer"), answer);
+
+      const error = yield* upgrade(directory, implicit).pipe(Effect.flip);
+
+      const state = yield* probeInstance(directory);
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+      assert.strictEqual(state.record.version, stale ? "1.0.0" : "2.0.0");
+      assert(error._tag === "UpgradeFailedError");
+      assert.include(
+        failureMessage(error),
+        `Expected @usine/server 2.0.0, but the instance runs ${runs} from`,
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.live.each([
+    { name: "without a warning when the record has the target", recorded: true },
+    { name: "with a warning when there is no record", recorded: false },
+  ])("succeeds on an answer that isn't a release version, $name", ({ recorded }) =>
+    Effect.gen(function* () {
+      const { directory } = yield* pinnedInstance();
+      if (!recorded) writeFileSync(join(directory, "fixture-unrecorded"), "");
+      writeFileSync(join(directory, "fixture-version-answer"), '"unknown"');
+      const warnings: Array<unknown> = [];
+      const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+        if (logLevel === "Warn") warnings.push(Array.isArray(message) ? message[0] : message);
+      });
+
+      yield* upgrade(directory, implicit).pipe(Effect.provide(Logger.layer([logger])));
+
+      const state = yield* probeInstance(directory);
+      const pid =
+        state._tag === "Running"
+          ? Option.some(state.record.pid)
+          : state._tag === "Unrecorded"
+            ? state.pid
+            : Option.none();
+      assert(Option.isSome(pid));
+      pids.add(pid.value);
+      assert.strictEqual(
+        warnings.includes("Could not check the version of the started engine"),
+        !recorded,
+      );
     }).pipe(Effect.provide(services)),
   );
 
@@ -365,6 +429,8 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         parent,
       );
       Object.assign(process.env, environment);
+      // Differs from the 1.5.0 in the record, so the error shows which of the two the upgrade read.
+      writeFileSync(join(directory, "fixture-version-answer"), '"1.4.0"');
 
       const error = yield* upgrade(directory, implicit).pipe(Effect.flip);
 
@@ -374,7 +440,7 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       assert(error._tag === "UpgradeFailedError");
       assert.include(
         failureMessage(error),
-        `Expected @usine/server 2.0.0, but the instance runs 1.5.0 from ${script}.`,
+        `Expected @usine/server 2.0.0, but the instance runs 1.4.0 from ${script}.`,
       );
       yield* stop(directory, options);
     }).pipe(Effect.provide(services)),
