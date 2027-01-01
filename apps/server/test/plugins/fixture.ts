@@ -44,6 +44,8 @@ export interface FixtureOptions {
   readonly manifest?: Schema.JsonObject;
   /** The fields of the settings schema, as JavaScript. */
   readonly settings?: string;
+  /** Whether the plugin has the item stream `ping`, whose items have a `text`. */
+  readonly ping?: boolean;
   /** The `uses` of the manifest, as JavaScript. */
   readonly uses?: string;
   /** Whether the plugin's settings check refuses an entry without a `greeting`. */
@@ -75,6 +77,7 @@ export const writePlugin = (modules: string, packageName: string, options: Fixtu
 import { PluginSettings } from "@usine/plugin/host";
 import { Operations } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
+import { Environment, ObjectField, ObjectType, TypeReference, Variable } from "@usine/plugin/stream";
 import { Effect, Layer, Option, Schema } from "effect";
 ${options.prelude ?? ""}
 const greetingUnset = {
@@ -86,13 +89,35 @@ const greetingUnset = {
 const checkGreeting = Effect.map(PluginSettings(), ({ greeting }) =>
   greeting === undefined ? [{ path: ["greeting"], code: greetingUnset.code, data: {} }] : [],
 );
+const ping = {
+  name: ${jsonKey(`${options.name ?? "echo"}.ping`)},
+  label: "ping",
+  settings: Schema.Struct({}),
+  settingFields: [],
+  environment: Environment.make({
+    types: [
+      ObjectType.make({
+        name: "Ping",
+        fields: [ObjectField.make({ name: "text", type: TypeReference.make("string"), nullable: false })],
+      }),
+    ],
+    variables: [Variable.make({ name: "item", type: TypeReference.make("Ping") })],
+  }),
+  condition: "required",
+  repository: "source",
+  subject: "item",
+  labels: false,
+  pullRequest: false,
+  backfill: false,
+  loopKeys: [],
+};
 const manifest = {
   name: ${jsonKey(options.name ?? "echo")},
   settings: Schema.Struct({ ${options.settings ?? "greeting: Schema.optionalKey(Schema.String)"} }),
   secrets: [],
   egress: [],
   uses: ${options.uses ?? "[]"},
-  streams: [],
+  streams: ${options.ping === true ? "[ping]" : "[]"},
   factoryEvents: [],
   messages: [greetingUnset],
   webhook: Option.none(),

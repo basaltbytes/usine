@@ -4,30 +4,16 @@ import { expect, it } from "@effect/vitest";
 import { ConfigurationEntityView } from "@usine/api/configuration";
 import { UpgradeView } from "@usine/api/upgrade";
 import { jsonKey } from "@usine/core/json-key";
-import { Deferred, Effect, Fiber, FileSystem, Layer, Schema } from "effect";
+import { Effect, Fiber, FileSystem, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Exercise the built CLI and signal the running server.
-import { spawn, spawnSync } from "node:child_process";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Startup probes need fresh connections and a socket idle limit.
 import { get } from "node:http";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- The child processes use host paths.
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { webRequest } from "../../../tooling/test/http.mts";
 import { freePort } from "./support/port.ts";
 import { directoryFixture } from "./support/configuration.ts";
-
-const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
-const run = (directory: string, args: ReadonlyArray<string>, editor = "") =>
-  spawnSync(process.execPath, [cli, "config", ...args], {
-    cwd: directory,
-    encoding: "utf8",
-    timeout: 20_000,
-    env: {
-      ...process.env,
-      EDITOR: editor,
-    },
-  });
+import { run, runCli, spawnUp } from "./support/up.ts";
 
 it.live(
   "prints the first revision when the built CLI runs config log in a fresh instance",
@@ -40,48 +26,6 @@ it.live(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   { timeout: 30_000 },
 );
-
-/**
- * Spawns `usine up` on `port` in `directory`. `output` returns the combined output so far. `stop`
- * sends `SIGTERM`, sends `SIGKILL` if the process is still running 5 seconds later, and waits for
- * the exit.
- */
-const spawnUp = (directory: string, port: number) =>
-  Effect.sync(() => {
-    const child = spawn(
-      process.execPath,
-      [cli, "up", "--port", String(port), "--allow-volatile-instance"],
-      {
-        cwd: directory,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    let output = "";
-    child.stdout.on("data", (chunk) => {
-      output += String(chunk);
-    });
-    child.stderr.on("data", (chunk) => {
-      output += String(chunk);
-    });
-    const exited = (() => {
-      const completion = Deferred.makeUnsafe<void>();
-      const resolve = (value: void) => {
-        Deferred.doneUnsafe(completion, Effect.succeed(value));
-      };
-      child.once("exit", () => resolve());
-      return Deferred.await(completion);
-    })();
-    const stop = Effect.gen(function* () {
-      child.kill("SIGTERM");
-      const kill = yield* Effect.sleep(5000).pipe(
-        Effect.andThen(Effect.sync(() => child.kill("SIGKILL"))),
-        Effect.forkScoped,
-      );
-      yield* exited;
-      yield* Fiber.interrupt(kill);
-    });
-    return { output: () => output, stop };
-  });
 
 const AgentView = Schema.Struct({
   agents: Schema.Array(Schema.Struct({ harness: Schema.String })),
@@ -134,10 +78,7 @@ it.live(
           )).mode & 0o777,
         ).toBe(0o600);
         expect((yield* webRequest(`${origin}/api/configuration`)).status).toBe(401);
-        const linkCommand = spawnSync(process.execPath, [cli, "sign-in-link"], {
-          cwd: directory,
-          encoding: "utf8",
-        });
+        const linkCommand = runCli(directory, ["sign-in-link"]);
         expect(linkCommand.status, linkCommand.stderr).toBe(0);
         const link = linkCommand.stdout.match(
           /http:\/\/127\.0\.0\.1:\d+\/sign-in#link=([A-Za-z0-9_-]+)/u,

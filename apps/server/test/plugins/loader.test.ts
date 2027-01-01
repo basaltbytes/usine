@@ -380,6 +380,14 @@ await new Promise(() => {});`,
       const loads = yield* load([echo({ greeting: 7 })]);
       assert.strictEqual(loads[0]?._tag, "Failed");
       assert.include(outcomes(loads)[0]?.[2], "plugins.echo.greeting");
+
+      // Needs attention shows the field, because the configuration loads with the entry.
+      const [need] = yield* Effect.gen(function* () {
+        yield* reportLoads();
+        return yield* SourceFailures.use(({ current }) => current);
+      }).pipe(Effect.provide(Layer.merge(LoadedPlugins.layer(loads), SourceFailures.layer)));
+      assert.strictEqual(need?.failure.title, "Plugin echo not loaded");
+      assert.include(need?.failure.message, "plugins.echo.greeting");
     }),
   );
 
