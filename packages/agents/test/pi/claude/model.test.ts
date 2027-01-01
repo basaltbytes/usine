@@ -37,14 +37,16 @@ it.effect("rejects an unknown model through the typed channel before sending the
   });
 });
 
-const effortFlags = {
-  persistent: ["--thinking=adaptive", "--effort=persistent"],
-  minimal: ["--thinking=adaptive", "--effort=minimal"],
-  off: ["--thinking=disabled"],
-};
+const effortFlags: ReadonlyArray<readonly [effort: string | undefined, flags: Array<string>]> = [
+  ["persistent", ["--thinking=adaptive", "--effort=persistent"]],
+  ["minimal", ["--thinking=adaptive", "--effort=minimal"]],
+  ["off", ["--thinking=disabled"]],
+  [undefined, []],
+];
 
-// Catches an adapter that takes another option of the brain for its effort, or sends it to Claude Code.
-it.live.each(Object.entries(effortFlags))(
+// Catches an adapter that takes another option of the brain for its effort, or sends it to Claude Code,
+// and an unset effort that replaces the default of Claude Code.
+it.live.each(effortFlags)(
   "starts Claude Code for a session and a completion on the effort %s with %s",
   ([effort, expected]) => {
     const spawned: Array<ReadonlyArray<string>> = [];
@@ -67,7 +69,7 @@ it.live.each(Object.entries(effortFlags))(
       })),
     ).pipe(Layer.provide(claudeSdkLive));
     const child = request("claude-sonnet-4-6", {
-      options: { effort: Effort.make(effort), fast: true },
+      options: { ...(effort === undefined ? {} : { effort: Effort.make(effort) }), fast: true },
     });
     return Effect.gen(function* () {
       const backend = yield* ChildBackend;

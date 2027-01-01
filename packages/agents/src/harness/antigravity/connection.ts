@@ -64,7 +64,8 @@ export interface AntigravityPrintRequest {
   readonly environment: Readonly<Record<string, string>>;
   readonly host: ChildHost;
   readonly model: ModelId;
-  readonly effort: Effort;
+  /** The requested effort, or `undefined` for the one that Antigravity chooses. */
+  readonly effort: Effort | undefined;
   readonly prompt: string;
   readonly jsonSchema: string;
   /** Selects `"gemini"` (`--settings '{"modelProvider":"gemini"}'`) for API-key/gateway routes. */

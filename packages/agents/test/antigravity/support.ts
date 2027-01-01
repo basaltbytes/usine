@@ -52,11 +52,12 @@ export const LOGIN_DEFAULTS = {
   AGY_CLI_DISABLE_AUTO_UPDATE: "true",
 };
 
-export const neonBrain = (effort = "high", model = "gemini-4-neon") =>
+/** A brain on `model` with `effort`, or without one for `null`. */
+export const neonBrain = (effort: string | null = "high", model = "gemini-4-neon") =>
   BrainSpec.make({
     harness: Harness.make("antigravity"),
     model: ModelId.make(model),
-    options: { effort: Effort.make(effort) },
+    options: effort === null ? {} : { effort: Effort.make(effort) },
   });
 
 export const sampleSession: AcpSessionResult = {
@@ -114,7 +115,7 @@ export const acpReply = (method: string): Schema.Json =>
 
 export const makeAntigravitySpec = (options?: {
   readonly model?: string;
-  readonly effort?: string;
+  readonly effort?: string | null;
   readonly credential?: "host-login" | "api-key" | "gateway-api-key";
   readonly environment?: Record<string, string>;
   readonly remote?: boolean;
@@ -122,7 +123,7 @@ export const makeAntigravitySpec = (options?: {
   readonly worker?: WorkerName;
   readonly machine?: Option.Option<MachineId>;
 }) => {
-  const brain = neonBrain(options?.effort ?? "high", options?.model ?? "gemini-4-neon");
+  const brain = neonBrain(options?.effort, options?.model ?? "gemini-4-neon");
   const isRemote =
     options?.host !== undefined ? options.host._tag !== "LocalProcess" : options?.remote === true;
   const context = AdmissionContext.make({

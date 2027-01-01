@@ -41,7 +41,7 @@ import {
   providerRetryMessage,
   rateLimitsSnapshot,
 } from "./codec.ts";
-import { checkCodexModel } from "./model.ts";
+import { checkCodexModel, effortParam } from "./model.ts";
 import { codexTokenMeter, logCodexLongRequest } from "../usage.ts";
 
 /**
@@ -111,7 +111,7 @@ export const codexCompletion = (appServer: CodexAppServer["Service"]) =>
       input: [{ type: "text", text: prompt, text_elements: [] }],
       cwd: spec.cwd,
       approvalPolicy: "never",
-      effort: spec.session.brain.options.effort,
+      ...effortParam(spec.session.brain),
       outputSchema: schema,
     }).pipe(Effect.orDie);
     const turnResponse = yield* connection

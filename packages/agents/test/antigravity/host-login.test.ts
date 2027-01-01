@@ -149,8 +149,12 @@ describe("Antigravity file-backed host login", () => {
     ),
   );
 
-  // Catches a launch that configures the session with another effort than that of its brain.
-  it.effect("sets the effort of the brain as the thought level of the session that it opens", () =>
+  // `sampleSession` is on the thought level `high`. Catches a launch that configures the session with
+  // another effort than that of its brain, or that changes the level for a brain without one.
+  it.effect.each([
+    ["medium", [{ sessionId: "conv-123", configId: "thought_level", value: "medium" }]],
+    [null, []],
+  ] as const)("sets the thought level of a session for the effort %s", ([effort, expected]) =>
     Effect.scoped(
       Effect.gen(function* () {
         const levels: Array<Schema.Json> = [];
@@ -168,11 +172,8 @@ describe("Antigravity file-backed host login", () => {
         const runtime = yield* antigravityRuntime.pipe(
           Effect.provide([server, noLoginLock, NodeServices.layer]),
         );
-        // `sampleSession` is on the thought level `high`.
-        yield* openSession(runtime, makeAntigravitySpec({ effort: "medium" }));
-        assert.deepStrictEqual(levels, [
-          { sessionId: "conv-123", configId: "thought_level", value: "medium" },
-        ]);
+        yield* openSession(runtime, makeAntigravitySpec({ effort }));
+        assert.deepStrictEqual(levels, [...expected]);
       }),
     ),
   );

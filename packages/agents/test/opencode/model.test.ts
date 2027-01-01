@@ -1,6 +1,6 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, effortOptions, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels } from "@usine/core/agent/capability";
 import { openai } from "@usine/core/agent/provider";
 import { ChildSession } from "@usine/core/agent/session";
@@ -421,7 +421,8 @@ describe("OpenCode model check", () => {
     }).pipe(Effect.scoped);
   });
 
-  it.effect.each(["persistent", "off"])(
+  // Catches an unset effort that OpenCode gets as a variant that no model has.
+  it.effect.each([Effort.make("persistent"), Effort.make("off"), undefined])(
     "creates a session with the effort %s as its variant",
     (effort) =>
       Effect.gen(function* () {
@@ -436,7 +437,7 @@ describe("OpenCode model check", () => {
                 ...session,
                 brain: BrainSpec.make({
                   ...session.brain,
-                  options: { effort: Effort.make(effort) },
+                  options: effortOptions(effort),
                 }),
               }),
             }),
@@ -445,11 +446,14 @@ describe("OpenCode model check", () => {
         const requests = yield* server.requests;
         const created = (yield* server.bodies)[requests.indexOf("POST /api/session")];
         assert.deepStrictEqual(
-          Option.map(
-            Schema.decodeUnknownOption(CreatedModel)(created),
-            ({ model }) => model.variant,
-          ),
-          Option.some(effort),
+          Schema.decodeUnknownOption(CreatedModel)(created),
+          Option.some({
+            model: {
+              providerID: "openai",
+              id: "gpt-test",
+              ...(effort === undefined ? {} : { variant: effort }),
+            },
+          }),
         );
       }).pipe(Effect.scoped),
   );
@@ -655,7 +659,11 @@ const GoConfig = Schema.fromJsonString(
 );
 
 const CreatedModel = Schema.Struct({
-  model: Schema.Struct({ providerID: Schema.String, id: Schema.String, variant: Schema.String }),
+  model: Schema.Struct({
+    providerID: Schema.String,
+    id: Schema.String,
+    variant: Schema.optionalKey(Schema.String),
+  }),
 });
 
 describe("OpenCode provider/model notation", () => {

@@ -1,10 +1,20 @@
-import { Harness } from "@usine/core/agent/brain";
+import { type BrainSpec, Harness } from "@usine/core/agent/brain";
 import { Effect, Option, Schema } from "effect";
-import { ModelListParams, ModelListResponse } from "../../protocol/codex/codex.ts";
+import {
+  ModelListParams,
+  ModelListResponse,
+  type TurnStartParams,
+} from "../../protocol/codex/codex.ts";
 import { UnknownModelError } from "../../runtime.ts";
 import type { SessionSpec } from "../contract.ts";
 import { type CodexClient, type CodexConnection, operationError } from "./connection.ts";
 import { decodeResponse } from "./codec.ts";
+
+/** Returns the effort that a turn of `brain` requests, or nothing for the default of Codex. */
+export const effortParam = ({
+  options: { effort },
+}: Pick<BrainSpec, "options">): Pick<TurnStartParams, "effort"> =>
+  effort === undefined ? {} : { effort };
 
 /** A model of the app server's catalog. */
 type CodexModel = (typeof ModelListResponse.Type.data)[number];

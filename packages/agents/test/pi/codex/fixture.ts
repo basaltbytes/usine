@@ -1,4 +1,4 @@
-import { Harness, BrainSpec, Effort, ModelId } from "@usine/core/agent/brain";
+import { Harness, BrainSpec, Effort, effortOptions, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession, RoleName, RoleSession } from "@usine/core/agent/session";
 import { AgentName } from "@usine/core/agent";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
@@ -17,7 +17,7 @@ import { ChildRequest, SessionOperationError, WorkingDirectory } from "../../../
 
 export const request = (
   model = "gpt-5.6-terra",
-  effort: Effort = Effort.make("persistent"),
+  effort: Effort | null = Effort.make("persistent"),
   host: ChildHost = LocalProcess.make(),
 ) =>
   ChildRequest.make({
@@ -32,7 +32,7 @@ export const request = (
       brain: BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make(model),
-        options: { effort },
+        options: effortOptions(effort ?? undefined),
       }),
     }),
     cwd: WorkingDirectory.make("/workspace/repo"),
@@ -123,12 +123,12 @@ export const finishedTurn: ReadonlyArray<CodexNotification> = [
   },
 ];
 
-/** A structured completion session on `model` at `effort`. */
-export const completionSpec = (model: string, effort = "low") => {
+/** A structured completion session on `model` at `effort`, or without one for `null`. */
+export const completionSpec = (model: string, effort: string | null = "low") => {
   const brain = BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make(model),
-    options: { effort: Effort.make(effort) },
+    options: effort === null ? {} : { effort: Effort.make(effort) },
   });
   const role = RoleSpec.make({
     name: RoleName.make("decision"),

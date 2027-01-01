@@ -94,7 +94,7 @@ describe("Antigravity harness", () => {
   });
 
   it("builds read-only headless print arguments with modelProvider settings and dash-safe prompts", () => {
-    const printArgs = antigravityPrintArgs({
+    const request = {
       cwd: WorkingDirectory.make("/tmp/ws"),
       sessionId: Option.none(),
       environment: {},
@@ -103,8 +103,9 @@ describe("Antigravity harness", () => {
       effort: Effort.make("xhigh"),
       prompt: "--leading-dash prompt",
       jsonSchema: '{"type":"object"}',
-      modelProvider: "gemini",
-    });
+      modelProvider: "gemini" as const,
+    };
+    const printArgs = antigravityPrintArgs(request);
     assert.include(printArgs, "--no-server");
     assert.include(printArgs, "--output-format");
     assert.include(printArgs, "json");
@@ -115,6 +116,9 @@ describe("Antigravity harness", () => {
     assert.include(printArgs, "--settings");
     assert.include(printArgs, '{"modelProvider":"gemini"}');
     assert.include(printArgs, "--print=--leading-dash prompt");
+    assert.strictEqual(printArgs[printArgs.indexOf("--effort") + 1], "xhigh");
+    // Catches an unset effort that Antigravity gets as one that it has to run at.
+    assert.notInclude(antigravityPrintArgs({ ...request, effort: undefined }), "--effort");
   });
 
   it.effect(

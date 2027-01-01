@@ -22,7 +22,8 @@ export const processEnvironment = (
 
 /**
  * The options that select the brain, checkout, and environment of every Claude Code launch. The
- * effort `off` turns thinking off, because the SDK has no effort value for it.
+ * effort `off` turns thinking off, because the SDK has no effort value for it. Without an effort,
+ * Claude Code chooses the effort and the thinking of the model.
  */
 export const brainOptions = (
   spec: SessionSpec,
@@ -47,6 +48,7 @@ export const brainOptions = (
     // could allow an edit, and an API key in `env` could bill the turn instead of the sign-in.
     settingSources: spec.admitted.context.placement === "computer" ? [] : ["user"],
   };
+  if (effort === undefined) return shared;
   return effort === "off"
     ? { ...shared, thinking: { type: "disabled" } }
     : { ...shared, effort, thinking: { type: "adaptive" } };
