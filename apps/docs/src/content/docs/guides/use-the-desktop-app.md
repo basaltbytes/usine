@@ -83,7 +83,7 @@ Pass launch options after `--` when running through Cargo:
 | `--color-theme <theme>` | Use a [theme](#change-app-settings) for this launch, such as `catppuccin-latte`, and keep the saved one. |
 | `--token-file <path>` | Read a bearer device token from a file for `--origin` and keep it in memory only (also configurable with `USINE_TOKEN`). |
 | `--no-plugins` | Start without `init.js` and without desktop plugins. |
-| `--plugin-dir <folder>` | Add one [desktop plugin](/guides/customize-the-desktop-app/#make-a-plugin) folder for this launch. It replaces an installed plugin with the same ID. |
+| `--plugin-dir <folder>` | Add one [desktop plugin](/guides/write-a-desktop-plugin/) folder for this launch. It replaces an installed plugin with the same ID. |
 
 For example, to connect to a remote development server running a different version:
 
@@ -466,8 +466,9 @@ A menu opens with its first entry highlighted. Move through it with the arrow ke
 
 ## Manage desktop plugins
 
-[Customize the desktop app](/guides/customize-the-desktop-app/) with your own `init.js` and with plugin folders. To see them, select your account at the bottom of the sidebar and choose **Desktop plugins…**. The dialog lists `init.js` first, then the plugins by name, each with its version and state.
+[Customize the desktop app](/guides/customize-the-desktop-app/) with your own `init.js`, or [write a desktop plugin](/guides/write-a-desktop-plugin/). To see them, select your account at the bottom of the sidebar and choose **Desktop plugins…**. The dialog lists `init.js` first, then the plugins by name, each with its version and state.
 
+- To create a plugin that works and that you can change, select **New desktop plugin…** and enter a name. The command is also in the command palette.
 - To turn a script off or on, use its switch. This applies at once.
 - To see the error, the commands, the status bar entries, and the log of a script, select it. **Copy ID** copies the ID of a command or an entry for `config.json`. A shortcut that is struck through runs another command on this page. To see which one, move the pointer over it. This can depend on what has the focus on the page: **Command+Enter** or **Ctrl+Enter** sends your comments while you use a diff, but not while a tab above it has the focus. If you set the shortcut to a command that can't run on this page, the details show no shortcut.
 - To read and start a script again, select **Reload** in its details. To do this for all scripts, run **Reload plugins** in the command palette.
@@ -549,6 +550,7 @@ These commands work on any page where they apply:
 | `updates.open-instance-upgrade` | Open the instance's **Settings** page, which has its upgrade, while an [update waits for it](#updates-that-need-an-instance-upgrade) | None |
 | `desktop-plugins.open[:<plugin>]` | Open **Desktop plugins**, or the details of a plugin. For `init.js`, use `user`. | None |
 | `desktop-plugins.reload[:<plugin>]` | Read and start all scripts again, or one | None |
+| `desktop-plugins.new` | Create a [desktop plugin](/guides/write-a-desktop-plugin/) from a name | None |
 | `desktop-plugins.toggle:<plugin>` | Turn a plugin off or on | None |
 | `desktop-plugins.reveal` | Show the plugins folder in the file manager | None |
 | `init.reveal` | Show `init.js` in the file manager. If it doesn't exist, the command creates it. | None |

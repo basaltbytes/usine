@@ -1,0 +1,221 @@
+---
+title: Write a desktop plugin
+description: Create a plugin of the usine desktop app, then give it a card, a sidebar section, and an inspector section, and find its errors.
+---
+
+A desktop plugin is a folder that adds commands, status bar entries, cards on **Overview**, and sections in the sidebar and the inspectors to the [desktop app](/guides/use-the-desktop-app/). You can copy the folder to another computer. In this guide, you create a plugin that works, then change it. The app applies each change when you save.
+
+For changes that only you need, [write `init.js`](/guides/customize-the-desktop-app/) instead. To add streams to an instance, see [Install a plugin](/guides/install-a-plugin/).
+
+## Prerequisites
+
+- The desktop app
+- A text editor
+
+## Create the plugin
+
+1. Open the command palette and run **New desktop plugin…**. The same button is in **Desktop plugins**, which you open from the account menu at the bottom of the sidebar.
+
+2. Enter a name, such as `CI builds`. The ID of the plugin shows under the field: `ci-builds`.
+
+3. Select **Create**. The app shows the new folder in the file manager and opens **Overview**, where the card says **Hello from CI builds**.
+
+4. On the card, select **Say hello**. A message shows. The command **Say hello** in the palette and the entry **CI builds** in the status bar do the same.
+
+The ID is the name of the folder in `plugins`, in the [configuration folder](/guides/customize-the-desktop-app/#prerequisites) of the app. It has lowercase letters, digits, and hyphens, and starts with a letter. You can't create a plugin with an ID that the app uses for its own commands, such as `nav`, or with the ID of a plugin that exists.
+
+The folder has these files:
+
+| File | Content |
+| --- | --- |
+| `plugin.json` | The name of the plugin, and the commands and entries that it declares |
+| `init.js` | One function for each command and each entry |
+| `usine.d.ts` | What a script can import, with the types, the icons, and the colors |
+| `usine.schema.json`, `jsconfig.json` | What your editor needs to complete and check `plugin.json` and `init.js` |
+| `AGENTS.md` | Instructions for a coding agent that changes the plugin |
+
+The [`hello` example](https://github.com/basaltbytes/usine/tree/main/examples/desktop-plugins/hello) has the same files, without the two that start with `usine`.
+
+## Change the card
+
+1. Open `init.js` in your editor and replace its content. Only the function of the card is different:
+
+   ```js title="init.js"
+   import { commands, data, definePlugin, toast } from "@usine/desktop";
+   import * as ui from "@usine/desktop/ui";
+
+   const name = "CI builds";
+
+   const failedRuns = () =>
+     data.overview()?.recentRuns.filter((run) => run.state === "failed") ?? [];
+
+   export default definePlugin({
+     commands: {
+       greet: () => toast("Hello!"),
+     },
+     slots: {
+       overview: {
+         card: () => {
+           const count = failedRuns().length;
+           return ui.row({ align: "center", gap: 12 }, [
+             ui.text("Recent runs", { grow: 1 }),
+             ui.pill(`${count} failed`, { tone: count === 0 ? "good" : "bad" }),
+             ui.button("Open tasks", { onPress: () => commands.run("nav.tasks") }),
+           ]);
+         },
+       },
+       status_bar: {
+         item: () => ({ text: name, command: "ci-builds.greet" }),
+       },
+     },
+   });
+   ```
+
+2. Save the file. The card shows how many recent runs failed.
+
+[Desktop plugin nodes](/reference/desktop-plugins/ui/) lists what you can draw. If the function returns `null`, the heading of the card goes too. Until the plugin has started, the card shows a placeholder under its heading.
+
+## Add a sidebar section and an inspector section
+
+An entry needs a declaration in `plugin.json` and a function with the same ID in `init.js`.
+
+1. In `plugin.json`, declare the two sections under `slots`:
+
+   ```json title="plugin.json"
+   {
+     "$schema": "./usine.schema.json",
+     "id": "ci-builds",
+     "name": "CI builds",
+     "version": "0.1.0",
+     "contract": "0.4",
+     "contributes": {
+       "commands": [{ "id": "greet", "title": "Say hello" }],
+       "slots": {
+         "overview": [{ "id": "card", "title": "CI builds", "position": 5 }],
+         "status_bar": [{ "id": "item" }],
+         "sidebar": [{ "id": "to-check", "title": "To check", "position": 45 }],
+         "inspector.agent": [{ "id": "agent-runs", "title": "Recent runs", "position": 15 }]
+       }
+     }
+   }
+   ```
+
+   Save the file. A message says that `init.js` has no handler for `to-check`, and the plugin as it was keeps running.
+
+2. In `init.js`, add a function for each section:
+
+   ```js title="init.js"
+   import { commands, data, definePlugin, toast } from "@usine/desktop";
+   import * as ui from "@usine/desktop/ui";
+
+   const name = "CI builds";
+
+   const failedRuns = () =>
+     data.overview()?.recentRuns.filter((run) => run.state === "failed") ?? [];
+
+   export default definePlugin({
+     commands: {
+       greet: () => toast("Hello!"),
+     },
+     slots: {
+       overview: {
+         card: () => {
+           const count = failedRuns().length;
+           return ui.row({ align: "center", gap: 12 }, [
+             ui.text("Recent runs", { grow: 1 }),
+             ui.pill(`${count} failed`, { tone: count === 0 ? "good" : "bad" }),
+             ui.button("Open tasks", { onPress: () => commands.run("nav.tasks") }),
+           ]);
+         },
+       },
+       status_bar: {
+         item: () => ({ text: name, command: "ci-builds.greet" }),
+       },
+       sidebar: {
+         "to-check": () => {
+           const failed = failedRuns();
+           if (failed.length === 0) return null;
+           return {
+             items: failed.map((run) => ({
+               label: run.item?.title ?? run.loop,
+               icon: "play",
+               command: "run.open",
+               target: run.id,
+             })),
+           };
+         },
+       },
+       "inspector.agent": {
+         "agent-runs": ({ agent }) => {
+           const recent = data.overview()?.recentRuns ?? [];
+           const runs = recent.filter((run) => run.agent === agent.id);
+           if (runs.length === 0) return null;
+           return ui.col(
+             { gap: 8 },
+             ui.each(runs, "id", "state", (run) =>
+               ui.row({ align: "center", gap: 8 }, [
+                 ui.text(run.item?.title ?? run.loop, { grow: 1, truncate: true }),
+                 ui.status(run.state),
+               ]),
+             ),
+           );
+         },
+       },
+     },
+   });
+   ```
+
+3. Save the file. The sidebar has the section **To check** with the runs that failed. Open an agent that ran recently: its inspector has the section **Recent runs**.
+
+Both sections show nothing until the plugin has started. For a section on the page of a worker, use the slot `inspector.worker`. Its function gets `{ worker: { id } }`.
+
+[Customize the desktop app](/guides/customize-the-desktop-app/#add-a-section-to-the-sidebar) describes what each section can show, and the positions of the app's own sections. Its examples call `addEntry`, which only `init.js` has. In a plugin, `id`, `title`, and `position` go in `plugin.json`, and the function goes in `definePlugin`.
+
+To move or hide an entry or change a shortcut, use the full ID in `config.json`. It starts with the ID of the plugin, as in `ci-builds.card`.
+
+## Find an error
+
+When a version that you save has an error, the version before it keeps running. Read the error in one of these places:
+
+- A message shows when the app can't apply a save.
+- The card or the section that failed shows the error in its place. A card names the file and the line and has **Reload**.
+- The status bar shows how many plugins have an error. Select it to open **Desktop plugins**.
+- In **Desktop plugins**, select your plugin. Its details show the whole error, and the log with what the plugin writes with `console.log`.
+
+These are the errors that you can meet first:
+
+| Error | Solution |
+| --- | --- |
+| `init.js has no handler for the section to-check` | Add a function with this ID to `definePlugin`, in the same slot as in `plugin.json`. |
+| `plugin.json isn't JSON: …` | Correct the file at the line and column in the message. |
+| `contributes.commands[0].title is missing` | Add the field. The message names its place in `plugin.json`. |
+| `CI builds requires contract 0.3. This version of usine has 0.4.` | See [Contract version](#contract-version). |
+| `A plugin can't run run.retry` | Use a command that [plugins can run](#what-a-plugin-can-do). |
+
+[Fix a script that fails](/guides/customize-the-desktop-app/#fix-a-script-that-fails) describes every case, and the limits on time and memory.
+
+## What a plugin can do
+
+A plugin can run its own commands and the commands of the app that open or arrange something, such as `nav.overview` or `sidebar.toggle`. It can't run a command that closes a tab or changes something on the instance, such as `tab.close` or `run.retry`. `init.js` can run every command.
+
+The app reads `plugin.json` first, so it lists the commands and the entries before the code runs. The code starts when one of its entries is on screen or one of its commands runs. To give a command a shortcut, add `key` to its declaration, as in `"key": "mod+shift+y"`. [Desktop plugin manifest](/reference/desktop-plugins/manifest/) lists every field and slot.
+
+To split your code, import other files of the folder. Only `plugin.json` and the files that the plugin imports count: the plugin restarts when one of them changes, but not when you save another file in its folder, such as `package.json`.
+
+[Desktop plugin functions](/reference/desktop-plugins/functions/) lists what you can import, and [What the language has](/guides/customize-the-desktop-app/#what-the-language-has) says which parts of JavaScript don't exist.
+
+## Contract version
+
+`contract` in `plugin.json` is the version of the functions that the plugin uses. The app runs a plugin only when it has the same version. The [manifest reference](/reference/desktop-plugins/manifest/) has the current one. When an update of the app changes the version, **Desktop plugins** shows the plugin as not compatible. Check what changed, then set `contract` to the new version.
+
+The app doesn't update `usine.d.ts` and `usine.schema.json` in the folder of a plugin. To get the current ones, create another plugin, copy both files from its folder, and delete it.
+
+## Make the folder yourself
+
+To install a plugin that you got from someone, or to start without the template, put a folder with `plugin.json` and `init.js` in the plugins folder. To open it, run **Reveal plugins folder in Finder** in the command palette. On Windows, the command is **Reveal plugins folder in File Explorer**, and on Linux it's **Open plugins folder**. The name of the new folder must be the `id` in `plugin.json`.
+
+The app leaves out a new folder that lacks `plugin.json` or `init.js`, so you can create one after the other. If your plugin isn't in **Desktop plugins**, run **Reload plugins** in the command palette to see what's missing.
+
+### Try a plugin from another folder
+
+Start the app with `--plugin-dir <folder>`. The folder can be a link, and it can appear after the start, for example when a build creates it. In such a plugin, an unknown field of a status bar entry or a sidebar section, or an unknown property in a card or an inspector section, is an error.

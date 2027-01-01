@@ -1,9 +1,9 @@
 ---
 title: Customize the desktop app
-description: Add commands, keyboard shortcuts, status bar entries, sidebar sections, cards, and inspector sections to the usine desktop app with init.js or a plugin folder.
+description: Add commands, keyboard shortcuts, status bar entries, sidebar sections, cards, and inspector sections to the usine desktop app with init.js.
 ---
 
-Write JavaScript to add commands, keyboard shortcuts, status bar entries, sections in the sidebar, cards on **Overview**, and sections in the inspector of an agent or a worker to the [desktop app](/guides/use-the-desktop-app/). Your own script is `init.js`. To share what you made, put it in a plugin folder. The app applies a change when you save the file.
+Write JavaScript to add commands, keyboard shortcuts, status bar entries, sections in the sidebar, cards on **Overview**, and sections in the inspector of an agent or a worker to the [desktop app](/guides/use-the-desktop-app/). Your own script is `init.js`. The app applies a change when you save the file. To share what you made, [write a desktop plugin](/guides/write-a-desktop-plugin/).
 
 These scripts change only your desktop app. To add streams to an instance, see [Install a plugin](/guides/install-a-plugin/).
 
@@ -63,7 +63,7 @@ To split your code, put modules in the `lib` folder beside `init.js` and import 
 
 You can also write TypeScript: when there is no `init.js`, the app runs `init.ts`. The app removes the types and doesn't check them, so only syntax that it can remove works. For an `enum`, the message is ``TypeScript `enum` requires runtime code generation; use `as const` objects instead (only erasable TypeScript syntax is supported)``. A `namespace` with code and a constructor parameter such as `private name: string` fail in the same way.
 
-The app doesn't follow a link in place of a script, for example from a repository where you keep your configuration files. If `init.js` is a link, the script doesn't start, and the message is `init.js is a link. Move the file here.` The app leaves out a `lib` folder that is a link, and a link in a folder that leads out of it. It refuses a link in the plugins folder, but you can [start the app with `--plugin-dir`](#try-a-plugin-from-another-folder) to use the plugin that the link leads to.
+The app doesn't follow a link in place of a script, for example from a repository where you keep your configuration files. If `init.js` is a link, the script doesn't start, and the message is `init.js is a link. Move the file here.` The app leaves out a `lib` folder that is a link, and a link in a folder that leads out of it. It refuses a link in the plugins folder, but you can [start the app with `--plugin-dir`](/guides/write-a-desktop-plugin/#try-a-plugin-from-another-folder) to use the plugin that the link leads to.
 
 The app starts every script again each time the connection changes, for example when you open another instance or sign out. Everything outside a function then runs again, so a toast at the top of `init.js` shows again.
 
@@ -111,8 +111,6 @@ To fold the section, select its heading. The app saves the fold in `config.json`
 
 The app calls the function again when data that it read changes, and after a timer or a listener of the script runs. The function can't call `commands.run`. To run a command from an item, use `command`.
 
-A plugin declares the section in `plugin.json`, as in `"slots": { "sidebar": [{ "id": "to-check", "title": "To check", "position": 45 }] }`. The function goes under the same ID in `slots.sidebar` of `definePlugin`. The section shows nothing until the plugin has started.
-
 ## Draw a card on Overview
 
 A card is a section of **Overview** that your script fills. The app draws the heading and the frame, and your function returns what goes inside.
@@ -152,8 +150,6 @@ A card is a section of **Overview** that your script fills. The app draws the he
 The app's own sections have the positions 10, 20, 30, 40, 50, 60, and 70, and **Running** is at 40. To move or hide a card, [use its full ID in `config.json`](/guides/use-the-desktop-app/#arrange-the-sidebar-status-bar-inspector-and-overview), such as `user.failed-runs`.
 
 The app draws the card again when data that it read changes, after a press in it, and after a timer or a listener of the script runs. Ages from `format.relativeTime` stay current. The function can't call `commands.run`, but `onPress` can.
-
-A plugin declares the card in `plugin.json`, as in `"slots": { "overview": [{ "id": "failed-runs", "title": "Failed runs", "position": 45 }] }`. The function goes under the same ID in `slots.overview` of `definePlugin`. The heading and a placeholder show while the plugin starts.
 
 ### Parts of a card
 
@@ -227,58 +223,6 @@ The function gets the agent or worker of the open page, as `{ agent: { id } }` o
 The app's own sections have the positions 5, 10, 20, 90, and 100 for an agent, and 10, 20, 90, and 100 for a worker. To move or hide a section, [use its full ID in `config.json`](/guides/use-the-desktop-app/#arrange-the-sidebar-status-bar-inspector-and-overview), such as `user.agent-runs`.
 
 The app draws the section again for the same reasons as a card. The inspector can be as narrow as 176 points, so truncate long texts, and set `wrap: true` on a `row` that can move its children to the next line.
-
-A plugin declares the section in `plugin.json`, as in `"slots": { "inspector.agent": [{ "id": "agent-runs", "title": "Recent runs", "position": 15 }] }`. The function goes under the same ID in `slots["inspector.agent"]` of `definePlugin`. The section shows nothing until the plugin has started.
-
-## Make a plugin
-
-A plugin is a folder that you can copy to another computer. It declares its commands and entries in `plugin.json`, so the app lists them before the plugin's code runs. The code starts when one of its entries is on screen or one of its commands runs.
-
-1. Open the command palette and run **Reveal plugins folder in Finder**. On Windows, the command is **Reveal plugins folder in File Explorer**, and on Linux it's **Open plugins folder**. The command creates the folder if you have none.
-
-2. Create a folder, such as `builds`. Its name is the ID of the plugin. Use lowercase letters, digits, and hyphens, and start with a letter.
-
-3. In the folder, create `plugin.json`:
-
-   ```json title="plugins/builds/plugin.json"
-   {
-     "id": "builds",
-     "name": "Builds",
-     "version": "0.1.0",
-     "contract": "0.4",
-     "contributes": {
-       "commands": [{ "id": "open", "title": "Show running builds", "key": "mod+shift+y" }],
-       "slots": { "status_bar": [{ "id": "running", "position": 45 }] }
-     }
-   }
-   ```
-
-   `contract` is the version of the functions that the plugin uses. The app runs a plugin only when it has the same version. [Desktop plugin manifest](/reference/desktop-plugins/manifest/) lists every field and slot, and the current version.
-
-4. Create `init.js` with one function for each ID that you declared:
-
-   ```js title="plugins/builds/init.js"
-   import { commands, definePlugin } from "@usine/desktop";
-
-   export default definePlugin({
-     commands: { open: () => commands.run("nav.overview") },
-     slots: { status_bar: { running: () => ({ text: "Builds", command: "builds.open" }) } },
-   });
-   ```
-
-5. Save the files. The full IDs are `builds.open` and `builds.running`.
-
-As for `init.js`, only the files that the plugin imports count. The plugin also restarts when `plugin.json` changes, but not when you save another file in its folder, such as `package.json`.
-
-The app leaves out a new folder that lacks `plugin.json` or `init.js`, so you can create one after the other. If your plugin isn't in **Desktop plugins**, run **Reload plugins** in the command palette to see what's missing.
-
-A plugin can run its own commands and the commands of the app that open or arrange something, such as `nav.overview` or `sidebar.toggle`. It can't run a command that closes a tab or changes something on the instance, such as `tab.close` or `run.retry`. `init.js` can run every command.
-
-For completion and checks of `plugin.json` in your editor, download the [JSON schema](https://github.com/basaltbytes/usine/blob/main/apps/rune/crates/plugin-contract/usine.schema.json) into the folder and add `"$schema": "./usine.schema.json"` to the file.
-
-### Try a plugin from another folder
-
-Start the app with `--plugin-dir <folder>`. The folder can be a link, and it can appear after the start, for example when a build creates it. In such a plugin, an unknown field of a status bar entry or a sidebar section, or an unknown property in a card or an inspector section, is an error.
 
 ## Functions
 

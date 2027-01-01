@@ -21,6 +21,7 @@ Start an instance on your machine, in WSL2 on Windows, a Linux server, or an alw
 2. [Open the web UI](/guides/open-the-web-ui/)
 3. [Use the desktop app](/guides/use-the-desktop-app/)
 4. [Customize the desktop app](/guides/customize-the-desktop-app/)
+5. [Write a desktop plugin](/guides/write-a-desktop-plugin/)
 
 ## Maintain the instance
 
