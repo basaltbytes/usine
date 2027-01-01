@@ -227,6 +227,23 @@ export const startWithInput = Effect.fn("test.startWithInput")(function* (
   };
 });
 
+/** Returns the environment for a CLI that finds the fake commands in `bin` first. */
+const environmentWith = (bin: string) =>
+  // @effect-diagnostics-next-line processEnv:off -- CLI subprocesses inherit the host environment.
+  ({ ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` });
+
+/**
+ * Writes an `lsof` that answers `holder` after a second, and returns the environment for the CLI.
+ * `usine up` holds the instance while `lsof` looks up the process that has its port, so a command
+ * that waits for the start polls several times meanwhile.
+ */
+export const slowLsof = (directory: InstanceDirectory, holder: ProcessId) => {
+  const bin = join(directory, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "lsof"), `#!/bin/sh\nsleep 1\necho ${holder}\n`, { mode: 0o755 });
+  return environmentWith(bin);
+};
+
 export const UNIT = "usine-test.service";
 
 /**
@@ -277,9 +294,7 @@ if (verb === "show" && args.includes("--property=MainPID")) {
 `,
   );
   chmodSync(script, 0o755);
-  // The SDK test deliberately changes the host environment to verify tool isolation.
-  // @effect-diagnostics-next-line processEnv:off
-  return { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+  return environmentWith(bin);
 };
 
 export const systemctlCalls = (directory: InstanceDirectory) =>
@@ -324,9 +339,7 @@ if (args[0] === "print") {
   );
   chmodSync(script, 0o755);
   writeFileSync(join(directory, ".env"), `USINE_LAUNCHD_SERVICE=${LAUNCHD_SERVICE}\n`);
-  // Native CLI subprocesses receive the fake executable through their environment.
-  // @effect-diagnostics-next-line processEnv:off
-  return { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+  return environmentWith(bin);
 };
 
 export const pid1OfAnotherUser =

@@ -19,7 +19,13 @@ import {
 } from "effect";
 import { DEFAULT_START_TIMEOUT_SECONDS, Port, type UpCommand } from "./cli.ts";
 import { InstanceInUseError } from "./instance/lock.ts";
-import { type InstanceLaunch, ProcessId, currentLaunch, instanceFiles } from "./instance/record.ts";
+import {
+  type InstanceLaunch,
+  type InstanceRecord,
+  ProcessId,
+  currentLaunch,
+  instanceFiles,
+} from "./instance/record.ts";
 import { hasStarted } from "./instance/operator-api.ts";
 import { probeInstance } from "./instance/state.ts";
 import { configuredLaunchdService } from "./instance/launchd.ts";
@@ -137,6 +143,30 @@ export class StartedInstance extends Schema.Class<
   ),
 }) {}
 
+/**
+ * Whether an answer on the recorded port can come from the recorded process. Another instance can
+ * answer there while the process holds the instance lock, until the process finds the port busy and
+ * exits. Returns `true` for a usine version that doesn't record `answering`.
+ */
+const mayAnswer = ({ answering }: InstanceRecord): boolean => answering !== false;
+
+/**
+ * Returns the process that holds the instance folder, if an answer on its port can come from it. A
+ * usine version that writes only `.usine/instance.pid` counts.
+ */
+const answeringHolder = Effect.fn("Cli.answeringHolder")(function* (directory: InstanceDirectory) {
+  const first = yield* probeInstance(directory);
+  // A process that writes a record writes it before the PID file, so a second probe finds the record
+  // of a process that the first probe caught between the two reads.
+  const state =
+    first._tag === "Unrecorded" && Option.isSome(first.pid)
+      ? yield* probeInstance(directory)
+      : first;
+  if (state._tag === "Running")
+    return mayAnswer(state.record) ? Option.some(state.record.pid) : Option.none<ProcessId>();
+  return state._tag === "Unrecorded" ? state.pid : Option.none<ProcessId>();
+});
+
 type StartOutcome =
   | { readonly _tag: "Listening"; readonly started: StartedInstance }
   | { readonly _tag: "Exited"; readonly exit: string }
@@ -144,13 +174,13 @@ type StartOutcome =
 
 /**
  * Starts `usine up` in the background with `launch`, in its own session and with its output
- * appended to `.usine/usine.log`. Waits until the new process holds the instance and has started:
- * `GET /api/version` returns HTTP 200. `usine up` answers it once it has applied migrations, loaded
- * configuration, and written the admin token, and then either serves setup mode and has logged the
- * sign-in line, or begins worker checks and attempt recovery. Other routes can return HTTP 503
- * until the runtime routes are installed. A usine version that writes only `.usine/instance.pid` also counts. Fails
- * with `DetachedStartError` if the process exits first, or if it neither starts nor writes to the
- * log for `timeout`.
+ * appended to `.usine/usine.log`. Waits until the new process holds the instance, records that it
+ * answers, and has started: `GET /api/version` returns HTTP 200. `usine up` answers it once it has
+ * applied migrations, loaded configuration, and written the admin token, and then either serves
+ * setup mode and has logged the sign-in line, or begins worker checks and attempt recovery. Other
+ * routes can return HTTP 503 until the runtime routes are installed. A usine version that writes
+ * only `.usine/instance.pid` also counts. Fails with `DetachedStartError` if the process exits
+ * first, or if it neither starts nor writes to the log for `timeout`.
  */
 export const startDetached = Effect.fn("Cli.startDetached")(function* (
   directory: InstanceDirectory,
@@ -210,13 +240,7 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
   const listening = Effect.gen(function* () {
     while (true) {
       if (yield* hasStarted(launch)) {
-        const state = yield* probeInstance(directory);
-        const holder =
-          state._tag === "Running"
-            ? Option.some(state.record.pid)
-            : state._tag === "Unrecorded"
-              ? state.pid
-              : Option.none();
+        const holder = yield* answeringHolder(directory);
         if (Option.isSome(pid) && Option.contains(holder, pid.value)) {
           const started = StartedInstance.make({
             pid: pid.value,
@@ -379,6 +403,7 @@ export const startUnit = Effect.fn("Cli.startUnit")(function* (
       if (
         state._tag === "Running" &&
         state.record.pid !== previous &&
+        mayAnswer(state.record) &&
         (yield* hasStarted(state.record.launch))
       ) {
         return StartedInstance.make({

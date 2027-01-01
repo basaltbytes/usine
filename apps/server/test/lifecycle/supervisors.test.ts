@@ -152,6 +152,24 @@ describe("instance service supervisors", { timeout: SCENARIO_TIMEOUT_MS }, () =>
       }),
   );
 
+  it.live("fails a service start on a port where another instance answers", () =>
+    Effect.gen(function* () {
+      const other = yield* startFixture(instanceFolder());
+      const directory = instanceFolder();
+      writeFileSync(join(directory, "fixture-unit"), UNIT);
+      yield* startFixture(directory);
+      // The service starts its new process on the port of the other instance.
+      const environment = fakeSystemctl(directory, other.launch);
+
+      const failed = yield* runCli(directory, ["restart", "--timeout", "5"], environment).pipe(
+        Effect.match({ onSuccess: () => "", onFailure: (error) => error.message }),
+      );
+
+      assert.include(failed, `${UNIT} started, but usine didn't finish starting`);
+      assert.isTrue(alive(other.pid));
+    }),
+  );
+
   it.live(
     "cancels the restart of a systemd service whose systemctl start fails, and names that failure",
     () =>

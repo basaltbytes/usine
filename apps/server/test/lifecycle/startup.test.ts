@@ -39,6 +39,7 @@ import {
   runCli,
   SCENARIO_TIMEOUT_MS,
   services,
+  slowLsof,
   startFixture,
 } from "./support.ts";
 import { freePort } from "../support/port.ts";
@@ -240,6 +241,26 @@ describe("usine up --detach and usine restart", { timeout: SCENARIO_TIMEOUT_MS }
         assert.strictEqual(restarted.match(/running in setup mode/gu)?.length, 2, restarted);
         yield* runCli(directory, ["stop"]);
       }),
+  );
+
+  it.live("fail when another instance answers on the port, and name the busy port", () =>
+    Effect.gen(function* () {
+      const other = yield* startFixture(instanceFolder());
+      const directory = instanceFolder();
+      const environment = slowLsof(directory, other.pid);
+      const failed = yield* runCli(
+        directory,
+        ["up", "--detach", "--port", String(other.launch.port), "--allow-volatile-instance"],
+        environment,
+      ).pipe(Effect.flip);
+      assert.include(
+        failed.message,
+        `port ${other.launch.port} is already in use (pid ${other.pid})`,
+      );
+      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      assert(state._tag === "Stopped");
+      assert.isTrue(alive(other.pid));
+    }),
   );
 
   it.live("serve a first start whose workers all fail their check, and name each reason", () =>
