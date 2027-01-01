@@ -10,7 +10,8 @@
 // `<lines> <milliseconds>`, it logs that many lines at that interval before it starts; if it
 // contains `never`, it never starts; if it contains `fail`, it answers a request with HTTP 503,
 // then exits with status 1 a second later, before it writes the admin token, as a failed migration
-// does. If
+// does. If its port is busy, it holds the instance for two more seconds and then exits with status
+// 1, as `usine up` does while it looks up the process that has the port. If
 // `fixture-unit` contains a systemd service name, it records that a service by that name runs it.
 // If `fixture-older` exists, it answers HTTP 404 for the views and leaves no count, as a release from
 // before them does.
@@ -115,6 +116,13 @@ const listen = (port, started, answered) =>
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify(body()));
       });
+      server.once("error", () =>
+        resume(
+          Effect.sleep("2 seconds").pipe(
+            Effect.andThen(Effect.die(new Error(`fixture port ${port} is busy`))),
+          ),
+        ),
+      );
       server.listen({ host: "127.0.0.1", port }, () => resume(Effect.succeed(server)));
     }),
     (server) => Effect.callback((resume) => server.close(() => resume(Effect.void))),
@@ -149,8 +157,9 @@ Effect.gen(function* () {
           LaunchdService.make(readFileSync(fixtureFile("fixture-launchd"), "utf8").trim()),
         )
       : Option.none(),
+    answering: false,
   });
-  yield* holdInstance(directory, record);
+  const { markAnswering } = yield* holdInstance(directory, record);
   yield* takeStopRequests;
   if (!existsSync(fixtureFile("fixture-older")))
     yield* leaveUnfinished(directory, record.pid).pipe(Effect.provideService(RunReader, reader));
@@ -172,6 +181,7 @@ Effect.gen(function* () {
       );
       yield* Console.log(`fixture listening on ${port}`);
       started.value = true;
+      yield* markAnswering;
       return {
         running: Effect.never,
         handover: Effect.sleep("50 millis").pipe(

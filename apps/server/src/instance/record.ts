@@ -4,7 +4,7 @@ import { renameSync, writeFileSync } from "node:fs";
 // instanceFiles synchronously builds paths for signal listeners and CLI callers.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
-import { type Brand, DateTime, Effect, FileSystem, Option, Schema } from "effect";
+import { type Brand, Effect, FileSystem, Option, Schema } from "effect";
 import { deploymentFields, ServerOrigin } from "../deployment.ts";
 import { DEFAULT_LOG_LEVEL, Port, type UpCommand, UpLogLevel } from "../cli.ts";
 import { LaunchdService } from "./launchd.ts";
@@ -95,6 +95,12 @@ export class InstanceRecord extends Schema.Class<
   launchdService: Schema.OptionFromOptionalKey(LaunchdService).pipe(
     Schema.withConstructorDefault(Effect.succeed(Option.none<LaunchdService>())),
   ),
+  /**
+   * Whether the process has started, so that `GET /api/version` on its port returns HTTP 200. While
+   * it is `false`, HTTP 200 on that port comes from another process. Absent from the record of a
+   * usine version that doesn't write it.
+   */
+  answering: Schema.optionalKey(Schema.Boolean),
   /** When the process received its first `SIGINT` or `SIGTERM`. */
   stoppingSince: Schema.optionalKey(Schema.DateTimeUtcFromString),
 }) {}
@@ -161,21 +167,15 @@ export const writeRecord = Effect.fn("Instance.writeRecord")(function* (
   yield* fileSystem.rename(staging, files.record);
 });
 
-/** Records `stoppingSince` synchronously, for use in a signal listener. Throws on failure. */
-export const markStoppingSync = (files: InstanceFiles, record: InstanceRecord): void => {
+/**
+ * Writes the record as `writeRecord` does, but synchronously, for use in a signal listener. Throws
+ * on failure.
+ */
+export const writeRecordSync = (files: InstanceFiles, record: InstanceRecord): void => {
   const staging = `${files.record}.${record.pid}`;
-  const stopping = InstanceRecord.make({
-    pid: record.pid,
-    version: record.version,
-    startedAt: record.startedAt,
-    launch: record.launch,
-    systemdUnit: record.systemdUnit,
-    launchdService: record.launchdService,
-    stoppingSince: DateTime.nowUnsafe(),
-  });
   // The signal listener writes the already validated record synchronously.
   // @effect-diagnostics-next-line schemaSync:off
-  const encoded = Schema.encodeSync(RecordFromJson)(stopping);
+  const encoded = Schema.encodeSync(RecordFromJson)(record);
   writeFileSync(staging, `${encoded}\n`, { mode: 0o600 });
   renameSync(staging, files.record);
 };

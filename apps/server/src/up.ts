@@ -551,14 +551,19 @@ export const up = (command: UpCommand) =>
           launch: yield* currentLaunch(command),
           systemdUnit: yield* currentSystemService(),
           launchdService,
+          answering: false,
         });
         const webRoot = yield* resolveWeb(command, record.version);
         // Acquired before any store opens and released after every store closes.
-        yield* holdInstance(directory, record);
+        const { markAnswering } = yield* holdInstance(directory, record);
         // After the listener that records the first signal, which tells the parent that it arrived.
         yield* takeStopRequests;
         const instanceId = yield* instanceIdOf(instanceFiles(directory));
-        const listener = yield* listenForStartup(port, record.version, host);
+        const startup = yield* listenForStartup(port, record.version, host);
+        const listener: StartupListener = {
+          ...startup,
+          started: Effect.andThen(startup.started, markAnswering),
+        };
         if (process.platform === "darwin") yield* warnIfSystemSleeps();
         const databaseContext = yield* Layer.build(localSqliteLayer(directory));
         const database = Layer.succeedContext(databaseContext);
