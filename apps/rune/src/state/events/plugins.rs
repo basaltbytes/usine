@@ -1,5 +1,7 @@
 //! What the runtime read about `init.js` and the plugin folders.
 
+use std::path::Path;
+
 use rune::Tx;
 use tracing::warn;
 use usine_rune_core::commands::BackendEvent;
@@ -11,13 +13,19 @@ impl AppState {
         match event {
             BackendEvent::PluginFilesLoaded(files) => self.take_plugin_files(files),
             BackendEvent::PluginRemoved(id) => self.remove_script(&id),
-            BackendEvent::PathReady(path) => {
-                if let Err(error) = tx.reveal_path(&path) {
-                    warn!(path = %path.display(), %error, "The file manager can't show the path");
-                    self.push_toast_tx(format!("Could not reveal the folder: {error}"), true, tx);
-                }
+            BackendEvent::PathReady(path) => self.reveal_path(&path, tx),
+            BackendEvent::DesktopPluginCreated { id, result } => {
+                self.finish_new_plugin(id, result, tx);
             }
             _ => {}
+        }
+    }
+
+    /// Shows `path` in the file manager.
+    pub(crate) fn reveal_path(&mut self, path: &Path, tx: &mut Tx) {
+        if let Err(error) = tx.reveal_path(path) {
+            warn!(path = %path.display(), %error, "The file manager can't show the path");
+            self.push_toast_tx(format!("Could not reveal the folder: {error}"), true, tx);
         }
     }
 }

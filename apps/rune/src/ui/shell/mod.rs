@@ -275,7 +275,7 @@ pub(crate) fn make_room_for_dialog(state: &mut AppState) {
 pub(crate) fn dialog_open(state: &AppState) -> bool {
     state.connections_modal_open
         || state.updates_modal_open
-        || state.desktop_plugins.dialog_open
+        || state.desktop_plugins.has_dialog()
         || state.sign_out_confirm_open
         || dialog_blocks_palette(state)
 }
@@ -320,7 +320,7 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
         state.updates_modal_open = false;
         return true;
     }
-    if state.desktop_plugins.dialog_open {
+    if state.desktop_plugins.has_dialog() {
         desktop_plugins::close(state);
         return true;
     }

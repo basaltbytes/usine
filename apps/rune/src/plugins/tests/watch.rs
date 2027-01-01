@@ -41,24 +41,26 @@ pub(super) fn eventually<T>(mut find: impl FnMut() -> Option<T>) -> T {
 }
 
 /// A window that takes the result of a compile from the path of the real app.
-fn window() -> Runtime<AppState> {
+fn window() -> Mounted {
     let compiler = beside(|work| {
         work();
         Ok(())
     });
-    let mounted = mount_scene("overview", (1360.0, 860.0), |state| {
+    mount_scene("overview", (1360.0, 860.0), |state| {
         state.is_scene_fixture = false;
         state.desktop_plugins.compiler = compiler;
-    });
-    mounted.0
+    })
 }
 
 /// A window whose scripts are in a folder that the app watches.
-struct Watched {
-    rt: Runtime<AppState>,
-    app: Option<RuntimeHandle>,
-    events: Arc<Events>,
-    scripts: PathBuf,
+pub(super) struct Watched {
+    pub(super) rt: Runtime<AppState>,
+    /// What the window asks the app for.
+    pub(super) sent: UnboundedReceiver<AppCommand>,
+    pub(super) app: Option<RuntimeHandle>,
+    pub(super) events: Arc<Events>,
+    /// The configuration folder.
+    pub(super) scripts: PathBuf,
     _folder: tempfile::TempDir,
 }
 
@@ -72,7 +74,7 @@ impl Drop for Watched {
 
 impl Watched {
     /// Starts the app with `files`, each the path in the configuration folder and its text.
-    fn start(files: &[(&str, &str)]) -> Self {
+    pub(super) fn start(files: &[(&str, &str)]) -> Self {
         let folder = tempfile::tempdir().expect("a folder");
         let root = folder.path();
         let paths = DesktopPaths::from_roots(
@@ -82,8 +84,10 @@ impl Watched {
             root.join("instance"),
         );
         let events = Arc::new(Events::default());
+        let (rt, sent) = window();
         let mut watched = Self {
-            rt: window(),
+            rt,
+            sent,
             app: None,
             events: Arc::clone(&events),
             scripts: paths.config_dir.clone(),
