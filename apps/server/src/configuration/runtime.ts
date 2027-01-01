@@ -10,6 +10,7 @@ import {
   ConfigurationStoreError,
   configurationDiff,
   configurationEntities,
+  storedEntities,
 } from "@usine/config/configuration";
 import { ConfigurationFolder } from "@usine/config/folder-codec";
 import { migrateProjects } from "@usine/config/project";
@@ -221,6 +222,30 @@ export const readConfiguration = Effect.fn("Server.readConfiguration")(function*
       hasFiles ? "Imported from the instance folder" : "Initialized empty configuration",
     ),
   };
+});
+
+/**
+ * Returns the stored configuration when another command imported the same one as `current` since
+ * it was read, and `current` otherwise, whose commit then fails.
+ */
+export const afterSameImport = Effect.fn("Server.afterSameImport")(function* (
+  current: InstanceConfiguration,
+) {
+  if (Option.isNone(current.initial)) return current;
+  const store = yield* ConfigurationStore;
+  const { instance, number } = yield* store.read;
+  if (Option.isNone(instance)) return current;
+  const changes = configurationDiff(
+    configurationEntities(current.instance),
+    storedEntities(instance.value),
+  );
+  yield* Effect.logInfo("Another command stored the initial configuration first", {
+    revision: number,
+    changes: changes.length,
+  });
+  return changes.length === 0
+    ? { instance: instance.value, number, initial: Option.none() }
+    : current;
 });
 
 /** {@link readConfiguration}, and stores the configuration before the first import. */

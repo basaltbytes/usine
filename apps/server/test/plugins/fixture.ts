@@ -46,6 +46,8 @@ export interface FixtureOptions {
   readonly settings?: string;
   /** The `uses` of the manifest, as JavaScript. */
   readonly uses?: string;
+  /** Whether the plugin's settings check refuses an entry without a `greeting`. */
+  readonly checksGreeting?: boolean;
   /** JavaScript that runs when the package is imported, before its default export. */
   readonly prelude?: string;
   /** The fields of the manifest to leave out of the default export. */
@@ -70,10 +72,20 @@ export const writePlugin = (modules: string, packageName: string, options: Fixtu
   writeFileSync(
     join(folder, "index.js"),
     `import { definePlugin } from "@usine/plugin";
+import { PluginSettings } from "@usine/plugin/host";
 import { Operations } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
-import { Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 ${options.prelude ?? ""}
+const greetingUnset = {
+  code: ${jsonKey(`${options.name ?? "echo"}.greeting_unset`)},
+  data: Schema.Struct({}),
+  title: Option.some("Greeting not set"),
+  template: "Set a greeting.",
+};
+const checkGreeting = Effect.map(PluginSettings(), ({ greeting }) =>
+  greeting === undefined ? [{ path: ["greeting"], code: greetingUnset.code, data: {} }] : [],
+);
 const manifest = {
   name: ${jsonKey(options.name ?? "echo")},
   settings: Schema.Struct({ ${options.settings ?? "greeting: Schema.optionalKey(Schema.String)"} }),
@@ -82,10 +94,10 @@ const manifest = {
   uses: ${options.uses ?? "[]"},
   streams: [],
   factoryEvents: [],
-  messages: [],
+  messages: [greetingUnset],
   webhook: Option.none(),
   operations: [],
-  checkSettings: Option.none(),
+  checkSettings: ${options.checksGreeting === true ? "Option.some(checkGreeting)" : "Option.none()"},
   layer: Layer.merge(Sources.none, Operations.none),
 };
 for (const field of ${jsonKey(options.without ?? [])}) delete manifest[field];

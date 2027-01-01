@@ -17,7 +17,7 @@ import type { PluginName } from "@usine/core/plugin";
 import type { AnyPlugin } from "@usine/orchestrator/plugins/registry";
 import { manifestJson } from "@usine/plugin/manifest";
 import { Effect, Option, Predicate, Schema } from "effect";
-import { commitOf, readConfiguration } from "../configuration/runtime.ts";
+import { afterSameImport, commitOf, readConfiguration } from "../configuration/runtime.ts";
 import { withStoredConfiguration } from "../configuration/stored.ts";
 import { PluginCommandError } from "./command.ts";
 import type { Installation } from "./folder.ts";
@@ -97,8 +97,8 @@ const entryKey = (name: PluginName) =>
  * returns the entry. Before the first import, that revision has the rest of the instance folder's
  * configuration. Stores nothing when `write` returns `None`. Fills in `package` when the text has
  * none. Fails without a revision when the plugin has an entry, when the configuration changes
- * while `write` runs, when the install is no longer `installation`, and when the entry doesn't match
- * the plugin's manifest or names another package.
+ * while `write` runs, except by an import of the same files, when the install is no longer
+ * `installation`, and when the entry doesn't match the plugin's manifest or names another package.
  */
 export const declarePlugin = Effect.fn("PluginEntry.declare")(
   function* <E, R>(
@@ -117,6 +117,14 @@ export const declarePlugin = Effect.fn("PluginEntry.declare")(
         message: `${origin.name} already has an entry. It is unchanged.`,
       });
     }
+    // Before the first import, the commit also saves the other entries. `write` can take long, so
+    // their refusal comes before it. `commitEntries` checks them again.
+    const checkOthers = yield* loadEntries(
+      directory,
+      new Map(),
+      commitOf(current, entities, Option.none()),
+    );
+    yield* checkOthers();
     const text = yield* write;
     if (Option.isNone(text)) {
       yield* Effect.logInfo("The entry of a plugin wasn't saved", { plugin: origin.name });
@@ -142,11 +150,12 @@ export const declarePlugin = Effect.fn("PluginEntry.declare")(
       return yield* invalid(`Expected package: ${origin.package}.`);
     }
     const value = { package: origin.package, ...fields };
+    const latest = yield* afterSameImport(current);
     yield* commitEntries(
       directory,
       new Map([[origin.package, installation]]),
       commitOf(
-        current,
+        latest,
         [...entities, ConfigurationEntity.make({ key, value })],
         Option.some(`Declared the plugin ${origin.name}`),
       ),
@@ -195,12 +204,15 @@ const removeEntry = Effect.fn("PluginEntry.undeclare")(function* <E, R, E2, R2>(
         : Effect.fail(StaleRevision.make({ expected: current.number, actual: number })),
     ),
   );
+  // Before the first import, the commit also saves the entries that stay. npm can take long, so
+  // their refusal comes before it. `publish` checks them again.
+  const checkKept = yield* loadEntries(directory, new Map(), request);
+  yield* checkKept();
   yield* publish({
     kept: after.flatMap(({ key, value }) =>
       key.kind === "plugin" ? [{ name: key.identifier, entry: value }] : [],
     ),
-    // Before the first import, the commit also saves the entries that stay.
-    check: yield* loadEntries(directory, new Map(), request),
+    check: checkKept,
     commit: request.changes.length === 0 ? unchanged : Effect.asVoid(store.commit(request)),
   });
 });

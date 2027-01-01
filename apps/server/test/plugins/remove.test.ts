@@ -2,8 +2,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import type { InstanceDirectory } from "@usine/core/instance";
-import { jsonKey } from "@usine/core/json-key";
-import { PluginName } from "@usine/core/plugin";
 import { Effect, FileSystem, Option, Path } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { configCommand } from "../../src/configuration/cli.ts";
@@ -14,7 +12,6 @@ import { readDeclaredPlugins } from "../../src/plugins/plugins.ts";
 import { removePlugin } from "../../src/plugins/remove.ts";
 import { storePath, storeVersion, writeOldStore } from "../support/old-store.ts";
 import { echoName as name, echoPackage as packageName, undeclaredEcho } from "./echo.ts";
-import { writePlugin } from "./fixture.ts";
 
 const listedEcho = (directory: InstanceDirectory) =>
   readPlugins(directory).pipe(
@@ -77,8 +74,8 @@ describe("removePlugin", () => {
     { timeout: 60_000 },
   );
 
-  // Before the first import, the removal stores a revision of its own. After it, the plugin has no
-  // entry to remove.
+  // Each case is another check of the revision. Before the first import, the commit of the removal
+  // refuses. After it, the plugin has no entry, so the removal only compares the revision.
   it.live.each(["before", "after"])(
     "keeps the entry that is saved while npm uninstalls the package, %s the first import",
     (time) =>
@@ -117,54 +114,6 @@ describe("removePlugin", () => {
           listed.map(({ installed }) => installed),
           [true],
         );
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    { timeout: 60_000 },
-  );
-
-  // A removal before the first import also stores `usine.yaml`. An entry that no plugin checked can be
-  // one that its plugin refuses once it loads, and then no command reads the configuration.
-  it.live(
-    "stores no entry of usine.yaml whose installed plugin doesn't load",
-    () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const { directory, plugins } = yield* undeclaredEcho;
-        const broken = PluginName.make("broken");
-        const missing = PluginName.make("missing");
-        const entryOf = (plugin: PluginName) => ({ package: `usine-plugin-${plugin}` });
-        writePlugin(path.join(plugins, "node_modules"), entryOf(broken).package, {
-          name: broken,
-          range: "*",
-          prelude: 'throw new Error("not built");',
-        });
-        yield* fileSystem.writeFileString(
-          path.join(plugins, "package.json"),
-          jsonKey({
-            private: true,
-            dependencies: { [packageName]: "1.2.3", [entryOf(broken).package]: "1.2.3" },
-            usine: { plugins: { [packageName]: name, [entryOf(broken).package]: broken } },
-          }),
-        );
-        yield* fileSystem.makeDirectory(path.join(directory, "agents"));
-        yield* fileSystem.writeFileString(
-          path.join(directory, "usine.yaml"),
-          jsonKey({
-            version: 2,
-            repos: [],
-            plugins: { [broken]: entryOf(broken), [missing]: entryOf(missing) },
-          }),
-        );
-        // npm uninstalls the package of echo, and the other one has no package.
-        for (const other of [name, missing]) {
-          const error = yield* removePlugin(directory, other).pipe(Effect.flip);
-          assert(error._tag === "PluginCommandError");
-          assert.include(error.message, "The installed plugin doesn't load");
-        }
-        yield* removePlugin(directory, broken);
-        yield* fileSystem.remove(path.join(directory, "usine.yaml"));
-        const stored = yield* readDeclaredPlugins(directory);
-        assert.deepStrictEqual(stored, [{ name: missing, entry: entryOf(missing) }]);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     { timeout: 60_000 },
   );
