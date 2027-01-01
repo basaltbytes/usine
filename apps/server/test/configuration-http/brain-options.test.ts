@@ -51,7 +51,8 @@ it("stores the effort of form JSON under options, and serves it beside the model
         value: unset,
       });
       expect(removed.status).toBe(200);
-      expect(yield* storedValue("agent:developer")).toEqual(unset);
+      const withoutOptions = yield* storedValue("agent:developer");
+      expect(withoutOptions).toEqual(unset);
       const without = yield* request("GET", "/entities/agent/developer");
       expect(without).toMatchObject({
         status: 200,
@@ -83,7 +84,8 @@ it("stores the effort of form JSON under options, and serves it beside the model
         value: others,
       });
       expect(cleared.status).toBe(200);
-      expect(yield* storedValue("agent:developer")).toMatchObject({ options: { fast: true } });
+      const withoutEffort = yield* storedValue("agent:developer");
+      expect(withoutEffort).toHaveProperty("options", { fast: true });
 
       const settings = yield* request("GET", "/entities/settings/instance");
       const instance = yield* Schema.decodeUnknownEffect(
