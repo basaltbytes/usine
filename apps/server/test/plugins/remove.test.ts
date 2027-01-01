@@ -1,49 +1,14 @@
 // @module-tag timing
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { InstanceDirectory } from "@usine/core/instance";
-import { jsonKey } from "@usine/core/json-key";
-import { PluginName } from "@usine/core/plugin";
+import type { InstanceDirectory } from "@usine/core/instance";
 import { Effect, FileSystem, Option, Path } from "effect";
-import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
+import { ChildProcessSpawner } from "effect/process";
 import { declarePlugin } from "../../src/plugins/entry.ts";
-import { readInstallation } from "../../src/plugins/folder.ts";
 import { readPlugins } from "../../src/plugins/list.ts";
-import { loadCandidate } from "../../src/plugins/loader.ts";
-import { loaderInput, readDeclaredPlugins } from "../../src/plugins/plugins.ts";
+import { readDeclaredPlugins } from "../../src/plugins/plugins.ts";
 import { removePlugin } from "../../src/plugins/remove.ts";
-import { linkServerPackages, writePlugin } from "./fixture.ts";
-
-const packageName = "usine-plugin-echo";
-const name = PluginName.make("echo");
-
-/** Creates an instance that has the echo plugin in its `plugins` folder, without an entry. */
-const undeclaredEcho = Effect.gen(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const folder = yield* fileSystem.makeTempDirectoryScoped({
-    directory: sqliteTempDirectory(),
-    prefix: "usine-remove-",
-  });
-  const directory = InstanceDirectory.make(folder);
-  const plugins = path.join(directory, "plugins");
-  const modules = path.join(plugins, "node_modules");
-  linkServerPackages(modules);
-  writePlugin(modules, packageName, { name: "echo", range: "*" });
-  yield* fileSystem.writeFileString(
-    path.join(plugins, "package.json"),
-    jsonKey({
-      private: true,
-      dependencies: { [packageName]: "1.2.3" },
-      usine: { plugins: { [packageName]: "echo" } },
-    }),
-  );
-  const installation = yield* readInstallation(directory, packageName);
-  const input = yield* loaderInput(directory, []);
-  const load = yield* loadCandidate(input, packageName);
-  assert(load._tag === "Loaded");
-  return { directory, plugins, installation, load };
-});
+import { echoName as name, echoPackage as packageName, undeclaredEcho } from "./echo.ts";
 
 const listedEcho = (directory: InstanceDirectory) =>
   readPlugins(directory).pipe(
@@ -102,6 +67,44 @@ describe("removePlugin", () => {
         assert.deepStrictEqual(listed, []);
         const declared = yield* readDeclaredPlugins(directory);
         assert.deepStrictEqual(declared, []);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    { timeout: 60_000 },
+  );
+
+  it.live(
+    "keeps the entry that is saved while npm uninstalls the package",
+    () =>
+      Effect.gen(function* () {
+        const { directory, installation, load } = yield* undeclaredEcho;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const save = yield* Effect.cached(
+          declarePlugin(
+            directory,
+            load,
+            installation,
+            Effect.succeedSome("greeting: just-saved\n"),
+          ).pipe(Effect.orDie, Effect.provide(NodeServices.layer)),
+        );
+        const savingFirst = ChildProcessSpawner.make((command) =>
+          (command._tag === "StandardCommand" && command.command === "npm"
+            ? save
+            : Effect.void
+          ).pipe(Effect.andThen(spawner.spawn(command))),
+        );
+        const error = yield* removePlugin(directory, name).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, savingFirst),
+          Effect.flip,
+        );
+        assert.strictEqual(error._tag, "StaleRevision");
+        const declared = yield* readDeclaredPlugins(directory);
+        assert.deepStrictEqual(declared, [
+          { name, entry: { package: packageName, greeting: "just-saved" } },
+        ]);
+        const listed = yield* listedEcho(directory);
+        assert.deepStrictEqual(
+          listed.map(({ installed }) => installed),
+          [true],
+        );
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     { timeout: 60_000 },
   );

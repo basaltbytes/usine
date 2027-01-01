@@ -8,7 +8,7 @@ import { Operations } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
 import { Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
-import { declarePlugin, entryTemplate, undeclarePlugin } from "../../src/plugins/entry.ts";
+import { declarePlugin, entryTemplate } from "../../src/plugins/entry.ts";
 import type { InstalledPlugin } from "../../src/plugins/loader.ts";
 import { readDeclaredPlugins } from "../../src/plugins/plugins.ts";
 
@@ -150,26 +150,5 @@ describe("declarePlugin", () => {
         const stored = yield* organizations(directory);
         assert.deepStrictEqual(stored, []);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-});
-
-describe("undeclarePlugin", () => {
-  it.live("refuses when a plugin without an entry gets one during its removal", () =>
-    Effect.gen(function* () {
-      const directory = yield* instanceFolder;
-      const error = yield* undeclarePlugin(
-        directory,
-        plugin.name,
-        () => Effect.void,
-        (removal) =>
-          declarePlugin(
-            directory,
-            installed,
-            Option.none(),
-            Effect.succeedSome(entryOf("theirs")),
-          ).pipe(Effect.andThen(removal)),
-      ).pipe(Effect.flip);
-      assert.strictEqual(error._tag, "StaleRevision");
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

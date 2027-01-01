@@ -64,17 +64,19 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
       whileUnchanged(directory, snapshot, Effect.uninterruptible(removal)),
     );
   } else {
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const staged = yield* stagePlugins(directory, snapshot);
-        yield* staged.uninstall(installed.package);
-        const installedNames: Readonly<Record<string, PluginName>> = staged.installed.usine.plugins;
-        const { [installed.package]: _removed, ...names } = installedNames;
-        // The entry goes last: if the process is killed before that, the same command removes it.
-        yield* undeclarePlugin(directory, name, check, (removal) =>
-          staged.commit({ names, check: Effect.void, last: removal }),
-        );
-      }),
+    // npm runs after the entry is read, so that a change saved meanwhile refuses the removal.
+    yield* undeclarePlugin(directory, name, check, (removal) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const staged = yield* stagePlugins(directory, snapshot);
+          yield* staged.uninstall(installed.package);
+          const installedNames: Readonly<Record<string, PluginName>> =
+            staged.installed.usine.plugins;
+          const { [installed.package]: _removed, ...names } = installedNames;
+          // The entry goes last: if the process is killed before that, the same command removes it.
+          yield* staged.commit({ names, check: Effect.void, last: removal });
+        }),
+      ),
     );
   }
   yield* Effect.logInfo("Removed a plugin", { plugin: name, installed: installed !== undefined });

@@ -44,7 +44,7 @@ EDITOR=vi usine config edit loop widgets/start-dev
 EDITOR=vi usine config edit plugin github
 ```
 
-Validates the edited file on exit and saves one revision; unchanged content, a nonzero editor exit, validation errors, or concurrent edits save nothing. For an installed plugin without an entry, `usine config edit plugin <name>` opens a new entry and saves it. To create or delete other entities, use the web UI or `usine config import`.
+Validates the edited file on exit and saves one revision; unchanged content, a nonzero editor exit, validation errors, or concurrent edits save nothing. An entry of a plugin that another command replaces while the editor is open isn't saved either. For an installed plugin without an entry, `usine config edit plugin <name>` opens a new entry and saves it. To create or delete other entities, use the web UI or `usine config import`.
 
 ## Entity identifiers
 

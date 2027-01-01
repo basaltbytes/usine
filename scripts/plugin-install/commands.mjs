@@ -552,6 +552,22 @@ projects: [api]
       "usine plugin add opens the plugin's settings in a terminal, and stores them once saved",
     );
 
+    publishEcho("0.5.0", (_manifest, copy) =>
+      editPlugin(copy, "greeting: Schema.NonEmptyString", 'greeting: Schema.Literal("hello")'),
+    );
+    const replacing = [process.execPath, entryPoint, "plugin", "add", `${ECHO}@0.5.0`]
+      .map((arg) => JSON.stringify(arg))
+      .join(" ");
+    assert.match(
+      interactive.editRefused(
+        interactive.saving(ENTRY.replace("hello", "incompatible"), `${replacing} >/dev/null`),
+      ),
+      /Another command changed echo\. Its entry wasn't saved\./u,
+    );
+    assert.equal(interactive.listed("echo")[2], "0.5.0");
+    assert.match(interactive.exported(), /greeting: hello/u);
+    passed("the editor stores no entry that was checked against a plugin that was replaced");
+
     // The package's install script runs another usine command while npm installs the package.
     publish(echo, (manifest) => {
       Object.assign(manifest, { name: "usine-plugin-slow", version: "1.0.0" });

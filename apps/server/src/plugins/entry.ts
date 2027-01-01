@@ -24,7 +24,8 @@ import { initializeConfiguration } from "../configuration/runtime.ts";
 import { withStoredConfiguration } from "../configuration/stored.ts";
 import { PluginCommandError } from "./command.ts";
 import { exclusively, type Installation, readInstallation } from "./folder.ts";
-import type { InstalledPlugin } from "./loader.ts";
+import { declaredPackage, type InstalledPlugin } from "./loader.ts";
+import { readDeclaredPlugins } from "./plugins.ts";
 
 const SettingsSchema = Schema.Struct({
   properties: Schema.Record(Schema.String, Schema.Json).pipe(Schema.optionalKey),
@@ -108,6 +109,59 @@ const commit = Effect.fn("PluginEntry.commit")(function* (
   });
 });
 
+/** The install of a plugin whose entry a command checks and then stores. */
+interface CheckedInstall {
+  readonly name: string;
+  readonly package: string;
+  /** The install whose manifest checked the entry, from before the plugin was loaded. */
+  readonly installation: Option.Option<Installation>;
+}
+
+/**
+ * Runs `store`, which stores the entries of the plugins in `checked`, while no other command changes
+ * the plugins. Fails, and stores nothing, when the install of one of them changed: its new manifest
+ * didn't check the entry. Can't be interrupted once it has the lock.
+ */
+export const storeEntries = Effect.fn("PluginEntry.store")(function* <A, E, R>(
+  directory: InstanceDirectory,
+  checked: ReadonlyArray<CheckedInstall>,
+  store: Effect.Effect<A, E, R>,
+) {
+  yield* Effect.annotateCurrentSpan({ plugins: checked.map(({ name }) => name) });
+  const unchanged = Effect.forEach(
+    checked,
+    Effect.fnUntraced(function* ({ name, package: packageName, installation }) {
+      const current = yield* readInstallation(directory, packageName);
+      if (Equal.equals(current, installation)) return;
+      yield* Effect.logInfo("Refused an entry: another command changed the plugin first", {
+        plugin: name,
+      });
+      return yield* PluginCommandError.make({
+        message: `Another command changed ${name}. Its entry wasn't saved.`,
+      });
+    }),
+    { discard: true },
+  );
+  return yield* exclusively(
+    directory,
+    Effect.uninterruptible(unchanged.pipe(Effect.andThen(store))),
+  );
+});
+
+/** Returns the install of each plugin package that an entry of the instance names, by package. */
+export const declaredInstallations = Effect.fn("PluginEntry.installations")(function* (
+  directory: InstanceDirectory,
+) {
+  const declared = yield* readDeclaredPlugins(directory);
+  const packages = declared.flatMap(({ entry }) => Option.toArray(declaredPackage(entry)));
+  const installations = yield* Effect.forEach(packages, (packageName) =>
+    readInstallation(directory, packageName).pipe(
+      Effect.map((installation) => [packageName, installation] as const),
+    ),
+  );
+  return new Map(installations);
+});
+
 const entitiesOf = (instance: LoadedInstance, key: ConfigurationEntityKey) =>
   configurationEntities(instance).filter((entity) => entity.key.key === key.key);
 
@@ -159,23 +213,15 @@ export const declarePlugin = Effect.fn("PluginEntry.declare")(
       return yield* invalid(`Expected package: ${origin.package}.`);
     }
     const value = { package: origin.package, ...fields };
-    const store = Effect.gen(function* () {
-      const current = yield* readInstallation(directory, origin.package);
-      if (!Equal.equals(current, installation)) {
-        yield* Effect.logInfo("Refused an entry: another command changed the plugin first", {
-          plugin: origin.name,
-        });
-        return yield* PluginCommandError.make({
-          message: `Another command changed ${origin.name}. Its entry wasn't saved.`,
-        });
-      }
-      yield* commit(
+    yield* storeEntries(
+      directory,
+      [{ name: origin.name, package: origin.package, installation }],
+      commit(
         number,
         configurationDiff([], [ConfigurationEntity.make({ key, value })]),
         `Declared the plugin ${origin.name}`,
-      );
-    });
-    yield* exclusively(directory, Effect.uninterruptible(store));
+      ),
+    );
     if (Option.isSome(plugin.checkSettings)) {
       yield* Effect.logInfo("The plugin checks its settings at the next start, with its secrets", {
         plugin: origin.name,
@@ -221,7 +267,8 @@ const removeEntry = Effect.fn("PluginEntry.undeclare")(function* <E, R, E2, R2>(
 /**
  * Removes the entry of the plugin `name`, if it has one, as a configuration revision. Runs
  * `check` on the stored configuration first, and removes nothing when it fails. `publish` runs the
- * removal together with the changes that belong to it.
+ * removal together with the changes that belong to it. The removal fails when the configuration
+ * changed since `check`.
  */
 export const undeclarePlugin = <E, R, E2, R2>(
   directory: InstanceDirectory,
