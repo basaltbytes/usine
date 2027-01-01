@@ -9,6 +9,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::plugins::{NewPlugin, NotCreated};
 
 use crate::commands::ids;
+use crate::slots::Slots;
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
 use crate::ui::components::{dialog_footer, field_block};
@@ -25,8 +26,8 @@ pub(crate) struct Form {
 pub(crate) enum Step {
     #[default]
     Asks,
-    /// The runtime writes the folder of the plugin with this ID.
-    Creates(String),
+    /// The runtime works on the request with this number.
+    Creates(u64),
     /// It wrote nothing for the plugin with this ID.
     Refused(String, NotCreated),
 }
@@ -38,15 +39,39 @@ pub(crate) fn open(state: &mut AppState) {
 }
 
 fn submit(state: &mut AppState) {
-    let Some(form) = &mut state.desktop_plugins.new_plugin else {
+    let host = &mut state.desktop_plugins;
+    let Some(form) = &mut host.new_plugin else {
         return;
     };
-    let plugin = NewPlugin::named(&form.name.text);
-    let Some(plugin) = plugin.filter(|_| !matches!(form.step, Step::Creates(_))) else {
+    let Some(plugin) = NewPlugin::named(&form.name.text) else {
         return;
     };
-    form.step = Step::Creates(plugin.id().to_owned());
-    state.send(AppCommand::CreateDesktopPlugin(plugin));
+    host.last_creation += 1;
+    let request = host.last_creation;
+    form.step = Step::Creates(request);
+    let hidden = left_out(&state.slots, plugin.id());
+    state.send(AppCommand::CreateDesktopPlugin {
+        request,
+        plugin,
+        hidden,
+    });
+}
+
+/// What to add to the layout of the user, when it would hide the card or the status bar entry of the
+/// new plugin `id`.
+fn left_out(slots: &Slots, id: &str) -> Option<String> {
+    let (card, item) = (format!("{id}.card"), format!("{id}.item"));
+    let places = [
+        (slots.overview.has_place_for(&card), card, "overview"),
+        (slots.status_bar.has_place_for(&item), item, "status_bar"),
+    ];
+    let missing = places.into_iter().filter(|(has_place, ..)| !has_place);
+    let missing = missing.map(|(_, entry, slot)| format!("\"{entry}\" or \"...\" to {slot}"));
+    let missing: Vec<String> = missing.collect();
+    (!missing.is_empty()).then(|| {
+        let missing = missing.join(", and ");
+        format!("The layout in config.json would hide the plugin. Add {missing}.")
+    })
 }
 
 impl AppState {
@@ -54,6 +79,7 @@ impl AppState {
     /// meanwhile shows neither.
     pub(crate) fn finish_new_plugin(
         &mut self,
+        request: u64,
         id: String,
         result: Result<PathBuf, NotCreated>,
         tx: &mut Tx,
@@ -62,7 +88,7 @@ impl AppState {
             self.turn_on_new_script(&id);
         }
         let form = self.desktop_plugins.new_plugin.as_mut();
-        let waits = |form: &&mut Form| matches!(&form.step, Step::Creates(of) if *of == id);
+        let waits = |form: &&mut Form| matches!(form.step, Step::Creates(of) if of == request);
         let Some(form) = form.filter(waits) else {
             info!(plugin = %id, "New plugin not shown: its dialog is closed");
             return;
@@ -89,6 +115,7 @@ pub(super) fn mount(form: &Form, theme: &UsineTheme, overlays: &mut Vec<El>) {
         .label("Name")
         .width(None)
         .autofocus()
+        .read_only(creates)
         .invalid(error.is_some())
         .on_edit_opt(|s: &mut AppState| Some(&mut s.desktop_plugins.new_plugin.as_mut()?.name))
         .on_change(|s: &mut AppState, _| {

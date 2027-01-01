@@ -1,7 +1,7 @@
 //! What a save does, from the file on disk, through the watcher, to the window.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -75,10 +75,19 @@ impl Drop for Watched {
 impl Watched {
     /// Starts the app with `files`, each the path in the configuration folder and its text.
     pub(super) fn start(files: &[(&str, &str)]) -> Self {
+        Self::start_with("config", LaunchOptions::default(), files)
+    }
+
+    /// Starts the app with `options`, and its configuration folder at the relative path `config`.
+    pub(super) fn start_with(
+        config: impl AsRef<Path>,
+        options: LaunchOptions,
+        files: &[(&str, &str)],
+    ) -> Self {
         let folder = tempfile::tempdir().expect("a folder");
         let root = folder.path();
         let paths = DesktopPaths::from_roots(
-            root.join("config"),
+            root.join(config),
             root.join("cache"),
             root.join("data"),
             root.join("instance"),
@@ -98,7 +107,7 @@ impl Watched {
         }
         let store = Arc::new(MemorySecretStore::persistent());
         let sink: Arc<dyn EventSink> = events;
-        let app = start_isolated_runtime(LaunchOptions::default(), sink, store, paths);
+        let app = start_isolated_runtime(options, sink, store, paths);
         watched.app = Some(app);
         // The launch tells which scripts are off, and then which ones there are.
         while !watched.rt.state.desktop_plugins.is_loaded() {

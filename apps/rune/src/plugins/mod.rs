@@ -91,6 +91,8 @@ pub struct PluginHost {
     pub(crate) detail: Option<String>,
     /// The dialog **New desktop plugin**, while it is open.
     pub(crate) new_plugin: Option<Form>,
+    /// The number of the last request to create a plugin.
+    pub(crate) last_creation: u64,
 }
 
 impl Default for PluginHost {
@@ -119,6 +121,7 @@ impl Default for PluginHost {
             dialog_open: false,
             detail: None,
             new_plugin: None,
+            last_creation: 0,
         }
     }
 }

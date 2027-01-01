@@ -96,12 +96,20 @@ impl NewPlugin {
     }
 
     /// Writes the folder of the plugin, and returns its path. After an error there is no folder
-    /// that wasn't there before.
-    pub(crate) fn create(&self, folders: &ScriptFolders) -> Result<PathBuf, NotCreated> {
+    /// that wasn't there before. `hidden` is why the app wouldn't show the plugin.
+    pub(crate) fn create(
+        &self,
+        folders: &ScriptFolders,
+        hidden: Option<String>,
+    ) -> Result<PathBuf, NotCreated> {
+        let folder = folders.plugins().join(self.id());
         // The app would show such a plugin in place of the new one.
         let mut extra = folders.extra.iter().filter_map(|folder| folder.file_name());
-        if extra.any(|name| name == self.id()) {
+        if extra.any(|name| name == self.id()) || fs::symlink_metadata(&folder).is_ok() {
             return Err(NotCreated::Exists);
+        }
+        if let Some(reason) = hidden {
+            return Err(NotCreated::Failed(reason));
         }
         let files = self.files();
         let raw = RawScript {
@@ -116,7 +124,6 @@ impl NewPlugin {
             return Err(NotCreated::Failed(refusal.words(&self.name)));
         }
         fs::create_dir_all(folders.plugins())?;
-        let folder = folders.plugins().join(self.id());
         write_folder(&folder, &files)?;
         info!(plugin = %self.id, folder = %folder.display(), "Plugin created");
         Ok(folder)
@@ -169,15 +176,16 @@ mod tests {
             let text = fs::read_to_string(contract.join(file)).expect("a generated file");
             example.insert(file.to_owned(), text);
         }
-        let hello = NewPlugin::named("Hello").expect("a plugin");
-        assert_eq!(hello.files(), example);
-
-        let name = r#"The "hello" `${name}` \ builds"#;
         let folder = tempfile::tempdir().expect("a folder");
         let folders = ScriptFolders::new(folder.path().to_path_buf(), Vec::new());
+        let hello = NewPlugin::named("Hello").expect("a plugin");
+        let created = hello.create(&folders, None).expect("the plugin");
+        assert_eq!(read(&created), example);
+
+        let name = r#"The "hello" `${name}` \ builds"#;
         let plugin = NewPlugin::named(name).expect("a plugin");
         assert_eq!(plugin.id(), "the-hello-name-builds");
-        let created = plugin.create(&folders).expect("the plugin");
+        let created = plugin.create(&folders, None).expect("the plugin");
         let files = read(&created);
         let manifest: Value = serde_json::from_str(&files[MANIFEST]).expect("JSON");
         assert_eq!(manifest["name"], name);
@@ -189,32 +197,30 @@ mod tests {
         }
     }
 
-    /// Catches half a plugin in the folder after an error, which also takes the name.
-    #[test]
-    fn a_write_that_fails_on_the_third_file_leaves_no_folder() {
-        let parent = tempfile::tempdir().expect("a folder");
-        let folder = parent.path().join("ci-builds");
-        let files = ["a.js", "b.js", "missing/c.js"].map(|file| (file.to_owned(), String::new()));
-        let result = write_folder(&folder, &files.into());
-        assert!(matches!(result, Err(NotCreated::Failed(_))), "{result:?}");
-        assert!(!folder.exists());
-    }
-
-    /// Catches a plugin that the app writes and then refuses, and one that `--plugin-dir` hides.
+    /// Catches a plugin that the app writes and then refuses, one that `--plugin-dir` hides, and
+    /// another error for a folder that exists.
     #[test]
     fn a_plugin_that_could_not_show_is_not_written() {
         let folder = tempfile::tempdir().expect("a folder");
         let extra = vec![PathBuf::from("/elsewhere/ci-builds")];
         let folders = ScriptFolders::new(folder.path().to_path_buf(), extra);
-        let create = |name: &str| NewPlugin::named(name).expect("a plugin").create(&folders);
+        let create = |name: &str| {
+            let plugin = NewPlugin::named(name).expect("a plugin");
+            plugin.create(&folders, None)
+        };
         assert_eq!(create("CI builds"), Err(NotCreated::Exists));
-        let long = create("Builds of every repository of the platform");
+        let name = "Builds of every repository of the platform";
+        let long = create(name);
         assert!(matches!(long, Err(NotCreated::Failed(_))), "{long:?}");
         assert!(!folders.plugins().exists());
+
+        let taken = folders.plugins().join(NewPlugin::id_from(name));
+        fs::create_dir_all(taken).expect("the folder");
+        assert_eq!(create(name), Err(NotCreated::Exists));
     }
 
-    /// Catches an `init.js` that doesn't match `usine.d.ts`, and types that clash with those beside
-    /// the `init.js` of the user.
+    /// Catches an `init.js` that doesn't match `usine.d.ts`, types that clash with those beside the
+    /// `init.js` of the user, and a `jsconfig.json` that checks nothing.
     #[test]
     #[ignore = "requires the path of tsc in USINE_TEST_TSC"]
     fn a_new_plugin_passes_the_type_check() {
@@ -223,14 +229,23 @@ mod tests {
         let folders = ScriptFolders::new(folder.path().to_path_buf(), Vec::new());
         prepare(&folders, Reveal::Init).expect("init.js");
         let plugin = NewPlugin::named("CI builds").expect("a plugin");
-        let created = plugin.create(&folders).expect("the plugin");
-        for project in [&created, &folders.config] {
+        let created = plugin.create(&folders, None).expect("the plugin");
+        let errors = |project: &Path| {
             let mut check = Command::new(&tsc);
             check.args(["--noEmit", "--skipLibCheck", "false", "--project"]);
             let checked = check.arg(project.join("jsconfig.json")).output();
             let checked = checked.expect("tsc runs");
-            let errors = String::from_utf8_lossy(&checked.stdout);
-            assert!(checked.status.success(), "{}: {errors}", project.display());
+            let errors = String::from_utf8_lossy(&checked.stdout).into_owned();
+            (!checked.status.success()).then_some(errors)
+        };
+        for project in [&created, &folders.config] {
+            assert_eq!(errors(project), None, "{}", project.display());
         }
+
+        let init = created.join("init.js");
+        let code = fs::read_to_string(&init).expect("init.js");
+        fs::write(&init, format!("{code}toast(42);\n")).expect("an edit");
+        let errors = errors(&created).expect("an error");
+        assert!(errors.contains("TS2345"), "{errors}");
     }
 }

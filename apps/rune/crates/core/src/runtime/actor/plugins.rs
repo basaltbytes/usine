@@ -6,9 +6,7 @@ use tracing::{info, warn};
 
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
-use crate::plugins::{
-    NewPlugin, NotCreated, PluginFiles, PluginReader, ScriptFolders, blocked, prepare,
-};
+use crate::plugins::{NewPlugin, PluginFiles, PluginReader, ScriptFolders, blocked, prepare};
 
 impl RuntimeActor {
     /// Tells the app which scripts are off, then reads their files.
@@ -91,27 +89,32 @@ impl RuntimeActor {
                     }
                 });
             }
-            AppCommand::CreateDesktopPlugin(plugin) => self.create_plugin(plugin.clone()),
+            AppCommand::CreateDesktopPlugin {
+                request,
+                plugin,
+                hidden,
+            } => self.create_plugin(*request, plugin.clone(), hidden.clone()),
             _ => {}
         }
     }
 
-    fn create_plugin(&self, plugin: NewPlugin) {
+    fn create_plugin(&self, request: u64, plugin: NewPlugin, hidden: Option<String>) {
         let (folders, sink) = (self.script_folders(), Arc::clone(&self.sink));
-        // Without a reader, the app would never show the new plugin.
-        let reads = self.plugins.is_some();
+        let hidden = match self.plugins {
+            Some(_) => hidden,
+            None => Some("usine runs without plugins. Start it without --no-plugins.".to_owned()),
+        };
         tokio::task::spawn_blocking(move || {
-            let result = if reads {
-                plugin.create(&folders)
-            } else {
-                let words = "usine runs without plugins. Start it without --no-plugins.";
-                Err(NotCreated::Failed(words.to_owned()))
-            };
+            let result = plugin.create(&folders, hidden);
             if let Err(reason) = &result {
                 warn!(plugin = plugin.id(), ?reason, "Plugin not created");
             }
             let id = plugin.id().to_owned();
-            sink.emit(BackendEvent::DesktopPluginCreated { id, result });
+            sink.emit(BackendEvent::DesktopPluginCreated {
+                request,
+                id,
+                result,
+            });
         });
     }
 }

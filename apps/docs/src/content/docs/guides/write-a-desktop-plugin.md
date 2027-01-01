@@ -24,6 +24,8 @@ For changes that only you need, [write `init.js`](/guides/customize-the-desktop-
 
 The ID is the name of the folder in `plugins`, in the [configuration folder](/guides/customize-the-desktop-app/#prerequisites) of the app. It has lowercase letters, digits, and hyphens, and starts with a letter. You can't create a plugin with an ID that the app uses for its own commands, such as `nav`, or with the ID of a plugin that exists.
 
+If your [layout](/guides/use-the-desktop-app/#arrange-the-sidebar-status-bar-inspector-and-overview) in `config.json` has an exact list for `overview` or `status_bar`, the app would hide the new plugin. The dialog then shows what to add to the list, and creates nothing. Change the file, run **Reload config.json** in the command palette, and create the plugin again.
+
 The folder has these files:
 
 | File | Content |
@@ -165,7 +167,7 @@ An entry needs a declaration in `plugin.json` and a function with the same ID in
    });
    ```
 
-3. Save the file. The sidebar has the section **To check** with the runs that failed. Open an agent that ran recently: its inspector has the section **Recent runs**.
+3. Save the file. If a recent run failed, the sidebar has the section **To check** with the runs that failed. Without one, the function returns `null` and the section doesn't show. Open an agent that ran recently: its inspector has the section **Recent runs**.
 
 Both sections show nothing until the plugin has started. For a section on the page of a worker, use the slot `inspector.worker`. Its function gets `{ worker: { id } }`.
 
@@ -178,7 +180,7 @@ To move or hide an entry or change a shortcut, use the full ID in `config.json`.
 When a version that you save has an error, the version before it keeps running. Read the error in one of these places:
 
 - A message shows when the app can't apply a save.
-- The card or the section that failed shows the error in its place. A card names the file and the line and has **Reload**.
+- The card or the section that failed shows the error in its place. A card has **Reload**, and names the file and the line when the error has them. An error that your code throws without a place, such as `throw "broken"`, shows only its text.
 - The status bar shows how many plugins have an error. Select it to open **Desktop plugins**.
 - In **Desktop plugins**, select your plugin. Its details show the whole error, and the log with what the plugin writes with `console.log`.
 

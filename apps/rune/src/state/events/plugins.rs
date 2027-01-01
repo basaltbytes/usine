@@ -14,9 +14,11 @@ impl AppState {
             BackendEvent::PluginFilesLoaded(files) => self.take_plugin_files(files),
             BackendEvent::PluginRemoved(id) => self.remove_script(&id),
             BackendEvent::PathReady(path) => self.reveal_path(&path, tx),
-            BackendEvent::DesktopPluginCreated { id, result } => {
-                self.finish_new_plugin(id, result, tx);
-            }
+            BackendEvent::DesktopPluginCreated {
+                request,
+                id,
+                result,
+            } => self.finish_new_plugin(request, id, result, tx),
             _ => {}
         }
     }

@@ -649,7 +649,7 @@ impl RuntimeActor {
             AppCommand::LoadDesktopPlugins { .. }
             | AppCommand::SetPluginEnabled { .. }
             | AppCommand::PreparePluginPath(_)
-            | AppCommand::CreateDesktopPlugin(_) => self.handle_plugin_command(cmd),
+            | AppCommand::CreateDesktopPlugin { .. } => self.handle_plugin_command(cmd),
             AppCommand::OpenTask {
                 repository, number, ..
             } => {

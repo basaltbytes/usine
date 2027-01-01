@@ -404,8 +404,10 @@ pub enum BackendEvent {
     PluginRemoved(String),
     /// A path that the app can show in the file manager.
     PathReady(std::path::PathBuf),
-    /// The folder of a new plugin with this ID, or why there is none.
+    /// The folder of a new plugin with this ID, or why there is none. Answers the
+    /// [`super::AppCommand::CreateDesktopPlugin`] with the same `request`.
     DesktopPluginCreated {
+        request: u64,
         id: String,
         result: Result<std::path::PathBuf, crate::plugins::NotCreated>,
     },

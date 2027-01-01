@@ -1,47 +1,56 @@
 //! **New desktop plugin…**, from the name to the card on Overview.
 
 use std::fs;
+use std::path::PathBuf;
+
+use usine_rune_core::config::LaunchOptions;
+use usine_rune_core::plugins::NotCreated;
 
 use super::watch::{Watched, eventually};
 use super::*;
 
 const CREATE: &str = "new-desktop-plugin-create";
 
-impl Watched {
-    /// Opens the dialog and types `name`.
-    fn name_plugin(&mut self, name: &str) {
-        self.rt.update(|state, tx| {
-            state.run_command(ids::DESKTOP_PLUGINS_NEW, tx);
-        });
-        frame(&mut self.rt);
-        press_key(&mut self.rt, Key::Text(name.to_owned()));
-    }
+/// Opens the dialog and types `name`.
+fn name_plugin(rt: &mut Runtime<AppState>, name: &str) {
+    rt.update(|state, tx| {
+        state.run_command(ids::DESKTOP_PLUGINS_NEW, tx);
+    });
+    frame(rt);
+    press_key(rt, Key::Text(name.to_owned()));
+}
 
+impl Watched {
     /// Presses **Create**, and runs the app until `done`.
     fn create_plugin(&mut self, done: impl Fn(&Runtime<AppState>) -> bool) {
         self.rt.click(CREATE);
         eventually(|| {
-            while let Ok(command) = self.sent.try_recv() {
-                let about_plugins = matches!(
-                    command,
-                    AppCommand::CreateDesktopPlugin(_) | AppCommand::SetPluginEnabled { .. }
-                );
-                if about_plugins {
-                    self.app.as_ref().expect("the app").send(command);
-                }
-            }
-            for event in self.events.take() {
-                let about_plugins = matches!(
-                    event,
-                    BackendEvent::DesktopPluginCreated { .. } | BackendEvent::PluginFilesLoaded(_)
-                );
-                if about_plugins {
-                    apply(&mut self.rt, event);
-                }
-            }
-            frame(&mut self.rt);
+            self.exchange();
             done(&self.rt).then_some(())
         });
+    }
+
+    /// Gives the app what the window asked for about plugins, and the window what the app answered.
+    fn exchange(&mut self) {
+        while let Ok(command) = self.sent.try_recv() {
+            let about_plugins = matches!(
+                command,
+                AppCommand::CreateDesktopPlugin { .. } | AppCommand::SetPluginEnabled { .. }
+            );
+            if about_plugins {
+                self.app.as_ref().expect("the app").send(command);
+            }
+        }
+        for event in self.events.take() {
+            let about_plugins = matches!(
+                event,
+                BackendEvent::DesktopPluginCreated { .. } | BackendEvent::PluginFilesLoaded(_)
+            );
+            if about_plugins {
+                apply(&mut self.rt, event);
+            }
+        }
+        frame(&mut self.rt);
     }
 }
 
@@ -62,7 +71,12 @@ fn is_disabled(rt: &Runtime<AppState>, key: &str) -> bool {
 fn a_new_plugin_shows_its_card_and_runs_its_command() {
     let mut app = Watched::start(&[]);
     app.rt.state.route = Route::Workers;
-    app.name_plugin("CI builds");
+    app.rt.state.palette_open = true;
+    app.rt.state.palette_query = TextEdit::new("New desktop plugin…");
+    app.rt.state.palette_query.focused = true;
+    frame(&mut app.rt);
+    press_key(&mut app.rt, Key::Enter);
+    press_key(&mut app.rt, Key::Text("CI builds".to_owned()));
     assert!(shows(&app.rt, "ci-builds"), "the ID under the field");
     app.create_plugin(|rt| shows(rt, "Hello from CI builds"));
 
@@ -89,34 +103,178 @@ fn a_new_plugin_shows_its_card_and_runs_its_command() {
     }
 }
 
-/// Catches a new plugin that replaces the work of the user, or that says nothing about it.
+/// Catches a new plugin that replaces the work of the user, that says nothing about it, or that
+/// turns on the plugin that it didn't replace, and a button in **Desktop plugins** that does
+/// nothing.
 #[test]
 fn the_name_of_an_existing_folder_shows_an_error_and_changes_no_file() {
-    let mut app = Watched::start(&[("plugins/ci-builds/notes.txt", "mine")]);
-    app.name_plugin("CI builds");
+    let config = r#"{ "plugins": { "ci-builds": { "enabled": false } } }"#;
+    let manifest =
+        r#"{ "id": "ci-builds", "name": "Mine", "version": "1.0.0", "contract": "0.4" }"#;
+    let mine = [("plugin.json", manifest), ("init.js", "// mine")];
+    let mut app = Watched::start(&[
+        ("config.json", config),
+        ("plugins/ci-builds/plugin.json", mine[0].1),
+        ("plugins/ci-builds/init.js", mine[1].1),
+    ]);
+    app.rt.update(|state, tx| {
+        state.run_command(ids::DESKTOP_PLUGINS_OPEN, tx);
+    });
+    frame(&mut app.rt);
+    app.rt.click("desktop-plugins-new");
+    frame(&mut app.rt);
+    press_key(&mut app.rt, Key::Text("CI builds".to_owned()));
     app.create_plugin(|rt| shows(rt, "A plugin named ci-builds exists"));
+
     let folder = app.scripts.join("plugins/ci-builds");
     let files = fs::read_dir(&folder).expect("the folder");
-    assert_eq!(files.count(), 1);
-    let notes = fs::read_to_string(folder.join("notes.txt"));
-    assert_eq!(notes.expect("the file"), "mine");
+    assert_eq!(files.count(), mine.len());
+    for (file, text) in mine {
+        let kept = fs::read_to_string(folder.join(file));
+        assert_eq!(kept.expect("the file"), text);
+    }
+    assert_eq!(status(&app.rt, "ci-builds"), Status::Off);
 
     press_key(&mut app.rt, Key::Text(" 2".to_owned()));
     assert!(!shows(&app.rt, "A plugin named ci-builds exists"));
     assert!(!is_disabled(&app.rt, CREATE));
 }
 
-/// Catches a new plugin that stays off because one with its ID was off before its folder was
-/// removed.
+/// Catches a name that changes while the app writes its folder, a second request from a second
+/// press, and an answer that shows in a dialog that didn't ask for it.
+#[test]
+fn a_late_answer_reaches_only_the_dialog_that_waits_for_it() {
+    let (mut rt, mut sent) = mount(Vec::new(), &[]);
+    let mut requests = || -> Vec<u64> {
+        let sent = std::iter::from_fn(|| sent.try_recv().ok());
+        let requests = sent.filter_map(|command| match command {
+            AppCommand::CreateDesktopPlugin { request, .. } => Some(request),
+            _ => None,
+        });
+        requests.collect()
+    };
+    let answer = |rt: &mut Runtime<AppState>, request, id: &str, result| {
+        let id = id.to_owned();
+        let event = BackendEvent::DesktopPluginCreated {
+            request,
+            id,
+            result,
+        };
+        apply(rt, event);
+    };
+
+    name_plugin(&mut rt, "CI builds");
+    press_key(&mut rt, Key::Enter);
+    press_key(&mut rt, Key::Enter);
+    press_key(&mut rt, Key::Text(" 2".to_owned()));
+    assert!(shows(&rt, "ci-builds"));
+    assert!(is_disabled(&rt, CREATE));
+    let first = requests();
+    assert_eq!(first.len(), 1);
+    answer(&mut rt, first[0], "ci-builds", Err(NotCreated::Exists));
+    assert!(shows(&rt, "A plugin named ci-builds exists"));
+
+    press_key(&mut rt, Key::Text(" 2".to_owned()));
+    assert!(shows(&rt, "ci-builds-2"));
+    rt.click(CREATE);
+    frame(&mut rt);
+    rt.click("new-desktop-plugin-cancel");
+    frame(&mut rt);
+    name_plugin(&mut rt, "CI builds 2");
+    rt.click(CREATE);
+    frame(&mut rt);
+    let later = requests();
+    assert_eq!(later.len(), 2);
+    let failed = NotCreated::Failed("No space left on device".to_owned());
+    answer(&mut rt, later[0], "ci-builds-2", Err(failed));
+    assert!(!shows(&rt, "No space left on device"));
+    assert!(is_disabled(&rt, CREATE));
+    let folder = PathBuf::from("/plugins/ci-builds-2");
+    answer(&mut rt, later[1], "ci-builds-2", Ok(folder));
+    assert!(!rt.state.desktop_plugins.has_dialog());
+}
+
+/// Catches a folder that the app writes although the layout of the user hides its card or its entry
+/// in the status bar, and a layout with a place for them that stops the plugin.
+#[test]
+fn a_plugin_that_the_layout_would_hide_is_not_written() {
+    let mut app = Watched::start(&[]);
+    let layout = json!({ "overview": ["running"], "status_bar": ["connection"] });
+    configure(&mut app.rt, json!({}), layout);
+    name_plugin(&mut app.rt, "CI builds");
+    app.create_plugin(|rt| {
+        shows(
+            rt,
+            "The layout in config.json would hide the plugin. Add \"ci-builds.card\" or \"...\" to \
+             overview, and \"ci-builds.item\" or \"...\" to status_bar.",
+        )
+    });
+    assert!(!app.scripts.join("plugins/ci-builds").exists());
+
+    let layout = json!({ "overview": ["ci-builds.card"], "status_bar": ["connection", "..."] });
+    configure(&mut app.rt, json!({}), layout);
+    app.create_plugin(|rt| shows(rt, "Hello from CI builds"));
+    assert!(entry(&app.rt, "ci-builds.item").is_some());
+}
+
+/// Catches a folder that the app writes although it reads no plugins.
+#[test]
+fn an_app_without_plugins_creates_none() {
+    let options = LaunchOptions {
+        no_plugins: true,
+        ..LaunchOptions::default()
+    };
+    let mut app = Watched::start_with("config", options, &[]);
+    name_plugin(&mut app.rt, "CI builds");
+    let words = "usine runs without plugins. Start it without --no-plugins.";
+    app.create_plugin(|rt| shows(rt, words));
+    assert!(!app.scripts.join("plugins").exists());
+}
+
+/// Catches a write that fails without a word, and the half of a plugin that it leaves, which also
+/// takes the name.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_write_that_fails_on_the_third_file_shows_the_error_and_leaves_no_folder() {
+    // Linux takes paths of up to 4095 bytes. In a folder whose path has 4083, `AGENTS.md` and
+    // `init.js` fit, and `jsconfig.json` doesn't.
+    let folder = 4083 - "/plugins/ci-builds".len();
+    let root = tempfile::tempdir().expect("a folder");
+    let mut left = folder - root.path().as_os_str().len();
+    let mut config = PathBuf::new();
+    while left > 0 {
+        // No part can have more than 255 bytes, and a part of 0 bytes doesn't count.
+        let part = if left > 202 { 200 } else { left - 1 };
+        config.push("c".repeat(part));
+        left -= part + 1;
+    }
+    let mut app = Watched::start_with(config, LaunchOptions::default(), &[]);
+    assert_eq!(app.scripts.as_os_str().len(), folder);
+
+    name_plugin(&mut app.rt, "CI builds");
+    app.create_plugin(|rt| shows(rt, "File name too long (os error 36)"));
+    let plugins = fs::read_dir(app.scripts.join("plugins")).expect("the folder");
+    assert_eq!(plugins.count(), 0);
+    assert!(app.rt.take_path_requests().is_empty());
+}
+
+/// Catches a new plugin that stays off, now or after the next launch, because one with its ID was
+/// off before its folder was removed.
 #[test]
 fn a_new_plugin_is_on_after_an_earlier_one_with_its_id_was_off() {
     let mut app = Watched::start(&[(
         "config.json",
         r#"{ "plugins": { "ci-builds": { "enabled": false } } }"#,
     )]);
-    app.name_plugin("CI builds");
+    name_plugin(&mut app.rt, "CI builds");
     app.create_plugin(|rt| shows(rt, "Hello from CI builds"));
     assert_eq!(status(&app.rt, "ci-builds"), Status::On);
+    eventually(|| {
+        app.exchange();
+        let saved = fs::read_to_string(app.scripts.join("config.json")).ok()?;
+        let saved: Value = serde_json::from_str(&saved).ok()?;
+        (saved["plugins"]["ci-builds"]["enabled"] == true).then_some(())
+    });
 }
 
 /// Catches a folder that the app can't run as a plugin, or whose commands cover those of the app.
@@ -124,15 +282,11 @@ fn a_new_plugin_is_on_after_an_earlier_one_with_its_id_was_off() {
 fn a_name_without_an_id_that_a_plugin_can_have_keeps_create_disabled() {
     for name in ["", " ", "!?", "Nav", "User", "2nd build"] {
         let (mut rt, mut sent) = mount(Vec::new(), &[]);
-        rt.update(|state, tx| {
-            state.run_command(ids::DESKTOP_PLUGINS_NEW, tx);
-        });
-        frame(&mut rt);
-        press_key(&mut rt, Key::Text(name.to_owned()));
+        name_plugin(&mut rt, name);
         assert!(is_disabled(&rt, CREATE), "{name}");
         press_key(&mut rt, Key::Enter);
         let mut sent = std::iter::from_fn(|| sent.try_recv().ok());
-        let creates = |sent| matches!(sent, AppCommand::CreateDesktopPlugin(_));
+        let creates = |sent| matches!(sent, AppCommand::CreateDesktopPlugin { .. });
         assert!(!sent.any(creates), "{name}");
     }
 }

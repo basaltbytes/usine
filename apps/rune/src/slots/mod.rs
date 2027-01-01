@@ -166,8 +166,13 @@ impl<T> Slot<T> {
     /// Whether the slot has an entry `id` that the operator did not leave out. The entry can
     /// still be hidden for now.
     pub(crate) fn lists(&self, id: &str) -> bool {
+        self.entries.get(id).is_some() && self.has_place_for(id)
+    }
+
+    /// Whether the operator's layout would show an entry `id`, registered or not.
+    pub(crate) fn has_place_for(&self, id: &str) -> bool {
         let listed = |ids: &Vec<String>| ids.iter().any(|listed| listed == id || listed == REST);
-        self.entries.get(id).is_some() && self.layout.as_ref().is_none_or(listed)
+        self.layout.as_ref().is_none_or(listed)
     }
 }
 
