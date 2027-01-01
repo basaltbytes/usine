@@ -8,6 +8,7 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { InstanceDirectory } from "@usine/core/instance";
 import { Context, Effect, Fiber, FileSystem, Layer, Option, Result, Schema, Stream } from "effect";
+import { SqlClient } from "effect/sql";
 import { LoadedInstance } from "../../src/instance/instance.ts";
 import { Settings, UsineConfig } from "../../src/factory.ts";
 import { testParserLayer } from "../support/streams.ts";
@@ -31,6 +32,8 @@ import {
 } from "../../src/configuration/folder.ts";
 import { memoryConfigurationLayer } from "../../src/configuration/memory.ts";
 import {
+  configurationLedger,
+  configurationUpgradeLedger,
   sqliteConfigurationLayer,
   storedUpgradeChannel,
 } from "../../src/configuration/sqlite/store.ts";
@@ -550,6 +553,32 @@ for (const [name, layer] of adapters)
         }).pipe(Effect.provide(layer)),
     );
   });
+
+// Catches an exported ledger that differs from the one in the database: `usine up` would then
+// migrate the store without a backup, or find a pending migration at every start.
+it.effect("exports the ledgers that an opened store has", () =>
+  Effect.gen(function* () {
+    const sqlite = yield* Layer.build(SqliteClient.layer({ filename: ":memory:" }));
+    yield* Layer.build(sqliteConfigurationLayer.pipe(Layer.provide(testParserLayer))).pipe(
+      Effect.provideContext(sqlite),
+    );
+    const sql = Context.get(sqlite, SqlClient.SqlClient);
+
+    const migrations =
+      yield* sql`SELECT migration_id || '_' || name AS name FROM usine_configuration_migrations ORDER BY migration_id`;
+    const upgrades =
+      yield* sql`SELECT migration_id || '_' || name AS name FROM usine_configuration_upgrades ORDER BY migration_id`;
+
+    expect(configurationLedger).toEqual({
+      table: "usine_configuration_migrations",
+      migrations: migrations.map(({ name }) => name),
+    });
+    expect(configurationUpgradeLedger).toEqual({
+      table: "usine_configuration_upgrades",
+      migrations: upgrades.map(({ name }) => name),
+    });
+  }).pipe(Effect.scoped),
+);
 
 it.effect("reads the stored upgrade channel independently of the configuration parser", () =>
   Effect.gen(function* () {
