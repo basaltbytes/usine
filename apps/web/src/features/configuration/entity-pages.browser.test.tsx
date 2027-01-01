@@ -139,6 +139,32 @@ it.each(
   },
 );
 
+it("shows Settings to a member who can't read the upgrade status, without requesting it", async () => {
+  let reads = 0;
+  const fetch = interceptFetch((path) => {
+    if (path !== "/api/upgrade") return undefined;
+    reads++;
+    return Promise.resolve(
+      Response.json(
+        {
+          code: "access.denied",
+          data: { needs: "admin" },
+          message: "You need the admin permission on the instance.",
+        },
+        { status: 403 },
+      ),
+    );
+  });
+  onTestFinished(() => fetch.mockRestore());
+  await mount("/configuration/settings", "read");
+  await expect
+    .element(page.getByRole("heading", { name: "GitHub", level: 2, exact: true }))
+    .toBeVisible();
+  await settled(app);
+  expect(page.getByRole("region", { name: "Server upgrades" }).elements()).toHaveLength(0);
+  expect(reads).toBe(0);
+});
+
 it("opens Settings while the GitHub identity loads, and reads it again with Check after a failure", async () => {
   const reads = [heldResponse(), heldResponse()] as const;
   const [first, second] = reads;
