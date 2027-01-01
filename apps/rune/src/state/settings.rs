@@ -311,8 +311,14 @@ impl EntityEditorState {
             self.draft_problems = template.problems.clone();
             self.text_mode = template.value.is_null();
             self.form_inputs.clear();
-            self.effort_follows_model = true;
+            self.effort_follows_model = self.kind == "agent";
         }
+    }
+
+    /// Whether the draft is the text of the source. Until someone edits the source of a new brain,
+    /// its form is the draft, because a change of the default effort reaches the form first.
+    pub fn drafts_source(&self) -> bool {
+        self.text_mode && !(self.effort_follows_model && self.form_value.is_object())
     }
 
     pub fn form_input(&self, key: &str) -> TextEdit {

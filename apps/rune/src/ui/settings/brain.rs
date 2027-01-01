@@ -11,7 +11,7 @@ use crate::state::{AppState, EditorSlot, EntityEditorState};
 use crate::theme::UsineTheme;
 use crate::ui::components::{INSPECTOR_PILL_MAX_W, ListOption, OptionList, Pill};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{ensure_nested_object, field_problem};
+use crate::ui::settings::editor::{ensure_nested_object, field_problem, rewrite_source};
 
 /// An effort in one neutral tone. usine doesn't rank efforts, and one can have 64 characters, so
 /// the pill truncates its text at `max_w`.
@@ -119,15 +119,19 @@ impl Owner {
     }
 }
 
-/// Gives a new brain in the form of `slot` the default effort of its model. The operator can have
-/// written the brain before the app had the model catalog.
+/// Gives a new brain in the form of `slot` the default effort of its model, and then its source. The
+/// operator can have written the brain before the app had the model catalog.
 pub(crate) fn refresh_effort(state: &mut AppState, slot: EditorSlot) {
     let editor = state.editor(slot);
     // A new entity has no value until its template is there or the operator starts a form.
     if let Some(owner) = Owner::of(editor)
         && !owner.read(editor, BrainField::Harness).is_empty()
     {
+        let before = owner.read(editor, BrainField::Effort).to_owned();
         owner.follow_model(state, slot);
+        if owner.read(state.editor(slot), BrainField::Effort) != before {
+            rewrite_source(state, slot);
+        }
     }
 }
 

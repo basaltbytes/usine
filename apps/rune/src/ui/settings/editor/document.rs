@@ -118,7 +118,7 @@ pub(crate) fn entity_document(
     let safe_id = config.safe_id();
     let source = editable && ed.text_mode;
     let savable = editable && ed.dirty && !ed.confirm_delete;
-    let save = savable.then(|| save_action(state, &config, on_save));
+    let save = savable.then(|| save_action(&config, on_save));
 
     let path = config.path();
     let file_name = path.rsplit(['/', '›']).next().unwrap_or(&path).trim();

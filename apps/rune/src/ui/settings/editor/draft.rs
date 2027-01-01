@@ -20,6 +20,8 @@ pub enum DraftCheck {
     Waiting(f64),
     Checking(String),
     Switching(String),
+    /// The source that is open gets the text of its form again.
+    Rewriting(String),
 }
 
 pub fn poll_draft(state: &mut AppState, now: f64, tx: &mut Tx) {
@@ -54,13 +56,33 @@ pub(super) fn toggle(state: &mut AppState, slot: EditorSlot) {
     }
 }
 
+/// Asks for the source of `slot` again after its form got another default effort. A switch to the
+/// source starts over, and one to the form needs no source.
+pub(in crate::ui::settings) fn rewrite_source(state: &mut AppState, slot: EditorSlot) {
+    let ed = state.editor(slot);
+    let switching = matches!(ed.draft_check, DraftCheck::Switching(_));
+    if ed.text_mode == switching {
+        return;
+    }
+    tracing::info!(
+        ?slot,
+        "The default effort changed, so the source is written again"
+    );
+    let request = send_draft(state, slot);
+    state.editor_mut(slot).draft_check = if switching {
+        DraftCheck::Switching(request)
+    } else {
+        DraftCheck::Rewriting(request)
+    };
+}
+
 /// Sends the draft of `slot` to the server, which checks it and returns both of its
 /// representations. Returns the ID of the request.
 fn send_draft(state: &mut AppState, slot: EditorSlot) -> String {
     let ed = state.editor(slot);
     let id = &ed.identifier;
     let form = &ed.form_value;
-    let draft = if ed.text_mode {
+    let draft = if ed.drafts_source() {
         ConfigurationDraft::Source {
             text: ed.source_input.text.clone(),
         }
@@ -114,7 +136,8 @@ pub fn apply_draft(
     let slot = EditorSlot::ALL.into_iter().find(|slot| {
         matches!(
             &state.editor(*slot).draft_check,
-            DraftCheck::Checking(id) | DraftCheck::Switching(id) if *id == request
+            DraftCheck::Checking(id) | DraftCheck::Switching(id) | DraftCheck::Rewriting(id)
+                if *id == request
         )
     });
     let Some(slot) = slot else {
@@ -122,8 +145,7 @@ pub fn apply_draft(
         return;
     };
     let ed = state.editor_mut(slot);
-    let switch = matches!(ed.draft_check, DraftCheck::Switching(_));
-    ed.draft_check = DraftCheck::Idle;
+    let check = std::mem::take(&mut ed.draft_check);
     ed.draft_error = None;
     match result {
         Err(err) => {
@@ -138,7 +160,9 @@ pub fn apply_draft(
                 "Checked the draft"
             );
             ed.draft_problems = view.problems;
-            if switch {
+            if matches!(check, DraftCheck::Rewriting(_)) {
+                ed.source_input = TextEdit::new(view.text);
+            } else if matches!(check, DraftCheck::Switching(_)) {
                 if ed.text_mode {
                     if view.value.is_null() {
                         if ed.draft_problems.is_empty() {

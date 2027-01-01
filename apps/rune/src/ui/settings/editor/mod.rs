@@ -9,6 +9,7 @@ mod diagnostics;
 mod diff;
 mod document;
 mod draft;
+pub(super) use draft::rewrite_source;
 pub(crate) use draft::{DraftCheck, apply_draft, poll_draft};
 mod parts;
 mod primitives;

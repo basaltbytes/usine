@@ -276,18 +276,21 @@ const CASES: &str = include_str!(concat!(
     "/../../packages/core/test/fixtures/model-options.json"
 ));
 
+/// The model that each agent of the shared cases reports, as one that can run does.
+const REPORTED: (&str, &str) = ("reported", "Reported");
+
 /// Shows a new conversation here with `brain`, and with every agent of the shared cases. The
 /// catalog arrives last, as from an instance that answers late.
 fn with_brain(cases: &Value, brain: &Value, effort_set: bool) -> (Runtime<AppState>, Sent) {
-    let text = |field: &str| brain[field].as_str().expect("a text").to_owned();
-    let [harness, model, effort] = ["harness", "model", "effort"].map(text);
+    let [harness, model, effort] =
+        ["harness", "model", "effort"].map(|field| text(&brain[field]).to_owned());
     let catalog = cases["catalog"].as_object().expect("a catalog");
     let mut agents: Vec<&str> = catalog.keys().map(String::as_str).collect();
     if !agents.contains(&harness.as_str()) {
         agents.push(&harness);
     }
     let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
-        let reports = agents.iter().map(|agent| report(agent, &[]));
+        let reports = agents.iter().map(|agent| report(agent, &[REPORTED]));
         on_remote(state, true, reports.collect());
         let settings = &mut state.computers.this.settings;
         settings.agent = Some(harness.clone());
@@ -298,6 +301,10 @@ fn with_brain(cases: &Value, brain: &Value, effort_set: bool) -> (Runtime<AppSta
     load_catalog(&mut rt, &cases["catalog"]);
     sent(&mut rx);
     (rt, rx)
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().expect("a text")
 }
 
 fn load_catalog(rt: &mut Runtime<AppState>, catalog: &Value) {
@@ -327,7 +334,7 @@ fn the_composer_offers_what_the_web_app_offers() {
             let listed = catalog["models"].as_array().into_iter().flatten();
             let listed: Vec<_> = listed.map(|model| json!([model["label"]])).collect();
             assert_eq!(models.as_array().map(Vec::len), Some(listed.len()));
-            listed
+            [vec![json!([REPORTED.1])], listed].concat()
         };
         click(&mut rt, "conv-model");
         assert_eq!(
@@ -357,8 +364,9 @@ fn the_composer_offers_what_the_web_app_offers() {
         );
         send(&mut rt, "What needs me?");
         let place = created(&mut rx).flatten().expect("a place");
-        let effort = place.brain().map(|brain| brain.effort.as_str());
-        assert_eq!(effort, last["id"].as_str(), "{title}");
+        let [harness, model] = ["harness", "model"].map(|field| text(&case["brain"][field]));
+        let expected = brain(harness, model, text(&last["id"]));
+        assert_eq!(place.brain(), Some(&expected), "{title}");
     }
 }
 
@@ -371,20 +379,26 @@ fn a_change_in_the_composer_leaves_the_effort_that_the_web_app_leaves() {
     for case in changes {
         let title = &case["name"];
         let (mut rt, mut rx) = with_brain(&cases, &case["brain"], case["effortSet"] == true);
+        let [mut harness, mut model] =
+            ["harness", "model"].map(|field| text(&case["brain"][field]));
         for (field, value) in case["change"].as_object().expect("a change") {
-            let value = value.as_str().expect("a text");
+            let value = text(value);
             if field == "harness" {
                 click(&mut rt, "conv-agent");
                 click(&mut rt, value);
-                enter(&mut rt, "conv-model", "any");
+                // Another agent starts with a model that it reports.
+                (harness, model) = (value, REPORTED.0);
             } else {
                 enter(&mut rt, &format!("conv-{field}"), value);
+                if field == "model" {
+                    model = value;
+                }
             }
         }
         send(&mut rt, "What needs me?");
         let place = created(&mut rx).flatten().expect("a place");
-        let effort = place.brain().map(|brain| brain.effort.as_str());
-        assert_eq!(effort, case["effort"].as_str(), "{title}");
+        let expected = brain(harness, model, text(&case["effort"]));
+        assert_eq!(place.brain(), Some(&expected), "{title}");
     }
 }
 

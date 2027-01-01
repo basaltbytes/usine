@@ -451,7 +451,7 @@ pub fn entity_editor_shell(
         };
         let replace = replace.filter(|_| !ed.creating);
         let takes = page::takes(ids::EDITOR_SAVE, save_title, ed.saving, replace);
-        let save = save_action(state, config, on_save);
+        let save = save_action(config, on_save);
         if takes == Takes::Yes {
             root = before_fields(root, [ids::EDITOR_SAVE]);
         }

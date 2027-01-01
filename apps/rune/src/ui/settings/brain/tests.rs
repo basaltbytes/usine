@@ -4,7 +4,8 @@ use rune::Runtime;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{
-    ConfigurationDraftView, ConfigurationEntityKey, ModelCatalog, ModelOptionChoice,
+    ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey, ConfigurationReplacement,
+    ModelCatalog, ModelOptionChoice,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
@@ -193,21 +194,25 @@ impl Form {
         effort
     }
 
-    /// Saves the form, and returns the brain that the instance gets.
-    fn save(&mut self) -> Value {
+    /// Saves the draft, and returns what the instance gets.
+    fn replacement(&mut self) -> ConfigurationReplacement {
         self.click(&format!("entity-save-{}-{}", self.kind, self.identifier));
         let mut sent = std::iter::from_fn(|| self.rx.try_recv().ok());
         let saved = sent.find_map(|command| match command {
-            AppCommand::SaveConfigurationEntity { replacement, .. } => replacement.value,
+            AppCommand::SaveConfigurationEntity { replacement, .. } => Some(replacement),
             _ => None,
         });
-        let saved = saved.expect("a save");
+        saved.expect("a save")
+    }
+
+    /// Saves the form, and returns the brain that the instance gets.
+    fn save(&mut self) -> Value {
+        let saved = self.replacement().value.expect("a form");
         saved.pointer(self.path).expect("a brain").clone()
     }
 
-    /// Switches between the form and its text. The instance answers with the value of the form, and
-    /// with `value` for a text.
-    fn switch(&mut self, value: &Value) {
+    /// Clicks the switch between the form and its text.
+    fn toggle(&mut self) {
         let safe_id = format!("{}-{}", self.kind, self.identifier);
         let toggle = format!("entity-mode-toggle-{safe_id}");
         if self.rt.find(&toggle).is_some() {
@@ -216,24 +221,42 @@ impl Form {
             let segment = usize::from(!self.rt.state.entity_editor.text_mode);
             self.click(&format!("entity-view-{safe_id}/segment{segment}"));
         }
-        let mut sent = std::iter::from_fn(|| self.rx.try_recv().ok());
-        let request = sent.find_map(|command| match command {
-            AppCommand::CheckConfigurationDraft { request, .. } => Some(request),
+    }
+
+    /// Answers the last draft that the app sent with `value` and `text`, and returns that draft.
+    fn answer(&mut self, value: &Value, text: &str) -> Option<ConfigurationDraft> {
+        let sent = std::iter::from_fn(|| self.rx.try_recv().ok());
+        let drafts = sent.filter_map(|command| match command {
+            AppCommand::CheckConfigurationDraft { request, draft, .. } => Some((request, draft)),
             _ => None,
         });
-        // An unchanged form has its text already.
-        let Some(request) = request else {
-            return;
-        };
+        let (request, draft) = drafts.last()?;
         self.apply(BackendEvent::ConfigurationDraftChecked {
             request,
             result: Ok(ConfigurationDraftView {
                 key: ConfigurationEntityKey::new(self.kind, self.identifier),
                 value: value.clone(),
-                text: "model: gpt-deep\n".to_owned(),
+                text: text.to_owned(),
                 problems: Vec::new(),
             }),
         });
+        Some(draft)
+    }
+
+    /// Switches between the form and its text. The instance answers with the value of the form, and
+    /// with `value` for a text. An unchanged form has its text already.
+    fn switch(&mut self, value: &Value) {
+        self.toggle();
+        self.answer(value, "model: gpt-deep\n");
+    }
+
+    fn edit_source(&mut self, text: &str) {
+        self.click(&format!(
+            "entity-source-textarea-{}-{}",
+            self.kind, self.identifier
+        ));
+        self.rt.paste(text);
+        self.frame();
     }
 }
 
@@ -354,10 +377,7 @@ fn only_an_edit_of_the_text_sets_the_effort() {
             assert!(form.rt.state.entity_editor.text_mode, "{}", form.kind);
             form.load_catalog(&shared["catalog"]);
             if edits {
-                let source = format!("entity-source-textarea-{}-{}", form.kind, form.identifier);
-                form.click(&source);
-                form.rt.paste("effort: medium\n");
-                form.frame();
+                form.edit_source("effort: medium\n");
             }
             form.switch(&value);
             assert!(!form.rt.state.entity_editor.text_mode, "{}", form.kind);
@@ -366,6 +386,57 @@ fn only_an_edit_of_the_text_sets_the_effort() {
             form.set(BrainField::Model, "gpt-quick");
             assert_eq!(form.effort(), saves, "{}", form.kind);
         }
+    }
+}
+
+/// Catches a source that nobody edited and that shows or saves the effort from before the catalog,
+/// whether the catalog arrives before or after the text of the switch.
+#[test]
+fn a_late_catalog_reaches_a_source_that_nobody_edited() {
+    let shared = shared_cases();
+    for (switched, rewritten) in [(true, true), (true, false), (false, true)] {
+        for mut form in Form::new() {
+            let title = format!("{}: {switched}, {rewritten}", form.kind);
+            form.set(BrainField::Model, "gpt-deep");
+            form.toggle();
+            if switched {
+                let value = form.rt.state.entity_editor.form_value.clone();
+                form.answer(&value, "effort: medium\n");
+                assert!(form.rt.state.entity_editor.text_mode, "{title}");
+            }
+            form.load_catalog(&shared["catalog"]);
+            if rewritten {
+                let value = form.rt.state.entity_editor.form_value.clone();
+                let draft = form.answer(&value, "effort: xhigh\n");
+                let Some(ConfigurationDraft::Form { value }) = draft else {
+                    panic!("{title}: {draft:?}");
+                };
+                let brain = value.pointer(form.path).expect("a brain");
+                assert_eq!(brain["effort"], "xhigh", "{title}");
+                let editor = &form.rt.state.entity_editor;
+                assert_eq!(editor.source_input.text, "effort: xhigh\n", "{title}");
+            }
+            assert!(form.rt.state.entity_editor.text_mode, "{title}");
+            assert_eq!(form.save()["effort"], "xhigh", "{title}");
+        }
+    }
+}
+
+/// Catches a catalog that replaces the source that the operator edits.
+#[test]
+fn a_late_catalog_keeps_an_edited_source() {
+    let shared = shared_cases();
+    for mut form in Form::new() {
+        form.set(BrainField::Model, "gpt-deep");
+        let value = form.rt.state.entity_editor.form_value.clone();
+        form.switch(&value);
+        form.edit_source("effort: medium\n");
+        form.load_catalog(&shared["catalog"]);
+        let edited = form.rt.state.entity_editor.source_input.text.clone();
+        assert!(edited.contains("effort: medium"), "{}", form.kind);
+        let saved = form.replacement();
+        assert_eq!(saved.text.as_ref(), Some(&edited), "{}", form.kind);
+        assert_eq!(saved.value, None, "{}", form.kind);
     }
 }
 
