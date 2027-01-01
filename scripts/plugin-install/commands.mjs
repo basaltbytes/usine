@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { run } from "../packed-workspace.mjs";
@@ -560,7 +561,10 @@ projects: [api]
       .join(" ");
     assert.match(
       interactive.editRefused(
-        interactive.saving(ENTRY.replace("hello", "incompatible"), `${replacing} >/dev/null`),
+        interactive.saving(
+          `package: ${ECHO}\n${ENTRY.replace("hello", "incompatible")}`,
+          `${replacing} >/dev/null`,
+        ),
       ),
       /Another command changed echo\. Its entry wasn't saved\./u,
     );
@@ -646,6 +650,21 @@ projects: [api]
     );
     assert.match(undeclared.exported(), /greeting: theirs/u);
     passed("the editor stores a saved entry that fits, and never replaces another admin's");
+
+    undeclared.usine("plugin", "remove", "echo");
+    const store = new DatabaseSync(join(empty, ".usine", "runtime.sqlite"));
+    const migrations = () =>
+      store.prepare("SELECT count(*) AS applied FROM usine_migrations").get().applied;
+    store.exec("DELETE FROM usine_migrations WHERE id = (SELECT max(id) FROM usine_migrations)");
+    const applied = migrations();
+    assert.match(
+      undeclared.refused("plugin", "add", "usine-plugin-many", "--entry", entry),
+      /Nothing changed: the runtime store is from an older version\. Run usine up first\./u,
+    );
+    assert.equal(undeclared.listed("echo"), undefined);
+    assert.equal(migrations(), applied);
+    store.close();
+    passed("usine plugin add changes nothing when the store needs a migration");
   };
 
   /** Scaffolds an instance with the packed create-usine, as `manager` does. */
