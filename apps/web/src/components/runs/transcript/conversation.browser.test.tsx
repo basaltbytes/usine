@@ -46,7 +46,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, type Locator, page, userEvent } from "vitest/browser";
 import { RunWorkspace } from "~/features/runs/components/workspace";
 import { ReaderBookmark, readerMemory } from "~/lib/runs/transcript/reader/memory";
 import "~/index.css";
@@ -128,14 +128,11 @@ const burst = (calls: number) =>
 // transition; positions read before either ends are not stable.
 const ownScrollEnded = () =>
   expect.poll(() => viewport().hasAttribute("data-autoscrolling")).toBe(false);
-const openBurst = async (calls: number) => {
-  await ownScrollEnded();
-  await burst(calls).click();
+const openPanel = async (button: Locator) => {
+  await button.click();
   await expect
     .poll(() => {
-      const panel = document.getElementById(
-        burst(calls).element().getAttribute("aria-controls") ?? "",
-      );
+      const panel = document.getElementById(button.element().getAttribute("aria-controls") ?? "");
       return (
         panel !== null &&
         !panel.hasAttribute("data-starting-style") &&
@@ -143,6 +140,18 @@ const openBurst = async (calls: number) => {
       );
     })
     .toBe(true);
+};
+const openBurst = async (calls: number) => {
+  await ownScrollEnded();
+  await openPanel(burst(calls));
+};
+/**
+ * Puts the reader just above the latest row, so that a scroll to the end still moves it. A hover can
+ * leave it anywhere, also at the end, because it scrolls its target into view.
+ */
+const readAboveLatest = async () => {
+  viewport().scrollTop = viewport().scrollHeight - viewport().clientHeight - 100;
+  await expect.poll(atLatest).toBeCloseTo(100, 0);
 };
 
 beforeEach(async () => {
@@ -736,7 +745,7 @@ const openLongOutput = async () => {
   host.style.height = "800px";
   mount([...events, ...longRead]);
   await openBurst(1);
-  await page.getByRole("button", { name: /long.ts.*Completed/ }).click();
+  await openPanel(page.getByRole("button", { name: /long.ts.*Completed/ }));
   const result = host.querySelector(
     `[data-transcript-id='${JSON.stringify([attemptId, parent.id, "long"])}:result'] pre`,
   );
@@ -804,8 +813,7 @@ it("resumes following when a wheel turn past a tool output's end reaches the lat
   const output = await openLongOutput();
   await userEvent.hover(output);
   await ownScrollEnded();
-  viewport().scrollTop = viewport().scrollHeight - viewport().clientHeight - 100;
-  await expect.poll(atLatest).toBeCloseTo(100, 0);
+  await readAboveLatest();
   output.scrollTop = output.scrollHeight;
   await expect
     .poll(() => output.scrollHeight - output.clientHeight - output.scrollTop)
@@ -827,6 +835,7 @@ it("keeps inspection paused when a pointerdown replaces a pending wheel", async 
   const output = await openLongOutput();
   await userEvent.hover(output);
   await ownScrollEnded();
+  await readAboveLatest();
   const element = viewport();
   output.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 800 }));
   await new Promise((resolve) =>
