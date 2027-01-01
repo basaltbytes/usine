@@ -153,6 +153,10 @@ export const installedInInstance = (directory: string, script: string): boolean 
   return path !== "" && !path.startsWith("..") && !isAbsolute(path);
 };
 
+/** The CLI entry point of the `@usine/server` that the instance's `node_modules` links to. */
+export const installedEntryPoint = (directory: string): string =>
+  join(directory, "node_modules", ...SERVER_PACKAGE.split("/"), "dist", "main.js");
+
 /** Resolves `path` through symbolic links, or returns it unchanged if it can't. */
 export const realPathOrSelf = (path: string) =>
   Effect.flatMap(FileSystem.FileSystem, (fileSystem) => fileSystem.realPath(path)).pipe(

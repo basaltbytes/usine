@@ -8,6 +8,7 @@ import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -56,7 +57,9 @@ import { upgrade } from "../../src/upgrade/upgrade.ts";
 const SCENARIO_TIMEOUT_MS = 60_000;
 const FIXTURE = fileURLToPath(new URL("../fixtures/instance.mjs", import.meta.url));
 
-// Publishes different releases on latest and next and records installs.
+// Publishes different releases on latest and next and records installs. An install writes the pinned
+// engine to a store path that names its version, keeps the previous one, and links
+// node_modules/@usine/server to it, as pnpm does. With fake-npm-stale, it leaves the link as it is.
 const FAKE_NPM = `#!/bin/sh
 if [ "$1" = view ]; then
   [ "$2" = "@usine/server@9.9.9" ] && exit 0
@@ -75,6 +78,17 @@ if [ "$1" = view ]; then
 fi
 if [ "$1" = install ]; then
   echo install >> fake-npm.log
+  [ -e fake-npm-stale ] && exit 0
+  version=$(sed -n 's/.*"@usine\\/server": "\\(.*\\)".*/\\1/p' package.json)
+  store=".pnpm/@usine+server@$version/node_modules/@usine/server"
+  mkdir -p "node_modules/$store/dist" node_modules/@usine
+  echo '{ "type": "module" }' > "node_modules/$store/package.json"
+  cat > "node_modules/$store/dist/main.js" <<EOF
+process.env.USINE_FIXTURE_VERSION = "$version";
+await import(${jsonKey(pathToFileURL(FIXTURE).href)});
+EOF
+  rm -rf node_modules/@usine/server
+  ln -s "../$store" node_modules/@usine/server
   exit 0
 fi
 exit 1
@@ -137,7 +151,17 @@ const options = LifecycleOptions.make({
 const git = (directory: string, ...args: ReadonlyArray<string>) =>
   spawnSync("git", args, { cwd: directory, encoding: "utf8" }).stdout.trim();
 
-/** Creates an instance that pins @usine/server and runs the fixture from its node_modules. */
+/** The entry point of an engine in the store of the fake npm. */
+const storeEntryPoint = (directory: string, version: string) =>
+  join(
+    directory,
+    `node_modules/.pnpm/@usine+server@${version}/node_modules/@usine/server/dist/main.js`,
+  );
+
+/**
+ * Creates an instance that pins @usine/server and runs the fixture from the versioned store path in
+ * its node_modules.
+ */
 const pinnedInstance = (pin = "1.0.0") =>
   Effect.gen(function* () {
     const directory = InstanceDirectory.make(
@@ -149,7 +173,7 @@ const pinnedInstance = (pin = "1.0.0") =>
       `{\n  "name": "factory",\n  "dependencies": {\n    "@usine/server": "${pin}"\n  }\n}\n`,
     );
     writeFileSync(join(directory, "package-lock.json"), "{}\n");
-    writeFileSync(join(directory, ".gitignore"), ".usine/\nnode_modules/\nfake-npm.log\n");
+    writeFileSync(join(directory, ".gitignore"), ".usine/\nnode_modules/\nfake-npm*\n");
     git(directory, "init", "--quiet");
     git(directory, "add", "-A");
     git(directory, "commit", "--quiet", "-m", "Create the instance");
@@ -157,13 +181,12 @@ const pinnedInstance = (pin = "1.0.0") =>
     const store = new DatabaseSync(join(directory, ".usine", "runtime.sqlite"));
     store.exec("CREATE TABLE runs (id TEXT)");
     store.close();
-    const engine = join(directory, "node_modules", "@usine", "server");
-    mkdirSync(engine, { recursive: true });
-    writeFileSync(join(engine, "main.mjs"), `import ${jsonKey(pathToFileURL(FIXTURE).href)};\n`);
+    assert.strictEqual(spawnSync("npm", ["install"], { cwd: directory }).status, 0);
+    rmSync(join(directory, "fake-npm.log"));
     const launch = InstanceLaunch.make({
       node: process.execPath,
       nodeOptions: ["--experimental-strip-types", "--no-warnings"],
-      script: join(engine, "main.mjs"),
+      script: storeEntryPoint(directory, pin),
       port: yield* freePort,
       logLevel: "Info",
       allowVolatileInstance: false,
@@ -268,13 +291,41 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         assert.strictEqual(git(directory, "status", "--porcelain"), "");
         const backups = readdirSync(join(directory, ".usine", "backups"));
         assert.lengthOf(backups, 1);
-        assert.match(backups[0] ?? "", /^runtime-\d{8}T\d{6}Z-0\.0\.0-fixture\.sqlite$/u);
+        assert.match(backups[0] ?? "", /^runtime-\d{8}T\d{6}Z-1\.0\.0\.sqlite$/u);
         const state = yield* probeInstance(directory).pipe(Effect.provide(services));
         assert(state._tag === "Running");
         pids.add(state.record.pid);
         assert.notStrictEqual(state.record.pid, pid);
+        // The store path of 1.0.0 still exists, so starting the recorded script would run 1.0.0.
+        assert.isTrue(existsSync(storeEntryPoint(directory, "1.0.0")));
+        assert.strictEqual(
+          state.record.launch.script,
+          join(directory, "node_modules", "@usine", "server", "dist", "main.js"),
+        );
+        assert.strictEqual(state.record.version, "2.0.0");
         yield* stop(directory, options).pipe(Effect.provide(services));
       }),
+  );
+
+  it.live("fails and names both versions when the started engine is still the previous one", () =>
+    Effect.gen(function* () {
+      const { directory } = yield* pinnedInstance();
+      writeFileSync(join(directory, "fake-npm-stale"), "");
+
+      const error = yield* upgrade(directory, implicit).pipe(Effect.flip);
+
+      const state = yield* probeInstance(directory);
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+      assert(error._tag === "UpgradeFailedError");
+      const message = failureMessage(error);
+      assert.include(
+        message,
+        `@usine/server 2.0.0 is installed, but the instance runs 1.0.0 from ${state.record.launch.script}.`,
+      );
+      assert.include(message, "To roll back to 1.0.0:");
+      yield* stop(directory, options);
+    }).pipe(Effect.provide(services)),
   );
 
   it.live("backs up after the stop, and starts the instance again when the backup fails", () =>

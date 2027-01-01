@@ -13,7 +13,8 @@
 // does. If
 // `fixture-unit` contains a systemd service name, it records that a service by that name runs it.
 // If `fixture-older` exists, it answers HTTP 404 for the views and leaves no count, as a release from
-// before them does.
+// before them does. It reports the version in `USINE_FIXTURE_VERSION`, which an entry point that
+// imports it can set.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -30,6 +31,7 @@ import { withGracefulShutdown } from "../../src/shutdown.ts";
 import { takeStopRequests } from "../../src/input-requests.ts";
 
 const directory = process.cwd();
+const version = process.env.USINE_FIXTURE_VERSION ?? "0.0.0-fixture";
 const fixtureFile = (name) => join(directory, name);
 const runs = () =>
   existsSync(fixtureFile("fixture-runs.json"))
@@ -100,7 +102,7 @@ const listen = (port, started, answered) =>
         }
         if (request.url === "/api/version") {
           response.writeHead(200, { "content-type": "application/json" });
-          response.end(JSON.stringify("0.0.0-fixture"));
+          response.end(JSON.stringify(version));
           return;
         }
         if (request.headers.authorization !== `Bearer ${"l".repeat(43)}`) {
@@ -140,7 +142,7 @@ Effect.gen(function* () {
   const { port } = command;
   const record = InstanceRecord.make({
     pid: ProcessId.make(process.pid),
-    version: "0.0.0-fixture",
+    version,
     startedAt: yield* DateTime.now,
     launch: yield* currentLaunch(command),
     systemdUnit: systemdUnit(),
