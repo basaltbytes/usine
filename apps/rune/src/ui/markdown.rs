@@ -143,6 +143,23 @@ pub fn plain_markdown_el(
     muted: bool,
     theme: &UsineTheme,
 ) -> El {
+    markdown_el(themed_markdown(body, streaming, muted, theme), key, theme)
+}
+
+/// Like [`plain_markdown_el`], for a text that shows its HTML as text instead of leaving it out.
+pub(crate) fn markdown_with_html_el(body: &str, key: &str, theme: &UsineTheme) -> El {
+    let markdown = themed_markdown(body, false, false, theme);
+    markdown_el(markdown.html_as_text(true), key, theme)
+}
+
+fn markdown_el(markdown: Markdown, key: &str, theme: &UsineTheme) -> El {
+    col()
+        .w_full()
+        .min_w(0.0)
+        .child(markdown.build(&theme.kit).key(sanitize_key_segment(key)))
+}
+
+fn themed_markdown(body: &str, streaming: bool, muted: bool, theme: &UsineTheme) -> Markdown {
     let kit = theme.kit.clone();
     let diagram_theme = theme.clone();
     let mono_sm = theme.mono_sm();
@@ -151,7 +168,6 @@ pub fn plain_markdown_el(
     let text_faint = theme.detail_ink;
     let border_subtle = theme.colors.border_subtle;
     let radius_sm = theme.kit.radius.sm;
-    let key_safe = sanitize_key_segment(key);
 
     let md_style = markdown_style(theme, muted);
 
@@ -226,10 +242,7 @@ pub fn plain_markdown_el(
     if streaming {
         md = md.reveal(0.16);
     }
-    col()
-        .w_full()
-        .min_w(0.0)
-        .child(md.build(&theme.kit).key(key_safe))
+    md
 }
 
 /// Renders Markdown prose with inline reference chips (`TaskChip`, `RunChip`, `LabelBadge`,

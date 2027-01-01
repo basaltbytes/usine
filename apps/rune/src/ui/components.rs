@@ -6,6 +6,7 @@ mod cards;
 mod checkbox;
 pub(crate) mod code_lines;
 mod controls;
+pub(crate) mod diff_lines;
 mod forms;
 mod gate;
 mod header;
@@ -70,7 +71,7 @@ pub use progress::{ProgressBar, ProgressRing};
 pub(crate) use row_menu::{HasRowMenu, item_subject, lit_row, menu_button};
 pub use segmented::SegmentedControl;
 pub use switch::Switch;
-pub(crate) use table::{Column, DataTable, data_table, table_content};
+pub(crate) use table::{Column, CustomColumn, DataTable, data_table, plugin_table, table_content};
 pub(crate) use tabs::{page_tab, page_tabs, page_tabs_beside};
 pub use toasts::mount_toasts;
 
