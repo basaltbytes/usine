@@ -97,7 +97,7 @@ pub(super) fn build_session_entries(
                         retries,
                         message,
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -120,7 +120,7 @@ pub(super) fn build_session_entries(
                         retries,
                         message: String::new(),
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -146,7 +146,7 @@ pub(super) fn build_session_entries(
                         session: group.session.clone(),
                         snapshot: true,
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -171,7 +171,7 @@ pub(super) fn build_session_entries(
                         session: group.session.clone(),
                         snapshot: false,
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -196,7 +196,7 @@ pub(super) fn build_session_entries(
                         session: group.session.clone(),
                         event_tag: "TextOutput".to_owned(),
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -217,7 +217,7 @@ pub(super) fn build_session_entries(
                     origin: NoticeOrigin::ServerRestart {
                         session: group.session.clone(),
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -242,7 +242,7 @@ pub(super) fn build_session_entries(
                         session: group.session.clone(),
                         event_tag: "SessionStarted".to_owned(),
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -271,7 +271,7 @@ pub(super) fn build_session_entries(
                         session: group.session.clone(),
                         snapshot: false,
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -291,7 +291,7 @@ pub(super) fn build_session_entries(
                         session: group.session.clone(),
                         event_tag: "SessionIdle".to_owned(),
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -311,7 +311,7 @@ pub(super) fn build_session_entries(
                         session: group.session.clone(),
                         event_tag: "SessionResumed".to_owned(),
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -331,7 +331,7 @@ pub(super) fn build_session_entries(
                         session: group.session.clone(),
                         event_tag: "SessionFinished".to_owned(),
                     },
-                    queued: None,
+                    queued: false,
                     delivery: None,
                 });
             }
@@ -407,21 +407,11 @@ pub(super) fn intervention_notice(record: &InterventionRecord) -> ProjectedNotic
             .and_then(|s| s.get("forwardedTo"))
             .and_then(Value::as_str)
             .is_some();
-    let is_queued = !rejected
+    let queued = !rejected
         && state
             .and_then(|s| s.get("queued"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
-
-    let queued = if is_queued {
-        if target_tag == "Parent" && !forwarded {
-            Some(QueuedFor::Parent)
-        } else {
-            Some(QueuedFor::Child)
-        }
-    } else {
-        None
-    };
 
     let delivery = if !is_message {
         None
@@ -429,7 +419,7 @@ pub(super) fn intervention_notice(record: &InterventionRecord) -> ProjectedNotic
         (action_tag == "Steer").then_some(MessageDelivery::NotActedOn)
     } else if forwarded {
         Some(MessageDelivery::Forwarded)
-    } else if is_queued {
+    } else if queued {
         None
     } else if target_tag == "Parent" {
         Some(MessageDelivery::Parent)
@@ -437,11 +427,6 @@ pub(super) fn intervention_notice(record: &InterventionRecord) -> ProjectedNotic
         Some(MessageDelivery::Child)
     };
 
-    let target_noun = if target_tag == "Parent" {
-        "parent"
-    } else {
-        "child"
-    };
     let label = if rejected {
         format!("{operator} · not delivered")
     } else if is_message {
@@ -449,7 +434,7 @@ pub(super) fn intervention_notice(record: &InterventionRecord) -> ProjectedNotic
     } else if action_tag == "ReturnAnswer" {
         format!("{operator} requested the waiting answer")
     } else if action_tag == "Release" {
-        format!("{operator} released the {target_noun}")
+        format!("{operator} resumed the session")
     } else {
         format!("{operator} paused the session")
     };
@@ -600,8 +585,8 @@ pub(super) fn envelope_notice(
         ),
         "Release" => (
             NoticeKind::Status,
-            "Released".to_owned(),
-            "Held child released by the operator".to_owned(),
+            "Resume requested".to_owned(),
+            "Sent by the operator".to_owned(),
             TextFormat::Plain,
             NoticeTone::Plain,
         ),
@@ -680,7 +665,7 @@ pub(super) fn envelope_notice(
         origin: NoticeOrigin::Envelope {
             payload: payload.clone(),
         },
-        queued: None,
+        queued: false,
         delivery: None,
     })
 }
@@ -719,7 +704,7 @@ pub(super) fn session_activity_label(
         .to_owned();
     }
     if held && idle {
-        return "Paused".to_owned();
+        return "Waiting for you".to_owned();
     }
     if idle {
         return "Waiting for input".to_owned();

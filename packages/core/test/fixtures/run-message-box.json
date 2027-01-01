@@ -1,0 +1,171 @@
+{
+  "resumeMessage": "Continue the task. If it is complete, check the checkout and return your final report again.",
+  "draft": "Check a run that waits for CI.",
+  "cases": [
+    {
+      "name": "works",
+      "transcript": [],
+      "status": null,
+      "empty": { "button": "Pause", "sends": [{ "_tag": "Interrupt" }] },
+      "text": {
+        "button": "Send",
+        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+      }
+    },
+    {
+      "name": "works on a message",
+      "transcript": [
+        {
+          "applied": { "_tag": "OperatorMessage", "message": "Why?" },
+          "state": { "held": true, "paused": false, "queued": true }
+        }
+      ],
+      "status": null,
+      "empty": { "button": "Pause", "sends": [{ "_tag": "Interrupt" }] },
+      "text": {
+        "button": "Send",
+        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+      }
+    },
+    {
+      "name": "is paused and its command still runs",
+      "transcript": [
+        {
+          "event": {
+            "_tag": "ToolStarted",
+            "callId": "tests",
+            "tool": "bash",
+            "input": { "command": "pnpm test" }
+          }
+        },
+        { "applied": { "_tag": "Interrupt" }, "state": { "held": false, "paused": true } }
+      ],
+      "status": "Pausing…",
+      "empty": {
+        "button": "Resume",
+        "sends": [
+          {
+            "_tag": "Steer",
+            "message": "Continue the task. If it is complete, check the checkout and return your final report again."
+          }
+        ]
+      },
+      "text": {
+        "button": "Send and resume",
+        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+      }
+    },
+    {
+      "name": "is paused",
+      "transcript": [
+        { "applied": { "_tag": "Interrupt" }, "state": { "held": false, "paused": true } },
+        { "event": { "_tag": "SessionIdle", "message": "Codex turn paused" } }
+      ],
+      "status": "Paused",
+      "empty": {
+        "button": "Resume",
+        "sends": [
+          {
+            "_tag": "Steer",
+            "message": "Continue the task. If it is complete, check the checkout and return your final report again."
+          }
+        ]
+      },
+      "text": {
+        "button": "Send and resume",
+        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+      }
+    },
+    {
+      "name": "is paused while it works on a message",
+      "transcript": [
+        {
+          "applied": { "_tag": "OperatorMessage", "message": "Why?" },
+          "state": { "held": true, "paused": false }
+        },
+        { "applied": { "_tag": "Interrupt" }, "state": { "held": true, "paused": true } }
+      ],
+      "status": "Paused",
+      "empty": {
+        "button": "Resume",
+        "sends": [
+          {
+            "_tag": "Steer",
+            "message": "Continue the task. If it is complete, check the checkout and return your final report again."
+          },
+          { "_tag": "Release" }
+        ]
+      },
+      "text": {
+        "button": "Send and resume",
+        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+      }
+    },
+    {
+      "name": "answered a message",
+      "transcript": [
+        {
+          "applied": { "_tag": "OperatorMessage", "message": "Why?" },
+          "state": { "held": true, "paused": false }
+        },
+        { "event": { "_tag": "SessionIdle", "message": "Because.", "answeredOperator": true } }
+      ],
+      "status": "Waiting for you",
+      "empty": {
+        "button": "Resume",
+        "sends": [
+          {
+            "_tag": "Steer",
+            "message": "Continue the task. If it is complete, check the checkout and return your final report again."
+          },
+          { "_tag": "Release" }
+        ]
+      },
+      "text": {
+        "button": "Send and resume",
+        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+      }
+    },
+    {
+      "name": "finished its task after a message",
+      "transcript": [
+        {
+          "applied": { "_tag": "OperatorMessage", "message": "Also check CI." },
+          "state": { "held": true, "paused": false }
+        },
+        { "event": { "_tag": "SessionIdle", "message": "Approved.", "answeredOperator": false } }
+      ],
+      "status": "Waiting for you",
+      "empty": { "button": "Resume", "sends": [{ "_tag": "Release" }] },
+      "text": {
+        "button": "Send and resume",
+        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+      }
+    },
+    {
+      "name": "goes on after a resume",
+      "transcript": [
+        { "applied": { "_tag": "Interrupt" }, "state": { "held": false, "paused": true } },
+        { "event": { "_tag": "SessionIdle", "message": "Codex turn paused" } },
+        {
+          "applied": { "_tag": "Steer", "message": "Continue the task." },
+          "state": { "held": false, "paused": false }
+        },
+        { "event": { "_tag": "SessionResumed" } }
+      ],
+      "status": null,
+      "empty": { "button": "Pause", "sends": [{ "_tag": "Interrupt" }] },
+      "text": {
+        "button": "Send",
+        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+      }
+    },
+    {
+      "name": "ended",
+      "transcript": [{ "event": { "_tag": "SessionFinished" } }],
+      "status": null,
+      "empty": null,
+      "text": null
+    }
+  ]
+}

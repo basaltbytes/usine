@@ -14,7 +14,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::transcript::{
     AttemptEnd, Chapter, ChapterParent, ChapterRow, GitHubChangeKind, MessageFrom, NoticeTone,
-    QueuedFor, ReaderDocument, Speaker, TextFormat, ToolState,
+    ReaderDocument, Speaker, TextFormat, ToolState,
 };
 
 use crate::state::{
@@ -555,12 +555,7 @@ fn chapter_row_memo_version(
             .hash(&mut hasher);
             text_fingerprint(body).hash(&mut hasher);
             undelivered.hash(&mut hasher);
-            queued
-                .map(|q| match q {
-                    QueuedFor::Parent => 0u8,
-                    QueuedFor::Child => 1u8,
-                })
-                .hash(&mut hasher);
+            queued.hash(&mut hasher);
             delivery
                 .map(|d| std::mem::discriminant(&d))
                 .hash(&mut hasher);

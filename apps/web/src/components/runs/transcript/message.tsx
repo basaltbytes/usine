@@ -39,9 +39,7 @@ export const Message = ({ row, speaker, mode }: MessageProps) => (
           {messageDeliveryLabel(row.delivery)}
         </p>
       )}
-      {row.queued !== null && (
-        <p className="text-xs text-muted-foreground">{queuedMessageLabel(row.queued)}</p>
-      )}
+      {row.queued && <p className="text-xs text-muted-foreground">{queuedMessageLabel}</p>}
     </div>
   </ReaderLine>
 );

@@ -16,7 +16,7 @@ import type { MachineView, MachineQuotaWait } from "@usine/api/workers";
 import { DateTime, Match, Option } from "effect";
 import type { RunActionRequest } from "~/hooks/runs/actions";
 import type { Chapter } from "~/lib/runs/transcript/document/model";
-import type { MessageDelivery, QueuedFor } from "~/lib/runs/transcript/model";
+import type { MessageDelivery } from "~/lib/runs/transcript/model";
 import { loopShortName, timestampLabel } from "~/lib/strings";
 import { preparingAttemptImage, providerLabel } from "~/lib/workers/strings";
 
@@ -232,11 +232,18 @@ export const failureMessage = (
       `Child session budget of ${maxChildren} used; child ${attemptedChildren} did not start`,
   });
 
-/** Returns the note under an operator message that the target session has not read yet. */
-export const queuedMessageLabel = (session: QueuedFor): string =>
-  session === "parent"
-    ? "Queued until the delegated task ends"
-    : "Queued until the current child step ends";
+/** The note under an operator message that the agent hasn't read yet. */
+export const queuedMessageLabel = "Queued";
+
+export const messageAgentLabel = (agent: string) => `Message ${agent}`;
+export const pauseLabel = "Pause";
+export const resumeLabel = "Resume";
+export const sendAndResumeLabel = "Send and resume";
+export const pauseAgentLabel = (agent: string) => `${pauseLabel} ${agent}`;
+export const resumeAgentLabel = (agent: string) => `${resumeLabel} ${agent}`;
+/** The message that **Resume** sends to the agent. */
+export const resumeMessage =
+  "Continue the task. If it is complete, check the checkout and return your final report again.";
 
 export const messageDeliveryLabel = (delivery: MessageDelivery): string => {
   switch (delivery) {

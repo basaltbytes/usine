@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 
-export type PageCommand = { readonly label: string; readonly run: () => void };
+export type PageCommand = {
+  readonly label: string;
+  readonly run: () => void;
+  /** The key that runs the command with Command or Ctrl. */
+  readonly key?: string;
+};
 type RegisteredCommand = PageCommand & { readonly id: string };
 type RegisterCommands = (id: string, commands: ReadonlyArray<PageCommand>) => () => void;
 

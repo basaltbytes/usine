@@ -1,6 +1,5 @@
-//! The box that messages the agent of a run, on its page and in the drawer. A message never holds
-//! the session: the agent reads it after its current step and goes on. One button pauses the
-//! session, resumes it, or sends the message.
+//! The box that messages the agent of a run, on its page and in the drawer. One button pauses the
+//! session, lets it go on, or sends the message. `usine_rune_core::transcript::control` says which.
 
 use rune::{Chord, ChordKey, ChordMod, El, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
@@ -9,7 +8,7 @@ use usine_rune_core::commands::{AppCommand, InterveneKind};
 use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSession};
 
 use crate::commands::{CommandId, ids, page};
-use crate::state::{AppState, OutlineSelection, RunState};
+use crate::state::{AppState, CancelQuestion, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{key_legend, with_shortcut_help};
 use crate::ui::conversations::composer::{RoundActionTone, round_action_button};
@@ -87,9 +86,6 @@ pub fn intervention_target_for(session: &TranscriptSession) -> InterventionTarge
     }
 }
 
-/// What **Resume** sends. The server has no action that only ends a pause: a message does.
-const CONTINUE: &str = "Continue the task.";
-
 /// The one action at the end of the box. Each face takes the place of the one before.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -154,7 +150,7 @@ pub fn session_composer_view(
         return None;
     }
     let session = active_composer_session(document, selection)?;
-    let sending = run_state.composer_sending;
+    let busy = run_state.composer_busy();
     let draft_empty = run_state.composer_input.text.trim().is_empty();
     let action = Action::of(session.waits(), draft_empty);
     let name = match session.session.agent() {
@@ -165,20 +161,29 @@ pub fn session_composer_view(
     let run_id = run.id.clone();
     let attempt_id = session.attempt_id.clone();
     let target = intervention_target_for(session);
+    let resume = session.resume();
     let run_action = move |action: Action| {
         let (run_id, attempt_id, target) = (run_id.clone(), attempt_id.clone(), target.clone());
-        move |s: &mut AppState, _: &mut Tx| {
+        let resume = resume.clone();
+        move |s: &mut AppState, tx: &mut Tx| {
+            let Some(run) = s
+                .active_run
+                .as_mut()
+                .filter(|run| !is_repeat(run, action, tx))
+            else {
+                return;
+            };
             let kind = match action {
                 Action::Pause => InterveneKind::Interrupt,
-                Action::Resume => InterveneKind::Steer(CONTINUE.to_owned()),
+                Action::Resume => resume.clone(),
+                // The message places a Hold. Without one, an agent that only answers it ends the
+                // session, and the run goes on or fails with that answer.
                 Action::Send | Action::SendAndResume => {
-                    let Some(run) = &s.active_run else {
-                        return;
-                    };
-                    InterveneKind::Steer(run.composer_input.text.trim().to_owned())
+                    InterveneKind::OperatorMessage(run.composer_input.text.trim().to_owned())
                 }
             };
-            dispatch_control_action(s, &run_id, &attempt_id, target.clone(), kind);
+            run.composer_used_at = Some(tx.clock());
+            dispatch(s, &run_id, &attempt_id, target.clone(), kind);
         }
     };
     // The key pauses and resumes also while the button sends.
@@ -187,7 +192,7 @@ pub fn session_composer_view(
         .into_iter()
         .flatten()
     {
-        if sending {
+        if busy {
             page::held(offered.command());
         } else {
             // The palette has no box beside the words, so they name the agent.
@@ -201,7 +206,7 @@ pub fn session_composer_view(
     }
     let press = page::press(action.command(), run_action(action));
     let button = with_shortcut_help(
-        action_button(action, sending, theme, press.clone()),
+        action_button(action, busy, theme, press.clone()),
         action.chord(state),
     );
 
@@ -209,7 +214,7 @@ pub fn session_composer_view(
         .placeholder(format!("Message {name}"))
         .width(None)
         .auto_grow(2, 6)
-        .read_only(sending)
+        .read_only(run_state.composer_sending)
         .on_edit_opt(|s: &mut AppState| s.active_run.as_mut().map(|r| &mut r.composer_input))
         .on_change(|s: &mut AppState, _| {
             if let Some(rs) = s.active_run.as_mut() {
@@ -240,11 +245,18 @@ pub fn session_composer_view(
     )
 }
 
+/// Whether a press on the button is the second one of a double click, or a held key. Each action puts
+/// another one in its place, so that press would undo the first.
+fn is_repeat(run: &RunState, action: Action, tx: &Tx) -> bool {
+    let recent = |at| tx.clock() - at < CancelQuestion::DOUBLE_CLICK;
+    !action.sends() && (tx.key_repeat() || run.composer_used_at.is_some_and(recent))
+}
+
 /// While the agent works, the action is a round icon, as in a conversation. A session that waits
 /// for the operator says so in words.
 fn action_button(
     action: Action,
-    sending: bool,
+    busy: bool,
     theme: &UsineTheme,
     press: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
@@ -270,16 +282,16 @@ fn action_button(
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Large)
                 .help(action.label())
-                .disabled(sending)
+                .disabled(busy)
                 .on_press(press)
                 .build(&theme.kit)
                 .key(key);
         }
     };
-    round_action_button(key, glyph, action.label(), tone, sending, theme, press)
+    round_action_button(key, glyph, action.label(), tone, busy, theme, press)
 }
 
-fn dispatch_control_action(
+fn dispatch(
     state: &mut AppState,
     run_id: &str,
     attempt_id: &str,
@@ -289,7 +301,7 @@ fn dispatch_control_action(
     let Some(rs) = state.active_run.as_mut() else {
         return;
     };
-    if rs.composer_sending
+    if rs.composer_busy()
         || !rs
             .detail
             .as_ref()
@@ -323,3 +335,6 @@ pub(crate) fn message_keys(theme: &UsineTheme) -> El {
             theme,
         ))
 }
+
+#[cfg(test)]
+mod tests;

@@ -10,6 +10,7 @@ pub(crate) mod detail;
 mod factory;
 mod full;
 mod menus;
+pub(crate) mod message;
 mod opened;
 mod permissions;
 pub(crate) mod plugins;
@@ -20,7 +21,6 @@ mod run;
 mod setup;
 mod sidebar;
 mod status_bar;
-mod steer;
 mod tabs;
 
 use serde_json::json;
@@ -240,38 +240,38 @@ static SCENES: &[SceneEntry] = &[
     ("run-token-read", |s| run::token(s, "read")),
     ("run-token-write", |s| run::token(s, "write")),
     ("run-message-working", |s| {
-        steer::show(s, steer::Session::Working, "")
+        message::show(s, message::Session::Working, "")
     }),
     ("run-message-typing", |s| {
-        steer::show(
+        message::show(
             s,
-            steer::Session::Working,
+            message::Session::Working,
             "Also check a run that waits for CI.",
         )
     }),
-    ("run-message-sent", steer::sent),
+    ("run-message-sent", message::sent),
     ("run-message-pausing", |s| {
-        steer::show(s, steer::Session::Pausing, "")
+        message::show(s, message::Session::Pausing, "")
     }),
     ("run-message-paused", |s| {
-        steer::show(s, steer::Session::Paused, "")
+        message::show(s, message::Session::Paused, "")
     }),
     ("run-message-paused-typing", |s| {
-        steer::show(
+        message::show(
             s,
-            steer::Session::Paused,
+            message::Session::Paused,
             "Skip the snapshot tests and finish the review.",
         )
     }),
     ("run-message-answered", |s| {
-        steer::show(s, steer::Session::Answered, "")
+        message::show(s, message::Session::Answered, "")
     }),
-    ("run-message-finished", steer::finished),
+    ("run-message-finished", message::finished),
     ("run-message-drawer", |s| {
-        steer::in_drawer(s, steer::Session::Working)
+        message::in_drawer(s, message::Session::Working)
     }),
     ("run-message-drawer-paused", |s| {
-        steer::in_drawer(s, steer::Session::Paused)
+        message::in_drawer(s, message::Session::Paused)
     }),
     ("run-trigger", run::trigger),
     ("run-tools", scene_run_tools),

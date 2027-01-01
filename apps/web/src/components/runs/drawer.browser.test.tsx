@@ -990,6 +990,35 @@ it("shows a passed run's result without its outcome marker, and its transcript, 
   }
 });
 
+// Catches a drawer whose transcript has no box for the agent that runs, or keeps one after the run.
+it("messages the agent from the transcript of a live run only", async () => {
+  const passed = passedRun(RunId.make("live-run"));
+  const live = RunView.make({
+    ...passed,
+    state: runState("Running"),
+    closedAt: null,
+    attempts: passed.attempts.map((attempt) =>
+      AttemptView.make({ ...attempt, outcome: null, endedAt: null }),
+    ),
+    can: runCan({ intervene: true }, passed.can),
+  });
+  for (const view of [live, passed]) {
+    const { close } = await openDrawer(view);
+    try {
+      const drawer = page.getByRole("dialog");
+      await drawer.getByRole("tab", { name: "Transcript", exact: true }).click();
+      await expect
+        .element(drawer.getByText("Reading the budget docs.", { exact: true }))
+        .toBeVisible();
+      const box = drawer.getByRole("textbox", { name: "Message developer" });
+      if (view === live) await expect.element(box).toBeVisible();
+      else await expect.element(box).not.toBeInTheDocument();
+    } finally {
+      close();
+    }
+  }
+});
+
 it("shows the label of a run state it doesn't know, and only the actions of the run's can that it knows", async () => {
   // A later release's state, with a can entry that this client doesn't know beside the cancel.
   const wire = Schema.encodeSync(RunView)(

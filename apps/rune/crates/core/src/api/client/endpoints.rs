@@ -18,16 +18,16 @@ use crate::api::types::{
     FileChangesView, GitHubIdentityView, InstanceTokenView, InterveneRequest, InterventionTarget,
     ItemView, LaneItemsPage, LaneMoveRequest, LoopCheckResponse, LoopDraftRequest,
     LoopPreviewRequest, LoopPreviewResponse, MarkReadRequest, MemberView, MergePullRequest,
-    Message, OkResponse, OperationCallRequest, OperatorActionPayload, PermissionRequestView,
-    PickOutcomeRequest, PluginOperationView, PluginPreflightView, PluginsView, ProjectView,
-    ProviderLoginView, ProviderStatusView, PullRequestMergeCheckView, PullRequestMergedView,
-    RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
-    RunTextPageView, SaveProviderKeyRequest, SaveSetupIdentityRequest, SendMessageRequest,
-    SetTokenScopesRequest, SetupIdentityOutcome, SetupManifestRequest, SetupManifestResponse,
-    SetupRuntimeResponse, SetupStateView, StandingGrantView, StandingGrantsView,
-    StartProviderLoginRequest, StatisticsView, StatisticsWindow, SubmitProviderCodeRequest,
-    SupervisorActionsView, TaskDetailView, TaskRunsPageView, TaskView, TurnView, UpgradeRequest,
-    UpgradeView, WorkerPreflightView, WorkersResponse,
+    Message, OkResponse, OperationCallRequest, PermissionRequestView, PickOutcomeRequest,
+    PluginOperationView, PluginPreflightView, PluginsView, ProjectView, ProviderLoginView,
+    ProviderStatusView, PullRequestMergeCheckView, PullRequestMergedView, RepositoryLabelView,
+    RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView, RunTextPageView,
+    SaveProviderKeyRequest, SaveSetupIdentityRequest, SendMessageRequest, SetTokenScopesRequest,
+    SetupIdentityOutcome, SetupManifestRequest, SetupManifestResponse, SetupRuntimeResponse,
+    SetupStateView, StandingGrantView, StandingGrantsView, StartProviderLoginRequest,
+    StatisticsView, StatisticsWindow, SubmitProviderCodeRequest, SupervisorActionsView,
+    TaskDetailView, TaskRunsPageView, TaskView, TurnView, UpgradeRequest, UpgradeView,
+    WorkerPreflightView, WorkersResponse,
 };
 use crate::commands::{InterveneKind, PermissionAnswer, RunActionKind};
 use crate::walkthrough::WalkthroughReviewState;
@@ -590,36 +590,28 @@ impl UsineClient {
             .await
     }
 
+    /// Sends the requests of `action` in their order, and stops at the first that fails.
     pub async fn intervene(
         &self,
         run_id: &str,
         attempt_id: &str,
         target: Option<InterventionTarget>,
         action: &InterveneKind,
-    ) -> Result<OkResponse, ApiError> {
-        let payload_action = match action {
-            InterveneKind::Steer(message) => OperatorActionPayload::Steer {
-                message: message.clone(),
-                id: None,
-            },
-            InterveneKind::OperatorMessage(message) => OperatorActionPayload::OperatorMessage {
-                message: message.clone(),
-                id: None,
-            },
-            InterveneKind::Interrupt => OperatorActionPayload::Interrupt,
-            InterveneKind::Release => OperatorActionPayload::Release,
-            InterveneKind::ReturnAnswer => OperatorActionPayload::ReturnAnswer,
-        };
-        self.send_json(
-            Method::POST,
-            &["api", "runs", run_id, "intervene"],
-            &InterveneRequest {
-                attempt_id: attempt_id.to_owned(),
-                target,
-                action: payload_action,
-            },
-        )
-        .await
+    ) -> Result<(), ApiError> {
+        for action in action.requests() {
+            let _: OkResponse = self
+                .send_json(
+                    Method::POST,
+                    &["api", "runs", run_id, "intervene"],
+                    &InterveneRequest {
+                        attempt_id: attempt_id.to_owned(),
+                        target: target.clone(),
+                        action,
+                    },
+                )
+                .await?;
+        }
+        Ok(())
     }
 
     // -----------------------------------------------------------------------

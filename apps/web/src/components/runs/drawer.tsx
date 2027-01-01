@@ -17,6 +17,7 @@ import {
   type EditIntent,
   editApplies,
 } from "~/components/runs/intervention/edit-and-retry";
+import { SessionComposer } from "~/components/runs/intervention/session-composer";
 import { ResultMessage } from "~/components/runs/result-message";
 import { RunSummary } from "~/components/runs/summary";
 import { Conversation } from "~/components/runs/transcript/conversation";
@@ -40,6 +41,7 @@ import { overviewQuery, projectForRepository, projectId } from "~/lib/overview";
 import { runItem } from "~/lib/runs/item";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { resultParts } from "~/lib/runs/result";
+import { messagedSession } from "~/lib/runs/session-control";
 import { closeDrawer, loadingRun, openRunPage, runTabs } from "~/lib/runs/strings";
 
 const RUN_TABS = ["result", "transcript", "prompt", "trigger"] as const;
@@ -47,27 +49,35 @@ type RunTab = (typeof RUN_TABS)[number];
 
 type RunTranscriptProps = { readonly detail: RunDetailView; readonly active: boolean };
 
-/** The Run's transcript reader, as the Run page shows it. */
+/** The Run's transcript reader and the box that messages its agent, as the Run page shows them. */
 const RunTranscript = ({ detail, active }: RunTranscriptProps) => {
   const { document, through, revision } = useRunReader(detail);
   const earlier = useEarlierTranscript(detail.run.id);
+  const composer = messagedSession(document, null);
   return (
-    <Conversation
-      runId={detail.run.id}
-      document={document}
-      through={through}
-      revision={revision}
-      runTask={detail.run.task}
-      history={{
-        cursors: detail.earlierTranscript,
-        loading: earlier.isPending,
-        error: earlier.isError ? earlier.error.message : null,
-        load: (cursor) => earlier.mutate(cursor),
-      }}
-      active={active}
-      request={null}
-      onReading={() => undefined}
-    />
+    <>
+      <Conversation
+        runId={detail.run.id}
+        document={document}
+        through={through}
+        revision={revision}
+        runTask={detail.run.task}
+        history={{
+          cursors: detail.earlierTranscript,
+          loading: earlier.isPending,
+          error: earlier.isError ? earlier.error.message : null,
+          load: (cursor) => earlier.mutate(cursor),
+        }}
+        active={active}
+        request={null}
+        onReading={() => undefined}
+      />
+      {detail.run.can.intervene.allowed && composer !== undefined && (
+        <div className="shrink-0 border-t px-4 py-3">
+          <SessionComposer key={composer.key} runId={detail.run.id} session={composer} />
+        </div>
+      )}
+    </>
   );
 };
 

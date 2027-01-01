@@ -40,6 +40,8 @@ export interface SessionEvents {
   held: boolean;
   paused: boolean;
   idle: boolean;
+  /** Whether the last idle report replies to an operator message, after which no tool ran. */
+  answeredOperator: boolean;
   /**
    * Whether the loaded page holds every event of the session before `events`: its Attempt has no
    * earlier page, or the page holds the child's first launch.
@@ -92,6 +94,7 @@ export const indexSessions = (
         held: false,
         paused: false,
         idle: false,
+        answeredOperator: false,
         earlierLoaded: !earlierUnloaded.has(record.attemptId),
         events: [],
         interventions: [],
@@ -107,7 +110,10 @@ export const indexSessions = (
       if (Option.isSome(event.prompt) && loaded.has(record.sequence)) group.earlierLoaded = true;
     }
     if (event._tag === "SessionFinished") group.status = "Finished";
-    if (event._tag === "SessionIdle") group.idle = true;
+    if (event._tag === "SessionIdle") {
+      group.idle = true;
+      group.answeredOperator = event.answeredOperator;
+    }
     if (event._tag === "SessionResumed") group.idle = false;
     if (loaded.has(record.sequence))
       group.events.push({

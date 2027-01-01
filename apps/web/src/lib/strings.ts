@@ -3,6 +3,9 @@ import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { StatisticsWindow } from "@usine/api/statistics";
 import type { StreamView } from "@usine/api/configuration";
 
+/** The keys that pause an agent or let it go on. */
+export const pauseKeys = { key: ".", shown: "⌘. / Ctrl+.", aria: "Meta+. Control+." };
+
 export const composerHint = "Enter to send, Shift+Enter for a new line";
 export const composerPlaceholder = (prompt: string) => `${prompt}. ${composerHint}`;
 

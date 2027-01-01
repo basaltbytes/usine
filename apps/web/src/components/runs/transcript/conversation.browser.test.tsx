@@ -917,13 +917,12 @@ it("addresses the composer to the parent until a live child is chosen in the out
     undefined,
     [liveAttempt],
   );
-  await expect.element(page.getByLabelText("Message the parent")).toBeVisible();
+  await expect.element(page.getByRole("textbox", { name: "Message developer" })).toBeVisible();
   await page
     .getByRole("navigation", { name: "Run outline" })
     .getByRole("button", { name: /^reviewer(?!,)/ })
     .click();
-  await expect.element(page.getByLabelText("Message this child")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Release child" })).toBeVisible();
+  await expect.element(page.getByRole("textbox", { name: "Message reviewer" })).toBeVisible();
 });
 
 const usineWorker = SshDestination.make("usine-worker-1");

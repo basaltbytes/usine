@@ -1,6 +1,7 @@
 //! Platform-free transcript reader engine porting `apps/web/src/lib/runs/transcript/`.
 
 pub mod ansi;
+pub mod control;
 pub mod document;
 pub mod github_changes;
 pub mod navigation;
@@ -18,8 +19,8 @@ pub use ansi::{AnsiColor, AnsiLine, AnsiSpan, AnsiStyle, parse_ansi_lines, strip
 pub use document::{
     AttemptEnd, Chapter, ChapterParent, ChapterRow, Checkpoint, CheckpointKind, ConnectivityNote,
     ConnectivitySignal, GitHubChangeKind, LabelChanges, MessageDelivery, MessageFrom, NoticeTone,
-    OutlineEntry, PoolMeter, QueuedFor, RateLimitWindowView, ReaderDocument, RowPosition, Speaker,
-    TextFormat, TranscriptSession, build_chapters, chapter_checkpoints, fold_outline_entries,
+    OutlineEntry, PoolMeter, RateLimitWindowView, ReaderDocument, RowPosition, Speaker, TextFormat,
+    TranscriptSession, build_chapters, chapter_checkpoints, fold_outline_entries,
     refresh_chapter_outline,
 };
 pub use github_changes::with_github_changes;

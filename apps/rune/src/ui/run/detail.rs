@@ -1151,7 +1151,7 @@ mod tests {
     }
 
     #[test]
-    fn message_box_steers_and_pauses_the_parent_or_the_child() {
+    fn message_box_addresses_the_parent_or_the_chosen_child() {
         let (mut rt, mut rx) = setup_workspace_runtime();
 
         // Default target on att-2 is ParentSession -> Target::Parent
@@ -1169,11 +1169,11 @@ mod tests {
                     ref run_id,
                     ref attempt_id,
                     target: Some(InterventionTarget::Parent),
-                    action: InterveneKind::Steer(ref body),
+                    action: InterveneKind::OperatorMessage(ref body),
                     review_request: None,
                 } if run_id == "run-ws-1" && attempt_id == "att-2" && body == "Focus on unit test coverage"
             ),
-            "a message to the parent doesn't hold it"
+            "the message goes to the parent"
         );
 
         // Simulate InterveneFinished error -> preserves draft and shows inline error
@@ -1211,7 +1211,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         click(&mut rt, "session-composer-send");
-        let child_cmd = rx.try_recv().expect("Steer dispatched for Child");
+        let child_cmd = rx.try_recv().expect("OperatorMessage dispatched for Child");
         assert!(
             matches!(
                 child_cmd,
@@ -1219,21 +1219,22 @@ mod tests {
                     ref run_id,
                     ref attempt_id,
                     target: Some(InterventionTarget::Child { ref session_id }),
-                    action: InterveneKind::Steer(ref body),
+                    action: InterveneKind::OperatorMessage(ref body),
                     review_request: None,
                 } if run_id == "run-ws-1"
                     && attempt_id == "att-2"
                     && session_id == "child-1"
                     && body == "Run clippy before finishing"
             ),
-            "a message to the child doesn't hold it"
+            "the message goes to the chosen child"
         );
 
         let run = rt.state.active_run.as_mut().unwrap();
         run.composer_sending = false;
         run.composer_input = Default::default();
         rt.invalidate();
-        rt.frame(1.0 / 60.0);
+        // Past a double click on **Send**.
+        rt.frame(1.0);
 
         click(&mut rt, "session-composer-pause");
         let int_cmd = rx.try_recv().expect("Interrupt dispatched for Child");
@@ -1247,40 +1248,6 @@ mod tests {
                 review_request: None,
             } if run_id == "run-ws-1" && attempt_id == "att-2" && session_id == "child-1"
         ));
-    }
-
-    #[test]
-    fn one_button_pauses_resumes_or_sends() {
-        let press = |scene: &str, key: &str| {
-            let (mut rt, mut rx) =
-                crate::ui::tests_layout::mount_scene(scene, (1360.0, 860.0), |_| {});
-            while rx.try_recv().is_ok() {}
-            let buttons = ["pause", "resume", "send"]
-                .map(|name| format!("session-composer-{name}"))
-                .into_iter()
-                .filter(|name| rt.find(name).is_some())
-                .collect::<Vec<_>>();
-            assert_eq!(buttons, [key], "{scene}");
-            click(&mut rt, key);
-            match rx.try_recv() {
-                Ok(AppCommand::Intervene { action, .. }) => action,
-                other => panic!("{scene}: {other:?}"),
-            }
-        };
-        assert!(matches!(
-            press("run-message-working", "session-composer-pause"),
-            InterveneKind::Interrupt
-        ));
-        assert!(matches!(
-            press("run-message-paused", "session-composer-resume"),
-            InterveneKind::Steer(_)
-        ));
-        for scene in ["run-message-typing", "run-message-paused-typing"] {
-            assert!(matches!(
-                press(scene, "session-composer-send"),
-                InterveneKind::Steer(_)
-            ));
-        }
     }
 
     #[test]

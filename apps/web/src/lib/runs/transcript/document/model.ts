@@ -19,7 +19,6 @@ import { poolMeters, type PoolMeter } from "~/lib/runs/transcript/cache";
 import {
   type NoticeTone,
   type MessageDelivery,
-  type QueuedFor,
   retriesLabel,
   type TranscriptEntry,
   type TranscriptNotice,
@@ -67,8 +66,8 @@ export interface MessageRow extends RowPosition {
   readonly format: "markdown" | "plain";
   /** Whether the session rejected this operator input; the text includes the rejection. */
   readonly undelivered: boolean;
-  /** The session that queued this operator input until its current step ends, or `null`. */
-  readonly queued: QueuedFor | null;
+  /** Whether the agent hasn't read this operator message yet. */
+  readonly queued: boolean;
   readonly delivery: MessageDelivery | null;
   /** Whether the message starts with the reserved blocker marker. */
   readonly blocked: boolean;
@@ -434,7 +433,7 @@ const chapterRows = (
           text: withoutMarker(entry.detail),
           format: entry.format,
           undelivered: false,
-          queued: null,
+          queued: false,
           delivery: null,
           blocked: marker === "blocked",
           question: marker === "question",

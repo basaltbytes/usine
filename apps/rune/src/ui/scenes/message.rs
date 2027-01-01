@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{AttemptOutcomeView, Can, TranscriptEventView};
 use super::factory::{Moment, drawer as into_drawer, page};
 use crate::state::{AppState, OutlineSelection, RunDrawerTab};
 
-const ATTEMPT: &str = "att-2041-1";
+pub(crate) const ATTEMPT: &str = "att-2041-1";
 const COMMAND: &str = "cargo nextest run -p usine-rune run_again";
 
 /// What the session did last.
@@ -34,7 +34,12 @@ fn event(sequence: u64, at: &str, payload: Value) -> TranscriptEventView {
     }
 }
 
-fn session_event(sequence: u64, at: &str, tag: &str, fields: Value) -> TranscriptEventView {
+pub(crate) fn session_event(
+    sequence: u64,
+    at: &str,
+    tag: &str,
+    fields: Value,
+) -> TranscriptEventView {
     let mut body = json!({
         "_tag": tag,
         "session": {
@@ -53,14 +58,7 @@ fn session_event(sequence: u64, at: &str, tag: &str, fields: Value) -> Transcrip
     )
 }
 
-fn applied(
-    sequence: u64,
-    at: &str,
-    action: Value,
-    held: bool,
-    paused: bool,
-    queued: bool,
-) -> TranscriptEventView {
+pub(crate) fn applied(sequence: u64, at: &str, action: Value, state: Value) -> TranscriptEventView {
     event(
         sequence,
         at,
@@ -72,7 +70,7 @@ fn applied(
                 "target": { "_tag": "Child", "sessionId": "child-1" },
                 "action": action
             },
-            "state": { "held": held, "paused": paused, "queued": queued }
+            "state": state
         }),
     )
 }
@@ -107,7 +105,10 @@ fn transcript(session: Session) -> Vec<TranscriptEventView> {
         ),
         session_event(6, "55:32", "ToolStarted", tests),
     ];
-    let pause = || json!({ "_tag": "Interrupt" });
+    let paused = || {
+        let state = json!({ "held": false, "paused": true });
+        applied(7, "56:30", json!({ "_tag": "Interrupt" }), state)
+    };
     let finished = |sequence, at| {
         session_event(
             sequence,
@@ -118,9 +119,9 @@ fn transcript(session: Session) -> Vec<TranscriptEventView> {
     };
     match session {
         Session::Working => {}
-        Session::Pausing => events.push(applied(7, "56:30", pause(), false, true, false)),
+        Session::Pausing => events.push(paused()),
         Session::Paused => {
-            events.push(applied(7, "56:30", pause(), false, true, false));
+            events.push(paused());
             events.push(finished(8, "56:41"));
         }
         Session::Finished => {
@@ -139,9 +140,7 @@ fn transcript(session: Session) -> Vec<TranscriptEventView> {
                 8,
                 "56:10",
                 json!({ "_tag": "OperatorMessage", "id": "m-1", "message": "Does it also cover a run that waits for CI?" }),
-                true,
-                false,
-                false,
+                json!({ "held": true, "paused": false }),
             ));
             events.push(session_event(
                 9,
@@ -149,7 +148,12 @@ fn transcript(session: Session) -> Vec<TranscriptEventView> {
                 "TextOutput",
                 json!({ "text": "Yes. A run that waits for CI keeps its card too." }),
             ));
-            events.push(session_event(10, "56:31", "SessionIdle", json!({})));
+            events.push(session_event(
+                10,
+                "56:31",
+                "SessionIdle",
+                json!({ "message": "Yes.", "answeredOperator": true }),
+            ));
         }
     }
     events
@@ -180,16 +184,15 @@ pub(super) fn show(state: &mut AppState, session: Session, draft: &str) {
 pub(super) fn sent(state: &mut AppState) {
     show(state, Session::Working, "");
     let message = json!({
-        "_tag": "Steer", "id": "m-1", "message": "Also check a run that waits for CI."
+        "_tag": "OperatorMessage", "id": "m-1", "message": "Also check a run that waits for CI."
     });
+    let held = json!({ "held": true, "paused": false, "queued": true });
     if let Some(detail) = state
         .active_run
         .as_mut()
         .and_then(|run| run.detail.as_mut())
     {
-        detail
-            .transcript
-            .push(applied(7, "56:30", message, false, false, true));
+        detail.transcript.push(applied(7, "56:30", message, held));
     }
 }
 

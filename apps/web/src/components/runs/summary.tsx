@@ -67,9 +67,7 @@ const LiveSummary = ({ detail }: LiveSummaryProps) => {
               {messageDeliveryLabel(message.delivery)}
             </p>
           )}
-          {message.queued !== null && (
-            <p className="text-xs text-muted-foreground">{queuedMessageLabel(message.queued)}</p>
-          )}
+          {message.queued && <p className="text-xs text-muted-foreground">{queuedMessageLabel}</p>}
         </section>
       )}
     </div>
