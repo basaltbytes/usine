@@ -24,7 +24,7 @@ For changes that only you need, [write `init.js`](/guides/customize-the-desktop-
 
 The ID is the name of the folder in `plugins`, in the [configuration folder](/guides/customize-the-desktop-app/#prerequisites) of the app. It has lowercase letters, digits, and hyphens, and starts with a letter. You can't create a plugin with an ID that the app uses for its own commands, such as `nav`, or with the ID of a plugin that exists.
 
-If your [layout](/guides/use-the-desktop-app/#arrange-the-sidebar-status-bar-inspector-and-overview) in `config.json` has an exact list for `overview` or `status_bar`, the app would hide the new plugin. The dialog then shows what to add to the list, and creates nothing. Change the file, run **Reload config.json** in the command palette, and create the plugin again.
+Your [layout](/guides/use-the-desktop-app/#arrange-the-sidebar-status-bar-inspector-and-overview) in `config.json` can hide the new plugin: when its `overview` list has neither `ci-builds.card` nor `"..."`, or its `status_bar` list has neither `ci-builds.item` nor `"..."`. The dialog then shows what to add to the list, and creates nothing. Change the file, run **Reload config.json** in the command palette, and create the plugin again.
 
 The folder has these files:
 

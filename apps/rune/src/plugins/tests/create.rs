@@ -103,9 +103,9 @@ fn a_new_plugin_shows_its_card_and_runs_its_command() {
     }
 }
 
-/// Catches a new plugin that replaces the work of the user, that says nothing about it, or that
-/// turns on the plugin that it didn't replace, and a button in **Desktop plugins** that does
-/// nothing.
+/// Catches a new plugin that replaces the work of the user, that says nothing about it or blames the
+/// layout, or that turns on the plugin that it didn't replace, and a button in **Desktop plugins**
+/// that does nothing.
 #[test]
 fn the_name_of_an_existing_folder_shows_an_error_and_changes_no_file() {
     let config = r#"{ "plugins": { "ci-builds": { "enabled": false } } }"#;
@@ -117,6 +117,7 @@ fn the_name_of_an_existing_folder_shows_an_error_and_changes_no_file() {
         ("plugins/ci-builds/plugin.json", mine[0].1),
         ("plugins/ci-builds/init.js", mine[1].1),
     ]);
+    configure(&mut app.rt, json!({}), json!({ "overview": [] }));
     app.rt.update(|state, tx| {
         state.run_command(ids::DESKTOP_PLUGINS_OPEN, tx);
     });
@@ -138,6 +139,29 @@ fn the_name_of_an_existing_folder_shows_an_error_and_changes_no_file() {
     press_key(&mut app.rt, Key::Text(" 2".to_owned()));
     assert!(!shows(&app.rt, "A plugin named ci-builds exists"));
     assert!(!is_disabled(&app.rt, CREATE));
+}
+
+/// Catches a plugin that takes over a folder that appears after the app looked for one, and deletes
+/// its files when it can't write its own, and an error for it that doesn't name the plugin.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_that_appears_during_the_creation_keeps_its_files() {
+    // While `gone` is missing, Linux finds nothing under `gone/../config`. So the app sees no
+    // folder of the plugin until it makes the folders above it, `gone` included.
+    let config = "gone/../config";
+    let mine = ("plugins/ci-builds/init.js", "// mine");
+    let mut app = Watched::start_with(config, LaunchOptions::default(), &[mine]);
+    let gone = app.scripts.ancestors().nth(2).expect("a folder").to_owned();
+    fs::remove_dir(&gone).expect("an empty folder");
+    assert!(!app.scripts.join("plugins/ci-builds").exists());
+
+    name_plugin(&mut app.rt, "CI builds");
+    app.create_plugin(|rt| shows(rt, "A plugin named ci-builds exists"));
+    assert!(gone.exists(), "the app saw the folder too early");
+    let files = fs::read_dir(app.scripts.join("plugins/ci-builds")).expect("the folder");
+    assert_eq!(files.count(), 1);
+    let kept = fs::read_to_string(app.scripts.join(mine.0));
+    assert_eq!(kept.expect("the file"), mine.1);
 }
 
 /// Catches a name that changes while the app writes its folder, a second request from a second
@@ -195,40 +219,54 @@ fn a_late_answer_reaches_only_the_dialog_that_waits_for_it() {
 }
 
 /// Catches a folder that the app writes although the layout of the user hides its card or its entry
-/// in the status bar, and a layout with a place for them that stops the plugin.
+/// in the status bar, an error that names the wrong one of the two, and a layout with a place for
+/// both that stops the plugin.
 #[test]
 fn a_plugin_that_the_layout_would_hide_is_not_written() {
+    let card = "\"ci-builds.card\" or \"...\" to overview";
+    let item = "\"ci-builds.item\" or \"...\" to status_bar";
+    let both = format!("{card}, and {item}");
     let mut app = Watched::start(&[]);
-    let layout = json!({ "overview": ["running"], "status_bar": ["connection"] });
-    configure(&mut app.rt, json!({}), layout);
     name_plugin(&mut app.rt, "CI builds");
-    app.create_plugin(|rt| {
-        shows(
-            rt,
-            "The layout in config.json would hide the plugin. Add \"ci-builds.card\" or \"...\" to \
-             overview, and \"ci-builds.item\" or \"...\" to status_bar.",
-        )
-    });
-    assert!(!app.scripts.join("plugins/ci-builds").exists());
+    for (overview, status_bar, missing) in [
+        (["running"], ["connection"], both.as_str()),
+        (["running"], ["..."], card),
+        (["running"], ["ci-builds.item"], card),
+        (["..."], ["connection"], item),
+        (["ci-builds.card"], ["connection"], item),
+    ] {
+        let layout = json!({ "overview": overview, "status_bar": status_bar });
+        configure(&mut app.rt, json!({}), layout);
+        let words = format!("The layout in config.json would hide the plugin. Add {missing}.");
+        app.create_plugin(|rt| shows(rt, &words));
+        assert!(!app.scripts.join("plugins/ci-builds").exists(), "{missing}");
+    }
 
-    let layout = json!({ "overview": ["ci-builds.card"], "status_bar": ["connection", "..."] });
+    let layout = json!({ "overview": ["ci-builds.card"], "status_bar": ["ci-builds.item"] });
     configure(&mut app.rt, json!({}), layout);
     app.create_plugin(|rt| shows(rt, "Hello from CI builds"));
     assert!(entry(&app.rt, "ci-builds.item").is_some());
 }
 
-/// Catches a folder that the app writes although it reads no plugins.
+/// Catches a folder that the app writes although it reads no plugins, and an error about that for a
+/// folder that exists.
 #[test]
 fn an_app_without_plugins_creates_none() {
     let options = LaunchOptions {
         no_plugins: true,
         ..LaunchOptions::default()
     };
-    let mut app = Watched::start_with("config", options, &[]);
+    let mine = ("plugins/mine/notes.txt", "mine");
+    let mut app = Watched::start_with("config", options, &[mine]);
     name_plugin(&mut app.rt, "CI builds");
     let words = "usine runs without plugins. Start it without --no-plugins.";
     app.create_plugin(|rt| shows(rt, words));
-    assert!(!app.scripts.join("plugins").exists());
+    assert!(!app.scripts.join("plugins/ci-builds").exists());
+
+    name_plugin(&mut app.rt, "Mine");
+    app.create_plugin(|rt| shows(rt, "A plugin named mine exists"));
+    let kept = fs::read_to_string(app.scripts.join(mine.0));
+    assert_eq!(kept.expect("the file"), mine.1);
 }
 
 /// Catches a write that fails without a word, and the half of a plugin that it leaves, which also
