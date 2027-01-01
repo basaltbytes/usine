@@ -10,6 +10,7 @@ import { providerLoginRunnerLayer } from "./providers/runner.ts";
 import type { StepOutputStore } from "@usine/engine/step-outputs";
 import { changeBusLayer } from "@usine/core/changes";
 import { catalog } from "@usine/agents/harness";
+import { installHttpDispatcher } from "@usine/agents/http-dispatcher";
 import { BillingPools } from "@usine/core/agent/pool";
 import { listenForStartup, type StartupListener } from "./listener.ts";
 import { memberAccessLayer } from "./auth/access.ts";
@@ -557,6 +558,8 @@ export const up = (command: UpCommand) =>
         yield* holdInstance(directory, record);
         // After the listener that records the first signal, which tells the parent that it arrived.
         yield* takeStopRequests;
+        // Installed for the process before anything is served, because setup mode also calls GitHub.
+        yield* installHttpDispatcher(directory);
         const instanceId = yield* instanceIdOf(instanceFiles(directory));
         const listener = yield* listenForStartup(port, record.version, host);
         if (process.platform === "darwin") yield* warnIfSystemSleeps();

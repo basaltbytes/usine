@@ -351,6 +351,8 @@ See [`usine config`](/reference/configuration/config/) for `export`, `import`, `
 | `USINE_UPGRADE_BACKUP_KEEP` | integer ≥ 1 | `3` | Number of successful managed-upgrade backups to keep. |
 | `USINE_UPGRADE_BACKUP_HOOK` | absolute executable path | none | Optional post-upgrade hook invoked by the upgrade helper to archive backups off-host. |
 | Worker credential variables | secret strings | required when configured | Provider tokens, API keys, gateway admin tokens, and Access credentials referenced by worker definitions. |
+| `HTTPS_PROXY`, `HTTP_PROXY` | proxy URL | Pi's global `httpProxy` setting, then none | Proxy for the requests that `usine up` sends to GitHub, during setup and afterward. HTTPS requests use `HTTP_PROXY` when `HTTPS_PROXY` is unset. The lowercase names take precedence. Set these variables in the environment of the process; `usine up` doesn't read them from `.env`. |
+| `NO_PROXY` | comma-separated hosts | none | Hosts that these requests reach without the proxy. The lowercase name takes precedence. Set it in the environment of the process, not in `.env`. |
 | `OTEL_RESOURCE_ATTRIBUTES` | percent-encoded `key=value` list | empty | Extra OpenTelemetry resource attributes when tracing is enabled. |
 
 Child processes receive a restricted environment rather than all orchestrator secrets.

@@ -203,6 +203,58 @@ describe("usine up", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       assert.isFalse(existsSync(instanceFiles(directory).folder), "usine up created .usine/");
     }),
   );
+
+  // Catches setup mode serving before the process's HTTP requests follow the proxy variables.
+  it.live("reads the account of a personal token through HTTPS_PROXY in setup mode", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const port = yield* freePort;
+      const tunnels: Array<string | undefined> = [];
+      const proxy = createHttpServer();
+      // Refuses each tunnel, so that no request leaves the machine.
+      proxy.on("connect", (request, socket) => {
+        tunnels.push(request.url);
+        socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+      });
+      const proxyPort = yield* freePort;
+      yield* Effect.acquireRelease(
+        Effect.callback<void>((resume) => {
+          proxy.listen({ host: SERVER_HOST, port: proxyPort }, () => resume(Effect.void));
+        }),
+        () =>
+          Effect.callback<void>((resume) => {
+            proxy.close(() => resume(Effect.void));
+            proxy.closeAllConnections();
+          }),
+      );
+      yield* runCli(
+        directory,
+        ["up", "--detach", "--port", String(port), "--allow-volatile-instance"],
+        {
+          ...process.env,
+          USINE_GITHUB_TOKEN: "test-token",
+          HTTPS_PROXY: `http://${SERVER_HOST}:${proxyPort}`,
+          // Variables of the test run that would change or bypass the proxy under test.
+          https_proxy: undefined,
+          NO_PROXY: undefined,
+          no_proxy: undefined,
+          NODE_USE_ENV_PROXY: undefined,
+        },
+      );
+      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+
+      const status = yield* run(setupStatus(directory, port));
+      assert.strictEqual(status, 200);
+      assert.include(
+        tunnels,
+        "api.github.com:443",
+        readFileSync(instanceFiles(directory).log, "utf8"),
+      );
+      yield* runCli(directory, ["stop"]);
+    }),
+  );
 });
 
 describe("usine up --detach and usine restart", { timeout: SCENARIO_TIMEOUT_MS }, () => {
