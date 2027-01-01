@@ -224,6 +224,16 @@ const describe = (operation: Operation) =>
     .map((part) => (part.endsWith(".") ? part : `${part}.`))
     .join(" ");
 
+/**
+ * Operations of the group that get no tool: the editors of the web and desktop apps read these
+ * whole, and a tool reads the same text in pages, with `configurationEntityText` and
+ * `configurationRevisionChanges`.
+ */
+const WHOLE_READS: ReadonlySet<string> = new Set([
+  `${TOOL_GROUP}.configurationEntity`,
+  `${TOOL_GROUP}.configurationRevision`,
+]);
+
 /** Writes that discard, overwrite, or restart something without the DELETE or PUT method. */
 const DESTRUCTIVE_WRITES: ReadonlySet<string> = new Set([
   "discardLeftovers",
@@ -324,11 +334,11 @@ export interface OperatorTools {
 
 /**
  * Returns one tool for each operation of the operator group, named by its endpoint identifier.
- * Event streams are left out: a tool call needs a response that ends. All the input schemas share
- * one inlining budget, charged by the length of the JSON text that inlining builds. Nested
- * references stop at `MAX_REFERENCE_DEPTH`, and nested arrays and objects at `MAX_NESTING_DEPTH`.
- * The size of the tool list is therefore bounded for the whole document, apart from the
- * document's own size, and so is the depth of the recursion.
+ * Event streams are left out, because a tool call needs a response that ends, and so are
+ * `WHOLE_READS`. All the input schemas share one inlining budget, charged by the length of the
+ * JSON text that inlining builds. Nested references stop at `MAX_REFERENCE_DEPTH`, and nested
+ * arrays and objects at `MAX_NESTING_DEPTH`. The size of the tool list is therefore bounded for
+ * the whole document, apart from the document's own size, and so is the depth of the recursion.
  */
 export const operatorTools = (document: PublishedApi): OperatorTools => {
   const budget: InlineBudget = { remaining: MAX_INLINED_LENGTH, exhausted: false };
@@ -341,6 +351,7 @@ export const operatorTools = (document: PublishedApi): OperatorTools => {
         if (
           operation === undefined ||
           !operation.operationId.startsWith(`${TOOL_GROUP}.`) ||
+          WHOLE_READS.has(operation.operationId) ||
           streams(operation)
         )
           return [];
@@ -582,6 +593,8 @@ export const operatorRequest = (
   });
 };
 
+const REVISION_CHANGES = "Read the revision's changes with configurationRevisionChanges.";
+
 /** How to read the rest of a large result, by the tool that returned it. */
 const narrower = new Map([
   ["overview", "Read a lane's cards with boardLaneItems and one task with task."],
@@ -592,7 +605,10 @@ const narrower = new Map([
     "detail",
     "Read the transcript with runTranscript and a whole text with runText, or call githubChanges.",
   ],
-  ["configuration", "Read one entity with configurationEntity."],
+  ["configuration", "Read one entity's text with configurationEntityText."],
+  ["replaceConfigurationEntity", REVISION_CHANGES],
+  ["deleteConfigurationEntity", REVISION_CHANGES],
+  ["revertConfigurationRevision", REVISION_CHANGES],
   ["configurationRevisions", "Call configurationRevisions with a smaller limit."],
   ["statistics", "Call statistics with a shorter window."],
   ["runStatistics", "Call runStatistics with a shorter window."],
