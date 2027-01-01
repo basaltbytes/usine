@@ -21,11 +21,9 @@ import {
   parseComputerSignIn,
 } from "./computer/command.ts";
 import { ConfigCommand, parseConfigCommand } from "./configuration/command.ts";
-import { tmpdir } from "node:os";
-// volatileRoots and volatileRoot synchronously normalize paths for CLI validation.
+// The parser synchronously makes the path of --web absolute.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { resolve } from "node:path";
-import { isUnder } from "./path.ts";
 import { WorkflowRerun, WorkflowRunId } from "@usine/core/ci";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -852,32 +850,6 @@ export const parseCli = Effect.fn("Cli.parse")((
       return Effect.fail(usageError());
   }
 });
-
-/**
- * Returns the directories the OS may clear: `os.tmpdir()`, `$TMPDIR`, and common temp locations.
- */
-export const volatileRoots = (environmentTmpdir: Option.Option<string>): ReadonlyArray<string> =>
-  [
-    ...new Set([
-      tmpdir(),
-      ...Option.toArray(environmentTmpdir),
-      "/tmp",
-      "/private/tmp",
-      "/var/folders",
-      "/private/var/folders",
-    ]),
-  ]
-    .filter((root) => root.length > 0)
-    .map((root) => resolve(root));
-
-/** Returns the volatile root that contains `directory`, if any, without resolving symlinks. */
-export const volatileRoot = (
-  directory: string,
-  roots: ReadonlyArray<string>,
-): Option.Option<string> => {
-  const resolved = resolve(directory);
-  return Option.fromNullishOr(roots.find((root) => isUnder(resolved, root)));
-};
 
 const PackageMetadataFromJson = Schema.fromJsonString(
   Schema.Struct({

@@ -31,12 +31,11 @@ import {
   SERVER_HOST,
   openBrowser,
   parseCli,
-  volatileRoot,
-  volatileRoots,
 } from "../src/cli.ts";
 import { holdInstance } from "../src/instance/lock.ts";
 import { InstanceLaunch, InstanceRecord, ProcessId } from "../src/instance/record.ts";
 import { listenForStartup } from "../src/listener.ts";
+import { volatileRoot, volatileRoots } from "../src/path.ts";
 import { replaceGitHubApp } from "../src/replace-github-app.ts";
 import { ReplaceAppError } from "../src/setup/replace-app.ts";
 
