@@ -461,13 +461,14 @@ impl UsineClient {
 
     /// Checks the configured registry channel without scheduling an installation.
     pub async fn check_upgrade(&self) -> Result<UpgradeView, ApiError> {
-        self.send_empty(Method::POST, &["api", "upgrade", "check"])
+        self.send_upgrade(&["api", "upgrade", "check"], |req| req)
             .await
     }
 
     /// Requests a server upgrade (`timing: "idle" | "now"`, optional `version`).
     pub async fn start_upgrade(&self, req: &UpgradeRequest) -> Result<OkResponse, ApiError> {
-        self.send_json(Method::POST, &["api", "upgrade"], req).await
+        self.send_upgrade(&["api", "upgrade"], |post| post.json(req))
+            .await
     }
 
     /// Reads the upgrade progress of an instance of any release.
@@ -478,7 +479,7 @@ impl UsineClient {
     /// Requests an upgrade to the available release from an instance of any release.
     pub(crate) async fn upgrade_to_available(&self) -> Result<(), ApiError> {
         let _: serde::de::IgnoredAny = self
-            .send_json(Method::POST, &["api", "upgrade"], &serde_json::json!({}))
+            .send_upgrade(&["api", "upgrade"], |req| req.json(&serde_json::json!({})))
             .await?;
         Ok(())
     }

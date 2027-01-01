@@ -22,14 +22,24 @@ pub(crate) struct MockResponse {
     status: u16,
     pub(crate) headers: Vec<(String, String)>,
     body: String,
+    /// Whether the server closes the connection instead of answering.
+    cut: bool,
 }
 
 impl MockResponse {
+    pub(crate) fn cut() -> Self {
+        Self {
+            cut: true,
+            ..Self::no_content()
+        }
+    }
+
     pub(crate) fn json(status: u16, value: &Value) -> Self {
         Self {
             status,
             headers: vec![("content-type".to_owned(), "application/json".to_owned())],
             body: value.to_string(),
+            cut: false,
         }
     }
 
@@ -38,6 +48,7 @@ impl MockResponse {
             status: 204,
             headers: Vec::new(),
             body: String::new(),
+            cut: false,
         }
     }
 }
@@ -63,6 +74,9 @@ where
                 recorded.lock().expect("lock").push(req.clone());
                 loopback_delay().await;
                 let resp = handler(&req);
+                if resp.cut {
+                    return;
+                }
                 let mut head = format!(
                     "HTTP/1.1 {} OK\r\nContent-Length: {}\r\nConnection: close\r\n",
                     resp.status,

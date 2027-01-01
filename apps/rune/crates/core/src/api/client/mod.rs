@@ -29,6 +29,8 @@ use crate::api::types::{
 use crate::version_gate::API_VERSION_HEADER;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// The server reads the dependencies of a release from the registry before it answers.
+const UPGRADE_TIMEOUT: Duration = Duration::from_secs(120);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REMOTE_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -542,11 +544,7 @@ impl UsineClient {
         method: Method,
         segments: &[&str],
     ) -> Result<T, ApiError> {
-        let url = self.endpoint_url(segments, &[])?;
-        let resp = self
-            .send_with_local_retry(|| self.req(method.clone(), url.clone(), true))
-            .await?;
-        decode_json_response(resp).await
+        self.send(method, segments, |req| req).await
     }
 
     /// Sends a request, and ignores the body of its success.
@@ -577,9 +575,30 @@ impl UsineClient {
         segments: &[&str],
         body: &B,
     ) -> Result<T, ApiError> {
+        self.send(method, segments, |req| req.json(body)).await
+    }
+
+    /// Sends a request about a release of the server, which can take longer than the others.
+    pub(super) async fn send_upgrade<T: DeserializeOwned>(
+        &self,
+        segments: &[&str],
+        with_body: impl Fn(RequestBuilder) -> RequestBuilder,
+    ) -> Result<T, ApiError> {
+        self.send(Method::POST, segments, |req| {
+            with_body(req.timeout(UPGRADE_TIMEOUT))
+        })
+        .await
+    }
+
+    async fn send<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        segments: &[&str],
+        complete: impl Fn(RequestBuilder) -> RequestBuilder,
+    ) -> Result<T, ApiError> {
         let url = self.endpoint_url(segments, &[])?;
         let resp = self
-            .send_with_local_retry(|| Ok(self.req(method.clone(), url.clone(), true)?.json(body)))
+            .send_with_local_retry(|| Ok(complete(self.req(method.clone(), url.clone(), true)?)))
             .await?;
         decode_json_response(resp).await
     }
