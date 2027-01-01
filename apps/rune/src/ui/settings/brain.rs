@@ -120,8 +120,12 @@ impl Owner {
 }
 
 /// Gives a new brain in the form of `slot` the default effort of its model, and then its source. The
-/// operator can have written the brain before the app had the model catalog.
+/// operator can have written the brain before the app had the model catalog, whose read calls this
+/// again when it ends.
 pub(crate) fn refresh_effort(state: &mut AppState, slot: EditorSlot) {
+    if state.model_catalog_pending {
+        return;
+    }
     let editor = state.editor(slot);
     // A new entity has no value until its template is there or the operator starts a form.
     if let Some(owner) = Owner::of(editor)

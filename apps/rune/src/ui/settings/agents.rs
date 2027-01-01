@@ -456,6 +456,7 @@ mod tests {
     fn agent_detail_toggles_persona_preview_and_picks_dynamic_model_suggestion() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-detail-test"), Some(tx));
+        state.model_catalog_pending = false;
         state.route = Route::AgentDetail {
             agent: "builder".to_owned(),
         };
@@ -637,7 +638,8 @@ mod tests {
         use usine_rune_core::api::types::ConfigurationDraftView;
         use usine_rune_core::commands::{BackendEvent, ConfigurationEntityProbe};
 
-        let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-new-test"), None);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-new-test"), Some(tx));
         state.route = Route::Agents;
         state.capabilities = sample_capabilities();
         state.configuration = Some(ConfigurationView::default());
@@ -646,11 +648,11 @@ mod tests {
             let mut overlays = Vec::new();
             col()
                 .w(1024.0)
-                .h(800.0)
+                .h(1600.0)
                 .child(list_view(state, &state.theme, &mut overlays))
         }
 
-        let mut rt = Runtime::new(state, view, (1024.0, 800.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(state, view, (1024.0, 1600.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
 
@@ -690,17 +692,31 @@ mod tests {
         assert!(rt.find("agent-persona-textarea-builder").is_some());
         assert_eq!(rt.state.entity_editor.form_value, value);
 
+        let mut create = |rt: &mut Runtime<AppState>| {
+            rt.click("entity-save-agent-builder");
+            rt.frame(1.0 / 60.0);
+            std::iter::from_fn(|| rx.try_recv().ok()).find_map(|command| match command {
+                AppCommand::SaveConfigurationEntity { replacement, .. } => replacement.value,
+                _ => None,
+            })
+        };
+        // The app doesn't know the default effort of a model before it has the catalog.
+        assert_eq!(create(&mut rt), None);
+
         // Nobody set the effort of the new agent, so it's the default one of the model.
         let effort = json!({ "id": "effort", "label": "Effort", "kind": "select", "choices": [
             { "id": "low", "label": "Low", "default": true },
         ] });
         let model = json!({ "id": "beta-1", "label": "Beta 1", "options": [effort] });
         let catalog = json!({ "harness-beta": { "options": [], "models": [model] } });
-        rt.update(|s, _| s.model_catalog = serde_json::from_value(catalog).expect("a catalog"));
+        let catalog = serde_json::from_value(catalog).expect("a catalog");
+        rt.update(|s, tx| s.apply_backend_event(BackendEvent::ModelCatalogLoaded(catalog), tx));
         rt.frame(1.0 / 60.0);
         rt.click("agent-model-sug-builder-0");
         assert_eq!(rt.state.entity_editor.form_value["model"], "beta-1");
         assert_eq!(rt.state.entity_editor.form_value["effort"], "low");
+        rt.frame(1.0 / 60.0);
+        assert_eq!(create(&mut rt).expect("a new agent")["effort"], "low");
     }
 
     /// Catches a form that changes the effort of a stored agent along with its model.
@@ -723,6 +739,7 @@ mod tests {
 
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-probe-test"), Some(tx));
+        state.model_catalog_pending = false;
         state.route = Route::Agents;
         state.capabilities = sample_capabilities();
         state.configuration = Some(ConfigurationView::default());

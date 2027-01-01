@@ -256,6 +256,8 @@ pub struct AppState {
     pub capabilities_revision: u64,
     /// The models and options that the forms and the composer suggest.
     pub model_catalog: ModelCatalog,
+    /// Whether the first read of [`Self::model_catalog`] hasn't ended. A failed read ends it too.
+    pub model_catalog_pending: bool,
     /// Changes with what [`Self::reference_catalog`] reads.
     pub(super) catalog_revision: u64,
     pub server_versions: Option<ApiVersions>,

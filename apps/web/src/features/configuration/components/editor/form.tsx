@@ -109,7 +109,8 @@ const EditorForm = ({
   const [edited, setEdited] = useState<EditorDraft>(() => startDraft(base));
   /** Who chooses the effort of the draft's brain. A stored entity has the one of its member. */
   const [effort, setEffort] = useState<EffortMode>(creating ? "automatic" : "explicit");
-  const { shown: editor, payload: content, failure } = useFollowedDraft(entity, edited, effort);
+  const followed = useFollowedDraft(entity, edited, effort);
+  const { shown: editor, payload: content, failure } = followed;
   const [draft, setDraft] = useState<string | null>(null);
   /** The problems that stopped the last switch to the form. */
   const [switchProblems, setSwitchProblems] = useState<readonly FormProblem[]>([]);
@@ -157,6 +158,7 @@ const EditorForm = ({
     ? write.error.data.problems.filter((problem) => problem.entity.key === entity.key)
     : [];
   const problems = [...switchProblems, ...typed.problems];
+  const unsavable = write.isPending || stale || followed.waiting || (requireChange && !changed);
   return (
     <form
       className="flex w-full min-w-0 max-w-3xl flex-col gap-5"
@@ -169,7 +171,7 @@ const EditorForm = ({
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (write.isPending || stale || (requireChange && !changed)) return;
+        if (unsavable) return;
         const save = newConfigurationSaveId();
         const payload = { ...content, expected: base.number, message, save };
         write.mutate({ action: "save", key: entity, payload }, { onSuccess: onSaved });
@@ -200,7 +202,7 @@ const EditorForm = ({
               setEffort("explicit");
               changeDraft({ mode: "text", text });
             }}
-            disabled={write.isPending}
+            disabled={write.isPending || followed.rewriting}
           />
         ) : (
           <EntityFields
@@ -249,11 +251,7 @@ const EditorForm = ({
         />
       </Label>
       <div className="flex flex-wrap gap-2">
-        <CommandButton
-          command={editorCopy.save}
-          type="submit"
-          disabled={write.isPending || stale || (requireChange && !changed)}
-        >
+        <CommandButton command={editorCopy.save} type="submit" disabled={unsavable}>
           {write.isPending ? editorCopy.saving : editorCopy.save}
         </CommandButton>
         <CommandButton

@@ -327,7 +327,7 @@ fn save_button(
         .page_action(
             ids::EDITOR_SAVE,
             "Save changes",
-            Takes::unless(saving, true),
+            Takes::unless(saving || state.save_waits(config.slot), true),
             move |s| save(s),
         )
         .build(&theme.kit)
@@ -378,7 +378,7 @@ fn source_editor(state: &AppState, config: &EntityEditorConfig, theme: &UsineThe
         .placeholder("Paste or edit configuration text…")
         .width(None)
         .rows(14)
-        .read_only(ed.is_writing())
+        .read_only(ed.is_writing() || ed.is_rewriting())
         .on_edit(move |s: &mut AppState| &mut s.editor_mut(slot).source_input)
         .on_change(move |s: &mut AppState, _| s.editor_mut(slot).source_changed())
         .build(&theme.detail_kit())

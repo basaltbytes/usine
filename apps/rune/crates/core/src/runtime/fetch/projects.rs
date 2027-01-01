@@ -123,7 +123,10 @@ impl FetchCtx {
         match read.await {
             Ok(None) => info!(slot = "Models", status = 304, "Read unchanged"),
             Ok(Some(catalog)) => self.emit(BackendEvent::ModelCatalogLoaded(catalog)),
-            Err(error) => warn!(%error, "Failed to read the models to suggest"),
+            Err(error) => {
+                warn!(%error, "Failed to read the models to suggest");
+                self.emit(BackendEvent::ModelCatalogLoadFailed);
+            }
         }
     }
 

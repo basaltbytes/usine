@@ -56,18 +56,19 @@ pub(super) fn toggle(state: &mut AppState, slot: EditorSlot) {
     }
 }
 
-/// Asks for the source of `slot` again after its form got another default effort. A switch to the
-/// source starts over, and one to the form needs no source.
-pub(in crate::ui::settings) fn rewrite_source(state: &mut AppState, slot: EditorSlot) {
-    let ed = state.editor(slot);
+/// Writes the source of `slot` again from its form, which has changes that the source lacks. A
+/// switch to the source starts over, and one to the form needs no source. Without either, the next
+/// switch asks for the source.
+pub(crate) fn rewrite_source(state: &mut AppState, slot: EditorSlot) {
+    let ed = state.editor_mut(slot);
     let switching = matches!(ed.draft_check, DraftCheck::Switching(_));
     if ed.text_mode == switching {
+        if !switching {
+            ed.source_input = TextEdit::default();
+        }
         return;
     }
-    tracing::info!(
-        ?slot,
-        "The default effort changed, so the source is written again"
-    );
+    tracing::info!(?slot, "Writing the source again from its form");
     let request = send_draft(state, slot);
     state.editor_mut(slot).draft_check = if switching {
         DraftCheck::Switching(request)

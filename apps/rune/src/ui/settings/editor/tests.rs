@@ -32,6 +32,7 @@ fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
 fn make_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let mut state = AppState::new(PathBuf::from("/tmp/usine-editor-test"), Some(tx));
+    state.model_catalog_pending = false;
     state.entity_editor.kind = "agent".to_owned();
     state.entity_editor.identifier = "developer".to_owned();
     state.entity_editor.editing = true;

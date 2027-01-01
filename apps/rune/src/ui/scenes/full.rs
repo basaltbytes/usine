@@ -138,6 +138,7 @@ fn seed_full_mode_base(state: &mut AppState) {
     }
     state.capabilities = demo_capabilities();
     state.model_catalog = model_catalog();
+    state.model_catalog_pending = false;
     state.configuration = Some(demo_configuration());
     state.agents = vec![
         "coding-agent".to_owned(),

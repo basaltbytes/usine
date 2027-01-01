@@ -9,6 +9,8 @@ use usine_rune_core::commands::{AppCommand, ConfigurationEntityProbe, Configurat
 use usine_rune_core::flow::LoopText;
 
 use crate::state::{AppState, CreateEntityStep, EditorSlot, Route, TabKey};
+use crate::ui::settings::brain::refresh_effort;
+use crate::ui::settings::editor::rewrite_source;
 
 impl AppState {
     pub(super) fn on_configuration_entity_loaded(
@@ -116,6 +118,7 @@ impl AppState {
                 ed.create_probe_error = None;
                 ed.write_error = None;
                 ed.create_step = CreateEntityStep::Form;
+                refresh_effort(self, slot);
             }
             Ok(ConfigurationEntityProbe::Exists(_)) => {
                 let msg = format!("A {kind} named \"{identifier}\" already exists.");
@@ -288,8 +291,31 @@ impl AppState {
                             });
                         }
                     }
+                    // The save can have sent a form that is newer than the source on screen.
+                    let ed = self.editor(slot);
+                    if ed.text_mode && !ed.drafts_source() {
+                        rewrite_source(self, slot);
+                    }
                 }
                 self.push_toast(format!("Save {kind}: {}", err.message()), true);
+            }
+        }
+    }
+
+    /// Lets the agent forms be saved, and gives each new brain the default effort of its model. After
+    /// a failed first read, that is the one of an empty catalog.
+    pub(super) fn on_model_catalog_read(&mut self) {
+        self.model_catalog_pending = false;
+        for slot in EditorSlot::ALL {
+            refresh_effort(self, slot);
+        }
+    }
+
+    /// Writes each source again whose new text got lost with the previous server generation.
+    pub(super) fn resume_rewrites(&mut self) {
+        for slot in EditorSlot::ALL {
+            if self.editor(slot).is_rewriting() {
+                rewrite_source(self, slot);
             }
         }
     }

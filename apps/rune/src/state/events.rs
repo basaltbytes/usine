@@ -16,9 +16,8 @@ use usine_rune_core::commands::{BackendEvent, BrowserAuthState, ServerPhase};
 
 use crate::ui::components::row_menu::{close_refused_cancel, close_without_row};
 use crate::ui::live_clock::arm_wake_if_needed;
-use crate::ui::settings::brain::refresh_effort;
 
-use super::{AppState, EditorSlot, LanePage, MergeCheck, Route, SetupRead, TabKey};
+use super::{AppState, LanePage, MergeCheck, Route, SetupRead, TabKey};
 use server::server_target_changed;
 
 const MAX_LOG_LINES: usize = 400;
@@ -75,6 +74,7 @@ impl AppState {
                     self.identify_author(None);
                 }
                 if ready && !was_ready {
+                    self.resume_rewrites();
                     self.load_task_review();
                     self.forget_unread_results();
                     self.load_run_results();
@@ -290,10 +290,9 @@ impl AppState {
             BackendEvent::ModelCatalogLoaded(catalog) => {
                 self.model_catalog = catalog;
                 self.refresh_chosen_efforts();
-                for slot in EditorSlot::ALL {
-                    refresh_effort(self, slot);
-                }
+                self.on_model_catalog_read();
             }
+            BackendEvent::ModelCatalogLoadFailed => self.on_model_catalog_read(),
             BackendEvent::CapabilitiesLoaded(caps) => {
                 self.capabilities = caps;
                 self.capabilities_revision = self.capabilities_revision.wrapping_add(1);

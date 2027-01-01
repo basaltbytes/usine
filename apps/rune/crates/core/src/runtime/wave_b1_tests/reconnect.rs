@@ -219,6 +219,25 @@ async fn connected_operations_return_their_request_ids_on_success_and_refusal() 
     app.handle.shutdown_and_wait();
 }
 
+/// Catches an app that waits for the models forever, and so can't save an agent, because the instance
+/// doesn't have them.
+#[tokio::test]
+async fn a_failed_read_of_the_models_reaches_the_app() {
+    let state = default_remote_state("0.14.0", "saved");
+    let (origin, _) = spawn_mock_server(move |req| match req.target.as_str() {
+        "/api/configuration/models" => MockReply::json(404, json!({})),
+        _ => handle_remote_request(&state, req),
+    })
+    .await;
+    let app = reconnect(origin);
+    app.sink
+        .wait_for(0, |event| {
+            matches!(event, BackendEvent::ModelCatalogLoadFailed).then_some(())
+        })
+        .await;
+    app.handle.shutdown_and_wait();
+}
+
 pub(super) async fn loopback() -> (String, TcpListener) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     (

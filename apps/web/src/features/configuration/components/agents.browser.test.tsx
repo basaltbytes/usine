@@ -7,10 +7,11 @@ import { ModelId } from "@usine/core/agent/brain";
 import { modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
 import { coreMessage } from "@usine/api/messages";
 import { ReadyOverview } from "@usine/api/overview";
+import { Predicate } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, assert, beforeEach, expect, it, onTestFinished } from "vitest";
-import { commands, page } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 import { seedViews } from "~/features/projects/views-fixture";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
@@ -198,53 +199,76 @@ it("keeps the effort of a new agent on its model's default until the member edit
   await expect.element(effort()).toHaveTextContent("Medium");
 });
 
-/** Holds the model catalog until the returned function is called, which waits for its query. */
-const holdCatalog = () => {
-  queryClient.removeQueries({ queryKey: modelCatalogQuery().queryKey });
+/** Lets `answer` reply to a request until the end of the test. Without a reply, it goes through. */
+const interceptFetch = (answer: (request: Request) => Promise<Response | undefined>) => {
   const { fetch } = globalThis;
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   globalThis.fetch = async (input, init) => {
-    const { pathname } = new URL(new Request(input, init).url);
-    if (pathname !== "/api/configuration/models") return fetch(input, init);
-    await held;
-    return Response.json(modelCatalog);
+    const request = new Request(input, init);
+    return (await answer(request.clone())) ?? fetch(request);
   };
   onTestFinished(() => {
-    release();
     globalThis.fetch = fetch;
   });
-  return async () => {
-    release();
-    await expect
-      .poll(() => queryClient.getQueryData(modelCatalogQuery().queryKey))
-      .toEqual(modelCatalog);
+};
+
+const unavailable = () => Response.json({}, { status: 503 });
+
+/** Holds the read of the model catalog until the test ends it with one of the returned functions. */
+const holdCatalog = () => {
+  const { queryKey } = modelCatalogQuery();
+  queryClient.removeQueries({ queryKey });
+  let release = (_loads: boolean) => {};
+  const held = new Promise<boolean>((resolve) => {
+    release = resolve;
+  });
+  onTestFinished(() => release(true));
+  interceptFetch(async ({ url }) => {
+    if (new URL(url).pathname !== "/api/configuration/models") return undefined;
+    return (await held) ? Response.json(modelCatalog) : unavailable();
+  });
+  return {
+    loadCatalog: async () => {
+      release(true);
+      await expect.poll(() => queryClient.getQueryData(queryKey)).toEqual(modelCatalog);
+    },
+    failCatalog: async () => {
+      release(false);
+      await expect.poll(() => queryClient.getQueryState(queryKey)?.status).toBe("error");
+    },
   };
 };
 
+const save = () => page.getByRole("button", { name: "Save", exact: true });
+
 const savedPayload = async () => {
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save().click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
   return (await commands.configurationEditorRequests())[0]?.payload;
 };
 
-// Catches a new agent that keeps the effort of the template's model when the catalog loads after an
-// edit, and a catalog that replaces the effort that the member set.
+// Catches a new agent that is saved before the catalog loads, that keeps the effort of the
+// template's model after that or without a catalog, and a catalog that replaces the effort that the
+// member set.
 it.each([
-  { chosen: undefined, shown: "Medium", saved: "medium" },
-  { chosen: "high", shown: "High", saved: "high" },
-])("shows $shown once the catalog loads", async ({ chosen, shown, saved }) => {
-  const loadCatalog = holdCatalog();
-  await startAgent();
-  await expect.element(effort()).toHaveTextContent("low");
-  if (chosen !== undefined) await enterEffort(effort(), chosen);
-  await model().fill("gpt-6-sol");
-  await loadCatalog();
-  await expect.element(effort()).toHaveTextContent(shown);
-  expect(await savedPayload()).toMatchObject({ value: { model: "gpt-6-sol", effort: saved } });
-});
+  { chosen: undefined, loads: true, shown: "Medium", saved: "medium" },
+  { chosen: "high", loads: true, shown: "High", saved: "high" },
+  { chosen: undefined, loads: false, shown: "medium", saved: "medium" },
+])(
+  "saves $saved only once the read of the catalog ends (loads: $loads, chosen: $chosen)",
+  async ({ chosen, loads, shown, saved }) => {
+    const { loadCatalog, failCatalog } = holdCatalog();
+    await startAgent();
+    await expect.element(effort()).toHaveTextContent("low");
+    if (chosen !== undefined) await enterEffort(effort(), chosen);
+    await model().fill("gpt-6-sol");
+    await expect.element(save()).toBeDisabled();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await (loads ? loadCatalog : failCatalog)();
+    await expect.element(effort()).toHaveTextContent(shown);
+    expect(await commands.configurationEditorRequests()).toEqual([]);
+    expect(await savedPayload()).toMatchObject({ value: { model: "gpt-6-sol", effort: saved } });
+  },
+);
 
 const source = () => page.getByRole("textbox", { name: "Configuration text" });
 
@@ -261,7 +285,7 @@ const startAsText = async () => {
 it.each(["text", "form"])(
   "gives the unedited text of a new agent the default effort once the catalog loads, and saves it from the %s",
   async (from) => {
-    const loadCatalog = holdCatalog();
+    const { loadCatalog } = holdCatalog();
     await startAsText();
     await loadCatalog();
     await expect.element(source()).toHaveValue(expect.stringContaining("effort: medium"));
@@ -275,9 +299,54 @@ it.each(["text", "form"])(
   },
 );
 
+// Catches a save or an edit of a text that waits for its new effort, and a retry that sends the old
+// effort because the text didn't get the new one before a refused save.
+it("writes an unedited text again after a refused save", async () => {
+  await commands.configurationEditorResponses(
+    [{ status: 503, body: "{}" }],
+    JSON.stringify(configurationJson),
+  );
+  const { loadCatalog } = holdCatalog();
+  await startAsText();
+  let fail = () => {};
+  const held = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  onTestFinished(() => fail());
+  let rewrites = 0;
+  interceptFetch(async (request) => {
+    if (!request.url.endsWith("/draft")) return undefined;
+    const body: unknown = await request.json();
+    if (!Predicate.hasProperty(body, "value")) return undefined;
+    rewrites += 1;
+    if (rewrites > 1) return undefined;
+    await held;
+    return unavailable();
+  });
+  await loadCatalog();
+  await expect.poll(() => rewrites).toBe(1);
+  await expect.element(save()).toBeDisabled();
+  await expect.element(source()).toBeDisabled();
+  fail();
+  await expect.element(save()).toBeEnabled();
+  expect(await savedPayload()).toMatchObject({ value: { effort: "medium" } });
+
+  await expect.element(source()).toHaveValue(expect.stringContaining("effort: medium"));
+  await expect.element(source()).toBeEnabled();
+  const element = source().element();
+  assert(element instanceof HTMLTextAreaElement);
+  const edited = `${element.value}description: Mine\n`;
+  await source().fill(edited);
+  await save().click();
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(2);
+  expect((await commands.configurationEditorRequests())[1]?.payload).toMatchObject({
+    text: edited,
+  });
+});
+
 // Catches a catalog that replaces the text that the member edits.
 it("keeps an edited text when the catalog loads", async () => {
-  const loadCatalog = holdCatalog();
+  const { loadCatalog } = holdCatalog();
   await startAsText();
   const element = source().element();
   assert(element instanceof HTMLTextAreaElement);

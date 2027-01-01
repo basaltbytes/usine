@@ -286,6 +286,12 @@ impl EntityEditorState {
         self.saving || self.deleting
     }
 
+    /// Whether the source that is open waits for the new text of its form. It is read-only until
+    /// then, because an edit would bring the old text back.
+    pub fn is_rewriting(&self) -> bool {
+        matches!(self.draft_check, DraftCheck::Rewriting(_))
+    }
+
     pub fn reset_check(&mut self) {
         self.draft_check = DraftCheck::Idle;
         self.draft_error = None;
@@ -506,6 +512,13 @@ impl AppState {
             EditorSlot::LoopSource => &mut self.loops_ui.source,
             EditorSlot::SetAside => &mut self.workspace.editor_aside,
         }
+    }
+
+    /// Whether the draft in `slot` can't be saved yet, because the app still reads what decides the
+    /// effort of an agent, or writes the source that is open again.
+    pub(crate) fn save_waits(&self, slot: EditorSlot) -> bool {
+        let editor = self.editor(slot);
+        editor.kind == "agent" && self.model_catalog_pending || editor.is_rewriting()
     }
 
     /// Returns the editor that `(kind, identifier)` is open in.

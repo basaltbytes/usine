@@ -92,4 +92,5 @@ The catalog has one entry for each harness ID. This example has one model and le
 - The model field suggests the models of the harness, and accepts any other model ID.
 - The effort control lists the choices of the model. It shows a description and marks the default one with **Default** where the catalog has them. For a model that the catalog doesn't list, it has the choices of the harness. You can enter any other effort.
 - A new agent has the default effort of its model, or `medium` if the catalog doesn't name one. The effort follows the model until you set it or edit the agent as text. After that, a change of the model keeps your effort.
+- You can't save an agent while the app loads the catalog. If the catalog doesn't load, a new agent has the effort `medium` until you set another one.
 - In a conversation on your computer, the model control lists the models that the computer's agent reports, then the other ones of the catalog, and accepts any other model ID. If you choose another agent, the conversation gets a model that this agent reports.

@@ -132,6 +132,7 @@ impl AppState {
             capabilities: ConfigurationCapabilitiesView::default(),
             capabilities_revision: 0,
             model_catalog: ModelCatalog::default(),
+            model_catalog_pending: true,
             catalog_revision: 0,
             server_versions: None,
             plugins: None,
@@ -279,6 +280,7 @@ impl AppState {
         self.capabilities = ConfigurationCapabilitiesView::default();
         self.capabilities_revision = self.capabilities_revision.wrapping_add(1);
         self.model_catalog = ModelCatalog::default();
+        self.model_catalog_pending = true;
         self.catalog_revision += 1;
         self.server_versions = None;
         self.plugins = None;

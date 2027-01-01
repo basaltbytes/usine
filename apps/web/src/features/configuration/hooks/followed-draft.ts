@@ -7,7 +7,7 @@ import { withBrainEffort } from "~/features/configuration/lib/brain";
 import { sameJson } from "~/features/configuration/lib/flow/save";
 import { entityDraftQuery } from "~/features/configuration/queries";
 import { rejectionMessage } from "~/lib/api";
-import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
+import { useSettledCatalog } from "~/lib/configuration/model-catalog";
 
 /** A draft with the effort that its model chooses. */
 export type FollowedDraft = {
@@ -17,6 +17,10 @@ export type FollowedDraft = {
   readonly payload: ConfigurationDraft;
   /** The message of the failed request for the new text, or `null`. */
   readonly failure: string | null;
+  /** Whether the shown text waits for the new one. An edit would bring the old effort back. */
+  readonly rewriting: boolean;
+  /** Whether `payload` can't be saved yet: the catalog of an agent or the new text is pending. */
+  readonly waiting: boolean;
 };
 
 /**
@@ -29,7 +33,7 @@ export const useFollowedDraft = (
   draft: EditorDraft,
   effort: EffortMode,
 ): FollowedDraft => {
-  const catalog = useQuery(modelCatalogQuery()).data;
+  const catalog = useSettledCatalog();
   const source = draft.mode === "form" ? draft.value : draft.source;
   const value =
     source === undefined || catalog === undefined
@@ -44,14 +48,20 @@ export const useFollowedDraft = (
     ...entityDraftQuery(entity, { value: value ?? {} }),
     enabled: rewritten,
   });
+  const rewriting = rewritten && written.isPending;
+  const progress = {
+    failure: rewritten && written.isError ? rejectionMessage(written.error) : null,
+    rewriting,
+    waiting: rewriting || (entity.kind === "agent" && catalog === undefined),
+  };
   if (value === undefined || (draft.mode === "text" && !rewritten))
-    return { shown: draft, payload: draftPayload(draft), failure: null };
+    return { shown: draft, payload: draftPayload(draft), ...progress };
   return {
     shown:
       draft.mode === "form"
         ? { mode: "form", value }
         : { mode: "text", text: written.data?.text ?? draft.text },
     payload: { value },
-    failure: rewritten && written.isError ? rejectionMessage(written.error) : null,
+    ...progress,
   };
 };

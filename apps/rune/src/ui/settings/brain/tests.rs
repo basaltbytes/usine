@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
     ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey, ConfigurationReplacement,
     ModelCatalog, ModelOptionChoice,
 };
-use usine_rune_core::commands::{AppCommand, BackendEvent};
+use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError, ServerPhase};
 
 use super::BrainField;
 use crate::state::{AppState, EditorSlot};
@@ -35,6 +35,8 @@ fn cases<'a>(shared: &'a Value, name: &str) -> &'a Vec<Value> {
 struct Form {
     rt: Runtime<AppState>,
     rx: UnboundedReceiver<AppCommand>,
+    /// The last draft that the app sent, and the ID of its request, until the test answers it.
+    draft: Option<(String, ConfigurationDraft)>,
     kind: &'static str,
     identifier: &'static str,
     /// Where the value of the form has the brain.
@@ -56,6 +58,7 @@ impl Form {
             capabilities.harnesses = HARNESSES.map(str::to_owned).into();
             capabilities.supervisor_harnesses = HARNESSES.map(str::to_owned).into();
             state.model_catalog = ModelCatalog::default();
+            state.model_catalog_pending = true;
             state.entity_editor.form_inputs.clear();
             change(state);
         });
@@ -64,6 +67,7 @@ impl Form {
             Self {
                 rt,
                 rx,
+                draft: None,
                 kind: "agent",
                 identifier: "coding-agent",
                 path: "",
@@ -77,6 +81,7 @@ impl Form {
             Self {
                 rt,
                 rx,
+                draft: None,
                 kind: "settings",
                 identifier: "instance",
                 path: "/settings/supervisor",
@@ -194,15 +199,46 @@ impl Form {
         effort
     }
 
+    /// Clicks **Save**, and returns what the instance gets, or `None` if the app sends nothing.
+    fn try_save(&mut self) -> Option<ConfigurationReplacement> {
+        self.click(&format!("entity-save-{}-{}", self.kind, self.identifier));
+        self.sent()
+    }
+
+    /// Reads what the app sent: keeps the last draft, and returns the save, if any.
+    fn sent(&mut self) -> Option<ConfigurationReplacement> {
+        let mut saved = None;
+        while let Ok(command) = self.rx.try_recv() {
+            match command {
+                AppCommand::SaveConfigurationEntity { replacement, .. } => {
+                    saved = Some(replacement);
+                }
+                AppCommand::CheckConfigurationDraft { request, draft, .. } => {
+                    self.draft = Some((request, draft));
+                }
+                _ => {}
+            }
+        }
+        saved
+    }
+
     /// Saves the draft, and returns what the instance gets.
     fn replacement(&mut self) -> ConfigurationReplacement {
-        self.click(&format!("entity-save-{}-{}", self.kind, self.identifier));
-        let mut sent = std::iter::from_fn(|| self.rx.try_recv().ok());
-        let saved = sent.find_map(|command| match command {
-            AppCommand::SaveConfigurationEntity { replacement, .. } => Some(replacement),
-            _ => None,
+        self.try_save().expect("a save")
+    }
+
+    /// Answers the pending save with a failure of the instance.
+    fn refuse_save(&mut self) {
+        self.apply(BackendEvent::ConfigurationEntitySaved {
+            kind: self.kind.to_owned(),
+            identifier: self.identifier.to_owned(),
+            save: self.rt.state.entity_editor.save_id.clone(),
+            result: Err(ConfigurationWriteError::Other {
+                status: Some(503),
+                code: None,
+                message: "Unavailable".to_owned(),
+            }),
         });
-        saved.expect("a save")
     }
 
     /// Saves the form, and returns the brain that the instance gets.
@@ -225,21 +261,22 @@ impl Form {
 
     /// Answers the last draft that the app sent with `value` and `text`, and returns that draft.
     fn answer(&mut self, value: &Value, text: &str) -> Option<ConfigurationDraft> {
-        let sent = std::iter::from_fn(|| self.rx.try_recv().ok());
-        let drafts = sent.filter_map(|command| match command {
-            AppCommand::CheckConfigurationDraft { request, draft, .. } => Some((request, draft)),
-            _ => None,
-        });
-        let (request, draft) = drafts.last()?;
-        self.apply(BackendEvent::ConfigurationDraftChecked {
-            request,
-            result: Ok(ConfigurationDraftView {
-                key: ConfigurationEntityKey::new(self.kind, self.identifier),
-                value: value.clone(),
-                text: text.to_owned(),
-                problems: Vec::new(),
-            }),
-        });
+        self.reply(Ok(ConfigurationDraftView {
+            key: ConfigurationEntityKey::new(self.kind, self.identifier),
+            value: value.clone(),
+            text: text.to_owned(),
+            problems: Vec::new(),
+        }))
+    }
+
+    /// Answers the last draft that the app sent with `result`, and returns that draft.
+    fn reply(
+        &mut self,
+        result: Result<ConfigurationDraftView, String>,
+    ) -> Option<ConfigurationDraft> {
+        assert_eq!(self.sent(), None, "a save that the test doesn't expect");
+        let (request, draft) = self.draft.take()?;
+        self.apply(BackendEvent::ConfigurationDraftChecked { request, result });
         Some(draft)
     }
 
@@ -376,6 +413,7 @@ fn only_an_edit_of_the_text_sets_the_effort() {
             form.switch(&value);
             assert!(form.rt.state.entity_editor.text_mode, "{}", form.kind);
             form.load_catalog(&shared["catalog"]);
+            form.answer(&value, "model: gpt-deep\n");
             if edits {
                 form.edit_source("effort: medium\n");
             }
@@ -394,9 +432,9 @@ fn only_an_edit_of_the_text_sets_the_effort() {
 #[test]
 fn a_late_catalog_reaches_a_source_that_nobody_edited() {
     let shared = shared_cases();
-    for (switched, rewritten) in [(true, true), (true, false), (false, true)] {
+    for switched in [true, false] {
         for mut form in Form::new() {
-            let title = format!("{}: {switched}, {rewritten}", form.kind);
+            let title = format!("{}: {switched}", form.kind);
             form.set(BrainField::Model, "gpt-deep");
             form.toggle();
             if switched {
@@ -405,21 +443,119 @@ fn a_late_catalog_reaches_a_source_that_nobody_edited() {
                 assert!(form.rt.state.entity_editor.text_mode, "{title}");
             }
             form.load_catalog(&shared["catalog"]);
-            if rewritten {
-                let value = form.rt.state.entity_editor.form_value.clone();
-                let draft = form.answer(&value, "effort: xhigh\n");
-                let Some(ConfigurationDraft::Form { value }) = draft else {
-                    panic!("{title}: {draft:?}");
-                };
-                let brain = value.pointer(form.path).expect("a brain");
-                assert_eq!(brain["effort"], "xhigh", "{title}");
-                let editor = &form.rt.state.entity_editor;
-                assert_eq!(editor.source_input.text, "effort: xhigh\n", "{title}");
+            if switched {
+                assert_eq!(form.try_save(), None, "{title}");
             }
+            let value = form.rt.state.entity_editor.form_value.clone();
+            let draft = form.answer(&value, "effort: xhigh\n");
+            let Some(ConfigurationDraft::Form { value }) = draft else {
+                panic!("{title}: {draft:?}");
+            };
+            let brain = value.pointer(form.path).expect("a brain");
+            assert_eq!(brain["effort"], "xhigh", "{title}");
+            let editor = &form.rt.state.entity_editor;
+            assert_eq!(editor.source_input.text, "effort: xhigh\n", "{title}");
             assert!(form.rt.state.entity_editor.text_mode, "{title}");
             assert_eq!(form.save()["effort"], "xhigh", "{title}");
         }
     }
+}
+
+/// Catches an agent that is saved with the effort of another model because the app doesn't have the
+/// catalog yet, and one that can't be saved, or keeps the effort of the template, without a catalog.
+#[test]
+fn an_agent_waits_for_the_read_of_the_catalog() {
+    let shared = shared_cases();
+    for (loads, saves) in [(true, "xhigh"), (false, "medium")] {
+        for text_mode in [false, true] {
+            let [mut form, _] = Form::new();
+            let title = format!("{loads}, {text_mode}");
+            form.set(BrainField::Model, "gpt-deep");
+            if text_mode {
+                let value = form.rt.state.entity_editor.form_value.clone();
+                form.switch(&value);
+            }
+            assert_eq!(form.try_save(), None, "{title}");
+            if loads {
+                form.load_catalog(&shared["catalog"]);
+                let value = form.rt.state.entity_editor.form_value.clone();
+                form.answer(&value, "effort: xhigh\n");
+            } else {
+                form.apply(BackendEvent::ModelCatalogLoadFailed);
+            }
+            assert_eq!(form.save()["effort"], saves, "{title}");
+        }
+    }
+
+    let [mut form, _] = Form::new();
+    form.rt.update(|state, _| {
+        let editor = &mut state.entity_editor;
+        let template = editor.create_template.as_mut().expect("a template");
+        template.value["effort"] = json!("low");
+        editor.restore_template();
+    });
+    form.apply(BackendEvent::ModelCatalogLoadFailed);
+    assert_eq!(form.effort(), "medium");
+    form.toggle();
+    let value = form.rt.state.entity_editor.form_value.clone();
+    let draft = form.answer(&value, "effort: medium\n");
+    assert!(
+        draft.is_some(),
+        "the text of the template has another effort"
+    );
+}
+
+/// Catches a retry that sends the effort from before the catalog, because a refused save left the
+/// old source open and an edit of the prompt made it the draft.
+#[test]
+fn a_retry_sends_the_effort_of_the_form_after_a_refused_save() {
+    let shared = shared_cases();
+    for written in [true, false] {
+        for mut form in Form::new() {
+            let title = format!("{}: {written}", form.kind);
+            form.set(BrainField::Model, "gpt-deep");
+            let value = form.rt.state.entity_editor.form_value.clone();
+            form.toggle();
+            form.answer(&value, "effort: medium\n");
+            form.load_catalog(&shared["catalog"]);
+            if written {
+                form.answer(&value, "effort: xhigh\n");
+            } else {
+                form.reply(Err("Unavailable".to_owned()));
+            }
+            assert_eq!(form.save()["effort"], "xhigh", "{title}");
+            form.refuse_save();
+            form.edit_source("early\n");
+            assert_eq!(form.try_save(), None, "{title}");
+            form.answer(&value, "effort: xhigh\n");
+            form.edit_source("better\n");
+            let text = form.replacement().text.expect("a source");
+            assert!(text.contains("effort: xhigh"), "{title}: {text}");
+            assert!(text.contains("better"), "{title}: {text}");
+            assert!(!text.contains("early"), "{title}: {text}");
+        }
+    }
+}
+
+/// Catches a source that stays read-only, and that can't be saved, after the connection ended
+/// before its new text arrived.
+#[test]
+fn a_source_gets_its_new_text_after_a_reconnect() {
+    let shared = shared_cases();
+    let [mut form, _] = Form::new();
+    form.set(BrainField::Model, "gpt-deep");
+    let value = form.rt.state.entity_editor.form_value.clone();
+    form.switch(&value);
+    form.load_catalog(&shared["catalog"]);
+    form.sent();
+    form.draft = None;
+    for phase in [ServerPhase::Starting, ServerPhase::Ready] {
+        let mut server = form.rt.state.server.clone();
+        server.phase = phase;
+        form.apply(BackendEvent::ServerStatusChanged(server));
+    }
+    assert!(form.answer(&value, "effort: xhigh\n").is_some());
+    assert_eq!(form.save()["effort"], "xhigh");
 }
 
 /// Catches a catalog that replaces the source that the operator edits.

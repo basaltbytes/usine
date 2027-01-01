@@ -234,6 +234,7 @@ pub enum BackendEvent {
     AgentsLoadFailed(String),
     CapabilitiesLoaded(ConfigurationCapabilitiesView),
     ModelCatalogLoaded(ModelCatalog),
+    ModelCatalogLoadFailed,
     AgentsLoaded(Vec<String>),
     FlowProjectLoaded {
         project: String,
