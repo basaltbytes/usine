@@ -1,6 +1,7 @@
 //! The sections that scripts draw in the inspector of an agent and of a worker.
 
 use rune::ElementInfo;
+use usine_rune_core::api::types::FactoryOverview;
 
 use super::cards::lists::turn_wheel_over;
 use super::sections::section;
@@ -92,6 +93,16 @@ fn run(rt: &mut Runtime<AppState>, command: CommandCall) {
     frame(rt);
 }
 
+/// Loads the overview of an instance with the setting `mode` for its pages.
+fn show_pages(rt: &mut Runtime<AppState>, mode: &str) {
+    let mut overview = rt.state.overview.clone().expect("the overview");
+    let FactoryOverview::Ready { web_pages, .. } = &mut overview else {
+        panic!("the instance is in setup");
+    };
+    *web_pages = mode.to_owned();
+    apply(rt, BackendEvent::OverviewLoaded(overview));
+}
+
 fn shown(rt: &Runtime<AppState>) -> impl Iterator<Item = ElementInfo> {
     rt.elements().into_iter().filter(|e| !e.exiting)
 }
@@ -176,8 +187,8 @@ fn a_section_that_returns_null_leaves_nothing() {
     }
 }
 
-/// Catches a section that takes the inspector with it, one that runs again in every frame, and an
-/// error that another agent or worker shows too.
+/// Catches a section that takes the inspector with it, one that runs again in every frame, an error
+/// that another agent or worker shows too, and one that counts while the user hides its section.
 #[test]
 fn a_section_that_throws_shows_its_error_once_and_only_where_it_threw() {
     for on in [AGENT, WORKER] {
@@ -218,6 +229,14 @@ b: () => ui.text("Beside"),"#,
         on.open(&mut rt, first);
         assert_eq!(on.texts(&rt, "builds.a"), error);
         assert_eq!(draws(&rt), 3);
+
+        let errors = |rt: &Runtime<AppState>| entry(rt, "plugins");
+        assert_eq!(errors(&rt).as_deref(), Some("1 plugin error"));
+        configure(&mut rt, json!({}), json!({ on.slot: ["history"] }));
+        assert_eq!(errors(&rt), None, "{} hides the section", on.slot);
+        let layout = json!({ on.slot: ["history", "builds.a"] });
+        configure(&mut rt, json!({}), layout);
+        assert_eq!(errors(&rt).as_deref(), Some("1 plugin error"));
     }
 }
 
@@ -326,6 +345,28 @@ fn a_plugin_waits_while_the_layout_hides_its_section() {
 
         let layout = json!({ on.slot: ["history", "builds.a"] });
         configure(&mut rt, json!({}), layout);
+        compile(&held);
+        frame(&mut rt);
+        frame(&mut rt);
+        assert_eq!(on.texts(&rt, "builds.a"), ["Ready"]);
+    }
+}
+
+/// Catches a plugin that starts for a section on a page that the instance doesn't show, and one that
+/// doesn't start once the instance shows the page.
+#[test]
+fn a_plugin_waits_while_the_instance_hides_the_page() {
+    for on in [AGENT, WORKER] {
+        let ((mut rt, _sent), held) = mount_held_in(on.scene, Vec::new());
+        show_pages(&mut rt, "essential");
+        assert!(rt.find("page-not-shown").is_some(), "{}", on.scene);
+        let script = on.draws(&["a"], r#"a: () => ui.text("Ready")"#);
+        let loaded = BackendEvent::PluginFilesLoaded(all(vec![script], &[]));
+        apply(&mut rt, loaded);
+        frame(&mut rt);
+        assert!(held.borrow().is_empty(), "{} starts hidden", on.slot);
+
+        show_pages(&mut rt, "all");
         compile(&held);
         frame(&mut rt);
         frame(&mut rt);

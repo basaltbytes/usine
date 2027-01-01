@@ -4,6 +4,7 @@
 use rune_psychoscript::Data;
 
 use crate::state::{AppState, Route};
+use crate::ui::shell::status_bar;
 
 /// A slot whose entries have the shape `view` in the contract.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -59,7 +60,11 @@ pub(super) enum Page {
 }
 
 impl Page {
+    /// `None` also while the shell shows another view in place of the page, such as "Page not shown".
     pub fn on_screen(state: &AppState) -> Option<Self> {
+        if !status_bar::can_open(state, &state.route) {
+            return None;
+        }
         match &state.route {
             Route::AgentDetail { agent } => Some(Self::Agent(agent.clone())),
             Route::WorkerDetail { worker } => Some(Self::Worker(worker.clone())),
