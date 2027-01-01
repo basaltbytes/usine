@@ -1,7 +1,7 @@
 use rune::{Key, KeyEvent, Runtime, TextEdit};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
-use usine_rune_core::commands::{AppCommand, BackendEvent, InterveneKind};
+use usine_rune_core::commands::{AppCommand, BackendEvent, InterveneKind, ServerPhase};
 
 use crate::state::AppState;
 use crate::ui::scenes::message::{applied, session_event};
@@ -245,4 +245,27 @@ fn a_refused_message_stays_in_the_box_with_the_reason() {
         rx.try_recv(),
         Ok(AppCommand::Intervene { action: InterveneKind::OperatorMessage(text), .. }) if text == "Go on"
     ));
+}
+
+/// Catches a box that waits forever for an answer that was lost with the connection.
+#[test]
+fn a_lost_connection_gives_the_box_back() {
+    let cases = cases();
+    let (mut rt, mut rx) = mount("run-message-working", &cases["cases"][0], "Go on");
+    click(&mut rt, "session-composer-send");
+    assert_eq!(requests(&mut rx).as_array().map(Vec::len), Some(1));
+    for phase in [ServerPhase::Reconnecting, ServerPhase::Ready] {
+        let mut server = rt.state.server.clone();
+        server.phase = phase;
+        let event = BackendEvent::ServerStatusChanged(server);
+        rt.update(|state, tx| state.apply_backend_event(event, tx));
+        rt.frame(1.0);
+    }
+    assert!(shows(
+        &rt,
+        "Connection lost. Check the transcript before you send again."
+    ));
+    click(&mut rt, "session-composer-send");
+    let again = json!([{ "_tag": "OperatorMessage", "message": "Go on" }]);
+    assert_eq!(requests(&mut rx), again);
 }
