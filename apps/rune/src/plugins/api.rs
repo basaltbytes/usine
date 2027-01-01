@@ -163,6 +163,8 @@ pub(super) struct Shared {
     reading: RefCell<Option<Reading>>,
     /// What the last draw threw, until the host takes it.
     thrown: RefCell<Option<Thrown>>,
+    /// Whether the last draw returned a list that the app scrolls below the header of a page.
+    pub fills_page: Cell<bool>,
     rows: Rows,
     drawing: Drawing,
     pub look: Look,
@@ -193,6 +195,7 @@ impl Shared {
             listeners: Default::default(),
             reading: RefCell::default(),
             thrown: RefCell::default(),
+            fills_page: Cell::default(),
             rows: Rows::default(),
             drawing: Drawing::default(),
             look,
@@ -584,6 +587,11 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         failures.thrown.replace(Some(thrown));
         Ok(Val::UNDEFINED)
     });
+    let filling = Rc::clone(shared);
+    let fills_page = ctx.new_local_fn("fillsPage", move |_, _| {
+        filling.fills_page.set(true);
+        Ok(Val::UNDEFINED)
+    });
     let duration = ctx.new_local_fn("duration", |ctx, args| {
         let milliseconds = args.get(0).as_f64().unwrap_or(0.0);
         // Not a number and what is below zero become zero.
@@ -616,6 +624,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         ("hasTime", has_time),
         ("rowFailed", row_failed),
         ("drawFailed", draw_failed),
+        ("fillsPage", fills_page),
         ("duration", duration),
         ("number", number),
         ("problem", problem),
@@ -709,8 +718,9 @@ fn problem(ctx: &HostCtx<'_>, kind: &str, value: Val) -> Option<String> {
             });
             (!fits).then(|| format!("{} isn't the ID of a command", shown()))
         }
-        "tone" | "color" | "style" | "role" => {
+        "icon" | "tone" | "color" | "style" | "role" => {
             let names = match kind {
+                "icon" => contract::ICONS,
                 "tone" => contract::TONES,
                 "color" => contract::COLORS,
                 "style" => contract::TEXT_STYLES,

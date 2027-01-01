@@ -55,7 +55,7 @@ impl AppState {
     fn edits_on_page(&self) -> u64 {
         let mut edits = DefaultHasher::new();
         match self.route.tab_key() {
-            TabKey::Overview | TabKey::Tasks(_) => {}
+            TabKey::Overview | TabKey::Tasks(_) | TabKey::PluginPage(..) => {}
             TabKey::Board(_) => {
                 if let Some(issue) = &self.board_ui.issue {
                     (&issue.title.text, &issue.body.text).hash(&mut edits);

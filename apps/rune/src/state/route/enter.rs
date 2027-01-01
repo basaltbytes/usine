@@ -176,7 +176,8 @@ impl AppState {
             | Route::Loops { .. }
             | Route::Conversations
             | Route::Setup
-            | Route::AppSettings => return None,
+            | Route::AppSettings
+            | Route::PluginPage { .. } => return None,
         })
     }
 

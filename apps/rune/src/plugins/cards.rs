@@ -1,5 +1,5 @@
-//! What scripts draw from `ui` nodes: the cards on Overview, and the sections in the inspector of an
-//! agent or a worker. Both are cards here.
+//! What scripts draw from `ui` nodes: the cards on Overview, the sections in the inspector of an agent
+//! or a worker, and the pages. All of them are cards here.
 //!
 //! The view draws a card, so that a press on one of its controls shows in the same frame. Only a
 //! card that can show something else enters its script.
@@ -16,7 +16,7 @@ use super::api::Ages;
 use super::draw::Basis;
 use super::engine::Engine;
 use super::faults::{Limit, Thrown, describe};
-use super::pages::Page;
+use super::pages::{CardSlot, Page};
 use super::register::AddedCard;
 use super::{HostedScript, ScriptState};
 use crate::slots::InspectorSection;
@@ -47,6 +47,8 @@ struct Card {
     outcome: Outcome,
     /// Whether the user hides it.
     is_hidden: bool,
+    /// Whether it is the page of a list that the app scrolls below the header.
+    fills_page: bool,
 }
 
 #[derive(Clone)]
@@ -65,7 +67,25 @@ enum Shown {
     Failed(El),
 }
 
+/// What the app shows for a page of a script.
+pub(crate) enum ShownPage {
+    /// The script is off or gone, or it has no such page.
+    Missing,
+    /// Its script starts.
+    Loading,
+    /// What the script drew, if anything. With `fills`, that is a list which goes below the header
+    /// and scrolls there.
+    Body { body: Option<El>, fills: bool },
+    /// The error in place of the body.
+    Failed(El),
+}
+
 impl Cards {
+    fn fills_page(&self, number: u64) -> bool {
+        let held = self.held.borrow();
+        held.get(&number).is_some_and(|card| card.fills_page)
+    }
+
     /// Why one of the cards that the user has on the page doesn't show.
     pub fn problem(&self) -> Option<String> {
         let held = self.held.borrow();
@@ -161,6 +181,7 @@ impl Engine {
         let drawn = self.watched(|| shared.while_drawing(render));
         let reading = shared.end_reading();
         let thrown = shared.take_thrown();
+        let fills_page = shared.fills_page.take();
 
         let drawn = match self.check() {
             Ok(()) => drawn.map_err(|error| self.problem(&error, thrown)),
@@ -199,6 +220,7 @@ impl Engine {
             data,
             outcome,
             is_hidden: false,
+            fills_page,
         };
         held.insert(card.number, now);
         body
@@ -308,6 +330,49 @@ impl AppState {
         Some(vec![InspectorSection::new(body).title(&card.title)])
     }
 
+    /// What the page `page` of the script `id` shows. `title` names it while nothing else does.
+    pub(crate) fn script_page(&self, id: &str, page: &str, title: &str) -> ShownPage {
+        let host = &self.desktop_plugins;
+        let Some(script) = host.get(id) else {
+            return match host.is_loaded() {
+                true => ShownPage::Missing,
+                false => ShownPage::Loading,
+            };
+        };
+        let cards = host.cards_of(id).into_iter().map(|(card, _)| card);
+        let mut pages = cards.filter(|card| card.slot == CardSlot::Page);
+        let key = format!("{}-body", CardSlot::Page.key());
+        let Some(card) = pages.find(|card| card.id == page) else {
+            return match &script.state {
+                // Only while it runs does `init.js` say which pages it has.
+                _ if !script.is_users() => ShownPage::Missing,
+                ScriptState::Waiting(..) | ScriptState::Starting => ShownPage::Loading,
+                ScriptState::Stopped(stop) => {
+                    let problem = script.names(&stop.error);
+                    ShownPage::Failed(plugin_card::error(&key, id, title, problem, &self.theme))
+                }
+                _ => ShownPage::Missing,
+            };
+        };
+        if !script.adds() {
+            return ShownPage::Missing;
+        }
+        let engine = script.running().map(|running| &running.engine);
+        let fills = || engine.is_some_and(|engine| engine.cards.fills_page(card.number));
+        match self.shown_card(id, &card, &card_key(id, &card)) {
+            Some(Shown::Loading) => ShownPage::Loading,
+            Some(Shown::Failed(error)) => ShownPage::Failed(error),
+            Some(Shown::Body(body)) => ShownPage::Body {
+                body: Some(body),
+                fills: fills(),
+            },
+            None => ShownPage::Body {
+                body: None,
+                fills: false,
+            },
+        }
+    }
+
     /// `None` leaves the card out. Each page draws only the cards of its own slot.
     fn shown_card(&self, id: &str, card: &AddedCard, key: &str) -> Option<Shown> {
         let page = Page::on_screen(self)?;
@@ -334,7 +399,7 @@ impl AppState {
             return Vec::new();
         };
         let mut cards = self.desktop_plugins.cards_of(id);
-        cards.retain(|(card, full)| card.slot == page.slot() && card.slot.lists(full, self));
+        cards.retain(|(card, full)| page.takes(id, card) && card.slot.lists(full, self));
         cards.into_iter().map(|(card, _)| card).collect()
     }
 

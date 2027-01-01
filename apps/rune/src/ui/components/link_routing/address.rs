@@ -78,7 +78,7 @@ pub(crate) fn web_path(route: &Route) -> Option<String> {
             Some(format!("/configuration/access/{}", encode(binding)))
         }
         Route::InstanceHistory => fixed("/configuration/history"),
-        Route::NewInstanceRule | Route::InstanceRule { .. } => None,
+        Route::NewInstanceRule | Route::InstanceRule { .. } | Route::PluginPage { .. } => None,
     }
 }
 

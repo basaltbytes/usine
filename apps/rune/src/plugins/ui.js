@@ -7,7 +7,7 @@ return (host, { check, callable, attempt, warn }) => {
   const { isError } = Error;
   const { toString: writeError } = Error.prototype;
   const { getOwnPropertyDescriptor, getPrototypeOf } = Object;
-  // The card that draws now, or whose row does.
+  // The card that draws now, or whose row does. A section of an inspector and a page count as cards.
   let card = null;
   // The app builds the rows on screen after the draw, so nothing notes what a row reads.
   let inRow = false;
@@ -45,10 +45,11 @@ return (host, { check, callable, attempt, warn }) => {
     warn(text);
   };
 
+  const ONLY_IN_DRAW = "Use ui only while a card, a section, or a page draws";
   const COLORS = new Set(["fill", "hover", "press", "border", "color", "hoverGroupColor"]);
   // Copies the fields of the contract, because the engine has more.
   const fieldsOf = (node, holder, given) => {
-    if (!card) throw new Error("Use ui only while a card or a section draws");
+    if (!card) throw new Error(ONLY_IN_DRAW);
     if (given === undefined || given === null) return {};
     if (typeof given !== "object" || Array.isArray(given)) {
       throw new TypeError(`ui.${node}: its properties must be an object`);
@@ -120,6 +121,16 @@ return (host, { check, callable, attempt, warn }) => {
   };
 
   const SCROLLS = ["h", "maxH", "grow"];
+  // A page that returns a list keeps its header in place: the app then scrolls the list, in the room
+  // that is left. So the list itself doesn't scroll, unless the script gave it a height.
+  const placed = (root) => {
+    const list = card.lists.find(({ node }) => node === root);
+    if (!list || list.fields.h !== undefined || list.fields.maxH !== undefined) return root;
+    host.fillsPage();
+    if (!list.fields.scrollY) return root;
+    const { grow: _, ...fields } = list.fields;
+    return engine.virtualList({ ...fields, scrollY: false });
+  };
   const notAsync = (name, result) => {
     if (result instanceof Promise) throw new TypeError(`${name} can't be async`);
     return result;
@@ -192,7 +203,7 @@ return (host, { check, callable, attempt, warn }) => {
     // The engine keeps an item while its version is the same, so new data has to change it. The
     // item can read data that its version leaves out, such as an age.
     each(items, key, version, draw) {
-      if (!card) throw new Error("Use ui only while a card or a section draws");
+      if (!card) throw new Error(ONLY_IN_DRAW);
       if (typeof version !== "string") callable(version, "The version of ui.each");
       const { data } = card;
       const versionOf = typeof version === "string" ? (item) => item[version] : version;
@@ -213,7 +224,9 @@ return (host, { check, callable, attempt, warn }) => {
         callable(rowKey, "rowKey of ui.virtualList");
         fields.rowKey = (index) => during(owner, "rowKey", () => rowKey(index));
       }
-      return engine.virtualList(fields);
+      const node = engine.virtualList(fields);
+      if (owner.isPage && !inRow) owner.lists.push({ node, fields });
+      return node;
     },
     icon: control("icon", "IconProps"),
     pill: control("pill", "PillProps"),
@@ -236,9 +249,9 @@ return (host, { check, callable, attempt, warn }) => {
       if (!inRow) card?.times.add(time);
     },
     draw(drawn, call) {
-      card = { ...drawn, views: new Set(), times: new Set() };
+      card = { ...drawn, views: new Set(), times: new Set(), lists: [] };
       try {
-        return notAsync("draw", call());
+        return placed(notAsync("draw", call()));
       } catch (error) {
         const thrown = errorOf(error);
         host.drawFailed(thrown, ...textsOf(thrown));

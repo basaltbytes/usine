@@ -392,14 +392,15 @@ pub(super) fn shows_path(state: &AppState) -> bool {
         | Route::InstanceSettings
         | Route::InstanceAccess
         | Route::Tokens
-        | Route::AppSettings => false,
+        | Route::AppSettings
+        | Route::PluginPage { .. } => false,
     }
 }
 
 /// The path to the page on screen.
 struct Trail {
-    /// The section of the sidebar with the page. It isn't a page.
-    section: Option<&'static str>,
+    /// The section of the sidebar with the page, or the plugin that adds the page. It isn't a page.
+    section: Option<String>,
     /// The pages above the one on screen, the farthest first.
     above: Vec<El>,
     here: El,
@@ -415,7 +416,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
     let crumbs: Vec<El> = if state.tabs_on() {
         above
     } else {
-        let section = section.map(|label| breadcrumb_section_label(label, theme));
+        let section = section.map(|label| breadcrumb_section_label(&label, theme));
         section.into_iter().chain(above).chain([here]).collect()
     };
     let mut path = row()
@@ -456,7 +457,7 @@ fn trail(state: &AppState, theme: &UsineTheme) -> Trail {
         here,
     };
     let of_instance = |above: Vec<El>, here: El| Trail {
-        section: Some("Instance"),
+        section: Some("Instance".to_owned()),
         above,
         here,
     };
@@ -521,7 +522,7 @@ fn trail(state: &AppState, theme: &UsineTheme) -> Trail {
                 None => Some("New conversation"),
             };
             Trail {
-                section: title.is_some().then_some("Conversations"),
+                section: title.is_some().then(|| "Conversations".to_owned()),
                 above: Vec::new(),
                 here: named(title.unwrap_or("Conversations")),
             }
@@ -586,6 +587,14 @@ fn trail(state: &AppState, theme: &UsineTheme) -> Trail {
         Route::InstanceHistory => of_instance(history::subject(state, None), named("History")),
         Route::Tokens => top(named("Tokens")),
         Route::AppSettings => top(named("App settings")),
+        Route::PluginPage { plugin, .. } => Trail {
+            section: state
+                .desktop_plugins
+                .get(plugin)
+                .map(|script| script.name().to_owned()),
+            above: Vec::new(),
+            here: named(&state.tab_title(state.workspace.selected())),
+        },
     }
 }
 

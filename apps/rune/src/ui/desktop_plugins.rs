@@ -318,7 +318,15 @@ fn details(state: &AppState, script: &HostedScript, theme: &UsineTheme) -> El {
     let entries: Vec<El> = entries
         .map(|id| added_row(&id, None, None, theme))
         .collect();
-    for (title, rows) in [("Commands", commands), ("Status bar", entries)] {
+    let pages = host.pages_of(script.id()).into_iter();
+    let pages: Vec<El> = pages
+        .map(|page| added_row(&page.id, Some(page.title), None, theme))
+        .collect();
+    for (title, rows) in [
+        ("Commands", commands),
+        ("Status bar", entries),
+        ("Pages", pages),
+    ] {
         if !rows.is_empty() {
             let card = panel_card(col(), theme)
                 .w_full()
@@ -368,7 +376,7 @@ fn section(title: &str, actions: Vec<El>, body: El, theme: &UsineTheme) -> El {
         .child(body)
 }
 
-/// A command or an entry of a script, with the ID that `config.json` uses.
+/// A command, an entry, or a page of a script, with the ID that `config.json` uses.
 fn added_row(id: &str, title: Option<String>, key: Option<El>, theme: &UsineTheme) -> El {
     let shown_id = text(id.to_owned())
         .font(theme.mono_sm())

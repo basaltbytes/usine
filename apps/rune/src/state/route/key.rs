@@ -15,6 +15,8 @@ pub enum TabKey {
     Conversations,
     Settings,
     AppSettings,
+    /// The plugin, and its own ID of the page.
+    PluginPage(String, String),
 }
 
 impl TabKey {
@@ -48,6 +50,7 @@ impl Route {
             Self::Loops { .. } => TabKey::Loops,
             Self::Conversations => TabKey::Conversations,
             Self::AppSettings => TabKey::AppSettings,
+            Self::PluginPage { plugin, page } => TabKey::PluginPage(plugin.clone(), page.clone()),
             Self::Setup
             | Self::NewProject
             | Self::ProjectSettings { .. }

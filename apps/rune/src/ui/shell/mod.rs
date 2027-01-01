@@ -36,7 +36,7 @@ use crate::ui::{
     app_settings, board, boot,
     components::{keycaps, mount_toasts, row_menu, tooltip_look, with_shortcut_help},
     connections, conversations, desktop_plugins, first_launch, loops, notification_tray, overview,
-    overview_needs, palette, run, settings, setup, task_detail, tasks, updates,
+    overview_needs, palette, plugin_page, run, settings, setup, task_detail, tasks, updates,
 };
 
 /// The key of the page on screen, without the panel and the drawer that lie over it.
@@ -563,6 +563,7 @@ fn main_content(
             }
             Route::Tokens => settings::tokens::view(state, theme, overlays),
             Route::AppSettings => app_settings::view(state, theme, overlays),
+            Route::PluginPage { plugin, page } => plugin_page::view(state, plugin, page, theme),
         }
     };
 
