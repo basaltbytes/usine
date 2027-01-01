@@ -65,7 +65,7 @@ projects:
     `---
 harness: pi
 model: openrouter/openai/gpt-6-astra
-effort: medium
+options: { effort: medium }
 ---
 
 Answer each ping in one sentence.
