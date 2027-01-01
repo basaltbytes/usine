@@ -76,6 +76,12 @@ impl FlowStream {
         }
     }
 
+    /// Returns the name of the plugin that has this stream: the first segment of the stream's name.
+    pub fn plugin(&self) -> &str {
+        let name = self.as_namespaced_wire();
+        name.split_once('.').map_or(name, |(plugin, _)| plugin)
+    }
+
     /// Returns whether this stream operates on GitHub issues or pull requests.
     pub fn is_item_stream(&self) -> bool {
         matches!(self, Self::Issue | Self::Pr)

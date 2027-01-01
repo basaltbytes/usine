@@ -1,7 +1,9 @@
 import { PlusIcon } from "@phosphor-icons/react";
+import { PluginName } from "@usine/core/plugin";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { useId } from "react";
 import { labelTextColor } from "~/components/label-badge";
+import { PluginMark } from "~/components/plugin-mark";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import type { FlowLabel, LabelNote } from "~/features/configuration/lib/flow/graph";
 import type { ItemKind } from "~/features/configuration/lib/flow/model";
@@ -27,12 +29,15 @@ export type SlotNodeType = Node<Record<string, never>, "slot">;
 /** Returns the CSS color of a label's node accent and lines. */
 export const accentColor = (label: FlowLabel) => labelTextColor(label.accent);
 
+/** The plugin that the issues and pull requests with a label come from. */
+const github = PluginName.make("github");
+
 const nodeButton =
   "flex size-full cursor-pointer flex-col justify-center gap-0.5 rounded-lg bg-(--accent)/12 px-3 text-left ring-1 ring-(--accent)/35 outline-none ring-inset focus-visible:ring-2 focus-visible:ring-ring/70 aria-pressed:ring-2 aria-pressed:ring-(--accent) aria-expanded:ring-2 aria-expanded:ring-(--accent)";
 
 /**
- * A label: its name in its accent on a tint of it, the kinds of item that carry it, then its lane
- * and a note when no loop adds it. Its size matches `flowSizes.label`. Where the member can edit
+ * A label: its name in its accent on a tint of it, the GitHub mark and the kinds of item that carry
+ * it, then its lane and a note when no loop adds it. Its size matches `flowSizes.label`. Where the member can edit
  * labels, it opens the label's form in place.
  */
 export const LabelNode = ({ data }: NodeProps<LabelNodeType>) => {
@@ -45,14 +50,13 @@ export const LabelNode = ({ data }: NodeProps<LabelNodeType>) => {
       <span className="flex min-w-0 items-center gap-2 text-(--accent)">
         <span className="truncate text-sm font-medium">{label.name}</span>
         {items.length > 0 && (
-          <span
-            role="img"
-            aria-label={flowCopy.labelOn(items)}
-            className="ml-auto flex gap-1 opacity-70"
-          >
-            {items.map((kind) => (
-              <ItemKindIcon key={kind} kind={kind} label={null} />
-            ))}
+          <span className="ml-auto flex gap-1 opacity-70">
+            <PluginMark plugin={github} />
+            <span role="img" aria-label={flowCopy.labelOn(items)} className="flex gap-1">
+              {items.map((kind) => (
+                <ItemKindIcon key={kind} kind={kind} label={null} />
+              ))}
+            </span>
           </span>
         )}
       </span>

@@ -18,7 +18,7 @@ Inspect the setup flow with `--scene setup-access-problems`, `setup-workflows-wi
 
 [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
-In **Loops > Flow**, open **Loop actions** beside **Preview** to edit the loop source, view its history, or delete it after confirmation. Use `--scene loops-menu` and `--scene loops-source` to inspect the menu and the text editor. Use `--scene loops-plugin` and `--scene loops-plugin-only` to inspect loops on the stream of a plugin, and `--scene loops-flow-opened-issue` and `--scene loops-drawer-opened-issue` to inspect a loop that labels the issue that its run opened.
+In **Loops > Flow**, open **Loop actions** beside **Preview** to edit the loop source, view its history, or delete it after confirmation. Use `--scene loops-menu` and `--scene loops-source` to inspect the menu and the text editor. Use `--scene loops-plugin` and `--scene loops-plugin-only` to inspect loops on the stream of a plugin, and `--scene loops-flow-opened-issue` and `--scene loops-drawer-opened-issue` to inspect a loop that labels the issue that its run opened. Use `--scene loops-flow-sources` to inspect the marks that show where the items of a loop or a label come from.
 
 ## Projects and board lanes
 
@@ -221,6 +221,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | The same, in a line of text or keys | `ProgressRing`. Give it a tooltip with the numbers. | `controls`, `conversations-context-low` |
 | Wait for something that has no measure | `usine_mark_running_el`, beside the words that say what the app waits for | `controls`, `sidebar` |
 | Mark of usine, a repository, or a provider | `usine_mark_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
+| Mark of the tool that a plugin connects to, such as GitHub | `plugin_mark_el` | `loops-flow-sources` |
 | Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help` | `controls`, `task-palette` |
 | Error, warning, or note | `Callout` | `controls` |
 | Notice that disappears | `AppState::push_toast` | `controls` |

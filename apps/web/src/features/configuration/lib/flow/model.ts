@@ -2,7 +2,7 @@ import { FlowLoopJson, type StreamView } from "@usine/api/configuration";
 import { GITHUB_LABELS, LabelTarget, type DeclaredEffect } from "@usine/core/effect";
 import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
 import { LoopLabelChange, OutcomeName, type LoopName } from "@usine/core/loop";
-import type { StreamName } from "@usine/core/plugin";
+import { PluginName, type StreamName } from "@usine/core/plugin";
 import { Effect, Option, Result, Schema } from "effect";
 import { objectValue } from "~/lib/configuration/json";
 
@@ -141,6 +141,10 @@ const labelEffects = (effects: ReadonlyArray<DeclaredEffect>): ReadonlyArray<Lab
         }))
       : [],
   );
+
+/** Returns the name of the plugin that has `stream`: the first segment of the stream's name. */
+export const streamPlugin = (stream: StreamName): PluginName =>
+  PluginName.make(stream.split(".")[0] ?? stream);
 
 /**
  * Returns the kind of item on `stream`: `issue` on a stream, other than one of pull requests, whose
