@@ -13,12 +13,16 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, SegmentedControl, Switch, compact_empty_state};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::settings::brain::{BrainField, BrainForm};
 use crate::ui::settings::editor::{
     ensure_nested_object, field_block, field_divider, field_problem, field_row, settings_card,
 };
-use crate::ui::settings::effort::{EFFORT_HINT, EffortControl, effort_control};
 
-const SUPERVISOR_EFFORT: &str = "settings.supervisor.effort";
+fn supervisor_brain() -> BrainForm {
+    BrainForm::supervisor(|s| {
+        ensure_root_object(s);
+    })
+}
 
 fn ensure_root_object(state: &mut AppState) -> &mut Map<String, Value> {
     if !state.entity_editor.form_value.is_object() {
@@ -517,16 +521,8 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
         .first()
         .cloned()
         .unwrap_or_default();
-    let default_effort = if state.capabilities.efforts.iter().any(|e| e == "medium") {
-        "medium".to_owned()
-    } else {
-        state
-            .capabilities
-            .efforts
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "medium".to_owned())
-    };
+    let default_effort = state.model_catalog.default_effort(&default_harness, "");
+    let form = supervisor_brain();
 
     let mut supervisor_body = col().w_full().gap(12.0).child(field_row(
         "Enable supervisor",
@@ -546,13 +542,15 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                         json!({
                             "harness": default_harness,
                             "model": "",
-                            "effort": default_effort,
+                            "effort": default_effort.as_str(),
                         }),
                     );
                 }
-                for key in ["settings.supervisor.model", SUPERVISOR_EFFORT] {
-                    s.entity_editor.form_inputs.remove(key);
+                for field in [BrainField::Model, BrainField::Effort] {
+                    let key = supervisor_brain().input_key(field);
+                    s.entity_editor.form_inputs.remove(&key);
                 }
+                s.entity_editor.effort_follows_model = !supervisor_enabled;
                 s.entity_editor.changed();
             })
             .build(theme)
@@ -562,7 +560,6 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
 
     if supervisor_enabled {
         let selected_harness = string_field_from_value(val, &["settings", "supervisor", "harness"]);
-        let selected_effort = string_field_from_value(val, &["settings", "supervisor", "effort"]);
 
         let harness_opts = supervisor_harness_options(&state.capabilities, &selected_harness);
 
@@ -596,11 +593,7 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
             )
             .disabled(disabled)
             .on_pick(|s, next, _| {
-                let root = ensure_root_object(s);
-                let settings = ensure_nested_object(root, "settings");
-                let sup = ensure_nested_object(settings, "supervisor");
-                sup.insert("harness".to_owned(), Value::String(next));
-                s.entity_editor.changed();
+                supervisor_brain().pick(s, BrainField::Harness, &next);
             })
             .build(theme)
         };
@@ -619,45 +612,18 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                     .w_full()
                     .gap(12.0)
                     .flex_wrap()
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .shrink()
-                            .min_w(240.0)
-                            .child(settings_text_field(
-                                state,
-                                "settings.supervisor.model",
-                                &["settings", "supervisor", "model"],
-                                "Model",
-                                "Model identifier",
-                                None,
-                                disabled,
-                                theme,
-                            )),
-                    )
+                    .child(col().grow(1.0).shrink().min_w(240.0).child(field_block(
+                        "Model",
+                        None,
+                        form.problem(state, BrainField::Model),
+                        form.model_control(state, &selected_harness, &[], disabled, theme),
+                        theme,
+                    )))
                     .child(col().grow(1.0).shrink().min_w(240.0).child(field_block(
                         "Effort",
-                        Some(EFFORT_HINT),
-                        field_problem(state, SUPERVISOR_EFFORT),
-                        effort_control(
-                            state,
-                            EffortControl {
-                                pills_key: "instance-supervisor-effort",
-                                field_key: "instance-field-settings.supervisor.effort",
-                                input_key: SUPERVISOR_EFFORT,
-                                label: "Effort",
-                                current: &selected_effort,
-                                invalid: field_problem(state, SUPERVISOR_EFFORT).is_some(),
-                                disabled,
-                            },
-                            |s: &mut AppState, value: String| {
-                                let root = ensure_root_object(s);
-                                let settings = ensure_nested_object(root, "settings");
-                                ensure_nested_object(settings, "supervisor")
-                                    .insert("effort".to_owned(), Value::String(value));
-                            },
-                            theme,
-                        ),
+                        None,
+                        form.problem(state, BrainField::Effort),
+                        form.effort_control(state, &selected_harness, "Effort", disabled, theme),
                         theme,
                     ))),
             );

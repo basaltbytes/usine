@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use crate::api::types::{BrainSpec, HarnessReport};
+use crate::api::types::{Effort, HarnessReport};
 use crate::config::{ComputerSettings, Harnesses};
 use crate::server::LinkEndReason;
 
@@ -116,8 +116,13 @@ pub enum ComputerCommand {
         harness: String,
         path: Option<PathBuf>,
     },
-    /// Sets the agent, model, and effort of new conversations.
-    SetDefaults(BrainSpec),
+    /// Sets the agent, model, and effort of new conversations. Without an effort, they start with
+    /// the default one of the model.
+    SetDefaults {
+        harness: String,
+        model: String,
+        effort: Option<Effort>,
+    },
     /// Notes that the member answered the offer to use this computer.
     DeclineOffer,
     SignIn {

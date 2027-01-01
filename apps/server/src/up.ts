@@ -12,7 +12,7 @@ import { changeBusLayer } from "@usine/core/changes";
 import { catalog } from "@usine/agents/harness";
 import { installHttpDispatcher } from "@usine/agents/http-dispatcher";
 import { BillingPools } from "@usine/core/agent/pool";
-import { listenForStartup, type StartupListener } from "./listener.ts";
+import { type InstanceListener, instanceListener, listenForStartup } from "./listener.ts";
 import { memberAccessLayer } from "./auth/access.ts";
 import { Setup } from "./setup/control.ts";
 import { webhookEndpoint } from "./webhooks.ts";
@@ -135,7 +135,7 @@ const serve = Effect.fnUntraced(function* (options: {
     never,
     HttpRouter.HttpRouter | OperatorToolCatalog
   >;
-  readonly listener: StartupListener;
+  readonly listener: InstanceListener;
   /** The Workers that failed their startup check, once every check has ended. */
   readonly unavailable?: Effect.Effect<ReadonlyArray<WorkerPreflightFailure>>;
 }) {
@@ -157,6 +157,8 @@ const serve = Effect.fnUntraced(function* (options: {
     ),
   );
   yield* options.upgrades.polling.pipe(Effect.forkScoped);
+  // Before the output, so that a start that can't write its record never says that usine runs.
+  yield* options.listener.markAnswering;
   yield* Console.log(
     options.openSetupPage
       ? `usine is running in setup mode at ${options.url}`
@@ -221,7 +223,7 @@ const start = Effect.fnUntraced(function* (
   >,
   configurationEditor: ConfigurationEditor["Service"],
   auth: AuthServices,
-  listener: StartupListener,
+  listener: InstanceListener,
   /** The plugins that the loader loaded, and the failures that plugins and their checks show. */
   plugins: Context.Context<LoadedPlugins | SourceFailures>,
 ) {
@@ -552,16 +554,18 @@ export const up = (command: UpCommand) =>
           launch: yield* currentLaunch(command),
           systemdUnit: yield* currentSystemService(),
           launchdService,
+          answering: false,
         });
         const webRoot = yield* resolveWeb(command, record.version);
         // Acquired before any store opens and released after every store closes.
-        yield* holdInstance(directory, record);
+        const { markAnswering } = yield* holdInstance(directory, record);
         // After the listener that records the first signal, which tells the parent that it arrived.
         yield* takeStopRequests;
         // Installed for the process before anything is served, because setup mode also calls GitHub.
         yield* installHttpDispatcher(directory);
         const instanceId = yield* instanceIdOf(instanceFiles(directory));
-        const listener = yield* listenForStartup(port, record.version, host);
+        const startup = yield* listenForStartup(port, record.version, host);
+        const listener = instanceListener(startup, markAnswering());
         if (process.platform === "darwin") yield* warnIfSystemSleeps();
         const databaseContext = yield* Layer.build(localSqliteLayer(directory));
         const database = Layer.succeedContext(databaseContext);

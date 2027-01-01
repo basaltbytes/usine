@@ -235,17 +235,16 @@ pub(super) fn delete_confirmation(
 
 pub(super) type SaveAction = Rc<dyn Fn(&mut AppState)>;
 
-/// Saves the source buffer while it is open, and the structured form otherwise.
+/// Saves the source buffer while it is the draft, and the structured form otherwise.
 pub(super) fn save_action(
-    state: &AppState,
     config: &EntityEditorConfig,
     on_save: impl Fn(&mut AppState) + 'static,
 ) -> SaveAction {
     let slot = config.slot;
-    let text_mode = state.editor(slot).text_mode;
     Rc::new(move |s: &mut AppState| {
-        if text_mode {
-            let text = s.editor(slot).source_input.text.clone();
+        let editor = s.editor(slot);
+        if editor.drafts_source() {
+            let text = editor.source_input.text.clone();
             save_entity(s, slot, ConfigurationDraft::Source { text });
         } else {
             on_save(s);

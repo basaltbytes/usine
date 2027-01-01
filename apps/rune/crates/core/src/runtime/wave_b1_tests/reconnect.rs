@@ -122,6 +122,7 @@ async fn saved_session_starts_all_initial_reads_before_overview_or_auth_info_ret
             "/api/views/desk",
             "/api/tokens",
             "/api/configuration/capabilities",
+            "/api/configuration/models",
             "/api/operations",
             "/api/agents",
             "/api/computers",
@@ -143,6 +144,17 @@ async fn saved_session_starts_all_initial_reads_before_overview_or_auth_info_ret
             matches!(event, BackendEvent::AuthInfoLoaded(_)).then_some(())
         })
         .await;
+    // The models of the instance reach the app, whose forms suggest them.
+    let catalog = app
+        .sink
+        .wait_for(0, |event| match event {
+            BackendEvent::ModelCatalogLoaded(catalog) => Some(catalog.clone()),
+            _ => None,
+        })
+        .await;
+    let models = catalog.models("codex").iter();
+    let models: Vec<_> = models.map(|model| model.id.as_str()).collect();
+    assert_eq!(models, ["gpt-next"]);
     app.handle.shutdown_and_wait();
     for req in recorded.lock().unwrap().iter() {
         if req.target != "/api/versions" {
@@ -204,6 +216,25 @@ async fn connected_operations_return_their_request_ids_on_success_and_refusal() 
             .await;
         assert_eq!(result, (request_id, success));
     }
+    app.handle.shutdown_and_wait();
+}
+
+/// Catches an app that waits for the models forever, and so can't save an agent, because the instance
+/// doesn't have them.
+#[tokio::test]
+async fn a_failed_read_of_the_models_reaches_the_app() {
+    let state = default_remote_state("0.14.0", "saved");
+    let (origin, _) = spawn_mock_server(move |req| match req.target.as_str() {
+        "/api/configuration/models" => MockReply::json(404, json!({})),
+        _ => handle_remote_request(&state, req),
+    })
+    .await;
+    let app = reconnect(origin);
+    app.sink
+        .wait_for(0, |event| {
+            matches!(event, BackendEvent::ModelCatalogLoadFailed).then_some(())
+        })
+        .await;
     app.handle.shutdown_and_wait();
 }
 

@@ -87,6 +87,7 @@ export const operatorPermissions = {
   configurationHead: "read",
   configurationWrites: "read",
   configurationCapabilities: "read",
+  configurationModels: "read",
   configurationPlugins: "read",
   configurationTemplate: "read",
   configurationRepositories: "admin",

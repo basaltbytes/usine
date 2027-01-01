@@ -5,11 +5,11 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, data_table, empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::settings::brain::effort_pill;
 use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, settings_page, settings_page_header,
     status_pill,
 };
-use crate::ui::settings::effort::effort_pill;
 use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView, Message};

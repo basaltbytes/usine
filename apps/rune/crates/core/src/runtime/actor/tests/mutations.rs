@@ -458,6 +458,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                 expected.extend([
                     "/api/views/configuration",
                     "/api/configuration/capabilities",
+                    "/api/configuration/models",
                     "/api/agents",
                     "/api/auth/session",
                     "/api/workers",
@@ -472,6 +473,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                 expected.extend([
                     "/api/views/configuration",
                     "/api/configuration/capabilities",
+                    "/api/configuration/models",
                 ]);
             } else {
                 expected.insert("/api/views/projects/main/board");

@@ -113,17 +113,30 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_capabilities(&self) -> bool {
-        match self
+    /// Reads the models and options to suggest. Without them, a form still accepts any text, so an
+    /// instance that doesn't have them is no failure of the page.
+    async fn fetch_models(&self) {
+        let read = self
             .reads
-            .capabilities
-            .refresh(async |tag| {
-                self.client
-                    .configuration_capabilities_conditional(tag)
-                    .await
-            })
-            .await
-        {
+            .models
+            .refresh(async |tag| self.client.configuration_models_conditional(tag).await);
+        match read.await {
+            Ok(None) => info!(slot = "Models", status = 304, "Read unchanged"),
+            Ok(Some(catalog)) => self.emit(BackendEvent::ModelCatalogLoaded(catalog)),
+            Err(error) => {
+                warn!(%error, "Failed to read the models to suggest");
+                self.emit(BackendEvent::ModelCatalogLoadFailed);
+            }
+        }
+    }
+
+    pub async fn fetch_capabilities(&self) -> bool {
+        let capabilities = self.reads.capabilities.refresh(async |tag| {
+            self.client
+                .configuration_capabilities_conditional(tag)
+                .await
+        });
+        match tokio::join!(capabilities, self.fetch_models()).0 {
             Ok(None) => info!(slot = "Capabilities", status = 304, "Read unchanged"),
             Ok(Some(caps)) => self.emit(BackendEvent::CapabilitiesLoaded(caps)),
             Err(err) => {

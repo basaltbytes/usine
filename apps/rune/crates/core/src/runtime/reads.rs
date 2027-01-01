@@ -3,7 +3,8 @@
 use crate::api::client::{ApiError, Conditional, Tagged};
 use crate::api::types::{
     AttentionView, ConfigurationCapabilitiesView, ConfigurationView, ConversationListResponse,
-    DeskView, FactoryOverview, ProjectView, RunStatisticsView, StatisticsView, StatisticsWindow,
+    DeskView, FactoryOverview, ModelCatalog, ProjectView, RunStatisticsView, StatisticsView,
+    StatisticsWindow,
 };
 use crate::commands::BackendEvent;
 use crate::runtime::fetch::FetchCtx;
@@ -21,6 +22,7 @@ pub(super) struct Reads {
     pub projects: ByKey<(String, bool), ProjectView>,
     pub configuration: Read<ConfigurationView>,
     pub capabilities: Read<ConfigurationCapabilitiesView>,
+    pub models: Read<ModelCatalog>,
     pub conversations: Read<ConversationListResponse>,
     pub statistics: ByKey<StatisticsWindow, StatisticsView>,
     pub run_statistics: ByKey<StatisticsWindow, RunStatisticsView>,

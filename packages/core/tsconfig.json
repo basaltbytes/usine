@@ -1,3 +1,4 @@
 {
-  "extends": "@usine/tsconfig/build.json"
+  "extends": "@usine/tsconfig/build.json",
+  "include": ["src", "src/**/*.json"]
 }

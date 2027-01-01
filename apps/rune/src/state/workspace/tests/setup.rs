@@ -97,7 +97,7 @@ fn the_setup_page_stays_until_its_edits_are_saved_or_discarded() {
         ("tabs-unsaved", "discard"),
         ("tabs", "leave"),
     ] {
-        let (mut rt, _rx) = open(scene, 860.0, |_| {});
+        let (mut rt, _rx) = open(scene, 1200.0, |_| {});
         let (before, shown) = (pages(&rt.state), rt.state.route.clone());
         let edits = rt.state.entity_editor.form_value.clone();
         let ready = ready(&rt);

@@ -426,6 +426,13 @@ pub(super) fn handle_remote_request(
                 }
                 ("GET", "/api/views/desk") => MockReply::json(200, json!({})),
                 ("GET", "/api/configuration/capabilities") => MockReply::json(200, json!({})),
+                ("GET", "/api/configuration/models") => {
+                    let model = json!({ "id": "gpt-next", "label": "GPT Next", "options": [] });
+                    MockReply::json(
+                        200,
+                        json!({ "codex": { "options": [], "models": [model] } }),
+                    )
+                }
                 ("GET", "/api/operations") | ("GET", "/api/agents") => {
                     MockReply::json(200, json!([]))
                 }

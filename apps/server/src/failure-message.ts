@@ -222,6 +222,8 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
       `usine up did not start: another usine process${holderOf(holder)} is running in ${directory}. It might still be finishing its attempts. Wait for it to exit, or stop it, then run usine up again.`,
     InstanceLockError: ({ directory, reason }) =>
       `usine up did not start: could not lock ${directory}/.usine/instance.lock (${reason}). Check that the folder is writable.`,
+    InstanceRecordWriteError: ({ path, reason }) =>
+      `usine up stopped: could not write ${path} (${clause(reason)}). Check that the folder is writable, then run usine up again.`,
     InstanceIdError: ({ operation, path, reason }) =>
       operation === "create"
         ? `usine up did not start: could not create ${path} (${clause(reason)}). Check that the folder is writable.`

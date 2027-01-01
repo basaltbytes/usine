@@ -152,6 +152,42 @@ export class StartedInstance extends Schema.Class<
 }) {}
 
 /**
+ * Whether an answer on the recorded port can come from the recorded process. Another instance can
+ * answer there while the process holds the instance lock, until the process finds the port busy and
+ * exits. Returns `true` for a usine version that doesn't record `answering`.
+ */
+const mayAnswer = ({ answering }: InstanceRecord): boolean => answering !== false;
+
+/** A process that holds the instance folder, with its record if it writes one. */
+interface InstanceHolder {
+  readonly pid: ProcessId;
+  readonly record: Option.Option<InstanceRecord>;
+}
+
+/**
+ * Returns the process that holds the instance folder, if an answer on its port can come from it. A
+ * usine version that writes only `.usine/instance.pid` counts.
+ */
+const answeringHolder = Effect.fn("Cli.answeringHolder")(function* (directory: InstanceDirectory) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory });
+  const first = yield* probeInstance(directory);
+  // A process that writes a record keeps it for as long as its PID file exists, so a second probe
+  // finds the record of a process that wrote both files between the two reads of the first probe.
+  const state =
+    first._tag === "Unrecorded" && Option.isSome(first.pid)
+      ? yield* probeInstance(directory)
+      : first;
+  const none = Option.none<InstanceHolder>();
+  if (state._tag === "Stopped") return none;
+  if (state._tag === "Unrecorded")
+    return Option.map(state.pid, (pid): InstanceHolder => ({ pid, record: Option.none() }));
+  const { record } = state;
+  return mayAnswer(record)
+    ? Option.some<InstanceHolder>({ pid: record.pid, record: Option.some(record) })
+    : none;
+});
+
+/**
  * Returns the release version that a started process answered, or else the one in its record. A
  * version that isn't a release, from either source, counts as absent.
  */
@@ -170,13 +206,13 @@ type StartOutcome =
 
 /**
  * Starts `usine up` in the background with `launch`, in its own session and with its output
- * appended to `.usine/usine.log`. Waits until the new process holds the instance and has started:
- * `GET /api/version` returns HTTP 200. `usine up` answers it once it has applied migrations, loaded
- * configuration, and written the admin token, and then either serves setup mode and has logged the
- * sign-in line, or begins worker checks and attempt recovery. Other routes can return HTTP 503
- * until the runtime routes are installed. A usine version that writes only `.usine/instance.pid` also counts. Fails
- * with `DetachedStartError` if the process exits first, or if it neither starts nor writes to the
- * log for `timeout`.
+ * appended to `.usine/usine.log`. Waits until the new process holds the instance, records that it
+ * answers, and has started: `GET /api/version` returns HTTP 200. `usine up` answers it once it has
+ * applied migrations, loaded configuration, and written the admin token, and then either serves
+ * setup mode and has logged the sign-in line, or begins worker checks and attempt recovery. Other
+ * routes can return HTTP 503 until the runtime routes are installed. A usine version that writes
+ * only `.usine/instance.pid` also counts. Fails with `DetachedStartError` if the process exits
+ * first, or if it neither starts nor writes to the log for `timeout`.
  */
 export const startDetached = Effect.fn("Cli.startDetached")(function* (
   directory: InstanceDirectory,
@@ -234,15 +270,13 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
   // Polls HTTP first: the lock probe takes a read lock, and by the time the server has started, the
   // new process has held the instance lock for a while.
   const listening = Effect.gen(function* () {
+    let ignored = false;
     while (true) {
       const answer = yield* readStartAnswer(launch);
       if (Option.isSome(answer)) {
-        const state = yield* probeInstance(directory);
-        const record =
-          state._tag === "Running" ? Option.some(state.record) : Option.none<InstanceRecord>();
-        const holder =
-          state._tag === "Unrecorded" ? state.pid : Option.map(record, (held) => held.pid);
-        if (Option.isSome(pid) && Option.contains(holder, pid.value)) {
+        const holder = yield* answeringHolder(directory);
+        if (Option.isSome(pid) && Option.isSome(holder) && holder.value.pid === pid.value) {
+          const { record } = holder.value;
           const started = StartedInstance.make({
             pid: pid.value,
             host: launch.host,
@@ -254,6 +288,13 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
             }),
           });
           return { _tag: "Listening", started } satisfies StartOutcome;
+        }
+        if (!ignored) {
+          ignored = true;
+          yield* Effect.logInfo(
+            "Ignoring an answer on the port: the background usine up hasn't recorded that it answers",
+            { pid: Option.getOrUndefined(pid), port: launch.port },
+          );
         }
       }
       yield* Effect.sleep(READY_POLL_INTERVAL);
@@ -389,35 +430,45 @@ const cancelPendingRestart = Effect.fn("Cli.cancelPendingRestart")(
 );
 
 /**
- * Starts a supervised instance and waits for a different process to own its lock and start, as
- * `startDetached` does. Cancels pending supervisor retries when startup fails. A timeout leaves a
- * running service up.
+ * Starts a supervised instance whose previous process has exited, and waits for a process to own
+ * its lock and start, as `startDetached` does. Cancels pending supervisor retries when startup
+ * fails. A timeout leaves a running service up.
  */
 export const startUnit = Effect.fn("Cli.startUnit")(function* (
   directory: InstanceDirectory,
   unit: ServiceUnit,
-  previous: ProcessId,
   timeout: Duration.Duration,
 ) {
   yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, unit });
   yield* startService(unit).pipe(Effect.tapError((failure) => cancelPendingRestart(unit, failure)));
   yield* Effect.logInfo("Started the instance's service", { unit });
   let last = "unknown";
+  let deferred = Option.none<ProcessId>();
   const listening = Effect.gen(function* () {
     while (true) {
       const state = yield* probeInstance(directory);
-      if (state._tag === "Running" && state.record.pid !== previous) {
+      if (state._tag === "Running") {
         const { pid, launch } = state.record;
-        const answer = yield* readStartAnswer(launch);
-        if (Option.isSome(answer)) {
-          return StartedInstance.make({
-            pid,
-            port: launch.port,
-            host: launch.host,
-            version: startedVersion(answer.value, Option.some(state.record)),
-            script: launch.script,
-            unit: Option.some(unit),
-          });
+        if (!mayAnswer(state.record)) {
+          if (!Option.contains(deferred, pid)) {
+            deferred = Option.some(pid);
+            yield* Effect.logInfo(
+              "Not checking the port yet: the service's usine up hasn't recorded that it answers",
+              { unit, pid, port: launch.port },
+            );
+          }
+        } else {
+          const answer = yield* readStartAnswer(launch);
+          if (Option.isSome(answer)) {
+            return StartedInstance.make({
+              pid,
+              port: launch.port,
+              host: launch.host,
+              version: startedVersion(answer.value, Option.some(state.record)),
+              script: launch.script,
+              unit: Option.some(unit),
+            });
+          }
         }
       }
       const { active, sub } = yield* serviceState(unit);
@@ -451,19 +502,16 @@ export const startUnit = Effect.fn("Cli.startUnit")(function* (
   return yield* ServiceStartError.make({ unit, outcome: "silent", state: last, timeout });
 });
 
-/**
- * Starts the instance after `previous` stops, using its supervisor or a detached process.
- */
+/** Starts an instance whose process has exited, using its supervisor or a detached process. */
 export const startAgain = Effect.fn("Cli.startAgain")(function* (
   directory: InstanceDirectory,
   launch: InstanceLaunch,
   unit: Option.Option<ServiceUnit>,
-  previous: ProcessId,
   timeout: Duration.Duration,
 ) {
   return yield* Option.match(unit, {
     onNone: () => startDetached(directory, launch, timeout),
-    onSome: (service) => startUnit(directory, service, previous, timeout),
+    onSome: (service) => startUnit(directory, service, timeout),
   });
 });
 
@@ -485,7 +533,6 @@ export const upDetached = Effect.fn("Cli.upDetached")(function* (
     directory,
     launch,
     service,
-    ProcessId.make(process.pid),
     Duration.seconds(DEFAULT_START_TIMEOUT_SECONDS),
   );
   yield* Console.log(startedMessage(started));

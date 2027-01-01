@@ -15,6 +15,7 @@ use crate::state::{AppState, EditorSlot, EntityEditorState, PendingConnectionSwi
 use crate::ui::live_clock::poll_live_timers;
 use crate::ui::loops::LoopsViewMode;
 use crate::ui::on_key;
+use crate::ui::scenes::model_catalog;
 use crate::ui::tests::{open_page, run, shortcut};
 
 const LOOP: &str = "core/implement";
@@ -76,6 +77,8 @@ fn open(rt: &mut Runtime<AppState>, slot: EditorSlot, kind: &str, identifier: &s
 /// Opens the source of a loop with unsaved edits, while an agent has unsaved edits too.
 fn both_edited() -> (Runtime<AppState>, UnboundedReceiver<AppCommand>) {
     let (mut rt, rx) = build_loops_runtime("loops-source");
+    // An agent can't be saved before the app has read the catalog.
+    apply(&mut rt, BackendEvent::ModelCatalogLoaded(model_catalog()));
     rt.state.show_tabs();
     let loops = rt.state.route.clone();
     open(&mut rt, EditorSlot::Settings, "agent", AGENT);

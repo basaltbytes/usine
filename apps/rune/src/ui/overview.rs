@@ -826,7 +826,6 @@ mod tests {
                 },
             ],
             supervisor_harnesses: Vec::new(),
-            efforts: vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()],
             pools: Vec::new(),
             form_kinds: Vec::new(),
             streams: Vec::new(),

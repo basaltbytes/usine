@@ -800,7 +800,6 @@ mod tests {
                 own_tools: None,
             }],
             supervisor_harnesses: Vec::new(),
-            efforts: Vec::new(),
             pools: Vec::new(),
             form_kinds: Vec::new(),
             streams: Vec::new(),

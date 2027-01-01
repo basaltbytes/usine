@@ -1,7 +1,7 @@
 use super::UsineTheme;
 use rune::{Color, El, Shadow};
 use rune_kit::headless::{dialog_layer_key, scrim_key};
-use rune_kit::{Dialog, HoverCard, Kit, Menu, Popover};
+use rune_kit::{Combobox, Dialog, HoverCard, Kit, Menu, Popover};
 
 /// Front to back, as expected by Kit::elevate.
 pub fn raised_shadow(color: Color, dark: bool) -> [Shadow; 2] {
@@ -97,6 +97,23 @@ impl ThemedOverlay for Menu {
             if layer.key_ref().is_some_and(|key| key.ends_with("-menu")) {
                 layer.set_border(1.0, theme.colors.border_overlay);
             }
+        }
+    }
+}
+
+impl<S: 'static> ThemedOverlay for Combobox<S> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "every other list to search is built here"
+    )]
+    fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
+        let start = overlays.len();
+        // The surface has the kit's medium radius, as the one of a popover.
+        let mut kit = theme.overlay_kit();
+        kit.radius.md = kit.radius.lg;
+        self.build_overlay(&kit, overlays);
+        if let Some(surface) = overlays[start..].last_mut() {
+            surface.set_border(1.0, theme.colors.border_overlay);
         }
     }
 }

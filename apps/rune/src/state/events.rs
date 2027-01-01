@@ -74,6 +74,7 @@ impl AppState {
                     self.identify_author(None);
                 }
                 if ready && !was_ready {
+                    self.resume_rewrites();
                     self.load_task_review();
                     self.forget_unread_results();
                     self.load_run_results();
@@ -286,6 +287,12 @@ impl AppState {
                 self.loops_ui
                     .sync_from_configuration(self.configuration.as_ref());
             }
+            BackendEvent::ModelCatalogLoaded(catalog) => {
+                self.model_catalog = catalog;
+                self.refresh_chosen_efforts();
+                self.on_model_catalog_read();
+            }
+            BackendEvent::ModelCatalogLoadFailed => self.on_model_catalog_read(),
             BackendEvent::CapabilitiesLoaded(caps) => {
                 self.capabilities = caps;
                 self.capabilities_revision = self.capabilities_revision.wrapping_add(1);

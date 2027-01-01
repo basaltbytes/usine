@@ -6,8 +6,9 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Local, TimeZone};
 use rune::TextEdit;
+use rune_kit::ComboboxState;
 use usine_rune_core::api::types::{
-    BrainSpec, ComputerView, ConversationView, HarnessReport, Place, PlaceChoice, TurnStateView,
+    ComputerView, ConversationView, HarnessReport, Place, PlaceChoice, TurnStateView,
 };
 use usine_rune_core::commands::{AppCommand, ComputerCommand, LinkState, ReadError, ThisComputer};
 use usine_rune_core::conversations::ConversationTurn;
@@ -18,10 +19,13 @@ use usine_rune_core::conversations::computers::{
 
 use super::{AppState, Composer, ConversationPanelView, Route};
 
+mod brain;
 mod name;
 mod reports;
 mod supervisor;
 
+pub use brain::BrainChange;
+use brain::EffortMode;
 use reports::with_own_agents;
 pub use supervisor::{AgentHelp, SupervisorPart};
 
@@ -88,6 +92,13 @@ pub struct PlaceOption {
     pub detail: PlaceDetail,
 }
 
+/// A place that the member chose for a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ChosenPlace {
+    place: PlaceChoice,
+    effort_mode: EffortMode,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ComputersState {
     pub this: ThisComputer,
@@ -98,10 +109,12 @@ pub struct ComputersState {
     /// Whether the instance is from before conversations could run on a computer.
     pub unsupported: bool,
     pub error: Option<String>,
-    new_place: Option<PlaceChoice>,
+    new_place: Option<ChosenPlace>,
     /// The places that the member chose for a conversation and that no message carried yet.
-    places: HashMap<String, PlaceChoice>,
+    places: HashMap<String, ChosenPlace>,
     pub menu: Option<(ControlHost, PlaceControl)>,
+    /// The open lists of models and efforts, and what the member typed in each.
+    value_lists: HashMap<(ControlHost, PlaceControl), ComboboxState>,
     /// The turns whose message is on its way again, or whose move to the instance is.
     pub acting_turns: HashSet<String>,
     pub turn_errors: HashMap<String, String>,
@@ -178,15 +191,25 @@ impl ComputersState {
             .find(|computer| computer.id == self.this.id)
     }
 
-    /// Returns the member's defaults on this computer, as far as an agent here has them.
-    pub(crate) fn defaults(&self) -> Option<BrainSpec> {
-        let settings = &self.this.settings;
-        let wish = BrainWish {
-            harness: settings.agent.as_deref(),
-            model: settings.model.as_deref(),
-            effort: settings.effort.clone(),
-        };
-        brain_on(self.own_agents(), wish)
+    pub(crate) fn value_list(
+        &self,
+        host: ControlHost,
+        control: PlaceControl,
+    ) -> Option<&ComboboxState> {
+        self.value_lists.get(&(host, control))
+    }
+
+    pub(crate) fn value_list_mut(
+        &mut self,
+        host: ControlHost,
+        control: PlaceControl,
+    ) -> &mut ComboboxState {
+        self.value_lists.entry((host, control)).or_default()
+    }
+
+    pub(super) fn close_menus(&mut self) {
+        self.menu = None;
+        self.value_lists.clear();
     }
 
     /// Whether the app doesn't know yet which agents run here. What the instance has from an earlier
@@ -370,7 +393,7 @@ impl AppState {
     pub(crate) fn awaits_first_connection(&self) -> bool {
         let computers = &self.computers;
         let known = computers.this.link == LinkState::Connected || computers.registered().is_some();
-        let agent_runs = !computers.awaits_agents() && computers.defaults().is_some();
+        let agent_runs = !computers.awaits_agents() && self.default_brain().is_some();
         self.starts_here() && agent_runs && !known
     }
 
@@ -381,18 +404,21 @@ impl AppState {
         if self.awaits_agent_check() || self.awaits_first_connection() {
             return None;
         }
-        if self.starts_here() {
-            let computers = &self.computers;
-            if let Some(brain) = computers.defaults() {
-                let computer = computers.this.id.clone();
-                return Some(PlaceChoice::Computer { computer, brain });
-            }
+        if self.starts_here()
+            && let Some(brain) = self.default_brain()
+        {
+            let computer = self.computers.this.id.clone();
+            return Some(PlaceChoice::Computer { computer, brain });
         }
         if self.instance_takes_messages() {
             return Some(PlaceChoice::Instance);
         }
         let place = |computer: ComputerView| {
-            let brain = brain_on(&computer.harnesses, BrainWish::default())?;
+            let brain = brain_on(
+                &self.model_catalog,
+                &computer.harnesses,
+                BrainWish::default(),
+            )?;
             Some(PlaceChoice::Computer {
                 computer: computer.id,
                 brain,
@@ -413,11 +439,13 @@ impl AppState {
     pub fn place_for(&self, composer: &Composer) -> Option<PlaceChoice> {
         match composer {
             Composer::Reply(id) => {
-                let chosen = self.computers.places.get(id).cloned();
+                let chosen = self.computers.places.get(id);
+                let chosen = chosen.map(|chosen| chosen.place.clone());
                 chosen.or_else(|| Some(self.current_place(self.conversation(id)?)))
             }
             Composer::New => {
-                let chosen = self.computers.new_place.clone();
+                let chosen = self.computers.new_place.as_ref();
+                let chosen = chosen.map(|chosen| chosen.place.clone());
                 chosen.or_else(|| self.default_place())
             }
             Composer::Steer(_) => self.default_place(),
@@ -489,7 +517,8 @@ impl AppState {
     /// Forgets the choice for a conversation that runs there by now.
     pub(super) fn settle_place(&mut self, view: &ConversationView) {
         let id = &view.conversation.id;
-        if self.computers.places.get(id) == Some(&self.current_place(view)) {
+        let chosen = self.computers.places.get(id);
+        if chosen.is_some_and(|chosen| chosen.place == self.current_place(view)) {
             self.computers.places.remove(id);
         }
     }
@@ -576,15 +605,16 @@ impl AppState {
         runnable_agents(&harnesses).cloned().collect()
     }
 
-    fn choose_place(&mut self, composer: &Composer, place: PlaceChoice) {
+    fn choose_place(&mut self, composer: &Composer, place: PlaceChoice, effort_mode: EffortMode) {
         if self.route == Route::Conversations {
             self.keep_tab_on_screen();
         }
+        let chosen = ChosenPlace { place, effort_mode };
         match composer {
             Composer::Reply(id) => {
-                self.computers.places.insert(id.clone(), place);
+                self.computers.places.insert(id.clone(), chosen);
             }
-            Composer::New | Composer::Steer(_) => self.computers.new_place = Some(place),
+            Composer::New | Composer::Steer(_) => self.computers.new_place = Some(chosen),
         }
     }
 
@@ -598,25 +628,27 @@ impl AppState {
             return false;
         }
         let PlaceId::Computer(id) = id else {
-            self.choose_place(&composer, PlaceChoice::Instance);
+            self.choose_place(&composer, PlaceChoice::Instance, EffortMode::Automatic);
             return true;
         };
         let chosen = self.place_for(&composer).unwrap_or_default();
+        let mode = self.effort_mode(&composer);
         if chosen.computer() == Some(id) {
-            self.choose_place(&composer, chosen);
+            self.choose_place(&composer, chosen, mode);
             return true;
         }
         let here = *id == self.computers.this.id;
-        let brain = match chosen.brain() {
-            None if here => self.computers.defaults(),
-            _ => None,
+        let (brain, mode) = match chosen {
+            PlaceChoice::Computer { brain, .. } => (Some(brain), mode),
+            PlaceChoice::Instance if here => (self.default_brain(), self.default_effort_mode()),
+            PlaceChoice::Instance => (None, EffortMode::Automatic),
         };
-        let wish = brain.as_ref().or(chosen.brain());
         let Some(computer) = self.computer(id) else {
             return false;
         };
-        let wish = wish.map(BrainWish::from).unwrap_or_default();
-        let Some(brain) = brain_on(&computer.harnesses, wish) else {
+        let wish = brain.as_ref().map(|brain| mode.wish(brain));
+        let wish = wish.unwrap_or_default();
+        let Some(brain) = brain_on(&self.model_catalog, &computer.harnesses, wish) else {
             return false;
         };
         self.choose_place(
@@ -625,38 +657,8 @@ impl AppState {
                 computer: computer.id,
                 brain,
             },
+            mode,
         );
-        true
-    }
-
-    /// Changes the agent, model, or effort of the conversation on screen.
-    pub fn change_brain(&mut self, change: impl FnOnce(&mut BrainSpec)) -> bool {
-        let Some(composer) = self.open_composer() else {
-            return false;
-        };
-        let Some(PlaceChoice::Computer { computer, brain }) = self.place_for(&composer) else {
-            return false;
-        };
-        let mut wish = brain;
-        change(&mut wish);
-        let agents = self.computer(&computer).map(|computer| computer.harnesses);
-        let Some(brain) = brain_on(&agents.unwrap_or_default(), BrainWish::from(&wish)) else {
-            return false;
-        };
-        self.choose_place(&composer, PlaceChoice::Computer { computer, brain });
-        true
-    }
-
-    /// Changes the agent, model, or effort that a new conversation starts with here.
-    pub fn change_defaults(&mut self, change: impl FnOnce(&mut BrainSpec)) -> bool {
-        let Some(mut wish) = self.computers.defaults() else {
-            return false;
-        };
-        change(&mut wish);
-        let Some(brain) = brain_on(self.computers.own_agents(), BrainWish::from(&wish)) else {
-            return false;
-        };
-        self.send_computer(ComputerCommand::SetDefaults(brain));
         true
     }
 

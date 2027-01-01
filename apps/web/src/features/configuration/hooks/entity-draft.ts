@@ -10,7 +10,12 @@ import { rejectionMessage } from "~/lib/api";
 
 /** The draft that an editor holds: the text of the entity's file, or its form JSON. */
 export type EditorDraft =
-  | { readonly mode: "text"; readonly text: string }
+  | {
+      readonly mode: "text";
+      readonly text: string;
+      /** The form JSON that `text` was written from, until someone edits the text. */
+      readonly source?: Schema.JsonObject;
+    }
   | { readonly mode: "form"; readonly value: Schema.JsonObject };
 
 /** Returns `draft` as the draft endpoint takes it. */

@@ -791,7 +791,13 @@ mod tests {
                 raw: json!({"_tag":"Ready"}),
             });
             s.capabilities.supervisor_harnesses = vec!["local".into(), "remote".into()];
-            s.capabilities.efforts = vec!["medium".into(), "high".into()];
+            s.model_catalog = serde_json::from_value(json!({ "remote": {
+                "options": [{ "id": "effort", "label": "Effort", "kind": "select", "choices": [
+                    { "id": "medium", "label": "Medium" }, { "id": "high", "label": "High" },
+                ] }],
+                "models": [],
+            } }))
+            .expect("a catalog");
             let ed = &mut s.entity_editor;
             ed.open_for("settings", "instance", true);
             ed.loading = false;
@@ -814,7 +820,7 @@ mod tests {
             rt.state.entity_editor.form_value["settings"]["supervisor"]["harness"],
             "remote"
         );
-        click(&mut rt, "instance-supervisor-effort/segment1");
+        click(&mut rt, "instance-supervisor-effort-item-high");
         assert_eq!(
             rt.state.entity_editor.form_value["settings"]["supervisor"]["effort"],
             "high"

@@ -11,10 +11,10 @@ use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, INSPECTOR_PILL_MAX_W};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::settings::brain::effort_pill;
 use crate::ui::settings::editor::{
     EntityEditorConfig, can_replace_open, entity_entries, fact_row, shows_source,
 };
-use crate::ui::settings::effort::effort_pill;
 
 pub(crate) fn entries() -> Vec<Entry<Vec<InspectorSection>>> {
     let mut entries = vec![

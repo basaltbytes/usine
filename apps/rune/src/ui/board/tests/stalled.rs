@@ -38,7 +38,6 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
             own_tools: None,
         }],
         supervisor_harnesses: Vec::new(),
-        efforts: Vec::new(),
         pools: Vec::new(),
         form_kinds: Vec::new(),
         streams: Vec::new(),

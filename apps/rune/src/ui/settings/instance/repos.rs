@@ -12,8 +12,8 @@ use crate::commands::{OpensPage, ids, repository_target};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, OptionList, compact_empty_state, nested_standard_card, repository_mark_with_pixels,
-    surface_card, usine_mark_running_el,
+    Callout, ListOption, OptionList, compact_empty_state, nested_standard_card,
+    repository_mark_with_pixels, surface_card, usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_block, settings_card, status_pill};
@@ -177,7 +177,7 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
                     .is_some_and(|sel| sel.eq_ignore_ascii_case(name));
                 let mark =
                     repository_mark_with_pixels(name, 18.0, state.owner_avatar_pixels(name), theme);
-                list = list.option(sanitize_key_segment(name), name, mark, selected);
+                list = list.option(ListOption::name(name).mark(mark).selected(selected));
             }
             let list = list.on_pick(|s, name| {
                 s.config_catalog.selected_new_repo = Some(name.to_owned());

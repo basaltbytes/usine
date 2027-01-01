@@ -11,15 +11,14 @@ use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Checkbox, Column, OptionList, Pill, ProgressBar, ProgressRing, SegmentedControl,
-    Switch, SwitchRow, compact_empty_state, count_pill, data_table, described_label_chip,
-    dialog_footer, external_pill, fact_row, field_block, field_divider, field_row, filter_field,
-    floating_pill, gate_target_row, item_mark_el, jump_pill, key_legend, keycaps,
-    loading_skeleton_row, mono_chip, nested_standard_card, page_tab, page_tabs, panel_card,
-    section_heading, slot_bars, state_dot, status_badge, tone_pill, two_step_danger_button,
-    usine_mark_running_el, worker_pill,
+    Callout, Checkbox, Column, ListOption, OptionList, Pill, ProgressBar, ProgressRing,
+    SegmentedControl, Switch, SwitchRow, compact_empty_state, count_pill, data_table,
+    described_label_chip, dialog_footer, external_pill, fact_row, field_block, field_divider,
+    field_row, filter_field, floating_pill, gate_target_row, item_mark_el, jump_pill, key_legend,
+    keycaps, loading_skeleton_row, mono_chip, nested_standard_card, page_tab, page_tabs,
+    panel_card, section_heading, slot_bars, state_dot, status_badge, tone_pill,
+    two_step_danger_button, usine_mark_running_el, worker_pill,
 };
-use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::shell::tabs::styled as window_tabs;
 
 const COLUMN: f32 = 426.0;
@@ -425,7 +424,7 @@ fn choices(theme: &UsineTheme) -> El {
         OptionList::new("controls-options", "Options"),
         |list, label| {
             let picked = label != "Option";
-            list.option(sanitize_key_segment(label), label, mark(), picked)
+            list.option(ListOption::name(label).mark(mark()).selected(picked))
         },
     );
     lines.push(options.on_pick(|_, _| {}).build(theme));
