@@ -113,11 +113,10 @@ pub(super) fn section(state: &AppState) -> El {
         .children(link_problem(state, theme))
         .child(
             SwitchRow::new(
-                "Run my conversations on this computer",
+                "Run conversations on this computer",
                 state.computers.this.settings.enabled,
                 ids::COMPUTER_TOGGLE,
             )
-            .hint("Uses your local Claude Code or Codex sign-in.")
             .build(theme)
             .key(SWITCH),
         )
@@ -135,8 +134,7 @@ pub(super) fn section(state: &AppState) -> El {
         .children(computers(state, theme))
 }
 
-const INSTANCE_NEEDS_UPDATE: &str =
-    "This instance needs an update before conversations can run on a computer.";
+const INSTANCE_NEEDS_UPDATE: &str = "Upgrade this instance to run conversations on this computer.";
 
 fn note(words: impl Into<String>, theme: &UsineTheme) -> El {
     text(words.into())
@@ -244,8 +242,7 @@ fn link_problem(state: &AppState, theme: &UsineTheme) -> Option<El> {
             reason: LinkEndReason::Replaced,
             ..
         } => (
-            "Disconnected because another process connected as this computer. Check again to reconnect."
-                .to_owned(),
+            "Another process connected as this computer. Check again to reconnect.".to_owned(),
             false,
         ),
         LinkState::Ended {
@@ -322,7 +319,7 @@ fn agents_heading(state: &AppState, theme: &UsineTheme) -> El {
 
 fn check_error(state: &AppState, theme: &UsineTheme) -> Option<El> {
     let failure = state.computers.this.check.error.as_ref()?;
-    let ended = "Agent check failed. Try again.";
+    let ended = "Try again.";
     let callout = Callout::danger()
         .role("alert")
         .title("Could not check agents")
@@ -472,7 +469,7 @@ fn agent_help(
         let installed = report.version.as_deref().unwrap_or("unknown");
         help.push(note(
             format!(
-                "Version {installed} is installed. Conversations need {} or later.",
+                "Version {installed} is installed. {} or later is required.",
                 report.minimum_version
             ),
             theme,

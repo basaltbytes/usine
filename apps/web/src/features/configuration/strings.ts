@@ -193,14 +193,15 @@ export const upgradeNow = "Upgrade now";
 export const upgradeAfterAttempts = "Wait for running attempts";
 export const upgradeChanges = "View changes";
 export const upgradeUnsupported =
-  "Requires a global npm install managed by systemd or launchd. Upgrade via CLI with usine upgrade.";
-export const upgradeCurrent = "No newer version is available.";
+  "Requires a global npm install with systemd or launchd. Run usine upgrade instead.";
+export const upgradeCurrent = "Up to date.";
 /** Replaces the upgrade status when the last read of it failed with `reason`. */
-export const upgradeStale = (reason: string) =>
-  `Could not refresh upgrade status; displayed status may be out of date. ${reason}`;
+export const upgradeStale = (reason: string) => `Status may be out of date. ${reason}`;
 export const upgradeOff = "Upgrade checks are off.";
 export const upgradeRolledBack = (previous: string, target: string, reason: string) =>
   `Upgrade to ${target} failed. Restored ${previous}. ${reason}`;
+export const upgradeFailed = (target: string | null, reason: string) =>
+  `Upgrade${target === null ? "" : ` to ${target}`} failed. ${reason}`;
 
 export const upgradeCopy = {
   running: "Running version",
@@ -601,7 +602,6 @@ export const gitHubIdentityCopy = {
 /** The label of the **Check** button of the upgrades, and the name of its command. */
 export const upgradeCheck = { label: "Check", command: "Check for upgrades" } as const;
 export const upgradeCancel = "Cancel pending upgrade";
-export const upgradeTarget = (version: string): string => `Requested version: ${version}`;
 export const runPreflightLabel = "Run preflight";
 export const runningPreflightLabel = "Running preflight…";
 export const preflightCommand = (worker: string) => `Run preflight on ${worker}`;

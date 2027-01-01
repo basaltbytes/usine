@@ -300,7 +300,7 @@ pub(crate) fn scene_version_gate_upgrade_confirm(state: &mut AppState) {
     state.instance_upgrade = InstanceUpgrade::Confirming {
         version: "0.10.1-next.903.g7376d45.1.1".to_owned(),
         effect: Some(
-            "2 attempts stop their current command and resume. The restart waits at most 5 minutes for 1 attempt that starts or finishes."
+            "2 running attempts will be interrupted, then resume. 1 attempt has up to 5 minutes to start or finish."
                 .to_owned(),
         ),
         sent: false,
@@ -312,7 +312,7 @@ pub(crate) fn scene_version_gate_upgrading(state: &mut AppState) {
     state.instance_upgrade = InstanceUpgrade::Running {
         phase: Some(UpgradePhase::Installing),
         message: Some(
-            "usine upgrades to 0.10.1-next.903.g7376d45.1.1 and starts no other attempt. It then restarts for a moment, and this page reconnects by itself."
+            "Upgrading to 0.10.1-next.903.g7376d45.1.1. Reconnects automatically after the restart."
                 .to_owned(),
         ),
     };

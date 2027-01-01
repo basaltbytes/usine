@@ -448,7 +448,7 @@ it.effect("resumes admission when the helper fails while the server runs", () =>
         target,
         status: "failed",
         reason:
-          "Could not download the target version; the server and packages were not changed. Check the upgrade service output.",
+          "Could not download the target version. Nothing was changed. Check the upgrade service output.",
       });
       yield* Ref.set(f.result, Option.some(failed));
       yield* TestClock.adjust("5 seconds");
@@ -532,7 +532,7 @@ it.live("keeps the verified release and install outcome while a newer release is
       const checking = yield* Deferred.make<void>();
       const finishCheck = yield* Deferred.make<void>();
       const logged = yield* Deferred.make<ReadonlyArray<unknown>>();
-      const reason = "Waiting for @usine/executor on the registry: E404";
+      const reason = "Could not read @usine/executor@1.0.0 from the registry: E404";
       const outcome = UpgradeRecord.make({
         previous,
         target,
@@ -663,7 +663,7 @@ it.live(
         );
         const waiting = yield* upgrades.status;
         expect(waiting.target).toBe(target);
-        expect(waiting.message).toContain("No new attempts will start.");
+        expect(waiting.message).toContain("No new attempts start until then.");
         yield* upgrades.cancel;
         yield* Ref.set(mode, "automatic");
         const resumedState = yield* Ref.get(resumed);
@@ -679,7 +679,7 @@ it.live(
         );
         yield* Deferred.await(f.launched);
         const error = yield* upgrades.cancel.pipe(Effect.flip);
-        expect(error.message).toContain("Only a waiting upgrade");
+        expect(error.message).toContain("No waiting upgrade to cancel.");
 
         expect((yield* upgrades.status).phase).toBe("installing");
       }),
@@ -714,7 +714,7 @@ it.live("starts no attempt after a request, says what it does to each, and allow
         ["run-2", "waits"],
       ]);
       expect(status.effect?.now).toBe(
-        "1 running attempt will pause and resume after restart. Restart waits up to 5 minutes for 1 starting or finishing attempt.",
+        "1 running attempt will be interrupted, then resume. 1 attempt has up to 5 minutes to start or finish.",
       );
       const now = UpgradeRequest.make({ version: Option.some(target) });
       yield* upgrades.request(now);
@@ -756,20 +756,20 @@ const statusDuring = Effect.fn("test.statusDuring")(function* (
 it.live.each([
   [
     ["running", "running", "running", "running", "running", "running", "running"],
-    "7 running attempts will pause and resume after restart.",
-    "Waits for 7 running attempts to finish before upgrading. No new attempts will start.",
+    "7 running attempts will be interrupted, then resume.",
+    "Waits for 7 running attempts to finish. No new attempts start until then.",
   ],
   [
     ["running"],
-    "1 running attempt will pause and resume after restart.",
-    "Waits for 1 running attempt to finish before upgrading. No new attempts will start.",
+    "1 running attempt will be interrupted, then resume.",
+    "Waits for 1 running attempt to finish. No new attempts start until then.",
   ],
   [
     ["finishing", "reattaching"],
-    "Restart waits up to 5 minutes for 2 starting or finishing attempts.",
-    "Waits for 2 running attempts to finish before upgrading. No new attempts will start.",
+    "2 attempts have up to 5 minutes to start or finish.",
+    "Waits for 2 running attempts to finish. No new attempts start until then.",
   ],
-  [[], "No running attempts.", "Starts immediately (no running attempts)."],
+  [[], "No running attempts.", "Starts immediately."],
 ] as const)("the status says what an upgrade does to attempts that are %s", ([phases, now, idle]) =>
   Effect.gen(function* () {
     const { effect } = yield* statusDuring(phases);

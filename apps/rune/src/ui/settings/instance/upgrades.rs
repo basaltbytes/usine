@@ -1,6 +1,6 @@
 //! Admin-only server release inspection, compare URL formatting, and upgrade scheduling card.
 
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{UpgradeOutcomeView, UpgradeView};
 use usine_rune_core::commands::{AppCommand, UpgradePhase};
@@ -68,16 +68,18 @@ pub(crate) fn upgrade_effect_el(sentence: &str, theme: &UsineTheme) -> El {
         .w_full()
 }
 
-fn upgrade_phase_pill(view: &UpgradeView, theme: &UsineTheme) -> El {
-    match view.phase.as_str() {
+/// The state of the upgrade, or `None` when no check can tell whether the server is up to date.
+fn upgrade_phase_pill(view: &UpgradeView, theme: &UsineTheme) -> Option<El> {
+    Some(match view.phase.as_str() {
         "waiting" => running_upgrade_pill(UpgradePhase::Waiting, theme),
         "installing" => running_upgrade_pill(UpgradePhase::Installing, theme),
         "failed" => status_pill("Failed", theme.colors.run_failed, theme),
         _ if view.available.is_some() => {
             status_pill("Update available", theme.colors.accent, theme)
         }
-        _ => status_pill("Up to date", theme.colors.run_succeeded, theme),
-    }
+        _ if !view.supported || view.mode == "off" => return None,
+        _ => status_pill("Up to date", theme.colors.run_succeeded, theme).role("status"),
+    })
 }
 
 fn check_button(state: &AppState, theme: &UsineTheme) -> El {
@@ -157,63 +159,57 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                             .color(theme.colors.text),
                         theme,
                     ))
-                    .child(field_divider(theme))
-                    .child(fact_row("Status", upgrade_phase_pill(view, theme), theme)),
+                    .children(
+                        upgrade_phase_pill(view, theme)
+                            .into_iter()
+                            .flat_map(|pill| {
+                                [field_divider(theme), fact_row("Status", pill, theme)]
+                            }),
+                    ),
             );
 
         if !view.supported {
             content = content.child(
-                text("Requires a global npm install managed by systemd or launchd. Upgrade via CLI with usine upgrade.")
+                text("Requires a global npm install with systemd or launchd. Run usine upgrade instead.")
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text_muted)
                     .wrap(),
             );
         } else {
             let status_copy = match &view.available {
-                _ if phase_busy => view.message.clone().unwrap_or_default(),
-                _ if view.mode == "off" => "Upgrade checks are off.".to_owned(),
-                Some(ver) => upgrade_available_copy(ver),
-                None => "No newer version is available.".to_owned(),
+                _ if phase_busy => view.message.clone(),
+                _ if view.mode == "off" => Some("Upgrade checks are off.".to_owned()),
+                Some(ver) => Some(upgrade_available_copy(ver)),
+                None => None,
             };
-
-            let mut status_row = row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .flex_wrap()
-                .gap(8.0)
-                .child(
-                    text(status_copy)
-                        .role("status")
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.text)
-                        .wrap(),
-                );
-
-            if let Some(avail) = &view.available {
+            let changes = view.available.as_ref().map(|avail| {
                 let compare_url = upgrade_compare_url(&view.running, avail);
-                status_row = status_row.child(
-                    Button::new("View changes")
-                        .icon(&icons::EXTERNAL)
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState, tx: &mut Tx| {
-                            open_external_url(s, &compare_url, tx);
-                        })
-                        .build(&theme.kit)
-                        .key("instance-upgrade-compare"),
-                );
-            }
-            content = content.child(status_row);
-
-            if let Some(target) = &view.target {
+                Button::new("View changes")
+                    .icon(&icons::EXTERNAL)
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
+                        open_external_url(s, &compare_url, tx);
+                    })
+                    .build(&theme.kit)
+                    .key("instance-upgrade-compare")
+            });
+            if status_copy.is_some() || changes.is_some() {
                 content = content.child(
-                    text(format!("Requested version: {target}"))
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text_secondary)
-                        .truncate()
+                    row()
                         .w_full()
-                        .help(target.clone()),
+                        .justify_between()
+                        .center_y()
+                        .flex_wrap()
+                        .gap(8.0)
+                        .children(status_copy.map(|words| {
+                            text(words)
+                                .role("status")
+                                .font(theme.kit.ty.ui)
+                                .color(theme.colors.text)
+                                .wrap()
+                        }))
+                        .children(changes),
                 );
             }
 
@@ -284,58 +280,30 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                 previous,
                 target,
                 reason,
-                failure_stage,
+                ..
             }) => {
                 content = content.child(
                     Callout::danger()
                         .role("alert")
-                        .title(format!("Upgrade to {target} rolled back to {previous}"))
-                        .description(format!("{reason} (stage: {failure_stage})"))
+                        .title(format!("Upgrade to {target} failed"))
+                        .description(format!("Restored {previous}. {reason}"))
                         .build(&theme.kit)
                         .key("instance-upgrade-rolled-back"),
                 );
             }
-            Some(UpgradeOutcomeView::Failed {
-                previous,
-                target,
-                reason,
-            }) => {
+            Some(UpgradeOutcomeView::Failed { target, reason, .. }) => {
                 content = content.child(
                     Callout::danger()
                         .role("alert")
-                        .title(format!("Upgrade from {previous} to {target} failed"))
+                        .title(format!("Upgrade to {target} failed"))
                         .description(reason.clone())
                         .build(&theme.kit)
                         .key("instance-upgrade-failed"),
                 );
             }
-            Some(UpgradeOutcomeView::Good { previous, target }) => {
-                content = content.child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .child(icon(&icons::GREEN_CHECK, 14.0).color(theme.colors.run_succeeded))
-                        .child(
-                            text(format!("Last upgrade succeeded ({previous} -> {target})."))
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.text_secondary),
-                        ),
-                );
-            }
-            Some(UpgradeOutcomeView::Installing { previous, target }) => {
-                content = content.child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .child(usine_mark_running_el(14.0, theme))
-                        .child(
-                            text(format!("Installing {target} (replacing {previous})…"))
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.text_secondary),
-                        ),
-                );
-            }
-            None => {}
+            // The facts above have the running version and the progress of an upgrade.
+            Some(UpgradeOutcomeView::Good { .. } | UpgradeOutcomeView::Installing { .. })
+            | None => {}
         }
 
         if view.phase == "failed"
@@ -344,7 +312,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
             content = content.child(
                 Callout::danger()
                     .role("alert")
-                    .title("Upgrade notice")
+                    .title("Upgrade failed")
                     .description(msg.clone())
                     .build(&theme.kit)
                     .key("instance-upgrade-message-err"),
@@ -355,7 +323,6 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
             content = content.child(
                 Callout::danger()
                     .role("alert")
-                    .title("Upgrade request failed")
                     .description(action_err.clone())
                     .build(&theme.kit)
                     .key("instance-upgrade-action-err"),
@@ -364,7 +331,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
 
         content
     } else {
-        text("Upgrade status has not loaded yet.")
+        text("Not loaded yet.")
             .font(theme.kit.ty.small)
             .color(theme.colors.text_muted)
     };

@@ -222,8 +222,8 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             failure_stage: "health-check".to_owned(),
         }),
         effect: Some(UpgradeEffectView {
-            now: "7 attempts stop their current command and resume.".to_owned(),
-            idle: "The upgrade waits until 7 attempts finish.".to_owned(),
+            now: "7 running attempts will be interrupted, then resume.".to_owned(),
+            idle: "Waits for 7 running attempts to finish.".to_owned(),
         }),
         attempts: None,
     });
@@ -463,7 +463,7 @@ fn instance_settings_renders_own_tools_unassigned_repos_providers_and_upgrades()
     assert!(
         texts
             .iter()
-            .any(|t| t.contains("Upgrade to 0.7.0 rolled back to 0.6.0"))
+            .any(|t| t == "Restored 0.6.0. Health check failed")
     );
     assert!(rt.find("instance-prov-code-paste-login-paste-1").is_some());
 
@@ -471,7 +471,7 @@ fn instance_settings_renders_own_tools_unassigned_repos_providers_and_upgrades()
     assert!(
         texts
             .iter()
-            .any(|t| t == "7 attempts stop their current command and resume.")
+            .any(|t| t == "7 running attempts will be interrupted, then resume.")
     );
     let now = rt.find("instance-upgrade-now").expect("upgrade now");
     let wait = rt.find("instance-upgrade-idle").expect("wait for attempts");
@@ -531,7 +531,7 @@ fn an_instance_that_cannot_manage_upgrades_offers_no_check() {
     rt.settle_all();
 
     assert!(collect_texts(&rt).iter().any(|t| t.contains(
-        "Requires a global npm install managed by systemd or launchd. Upgrade via CLI with usine upgrade."
+        "Requires a global npm install with systemd or launchd. Run usine upgrade instead."
     )));
     assert!(rt.find("instance-upgrade-refresh").is_none());
 }

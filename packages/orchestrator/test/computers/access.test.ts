@@ -104,7 +104,7 @@ describe("a token with less access than its member", () => {
         const { turns } = yield* lastState(conversation.id, "Failed");
         const state = turns.at(-1)?.state;
         assert(state?._tag === "Failed" && state.failure._tag === "TurnError");
-        assert.include(state.failure.message, "This token has less access than you");
+        assert.include(state.failure.message, "This token has less access than your account");
         assert.lengthOf(
           computer.sent.filter((tag) => tag === "OpenSeat"),
           1,

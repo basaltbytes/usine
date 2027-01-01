@@ -516,7 +516,7 @@ fn the_offer_shows_until_the_member_answers() {
     // The command shows its effect, also while the offer is there.
     rt.key(shortcut('k'));
     frame(&mut rt);
-    rt.paste("Run my conversations on this computer");
+    rt.paste("Run conversations on this computer");
     frame(&mut rt);
     click(&mut rt, "palette-item-computer.toggle");
     assert!(sent(&mut rx).iter().any(used));

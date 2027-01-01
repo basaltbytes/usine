@@ -244,7 +244,7 @@ export const protocolMismatch = (frame: string): Option.Option<typeof ProtocolMi
       Option.some(
         ProtocolMismatch.make({
           update: "computer",
-          message: "The link didn't start with a protocol version. Update usine on the computer.",
+          message: "Missing link protocol version. Update usine on the computer.",
         }),
       ),
     onSome: ({ protocol }) => {
@@ -253,7 +253,7 @@ export const protocolMismatch = (frame: string): Option.Option<typeof ProtocolMi
       return Option.some(
         ProtocolMismatch.make({
           update,
-          message: `The computer speaks link protocol ${protocol} and the instance ${LINK_PROTOCOL}. Update usine on the ${update}.`,
+          message: `Link protocol mismatch (computer: ${protocol}, instance: ${LINK_PROTOCOL}). Update usine on the ${update}.`,
         }),
       );
     },
