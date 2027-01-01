@@ -7,6 +7,7 @@ import {
   publishedVersions,
   resolveVersion,
 } from "../registry.ts";
+import { loadKept } from "./kept.ts";
 import {
   bundledPluginName,
   compatibility,
@@ -232,6 +233,7 @@ export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
         );
       }
       const installed = staged.installed.usine.plugins;
+      const keptRefusal = yield* loadKept(directory, staged, packageName);
       return yield* staged.commit({
         names: { ...installed, [packageName]: load.origin.name },
         // The entries can have changed while npm ran.
@@ -239,6 +241,8 @@ export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
           const latest = yield* readDeclaredPlugins(directory);
           const problem = conflict(load, installed, latest);
           if (Option.isSome(problem)) return yield* refuse(problem.value);
+          const kept = yield* keptRefusal(latest);
+          if (Option.isSome(kept)) return yield* refuse(kept.value);
           // Storing the entry opens the configuration store, and would fail once it's installed.
           if (Option.isSome(entry) && !latest.some(({ name }) => name === load.origin.name)) {
             yield* refuseOlderStore(directory);

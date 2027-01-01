@@ -5,7 +5,9 @@ import type { PluginName } from "@usine/core/plugin";
 import { type Brand, Effect, Option, Schema } from "effect";
 import { undeclarePlugin } from "./entry.ts";
 import { readSnapshot, stagePlugins, whileUnchanged } from "./folder.ts";
+import { loadKept } from "./kept.ts";
 import { type ListedPlugin, readPlugins } from "./list.ts";
+import { readDeclaredPlugins } from "./plugins.ts";
 
 /** A plugin wasn't removed, and the instance is as it was. */
 export class PluginNotRemovedError extends Schema.TaggedError<
@@ -29,8 +31,9 @@ const listeningLoops = (instance: LoadedInstance, name: PluginName): ReadonlyArr
 /**
  * Removes the entry of the plugin `name` and its package from the `plugins` folder. Returns the
  * package that the instance's own `package.json` still lists, which stays, or `None`. Refuses,
- * and changes nothing, while a loop listens to one of the plugin's streams. A running server keeps
- * the plugin until its next start.
+ * and changes nothing, while a loop listens to one of the plugin's streams, or when npm also
+ * installs the missing package of another plugin that refuses its entry. A running server keeps the
+ * plugin until its next start.
  */
 export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
   directory: InstanceDirectory,
@@ -73,8 +76,20 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
           const installedNames: Readonly<Record<string, PluginName>> =
             staged.installed.usine.plugins;
           const { [installed.package]: _removed, ...names } = installedNames;
-          // The entry goes last: if the process is killed before that, the same command removes it.
-          yield* staged.commit({ names, check: Effect.void, last: removal });
+          const keptRefusal = yield* loadKept(directory, staged, installed.package);
+          yield* staged.commit({
+            names,
+            check: Effect.gen(function* () {
+              const latest = yield* readDeclaredPlugins(directory);
+              const kept = yield* keptRefusal(latest);
+              if (Option.isNone(kept)) return;
+              return yield* PluginNotRemovedError.make({
+                message: `${name} wasn't removed: ${kept.value}`,
+              });
+            }),
+            // The entry goes last: if the process is killed before that, the same command removes it.
+            last: removal,
+          });
         }),
       ),
     );
