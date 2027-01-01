@@ -62,11 +62,14 @@ const upgradeCheckKey = ["upgrade-check"] as const;
 /**
  * Returns the state of the latest check for an upgrade, and a function to send one. The state comes
  * from the mutation cache, so it stays when Settings switches to its form and mounts the upgrades
- * again. A check is pending until the status is read again after it.
+ * again. A check is pending until the status is read again after it, also when the check fails.
  */
 export const useUpgradeCheck = () => {
   const queryClient = useQueryClient();
   const queryKey = upgradeQuery().queryKey;
+  // Also reads the status when Settings was closed during the check, so that it doesn't open again
+  // with the earlier release.
+  const refreshStatus = () => refreshQueries(queryClient, { queryKey, refetchType: "all" });
   const { mutate } = useMutation({
     mutationKey: upgradeCheckKey,
     mutationFn: () => api((client) => client.checkUpgrade()),
@@ -81,10 +84,10 @@ export const useUpgradeCheck = () => {
     onSuccess: (answer, _, updatesBefore) => {
       if (queryClient.getQueryState(queryKey)?.dataUpdateCount === updatesBefore)
         queryClient.setQueryData(queryKey, answer);
-      return refreshQueries(queryClient, { queryKey });
+      return refreshStatus();
     },
-    // Replaces the read that `onMutate` canceled, without delaying the error.
-    onError: () => void refreshQueries(queryClient, { queryKey }),
+    // The server can have found a release even when its answer is lost.
+    onError: refreshStatus,
   });
   const latest = useMutationState<MutationState<unknown>>({
     filters: { mutationKey: upgradeCheckKey, exact: true },

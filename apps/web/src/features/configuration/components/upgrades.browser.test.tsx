@@ -221,23 +221,23 @@ const mountUpgrades = (view: UpgradeView, { access = adminAccess, age = 0 } = {}
   const root = createRoot(host);
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
   client.setQueryData(upgradeQuery().queryKey, view, { updatedAt: Date.now() - age });
-  flushSync(() =>
-    root.render(
-      <AccessContext.Provider value={access}>
-        <QueryClientProvider client={client}>
-          <Suspense>
-            <Upgrades />
-          </Suspense>
-        </QueryClientProvider>
-      </AccessContext.Provider>,
-    ),
-  );
+  const show = (visible: boolean) =>
+    flushSync(() =>
+      root.render(
+        <AccessContext.Provider value={access}>
+          <QueryClientProvider client={client}>
+            <Suspense>{visible && <Upgrades />}</Suspense>
+          </QueryClientProvider>
+        </AccessContext.Provider>,
+      ),
+    );
+  show(true);
   onTestFinished(() => {
     flushSync(() => root.unmount());
     client.clear();
     host.remove();
   });
-  return client;
+  return { client, show };
 };
 const current = UpgradeView.make({ ...available, available: null, effect: null });
 const checkButton = page.getByRole("button", { name: "Check for upgrades", exact: true });
@@ -326,7 +326,7 @@ it.each([
       later === "succeeds" ? waiting : null,
       checked.promise,
     );
-    const client = mountUpgrades(available);
+    const { client } = mountUpgrades(available);
     const cancel = page.getByRole("button", { name: "Cancel pending upgrade", exact: true });
     await checkButton.click();
     await expect.poll(() => fetch.mock.calls.length).toBe(1);
@@ -356,28 +356,72 @@ it.each([
   },
 );
 
-it("disables the upgrade actions from a check until the status is read again", async () => {
-  const next = UpgradeView.make({
-    ...available,
-    available: ReleaseVersion.make("1.0.1-next.43.g7654321"),
-  });
-  const read = heldResponse();
+const next = UpgradeView.make({
+  ...available,
+  available: ReleaseVersion.make("1.0.1-next.43.g7654321"),
+});
+const installActions = [
+  page.getByRole("button", { name: "Upgrade now", exact: true }),
+  page.getByRole("button", { name: "Wait for running attempts", exact: true }),
+];
+const down = (status: number) => Response.json({ message: "Down" }, { status });
+
+it.each([
+  { check: "succeeds", read: "succeeds" },
+  { check: "fails", read: "succeeds" },
+  { check: "fails", read: "fails" },
+] as const)(
+  "disables the upgrade actions until the status is read again when the check $check and the read $read",
+  async ({ check, read }) => {
+    const status = heldResponse();
+    const checked = heldResponse();
+    const fetch = interceptUpgrade(
+      status.promise,
+      read === "succeeds" ? next : null,
+      checked.promise,
+    );
+    mountUpgrades(available);
+    for (const action of installActions) await expect.element(action).toBeEnabled();
+    await checkButton.click();
+    for (const action of installActions) await expect.element(action).toBeDisabled();
+    checked.resolve(check === "succeeds" ? answer(next) : down(502));
+    // The check, then the status read after it.
+    await expect.poll(() => fetch.mock.calls.length).toBe(2);
+    // Time for the page to enable the actions, if it ended the check before the read.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    for (const action of installActions) await expect.element(action).toBeDisabled();
+    status.resolve(read === "succeeds" ? answer(next) : down(503));
+    await expect.element(checkButton).toBeEnabled();
+    expect(page.getByRole("alert").elements()).toHaveLength(
+      (check === "fails" ? 1 : 0) + (read === "fails" ? 1 : 0),
+    );
+    if (read === "fails") {
+      for (const action of installActions) await expect.element(action).toBeDisabled();
+      return;
+    }
+    for (const action of installActions) await expect.element(action).toBeEnabled();
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent(`Version ${next.available} is available.`);
+  },
+);
+
+it("keeps the upgrade actions disabled when Settings opens again after a check that failed meanwhile", async () => {
+  const status = heldResponse();
   const checked = heldResponse();
-  const fetch = interceptUpgrade(read.promise, next, checked.promise);
-  mountUpgrades(available);
-  const actions = [
-    page.getByRole("button", { name: "Upgrade now", exact: true }),
-    page.getByRole("button", { name: "Wait for running attempts", exact: true }),
-  ];
-  for (const action of actions) await expect.element(action).toBeEnabled();
+  const fetch = interceptUpgrade(status.promise, next, checked.promise);
+  const { show } = mountUpgrades(available);
   await checkButton.click();
-  for (const action of actions) await expect.element(action).toBeDisabled();
-  checked.resolve(answer(next));
-  // The check, then the status read after it.
+  await expect.poll(() => fetch.mock.calls.length).toBe(1);
+  show(false);
+  checked.resolve(down(502));
+  // Time for the check to end, if it doesn't wait for the read.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  show(true);
   await expect.poll(() => fetch.mock.calls.length).toBe(2);
-  for (const action of actions) await expect.element(action).toBeDisabled();
-  read.resolve(answer(next));
-  for (const action of actions) await expect.element(action).toBeEnabled();
+  for (const action of installActions) await expect.element(action).toBeDisabled();
+  status.resolve(answer(next));
+  for (const action of installActions) await expect.element(action).toBeEnabled();
   await expect
     .element(page.getByRole("status"))
     .toHaveTextContent(`Version ${next.available} is available.`);
@@ -388,7 +432,7 @@ it("keeps the waiting upgrade that a check returns when the next status read fai
   const read = heldResponse();
   const checked = heldResponse();
   const fetch = interceptUpgrade(read.promise, null, checked.promise);
-  const client = mountUpgrades(available);
+  const { client } = mountUpgrades(available);
   // Another admin requested the upgrade before the check, which cancels the read of that change.
   void invalidateChanges(
     client,
@@ -421,7 +465,7 @@ it.each([
   async ({ view }) => {
     const failed = Response.json({ message: "Down" }, { status: 503 });
     interceptUpgrade(Promise.resolve(failed), null, Promise.resolve(answer(available)));
-    const client = mountUpgrades(view);
+    const { client } = mountUpgrades(view);
     await checkButton.click();
     const alert = page.getByRole("alert");
     await expect.element(alert).toMatchTextContent("so it can be out of date.");
