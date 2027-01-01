@@ -188,6 +188,9 @@ impl std::fmt::Debug for AppCommand {
             Self::PreparePluginPath(reveal) => {
                 f.debug_tuple("PreparePluginPath").field(reveal).finish()
             }
+            Self::CreateDesktopPlugin(plugin) => {
+                f.debug_tuple("CreateDesktopPlugin").field(plugin).finish()
+            }
             Self::OpenLoops => f.write_str("OpenLoops"),
             Self::FetchFlowProject { project } => f
                 .debug_struct("FetchFlowProject")

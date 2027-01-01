@@ -145,6 +145,7 @@ test("a pull request runs only the desktop jobs that its changes need", (t) => {
       `apps/docs/src/content/docs/reference/desktop-plugins/${page}.md`,
       ["rune=true"],
     ]),
+    ["examples/desktop-plugins/hello/AGENTS.md", ["rune=true"]],
     ["apps/server/src/main.ts", []],
     ["packages/orchestrator/src/task.ts", []],
     ["packages/api/src/run.ts", []],

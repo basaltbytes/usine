@@ -3,6 +3,7 @@
 //! The app itself runs them. This module finds, checks, and watches their files.
 
 pub mod blocked;
+mod create;
 mod discover;
 mod manifest;
 mod script;
@@ -16,6 +17,7 @@ use std::collections::BTreeSet;
 
 pub use usine_rune_plugin_contract as contract;
 
+pub use create::{NewPlugin, NotCreated};
 pub use discover::ScriptFolders;
 pub use manifest::{is_app_area, is_script_id};
 pub use script::{
