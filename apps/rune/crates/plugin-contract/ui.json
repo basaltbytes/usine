@@ -9,12 +9,32 @@
       }
     ],
     "size": [
-      { "name": "w", "type": "Size", "optional": true },
-      { "name": "h", "type": "Size", "optional": true },
-      { "name": "minW", "type": "number", "optional": true },
-      { "name": "minH", "type": "number", "optional": true },
-      { "name": "maxW", "type": "number", "optional": true },
-      { "name": "maxH", "type": "number", "optional": true }
+      { "name": "w", "type": "Size", "optional": true, "doc": "The width." },
+      { "name": "h", "type": "Size", "optional": true, "doc": "The height." },
+      {
+        "name": "minW",
+        "type": "number",
+        "optional": true,
+        "doc": "The smallest width, in points."
+      },
+      {
+        "name": "minH",
+        "type": "number",
+        "optional": true,
+        "doc": "The smallest height, in points."
+      },
+      {
+        "name": "maxW",
+        "type": "number",
+        "optional": true,
+        "doc": "The largest width, in points."
+      },
+      {
+        "name": "maxH",
+        "type": "number",
+        "optional": true,
+        "doc": "The largest height, in points."
+      }
     ],
     "flex": [
       {
@@ -37,12 +57,22 @@
         "optional": true,
         "doc": "The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name."
       },
-      { "name": "mx", "type": "number", "optional": true },
-      { "name": "my", "type": "number", "optional": true },
-      { "name": "mt", "type": "number", "optional": true },
-      { "name": "mr", "type": "number", "optional": true },
-      { "name": "mb", "type": "number", "optional": true },
-      { "name": "ml", "type": "number", "optional": true }
+      {
+        "name": "mx",
+        "type": "number",
+        "optional": true,
+        "doc": "The room on the left and on the right."
+      },
+      {
+        "name": "my",
+        "type": "number",
+        "optional": true,
+        "doc": "The room at the top and at the bottom."
+      },
+      { "name": "mt", "type": "number", "optional": true, "doc": "The room at the top." },
+      { "name": "mr", "type": "number", "optional": true, "doc": "The room on the right." },
+      { "name": "mb", "type": "number", "optional": true, "doc": "The room at the bottom." },
+      { "name": "ml", "type": "number", "optional": true, "doc": "The room on the left." }
     ],
     "reveal": [
       {
@@ -53,7 +83,12 @@
       }
     ],
     "spoken": [
-      { "name": "role", "type": "Role", "optional": true },
+      {
+        "name": "role",
+        "type": "Role",
+        "optional": true,
+        "doc": "What the node is to assistive technology."
+      },
       {
         "name": "label",
         "type": "string",
@@ -69,7 +104,12 @@
         "optional": true,
         "doc": "`regular` unless set."
       },
-      { "name": "disabled", "type": "boolean", "optional": true }
+      {
+        "name": "disabled",
+        "type": "boolean",
+        "optional": true,
+        "doc": "Shows the button as unavailable, and ignores presses."
+      }
     ]
   },
   "shapes": [
@@ -120,12 +160,22 @@
           "optional": true,
           "doc": "The room inside the node: on every side, or on the sides that `px`, `py`, `pt`, `pr`, `pb`, and `pl` name."
         },
-        { "name": "px", "type": "number", "optional": true },
-        { "name": "py", "type": "number", "optional": true },
-        { "name": "pt", "type": "number", "optional": true },
-        { "name": "pr", "type": "number", "optional": true },
-        { "name": "pb", "type": "number", "optional": true },
-        { "name": "pl", "type": "number", "optional": true },
+        {
+          "name": "px",
+          "type": "number",
+          "optional": true,
+          "doc": "The room on the left and on the right."
+        },
+        {
+          "name": "py",
+          "type": "number",
+          "optional": true,
+          "doc": "The room at the top and at the bottom."
+        },
+        { "name": "pt", "type": "number", "optional": true, "doc": "The room at the top." },
+        { "name": "pr", "type": "number", "optional": true, "doc": "The room on the right." },
+        { "name": "pb", "type": "number", "optional": true, "doc": "The room at the bottom." },
+        { "name": "pl", "type": "number", "optional": true, "doc": "The room on the left." },
         {
           "name": "gap",
           "type": "number",
@@ -162,7 +212,12 @@
           "optional": true,
           "doc": "Lays the children out in this many columns of the same width."
         },
-        { "name": "fill", "type": "Color", "optional": true },
+        {
+          "name": "fill",
+          "type": "Color",
+          "optional": true,
+          "doc": "The color of the background."
+        },
         {
           "name": "hover",
           "type": "Color",
@@ -170,16 +225,31 @@
           "doc": "The fill under the pointer. The app applies it without the script."
         },
         { "name": "press", "type": "Color", "optional": true, "doc": "The fill during a press." },
-        { "name": "border", "type": "Color", "optional": true },
-        { "name": "borderWidth", "type": "number", "optional": true },
-        { "name": "radius", "type": "number", "optional": true },
+        { "name": "border", "type": "Color", "optional": true, "doc": "The color of the border." },
+        {
+          "name": "borderWidth",
+          "type": "number",
+          "optional": true,
+          "doc": "The width of the border, in points. 1 unless set."
+        },
+        {
+          "name": "radius",
+          "type": "number",
+          "optional": true,
+          "doc": "The radius of the corners, in points."
+        },
         {
           "name": "clip",
           "type": "boolean",
           "optional": true,
           "doc": "Cuts off what doesn't fit."
         },
-        { "name": "opacity", "type": "number", "optional": true },
+        {
+          "name": "opacity",
+          "type": "number",
+          "optional": true,
+          "doc": "From 0 for invisible to 1 for solid."
+        },
         {
           "name": "hoverGroup",
           "type": "boolean",
@@ -187,16 +257,31 @@
           "doc": "Has the nodes inside answer to the pointer together."
         },
         { "group": "reveal" },
-        { "name": "scrollX", "type": "boolean", "optional": true },
-        { "name": "scrollY", "type": "boolean", "optional": true },
+        {
+          "name": "scrollX",
+          "type": "boolean",
+          "optional": true,
+          "doc": "Lets the user scroll to what doesn't fit in the width."
+        },
+        {
+          "name": "scrollY",
+          "type": "boolean",
+          "optional": true,
+          "doc": "Lets the user scroll to what doesn't fit in the height."
+        },
         {
           "name": "onPress",
           "type": "() => unknown",
           "optional": true,
           "doc": "Makes the container a button. Give it a `label` unless it has text."
         },
-        { "name": "disabled", "type": "boolean", "optional": true },
-        { "name": "cursor", "type": "\"default\" | \"pointer\"", "optional": true },
+        { "name": "disabled", "type": "boolean", "optional": true, "doc": "Ignores presses." },
+        {
+          "name": "cursor",
+          "type": "\"default\" | \"pointer\"",
+          "optional": true,
+          "doc": "The shape of the pointer over the container."
+        },
         { "group": "spoken" },
         { "group": "tooltip" }
       ]
@@ -211,7 +296,7 @@
           "optional": true,
           "doc": "`body-sm` unless set, as in the app's own rows."
         },
-        { "name": "color", "type": "Color", "optional": true },
+        { "name": "color", "type": "Color", "optional": true, "doc": "The color of the text." },
         { "group": "size" },
         { "group": "flex" },
         { "group": "margin" },
@@ -227,10 +312,30 @@
           "optional": true,
           "doc": "Ends the text with an ellipsis when it doesn't fit."
         },
-        { "name": "maxLines", "type": "number", "optional": true },
-        { "name": "textAlign", "type": "\"start\" | \"center\" | \"end\"", "optional": true },
-        { "name": "selectable", "type": "boolean", "optional": true },
-        { "name": "opacity", "type": "number", "optional": true },
+        {
+          "name": "maxLines",
+          "type": "number",
+          "optional": true,
+          "doc": "The largest number of lines that the text takes."
+        },
+        {
+          "name": "textAlign",
+          "type": "\"start\" | \"center\" | \"end\"",
+          "optional": true,
+          "doc": "Places the lines in the width of the node."
+        },
+        {
+          "name": "selectable",
+          "type": "boolean",
+          "optional": true,
+          "doc": "Lets the user select the text."
+        },
+        {
+          "name": "opacity",
+          "type": "number",
+          "optional": true,
+          "doc": "From 0 for invisible to 1 for solid."
+        },
         {
           "name": "hoverGroupColor",
           "type": "Color",
@@ -246,13 +351,23 @@
       "name": "RichPart",
       "doc": "Part of a text with a look of its own.",
       "fields": [
-        { "name": "text", "type": "string | number" },
-        { "name": "color", "type": "Color", "optional": true },
-        { "name": "bold", "type": "boolean", "optional": true },
-        { "name": "italic", "type": "boolean", "optional": true },
-        { "name": "underline", "type": "boolean", "optional": true },
-        { "name": "strike", "type": "boolean", "optional": true },
-        { "name": "mono", "type": "boolean", "optional": true }
+        { "name": "text", "type": "string | number", "doc": "What the part says." },
+        { "name": "color", "type": "Color", "optional": true, "doc": "The color of the part." },
+        { "name": "bold", "type": "boolean", "optional": true, "doc": "Makes the part bold." },
+        { "name": "italic", "type": "boolean", "optional": true, "doc": "Makes the part italic." },
+        {
+          "name": "underline",
+          "type": "boolean",
+          "optional": true,
+          "doc": "Draws a line under the part."
+        },
+        {
+          "name": "strike",
+          "type": "boolean",
+          "optional": true,
+          "doc": "Draws a line through the part."
+        },
+        { "name": "mono", "type": "boolean", "optional": true, "doc": "Uses the font for code." }
       ]
     },
     {
@@ -260,7 +375,7 @@
       "doc": "A list that draws only the rows on screen. With `h`, `maxH`, or `grow`, it scrolls by itself.",
       "fields": [
         { "group": "identity" },
-        { "name": "count", "type": "number" },
+        { "name": "count", "type": "number", "doc": "The number of rows." },
         {
           "name": "estimatedRowHeight",
           "type": "number",
@@ -290,8 +405,13 @@
           "optional": true,
           "doc": "The version of each row, so that only the rows that changed are drawn again."
         },
-        { "name": "scrollToIndex", "type": "number", "optional": true },
-        { "name": "gap", "type": "number", "optional": true },
+        {
+          "name": "scrollToIndex",
+          "type": "number",
+          "optional": true,
+          "doc": "Scrolls to this row when the number changes. The first row is 0."
+        },
+        { "name": "gap", "type": "number", "optional": true, "doc": "The room between the rows." },
         { "group": "size" },
         { "group": "flex" },
         { "group": "margin" },
@@ -319,9 +439,14 @@
       "fields": [
         { "group": "identity" },
         { "group": "flex" },
-        { "name": "tone", "type": "Tone", "optional": true },
-        { "name": "icon", "type": "Icon", "optional": true },
-        { "name": "compact", "type": "boolean", "optional": true },
+        { "name": "tone", "type": "Tone", "optional": true, "doc": "The color of the pill." },
+        { "name": "icon", "type": "Icon", "optional": true, "doc": "The icon before the label." },
+        {
+          "name": "compact",
+          "type": "boolean",
+          "optional": true,
+          "doc": "Makes the pill smaller."
+        },
         {
           "name": "code",
           "type": "boolean",
@@ -350,7 +475,12 @@
       "fields": [
         { "group": "identity" },
         { "group": "flex" },
-        { "name": "count", "type": "number", "optional": true }
+        {
+          "name": "count",
+          "type": "number",
+          "optional": true,
+          "doc": "A whole number in a pill after the title."
+        }
       ]
     },
     {
@@ -358,8 +488,13 @@
       "fields": [
         { "group": "identity" },
         { "group": "flex" },
-        { "name": "title", "type": "string", "optional": true },
-        { "name": "tone", "type": "Tone", "optional": true }
+        { "name": "title", "type": "string", "optional": true, "doc": "A heading over the text." },
+        {
+          "name": "tone",
+          "type": "Tone",
+          "optional": true,
+          "doc": "The color of the notice. `neutral` unless set."
+        }
       ]
     },
     {
@@ -371,8 +506,12 @@
       "fields": [
         { "group": "identity" },
         { "group": "flex" },
-        { "name": "onPress", "type": "() => unknown" },
-        { "name": "icon", "type": "Icon", "optional": true },
+        {
+          "name": "onPress",
+          "type": "() => unknown",
+          "doc": "Runs when the user presses the button."
+        },
+        { "name": "icon", "type": "Icon", "optional": true, "doc": "The icon before the label." },
         {
           "name": "variant",
           "type": "ButtonVariant",
@@ -397,7 +536,11 @@
           "type": "string",
           "doc": "What assistive technology reads, and the tooltip."
         },
-        { "name": "onPress", "type": "() => unknown" },
+        {
+          "name": "onPress",
+          "type": "() => unknown",
+          "doc": "Runs when the user presses the button."
+        },
         {
           "name": "variant",
           "type": "ButtonVariant",
@@ -424,7 +567,7 @@
           "optional": true,
           "doc": "Runs in place of `href`."
         },
-        { "name": "icon", "type": "Icon", "optional": true },
+        { "name": "icon", "type": "Icon", "optional": true, "doc": "The icon before the label." },
         { "group": "tooltip" }
       ]
     }

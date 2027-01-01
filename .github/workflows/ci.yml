@@ -495,13 +495,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          # The files outside apps/rune are the script that the rune job runs and the ones that
-          # the app or its tests read.
+          # The files outside apps/rune are the script that the rune job runs, the ones that the
+          # app or its tests read, and the pages that the job compares with the plugin contract.
           rune=(
             apps/rune
             .github/workflows/ci.yml
             scripts/ci/rune-core-dependencies.mjs
             apps/docs/src/content/docs/guides/customize-the-desktop-app.md
+            apps/docs/src/content/docs/reference/desktop-plugins
             packages/api/src/computer/sentences.json
             packages/api/src/needs/needs.ts
             packages/api/test/fixtures/computer-sentences.json

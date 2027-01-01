@@ -4,11 +4,13 @@
 /** Calls `fn` once. A delay under 50 ms counts as 50 ms. A script has at most 100 timers. */
 declare function setTimeout(fn: (...args: any[]) => void, milliseconds?: number, ...args: any[]): number;
 
+/** Stops a timer of `setTimeout` before it runs. */
 declare function clearTimeout(id: number | undefined): void;
 
 /** Calls `fn` again and again. A delay under 50 ms counts as 50 ms. A script has at most 100 timers. */
 declare function setInterval(fn: (...args: any[]) => void, milliseconds?: number, ...args: any[]): number;
 
+/** Stops a timer of `setInterval`. */
 declare function clearInterval(id: number | undefined): void;
 
 /** Tasks on the app's frame clock. Times are in seconds. */
@@ -138,6 +140,7 @@ declare module "@usine/desktop" {
     | "unknown";
 
   export interface RunResult {
+    /** Whether the command ran. */
     ran: boolean;
     /** Why the command didn't run. */
     reason: string | null;
@@ -145,90 +148,134 @@ declare module "@usine/desktop" {
 
   /** An issue or a pull request. */
   export interface Item {
+    /** The number of the issue or pull request. */
     number: number;
+    /** Its title. */
     title: string;
+    /** Its address on GitHub. */
     url: string;
   }
 
   /** Something that waits for the operator. */
   export interface Need {
+    /** Tells the need from the others. */
     id: string;
+    /** What kind of problem or decision it is. */
     kind: NeedKind;
+    /** The heading that the app shows for it. */
     title: string;
+    /** What happened, in a sentence. */
     summary: string;
+    /** The IDs of the affected projects. */
     projects: string[];
+    /** The ID of its run. `null` when it isn't about one run. */
     runId: string | null;
   }
 
   export interface Run {
+    /** The run's ID, as in the target of `run.open`. */
     id: string;
+    /** The name of the loop that opened the run. */
     loop: string;
+    /** The name of the agent that does the work. */
     agent: string;
+    /** The repository, as `owner/name`. */
     repository: string;
+    /** The ID of the project that has the repository. `null` when the app lists no such project. */
     project: string | null;
+    /** How far the run is, or how it ended. */
     state: RunState;
+    /** When it opened, as an ISO 8601 time. */
     startedAt: string;
+    /** When it closed, as an ISO 8601 time. `null` while it's open. */
     endedAt: string | null;
+    /** The issue or pull request that the run is for. `null` when the run has none. */
     item: Item | null;
   }
 
   /** An item that doesn't move. */
   export interface Stalled {
+    /** The name of the loop that matches the item. */
     loop: string;
+    /** The repository, as `owner/name`. */
     repository: string;
+    /** Why the item doesn't move. */
     reason: StallReason;
+    /** The issue or pull request. */
     item: Item | null;
   }
 
   export interface Worker {
+    /** The name of the worker. */
     name: string;
+    /** The number of slots in use. */
     used: number;
+    /** The number of slots that the worker has. */
     capacity: number;
+    /** Whether the worker is paused. */
     paused: boolean;
   }
 
   export interface Overview {
+    /** What waits for the operator. */
     needs: Need[];
+    /** The runs with an agent at work. */
     running: Run[];
+    /** The runs that closed most recently. */
     recentRuns: Run[];
+    /** The items that don't move. */
     stalled: Stalled[];
+    /** The workers of the instance. */
     workers: Worker[];
   }
 
   export interface Project {
+    /** The ID of the project. */
     id: string;
+    /** The name that the app shows. */
     name: string;
+    /** Each as `owner/name`. */
     repositories: string[];
   }
 
   export interface Route {
+    /** The name of the page, such as `overview`, or `run` for the page of one run. */
     page: string;
+    /** The ID of the project that the page is in. `null` for a page outside a project. */
     project: string | null;
   }
 
   export interface Connection {
+    /** The host of a remote instance, or the name of the folder of a local one. */
     name: string;
+    /** The address of the instance. `null` while the app has none. */
     url: string | null;
   }
 
   export interface Meter {
+    /** How many units are in use, a whole number. */
     used: number;
+    /** How many units there are, a whole number. */
     capacity: number;
   }
 
   /** What a status bar entry shows. `icon`, `dot`, and `meter` go before the text, and one item shows one of them. */
   export interface StatusItem {
+    /** One line, cut after 60 characters. */
     text: string;
     /** Muted text after the item's own. */
     detail?: string;
+    /** The icon before the text. */
     icon?: Icon;
     /** A dot in the color of `tone`. */
     dot?: boolean;
     /** One bar for each unit of a small capacity. */
     meter?: Meter;
+    /** The color of the entry. `neutral` unless set. */
     tone?: Tone;
     /** What assistive technology reads in place of the text. */
     label?: string;
+    /** The text that shows while the pointer is over the entry. */
     tooltip?: string;
     /** The command that a press runs. */
     command?: string;
@@ -246,7 +293,9 @@ declare module "@usine/desktop" {
 
   /** One row. It shows either `detail` or `count` at its end. */
   export interface RowsItem {
+    /** One line. The app cuts what doesn't fit. */
     label: string;
+    /** The icon before the text. */
     icon?: Icon;
     /** A short muted text. */
     detail?: string;
@@ -271,16 +320,20 @@ declare module "@usine/desktop" {
   }
 
   export interface Plugin {
+    /** The function of each command in `plugin.json`, under the command's ID. */
     commands?: Record<string, () => unknown>;
+    /** The function of each entry in `plugin.json`, under its slot and its ID. */
     slots?: { sidebar?: Record<string, () => Rows | null | undefined>; status_bar?: Record<string, () => StatusItem | null | undefined>; "inspector.agent"?: Record<string, (shown: ShownAgent) => View | null | undefined>; "inspector.worker"?: Record<string, (shown: ShownWorker) => View | null | undefined>; overview?: Record<string, () => View | null | undefined> };
   }
 
   export interface InitCommand {
     /** Lowercase letters, digits, and hyphens. */
     id: string;
+    /** What the palette shows. */
     title: string;
     /** A key chord, such as `mod+shift+u`. */
     key?: string;
+    /** Runs when the user picks the command or presses its key. */
     run: () => unknown;
   }
 
@@ -339,10 +392,15 @@ declare module "@usine/desktop" {
 
   /** What each place takes. */
   export interface InitEntries {
+    /** A section of the sidebar. */
     sidebar: InitSection;
+    /** An entry of the status bar. */
     status_bar: InitEntry;
+    /** A section in the inspector of an agent. */
     "inspector.agent": InitAgentSection;
+    /** A section in the inspector of a worker. */
     "inspector.worker": InitWorkerSection;
+    /** A card on the Overview page. */
     overview: InitCard;
   }
 
@@ -445,11 +503,17 @@ declare module "@usine/desktop" {
   export interface BoxProps {
     /** Tells this node from its siblings when they change places. */
     key?: string | number;
+    /** The width. */
     w?: Size;
+    /** The height. */
     h?: Size;
+    /** The smallest width, in points. */
     minW?: number;
+    /** The smallest height, in points. */
     minH?: number;
+    /** The largest width, in points. */
     maxW?: number;
+    /** The largest height, in points. */
     maxH?: number;
     /** The share of the room that is left in the container. */
     grow?: number;
@@ -457,19 +521,31 @@ declare module "@usine/desktop" {
     shrink?: boolean;
     /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
     m?: number;
+    /** The room on the left and on the right. */
     mx?: number;
+    /** The room at the top and at the bottom. */
     my?: number;
+    /** The room at the top. */
     mt?: number;
+    /** The room on the right. */
     mr?: number;
+    /** The room at the bottom. */
     mb?: number;
+    /** The room on the left. */
     ml?: number;
     /** The room inside the node: on every side, or on the sides that `px`, `py`, `pt`, `pr`, `pb`, and `pl` name. */
     pad?: number;
+    /** The room on the left and on the right. */
     px?: number;
+    /** The room at the top and at the bottom. */
     py?: number;
+    /** The room at the top. */
     pt?: number;
+    /** The room on the right. */
     pr?: number;
+    /** The room at the bottom. */
     pb?: number;
+    /** The room on the left. */
     pl?: number;
     /** The room between the children. */
     gap?: number;
@@ -483,27 +559,37 @@ declare module "@usine/desktop" {
     wrap?: boolean;
     /** Lays the children out in this many columns of the same width. */
     cols?: number;
+    /** The color of the background. */
     fill?: Color;
     /** The fill under the pointer. The app applies it without the script. */
     hover?: Color;
     /** The fill during a press. */
     press?: Color;
+    /** The color of the border. */
     border?: Color;
+    /** The width of the border, in points. 1 unless set. */
     borderWidth?: number;
+    /** The radius of the corners, in points. */
     radius?: number;
     /** Cuts off what doesn't fit. */
     clip?: boolean;
+    /** From 0 for invisible to 1 for solid. */
     opacity?: number;
     /** Has the nodes inside answer to the pointer together. */
     hoverGroup?: boolean;
     /** Shows the node only while the pointer is over the nearest `hoverGroup`. */
     revealOnHover?: boolean;
+    /** Lets the user scroll to what doesn't fit in the width. */
     scrollX?: boolean;
+    /** Lets the user scroll to what doesn't fit in the height. */
     scrollY?: boolean;
     /** Makes the container a button. Give it a `label` unless it has text. */
     onPress?: () => unknown;
+    /** Ignores presses. */
     disabled?: boolean;
+    /** The shape of the pointer over the container. */
     cursor?: "default" | "pointer";
+    /** What the node is to assistive technology. */
     role?: Role;
     /** What assistive technology reads. */
     label?: string;
@@ -516,12 +602,19 @@ declare module "@usine/desktop" {
     key?: string | number;
     /** `body-sm` unless set, as in the app's own rows. */
     style?: TextStyle;
+    /** The color of the text. */
     color?: Color;
+    /** The width. */
     w?: Size;
+    /** The height. */
     h?: Size;
+    /** The smallest width, in points. */
     minW?: number;
+    /** The smallest height, in points. */
     minH?: number;
+    /** The largest width, in points. */
     maxW?: number;
+    /** The largest height, in points. */
     maxH?: number;
     /** The share of the room that is left in the container. */
     grow?: number;
@@ -529,24 +622,35 @@ declare module "@usine/desktop" {
     shrink?: boolean;
     /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
     m?: number;
+    /** The room on the left and on the right. */
     mx?: number;
+    /** The room at the top and at the bottom. */
     my?: number;
+    /** The room at the top. */
     mt?: number;
+    /** The room on the right. */
     mr?: number;
+    /** The room at the bottom. */
     mb?: number;
+    /** The room on the left. */
     ml?: number;
     /** Continues on another line when the text doesn't fit. */
     wrap?: boolean;
     /** Ends the text with an ellipsis when it doesn't fit. */
     truncate?: boolean;
+    /** The largest number of lines that the text takes. */
     maxLines?: number;
+    /** Places the lines in the width of the node. */
     textAlign?: "start" | "center" | "end";
+    /** Lets the user select the text. */
     selectable?: boolean;
+    /** From 0 for invisible to 1 for solid. */
     opacity?: number;
     /** The color while the pointer is over the nearest `hoverGroup`. */
     hoverGroupColor?: Color;
     /** Shows the node only while the pointer is over the nearest `hoverGroup`. */
     revealOnHover?: boolean;
+    /** What the node is to assistive technology. */
     role?: Role;
     /** What assistive technology reads. */
     label?: string;
@@ -556,12 +660,19 @@ declare module "@usine/desktop" {
 
   /** Part of a text with a look of its own. */
   export interface RichPart {
+    /** What the part says. */
     text: string | number;
+    /** The color of the part. */
     color?: Color;
+    /** Makes the part bold. */
     bold?: boolean;
+    /** Makes the part italic. */
     italic?: boolean;
+    /** Draws a line under the part. */
     underline?: boolean;
+    /** Draws a line through the part. */
     strike?: boolean;
+    /** Uses the font for code. */
     mono?: boolean;
   }
 
@@ -569,6 +680,7 @@ declare module "@usine/desktop" {
   export interface ListProps {
     /** Tells this node from its siblings when they change places. */
     key?: string | number;
+    /** The number of rows. */
     count: number;
     /** The height of a row before it was drawn. */
     estimatedRowHeight?: number;
@@ -580,13 +692,21 @@ declare module "@usine/desktop" {
     version?: Version;
     /** The version of each row, so that only the rows that changed are drawn again. */
     rowVersions?: readonly Version[];
+    /** Scrolls to this row when the number changes. The first row is 0. */
     scrollToIndex?: number;
+    /** The room between the rows. */
     gap?: number;
+    /** The width. */
     w?: Size;
+    /** The height. */
     h?: Size;
+    /** The smallest width, in points. */
     minW?: number;
+    /** The smallest height, in points. */
     minH?: number;
+    /** The largest width, in points. */
     maxW?: number;
+    /** The largest height, in points. */
     maxH?: number;
     /** The share of the room that is left in the container. */
     grow?: number;
@@ -594,12 +714,19 @@ declare module "@usine/desktop" {
     shrink?: boolean;
     /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
     m?: number;
+    /** The room on the left and on the right. */
     mx?: number;
+    /** The room at the top and at the bottom. */
     my?: number;
+    /** The room at the top. */
     mt?: number;
+    /** The room on the right. */
     mr?: number;
+    /** The room at the bottom. */
     mb?: number;
+    /** The room on the left. */
     ml?: number;
+    /** What the node is to assistive technology. */
     role?: Role;
     /** What assistive technology reads. */
     label?: string;
@@ -629,8 +756,11 @@ declare module "@usine/desktop" {
     grow?: number;
     /** Lets the node get narrower than its content. */
     shrink?: boolean;
+    /** The color of the pill. */
     tone?: Tone;
+    /** The icon before the label. */
     icon?: Icon;
+    /** Makes the pill smaller. */
     compact?: boolean;
     /** For an identifier or a path. */
     code?: boolean;
@@ -658,6 +788,7 @@ declare module "@usine/desktop" {
     grow?: number;
     /** Lets the node get narrower than its content. */
     shrink?: boolean;
+    /** A whole number in a pill after the title. */
     count?: number;
   }
 
@@ -668,7 +799,9 @@ declare module "@usine/desktop" {
     grow?: number;
     /** Lets the node get narrower than its content. */
     shrink?: boolean;
+    /** A heading over the text. */
     title?: string;
+    /** The color of the notice. `neutral` unless set. */
     tone?: Tone;
   }
 
@@ -688,12 +821,15 @@ declare module "@usine/desktop" {
     grow?: number;
     /** Lets the node get narrower than its content. */
     shrink?: boolean;
+    /** Runs when the user presses the button. */
     onPress: () => unknown;
+    /** The icon before the label. */
     icon?: Icon;
     /** `neutral` unless set. */
     variant?: ButtonVariant;
     /** `regular` unless set. */
     size?: "small" | "regular";
+    /** Shows the button as unavailable, and ignores presses. */
     disabled?: boolean;
     /** The tooltip. */
     help?: string;
@@ -714,11 +850,13 @@ declare module "@usine/desktop" {
     shrink?: boolean;
     /** What assistive technology reads, and the tooltip. */
     label: string;
+    /** Runs when the user presses the button. */
     onPress: () => unknown;
     /** `ghost` unless set. */
     variant?: ButtonVariant;
     /** `regular` unless set. */
     size?: "small" | "regular";
+    /** Shows the button as unavailable, and ignores presses. */
     disabled?: boolean;
   }
 
@@ -733,6 +871,7 @@ declare module "@usine/desktop" {
     href?: string;
     /** Runs in place of `href`. */
     onPress?: () => unknown;
+    /** The icon before the label. */
     icon?: Icon;
     /** The tooltip. */
     help?: string;
@@ -752,7 +891,7 @@ declare module "@usine/desktop" {
     /** Calls `fn` after the data of `view` changes. A script has at most 64 listeners, with those of `app.onRoute`. */
     onChange(view: DataView, fn: () => void): Remove;
   };
-  /** Shows a notice that starts with the plugin's name. At most three show in ten seconds. */
+  /** Shows a notice that starts with the plugin's name. The app cuts it after 200 characters. `tone` sets its icon and color. At most three show in ten seconds. */
   export function toast(text: string, options?: { tone?: Tone }): void;
   export const app: {
     /** The page that is open. */

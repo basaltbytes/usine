@@ -103,14 +103,7 @@ A section is a heading in the sidebar with a list of items under it. Your functi
 
 The app's own sections have the positions 10, 20, 30, 40, 50, 60, and 70, and **Running** is at 40. To move or hide a section, [use its full ID in `config.json`](/guides/use-the-desktop-app/#arrange-the-sidebar-status-bar-inspector-and-overview), such as `user.to-check`.
 
-The function returns `items`, and can also return a `title` that replaces the heading. An item has these fields. Only `label` is required:
-
-| Field | Content |
-| --- | --- |
-| `label` | The text, on one line. The app cuts what doesn't fit. |
-| `icon` | The name of an icon |
-| `detail`, `count` | What shows at the end of the row: a short muted text, or a whole number. With both, only `count` shows, and the script's log says so. |
-| `command`, `target` | The command that a press or **Enter** runs, and what it acts on. Without a command, a press does nothing. |
+The function returns `items`, and can also return a `title` that replaces the heading. [`RowsItem`](/reference/desktop-plugins/functions/#rowsitem) lists the fields of an item. Only `label` is required. If an item has both `detail` and `count`, only `count` shows, and the script's log says so. A press on an item or **Enter** runs its `command`. Without one, nothing happens.
 
 An item is highlighted while the page that its command opens is on screen. A section shows 50 items, and each press on **Show more** adds 50. It can have at most 500.
 
@@ -164,22 +157,9 @@ A plugin declares the card in `plugin.json`, as in `"slots": { "overview": [{ "i
 
 ### Parts of a card
 
-Import these functions from `@usine/desktop/ui`, and call them only while a card or an [inspector section](#add-a-section-to-an-inspector) draws:
+Import the functions of the parts from `@usine/desktop/ui`, and call them only while a card or an [inspector section](#add-a-section-to-an-inspector) draws. [Desktop plugin nodes](/reference/desktop-plugins/ui/) lists each part with its properties.
 
-| Function | Result |
-| --- | --- |
-| `row(props?, children)`, `col(props?, children)` | Children side by side, or under one another |
-| `box(props?, children)`, `spacer()` | A plain container, and the room that is left in a row or a column |
-| `text(content, props?)` | A text in one style |
-| `rich(parts, props?)` | A text whose parts have their own color, weight, or font |
-| `each(items, key, version, draw)` | An array with one part for each item. The app draws an item again when its `version` changes. |
-| `virtualList({ count, renderRow })` | A list that draws only the rows on screen |
-| `icon(name)`, `pill(label)`, `status(state)` | An icon, a short label in a frame, and the label of a run's state |
-| `heading(title)`, `callout(text)`, `empty(message)` | A heading inside the card or section, a notice, and the line for an empty list |
-| `button(label, { onPress })`, `iconButton(icon, { label, onPress })` | A button with text, and one with only an icon |
-| `link(label, { href })` | A link that opens in the browser. With `onPress` in place of `href`, it runs your function. |
-
-`usine.d.ts` has the properties of each one, and the names of the colors and text styles. Colors have names, such as `text-muted`, so that a card follows the theme of the app. To change the fill under the pointer, set `hover` to a color.
+Colors have names, such as `text-muted`, so that a card follows the theme of the app. The manifest reference lists the [colors](/reference/desktop-plugins/manifest/#colors) and the [text styles](/reference/desktop-plugins/manifest/#text-styles). To change the fill under the pointer, set `hover` to a color.
 
 Use `virtualList` for more than 200 items. Read the data before the list, because `renderRow` can't read `data`:
 
@@ -273,7 +253,7 @@ A plugin is a folder that you can copy to another computer. It declares its comm
    }
    ```
 
-   `contract` is the version of the functions that the plugin uses. The app runs a plugin only when it has the same version.
+   `contract` is the version of the functions that the plugin uses. The app runs a plugin only when it has the same version. [Desktop plugin manifest](/reference/desktop-plugins/manifest/) lists every field and slot, and the current version.
 
 4. Create `init.js` with one function for each ID that you declared:
 
@@ -302,36 +282,15 @@ Start the app with `--plugin-dir <folder>`. The folder can be a link, and it can
 
 ## Functions
 
-Scripts import these from `@usine/desktop`:
+[Desktop plugin functions](/reference/desktop-plugins/functions/) lists what scripts can import from `@usine/desktop`, with the types of what each function takes and returns. The IDs for `commands.run` are those of the [commands of the app](/guides/use-the-desktop-app/#change-keyboard-shortcuts).
 
-| Function | Result |
-| --- | --- |
-| `definePlugin(plugin)` | The functions of a plugin. Export the result as the default export. |
-| `commands.run(id, target?)` | Runs a [command](/guides/use-the-desktop-app/#change-keyboard-shortcuts), and returns a promise of `{ ran, reason }`. `reason` says why the command didn't run. A script runs at most 32 commands in one frame. |
-| `data.overview()` | What **Overview** shows: `needs`, `running`, `recentRuns`, `stalled`, and `workers`. Returns `null` until the app has read it. |
-| `data.projects()` | The projects that you can see, each with `id`, `name`, and `repositories` |
-| `data.onChange(view, fn)` | Calls `fn` after `"overview"` or `"projects"` changes. Returns a function that stops this. |
-| `toast(text, { tone })` | Shows a notice that starts with the script's name. The app cuts it after 200 characters. `tone` sets its icon and color, and takes the same values as for a status bar entry. A script shows at most three in ten seconds. The app has room for three messages, and its own, such as the error of a command, go before those of scripts. |
-| `app.route()` | The open page, as `{ page, project }` |
-| `app.onRoute(fn)` | Calls `fn` after another page opens. Returns a function that stops this. |
-| `app.connection()` | The connected instance, as `{ name, url }` |
-| `format.relativeTime(time)` | An age, such as `5m ago`, from an ISO 8601 time |
-| `format.duration(milliseconds)` | A duration, such as `1 h 4 min` |
-| `format.number(value)` | A number such as `12,500` |
+The app has room for three messages, and its own, such as the error of a command, go before those of a script's `toast`.
 
 `init.js` also imports `addCommand(command)`, `addEntry(slot, entry)`, and `bindKey(chord, command)` from `@usine/desktop/init`. The slot is `"status_bar"`, `"sidebar"`, `"overview"`, `"inspector.agent"`, or `"inspector.worker"`.
 
 `init.js` can have at most 100 commands, 32 entries in each slot, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands and 32 entries in each slot. A script can have at most 64 listeners from `data.onChange` and `app.onRoute` together. If `init.js` adds one more entry, section, or card, or a script adds one more listener, the app leaves it out, and the script's log says so.
 
-The function of a status bar entry returns `null` to show nothing, or an object with these fields. Only `text` is required:
-
-| Field | Content |
-| --- | --- |
-| `text`, `detail` | The text, and muted text after it |
-| `icon`, `dot`, `meter` | What goes before the text: the name of an icon, `true` for a dot, or `{ used, capacity }`. Give at most one. |
-| `tone` | The color: `neutral`, `good`, `waiting`, `attention`, or `bad` |
-| `label`, `tooltip` | The text for screen readers, and the text that shows on hover |
-| `command`, `target` | The command that a press runs, and what it acts on |
+The function of a status bar entry returns `null` to show nothing, or an object with the fields of [`StatusItem`](/reference/desktop-plugins/functions/#statusitem). Only `text` is required. Give at most one of `icon`, `dot`, and `meter`.
 
 The app calls this function again when data that it read changes, and after a timer or a listener of the script runs. An entry can therefore show a value that the script keeps, as in this clock:
 
@@ -356,7 +315,7 @@ If a command of the app or of an earlier plugin has the key that `plugin.json` d
 
 A command ID in a script has at most 512 bytes, with the target after its colon. A command that `tab.open` or `tab.open-behind` runs can't be one of these two. If `commands.run`, an entry, or an item of a section names a command that can't run, or `bindKey` names one that doesn't exist, the script's log says so.
 
-`usine.d.ts` has every type, and the names of the icons.
+`usine.d.ts` has every type for your editor. The manifest reference lists the names of the [icons](/reference/desktop-plugins/manifest/#icons).
 
 ## What the language has
 

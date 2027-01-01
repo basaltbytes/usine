@@ -531,16 +531,21 @@ pub static CARD_DECLARATION: Declaration = Declaration {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct SlotDeclarations {
+    /// The sections that the plugin adds to the sidebar.
     #[serde(default)]
     pub sidebar: Vec<SectionDeclaration>,
+    /// The entries that the plugin adds to the status bar.
     #[serde(default)]
     pub status_bar: Vec<EntryDeclaration>,
+    /// The sections that the plugin adds to the inspector of an agent.
     #[serde(rename = "inspector.agent")]
     #[serde(default)]
     pub inspector_agent: Vec<SectionDeclaration>,
+    /// The sections that the plugin adds to the inspector of a worker.
     #[serde(rename = "inspector.worker")]
     #[serde(default)]
     pub inspector_worker: Vec<SectionDeclaration>,
+    /// The cards that the plugin adds to the Overview page.
     #[serde(default)]
     pub overview: Vec<CardDeclaration>,
 }
@@ -575,8 +580,10 @@ pub static COMMAND_DECLARATION: Declaration = Declaration {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Contributes {
+    /// The commands that the plugin adds to the palette.
     #[serde(default)]
     pub commands: Vec<CommandDeclaration>,
+    /// What the plugin adds to each place of the window.
     #[serde(default)]
     pub slots: SlotDeclarations,
 }
@@ -591,15 +598,18 @@ pub static CONTRIBUTES: Declaration = Declaration {
 /// What `plugin.json` holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
+    /// The JSON schema that an editor checks the file with.
     #[serde(rename = "$schema")]
     pub schema: Option<String>,
     /// The name of the plugin's folder.
     pub id: String,
     /// What the app calls the plugin.
     pub name: String,
+    /// The version that shows beside the name.
     pub version: String,
     /// The version of the contract that the plugin is made for.
     pub contract: String,
+    /// What the plugin adds to the app.
     #[serde(default)]
     pub contributes: Contributes,
 }

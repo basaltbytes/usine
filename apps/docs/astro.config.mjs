@@ -82,6 +82,14 @@ export default defineConfig({
                 },
               ],
             },
+            {
+              label: "Desktop plugins",
+              items: [
+                { label: "Manifest", slug: "reference/desktop-plugins/manifest" },
+                { label: "Functions", slug: "reference/desktop-plugins/functions" },
+                { label: "Nodes", slug: "reference/desktop-plugins/ui" },
+              ],
+            },
             { label: "Access", slug: "reference/access" },
             { label: "Operator HTTP API", slug: "reference/operator-api" },
           ],

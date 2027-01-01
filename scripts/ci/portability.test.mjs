@@ -141,6 +141,10 @@ test("a pull request runs only the desktop jobs that its changes need", (t) => {
     [".github/workflows/ci.yml", ["rune=true", "windows=true"]],
     [".github/workflows/desktop-release.yml", ["windows=true"]],
     [".github/release/lib.sh", ["windows=true"]],
+    ...["manifest", "functions", "ui"].map((page) => [
+      `apps/docs/src/content/docs/reference/desktop-plugins/${page}.md`,
+      ["rune=true"],
+    ]),
     ["apps/server/src/main.ts", []],
     ["packages/orchestrator/src/task.ts", []],
     ["packages/api/src/run.ts", []],

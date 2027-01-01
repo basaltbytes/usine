@@ -12,7 +12,8 @@
   "properties": {
     "$schema": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "The JSON schema that an editor checks the file with."
     },
     "id": {
       "type": "string",
@@ -26,7 +27,8 @@
     },
     "version": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "The version that shows beside the name."
     },
     "contract": {
       "type": "string",
@@ -34,7 +36,8 @@
       "description": "The version of the contract that the plugin is made for."
     },
     "contributes": {
-      "$ref": "#/$defs/Contributes"
+      "$ref": "#/$defs/Contributes",
+      "description": "What the plugin adds to the app."
     }
   },
   "$defs": {
@@ -114,31 +117,36 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/SectionDeclaration"
-          }
+          },
+          "description": "The sections that the plugin adds to the sidebar."
         },
         "status_bar": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/EntryDeclaration"
-          }
+          },
+          "description": "The entries that the plugin adds to the status bar."
         },
         "inspector.agent": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/SectionDeclaration"
-          }
+          },
+          "description": "The sections that the plugin adds to the inspector of an agent."
         },
         "inspector.worker": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/SectionDeclaration"
-          }
+          },
+          "description": "The sections that the plugin adds to the inspector of a worker."
         },
         "overview": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/CardDeclaration"
-          }
+          },
+          "description": "The cards that the plugin adds to the Overview page."
         }
       }
     },
@@ -173,10 +181,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/CommandDeclaration"
-          }
+          },
+          "description": "The commands that the plugin adds to the palette."
         },
         "slots": {
-          "$ref": "#/$defs/SlotDeclarations"
+          "$ref": "#/$defs/SlotDeclarations",
+          "description": "What the plugin adds to each place of the window."
         }
       }
     }
