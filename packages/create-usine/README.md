@@ -2,7 +2,7 @@
 
 Scaffolds a local [usine](https://github.com/basaltbytes/usine) instance folder with an exact-pinned `@usine/server` dependency.
 
-Requires Node.js 22 or later.
+Requires Node.js 22.22 or later.
 
 ## Usage
 

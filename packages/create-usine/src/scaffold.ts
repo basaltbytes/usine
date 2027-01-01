@@ -1,4 +1,5 @@
 import { InstanceDirectory } from "@usine/core/instance";
+import { MINIMUM_NODE_VERSION } from "@usine/core/node-version";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { type Brand, Config, Effect, FileSystem, Match, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -81,7 +82,7 @@ export const scaffold = Effect.fn("Scaffold.create")(function* (
     private: true,
     scripts: { usine: "usine" },
     dependencies: { "@usine/server": serverVersion },
-    engines: { node: ">=22" },
+    engines: { node: `>=${MINIMUM_NODE_VERSION}` },
   };
   const serializedManifest = yield* Schema.encodeEffect(
     Schema.fromJsonString(PackageManifest, { space: 2 }),
