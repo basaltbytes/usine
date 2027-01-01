@@ -1,6 +1,13 @@
 import { type Brand, Effect, Schema, SchemaTransformation } from "effect";
 import { TargetWorkers } from "../worker.ts";
-import { BrainOptions, Effort, Harness, ModelId, StoredBrain } from "./brain.ts";
+import {
+  effortOptions,
+  Harness,
+  ModelId,
+  optionsField,
+  StoredBrain,
+  storedOptions,
+} from "./brain.ts";
 import { BrandMark } from "./mark.ts";
 
 /** The kebab-case name of an Agent, taken from its filename. */
@@ -37,7 +44,7 @@ export class DecisionBrain extends Schema.Class<
   /** The model identifier passed to the Agent's harness. */
   model: ModelId,
   /** The options requested for the model. */
-  options: BrainOptions,
+  options: optionsField,
 }) {}
 
 /**
@@ -45,8 +52,8 @@ export class DecisionBrain extends Schema.Class<
  * `options`.
  */
 const StoredDecisionBrain = Schema.Union([
-  Schema.Struct({ model: ModelId, options: BrainOptions }),
-  Schema.Struct({ model: ModelId, effort: Effort }),
+  Schema.Struct({ model: ModelId, ...storedOptions.current }),
+  Schema.Struct({ model: ModelId, ...storedOptions.earlier }),
 ]).pipe(
   Schema.decodeTo(
     Schema.toType(DecisionBrain),
@@ -54,7 +61,7 @@ const StoredDecisionBrain = Schema.Union([
       decode: (stored) =>
         DecisionBrain.make({
           model: stored.model,
-          options: "options" in stored ? stored.options : { effort: stored.effort },
+          options: stored.effort === undefined ? stored.options : effortOptions(stored.effort),
         }),
       encode: ({ model, options }) => ({ model, options }),
     }),

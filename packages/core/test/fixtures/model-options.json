@@ -8,9 +8,19 @@
           "kind": "select",
           "role": "reasoning",
           "choices": [
-            { "id": "none", "label": "Off" },
-            { "id": "medium", "label": "Medium", "description": "For everyday tasks" },
-            { "id": "xhigh", "label": "Extra high" }
+            {
+              "id": "none",
+              "label": "Off"
+            },
+            {
+              "id": "medium",
+              "label": "Medium",
+              "description": "For everyday tasks"
+            },
+            {
+              "id": "xhigh",
+              "label": "Extra high"
+            }
           ]
         }
       ],
@@ -25,9 +35,21 @@
               "kind": "select",
               "role": "reasoning",
               "choices": [
-                { "id": "low", "label": "Low", "description": "Fast answers", "default": true },
-                { "id": "medium", "label": "Medium", "description": "For everyday tasks" },
-                { "id": "persistent", "label": "Persistent" }
+                {
+                  "id": "low",
+                  "label": "Low",
+                  "description": "Fast answers",
+                  "default": true
+                },
+                {
+                  "id": "medium",
+                  "label": "Medium",
+                  "description": "For everyday tasks"
+                },
+                {
+                  "id": "persistent",
+                  "label": "Persistent"
+                }
               ]
             }
           ]
@@ -36,12 +58,22 @@
           "id": "gpt-deep",
           "label": "GPT Deep",
           "options": [
-            { "id": "fast", "label": "Fast mode", "kind": "boolean" },
+            {
+              "id": "fast",
+              "label": "Fast mode",
+              "kind": "boolean"
+            },
             {
               "id": "verbosity",
               "label": "Verbosity",
               "kind": "select",
-              "choices": [{ "id": "brief", "label": "Brief", "default": true }]
+              "choices": [
+                {
+                  "id": "brief",
+                  "label": "Brief",
+                  "default": true
+                }
+              ]
             },
             {
               "id": "effort",
@@ -49,8 +81,15 @@
               "kind": "select",
               "role": "reasoning",
               "choices": [
-                { "id": "medium", "label": "Medium" },
-                { "id": "xhigh", "label": "Extra high", "default": true }
+                {
+                  "id": "medium",
+                  "label": "Medium"
+                },
+                {
+                  "id": "xhigh",
+                  "label": "Extra high",
+                  "default": true
+                }
               ]
             }
           ]
@@ -70,13 +109,24 @@
               "kind": "select",
               "role": "reasoning",
               "choices": [
-                { "id": "medium", "label": "Medium" },
-                { "id": "high", "label": "High", "default": true }
+                {
+                  "id": "medium",
+                  "label": "Medium"
+                },
+                {
+                  "id": "high",
+                  "label": "High",
+                  "default": true
+                }
               ]
             }
           ]
         },
-        { "id": "claude-small", "label": "Claude Small", "options": [] }
+        {
+          "id": "claude-small",
+          "label": "Claude Small",
+          "options": []
+        }
       ]
     },
     "pi": {
@@ -87,178 +137,389 @@
           "kind": "select",
           "role": "reasoning",
           "choices": [
-            { "id": "off", "label": "Off" },
-            { "id": "high", "label": "High" }
+            {
+              "id": "off",
+              "label": "Off"
+            },
+            {
+              "id": "high",
+              "label": "High"
+            }
           ]
         }
       ],
       "models": []
     },
     "opencode": {
-      "options": [{ "id": "effort", "label": "Effort", "kind": "boolean" }],
+      "options": [
+        {
+          "id": "effort",
+          "label": "Effort",
+          "kind": "boolean"
+        }
+      ],
       "models": []
     }
   },
   "controls": [
     {
-      "name": "a listed model with its default effort",
-      "brain": { "harness": "codex", "model": "gpt-quick", "effort": "low" },
+      "name": "an unset effort of a model with a default",
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-quick",
+        "effort": null
+      },
       "models": ["gpt-quick", "gpt-deep"],
-      "shown": "Low",
+      "shown": "Default (Low)",
+      "default": "Default (Low)",
       "choices": [
-        { "id": "low", "label": "Low", "description": "Fast answers", "default": true },
+        {
+          "id": "low",
+          "label": "Low",
+          "description": "Fast answers"
+        },
         {
           "id": "medium",
           "label": "Medium",
-          "description": "For everyday tasks",
-          "default": false
+          "description": "For everyday tasks"
         },
-        { "id": "persistent", "label": "Persistent", "description": null, "default": false }
+        {
+          "id": "persistent",
+          "label": "Persistent",
+          "description": null
+        }
+      ]
+    },
+    {
+      "name": "an unset effort of a model without a default",
+      "brain": {
+        "harness": "pi",
+        "model": "openai/gpt-quick",
+        "effort": null
+      },
+      "models": [],
+      "shown": "Default",
+      "default": "Default",
+      "choices": [
+        {
+          "id": "off",
+          "label": "Off",
+          "description": null
+        },
+        {
+          "id": "high",
+          "label": "High",
+          "description": null
+        }
+      ]
+    },
+    {
+      "name": "an effort that is the default of its model",
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-quick",
+        "effort": "low"
+      },
+      "models": ["gpt-quick", "gpt-deep"],
+      "shown": "Low",
+      "default": "Default (Low)",
+      "choices": [
+        {
+          "id": "low",
+          "label": "Low",
+          "description": "Fast answers"
+        },
+        {
+          "id": "medium",
+          "label": "Medium",
+          "description": "For everyday tasks"
+        },
+        {
+          "id": "persistent",
+          "label": "Persistent",
+          "description": null
+        }
       ]
     },
     {
       "name": "a listed model with an effort that the catalog lists only for its harness",
-      "brain": { "harness": "codex", "model": "gpt-quick", "effort": "xhigh" },
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-quick",
+        "effort": "xhigh"
+      },
       "models": ["gpt-quick", "gpt-deep"],
       "shown": "xhigh",
+      "default": "Default (Low)",
       "choices": [
-        { "id": "low", "label": "Low", "description": "Fast answers", "default": true },
+        {
+          "id": "low",
+          "label": "Low",
+          "description": "Fast answers"
+        },
         {
           "id": "medium",
           "label": "Medium",
-          "description": "For everyday tasks",
-          "default": false
+          "description": "For everyday tasks"
         },
-        { "id": "persistent", "label": "Persistent", "description": null, "default": false }
+        {
+          "id": "persistent",
+          "label": "Persistent",
+          "description": null
+        }
       ]
     },
     {
       "name": "a model with other options beside its effort",
-      "brain": { "harness": "codex", "model": " gpt-deep ", "effort": "xhigh" },
+      "brain": {
+        "harness": "codex",
+        "model": " gpt-deep ",
+        "effort": "xhigh"
+      },
       "models": ["gpt-quick", "gpt-deep"],
       "shown": "Extra high",
+      "default": "Default (Extra high)",
       "choices": [
-        { "id": "medium", "label": "Medium", "description": null, "default": false },
-        { "id": "xhigh", "label": "Extra high", "description": null, "default": true }
+        {
+          "id": "medium",
+          "label": "Medium",
+          "description": null
+        },
+        {
+          "id": "xhigh",
+          "label": "Extra high",
+          "description": null
+        }
       ]
     },
     {
       "name": "a model that the catalog doesn't list",
-      "brain": { "harness": "codex", "model": "gpt-next", "effort": "none" },
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-next",
+        "effort": "none"
+      },
       "models": ["gpt-quick", "gpt-deep"],
       "shown": "Off",
+      "default": "Default",
       "choices": [
-        { "id": "none", "label": "Off", "description": null, "default": false },
+        {
+          "id": "none",
+          "label": "Off",
+          "description": null
+        },
         {
           "id": "medium",
           "label": "Medium",
-          "description": "For everyday tasks",
-          "default": false
+          "description": "For everyday tasks"
         },
-        { "id": "xhigh", "label": "Extra high", "description": null, "default": false }
+        {
+          "id": "xhigh",
+          "label": "Extra high",
+          "description": null
+        }
       ]
     },
     {
       "name": "a harness without models, and a typed effort",
-      "brain": { "harness": "pi", "model": "openai/gpt-quick", "effort": "Very deep" },
+      "brain": {
+        "harness": "pi",
+        "model": "openai/gpt-quick",
+        "effort": "Very deep"
+      },
       "models": [],
       "shown": "Very deep",
+      "default": "Default",
       "choices": [
-        { "id": "off", "label": "Off", "description": null, "default": false },
-        { "id": "high", "label": "High", "description": null, "default": false }
+        {
+          "id": "off",
+          "label": "Off",
+          "description": null
+        },
+        {
+          "id": "high",
+          "label": "High",
+          "description": null
+        }
       ]
     },
     {
       "name": "a harness whose effort is on or off",
-      "brain": { "harness": "opencode", "model": "any", "effort": "high" },
+      "brain": {
+        "harness": "opencode",
+        "model": "any",
+        "effort": "high"
+      },
       "models": [],
       "shown": "high",
+      "default": "Default",
       "choices": []
     },
     {
       "name": "a harness that the catalog doesn't list",
-      "brain": { "harness": "constructor", "model": "any", "effort": "high" },
+      "brain": {
+        "harness": "constructor",
+        "model": "any",
+        "effort": "high"
+      },
       "models": [],
       "shown": "high",
+      "default": "Default",
       "choices": []
     }
   ],
   "changes": [
     {
-      "name": "a new brain gets the default of its new model",
-      "brain": { "harness": "codex", "model": "gpt-quick", "effort": "low" },
-      "change": { "model": "gpt-deep" },
-      "effortSet": false,
-      "effort": "xhigh"
+      "name": "a change of the model leaves the effort unset",
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-quick",
+        "effort": null
+      },
+      "change": {
+        "model": "gpt-deep"
+      },
+      "effort": null
     },
     {
-      "name": "a new brain gets medium for a model without a default",
-      "brain": { "harness": "codex", "model": "gpt-quick", "effort": "low" },
-      "change": { "harness": "pi" },
-      "effortSet": false,
-      "effort": "medium"
+      "name": "a change of the harness leaves the effort unset",
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-quick",
+        "effort": null
+      },
+      "change": {
+        "harness": "pi"
+      },
+      "effort": null
     },
     {
-      "name": "an effort that the member set stays, even if it was the old model's default",
-      "brain": { "harness": "codex", "model": "gpt-quick", "effort": "low" },
-      "change": { "model": "gpt-deep" },
-      "effortSet": true,
+      "name": "a change of the model keeps a set effort, even if it was the old model's default",
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-quick",
+        "effort": "low"
+      },
+      "change": {
+        "model": "gpt-deep"
+      },
       "effort": "low"
     },
     {
-      "name": "the effort that the member sets now",
-      "brain": { "harness": "codex", "model": "gpt-quick", "effort": "low" },
-      "change": { "effort": "persistent" },
-      "effortSet": false,
+      "name": "a change of the harness keeps a set effort",
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-deep",
+        "effort": "xhigh"
+      },
+      "change": {
+        "harness": "claude"
+      },
+      "effort": "xhigh"
+    },
+    {
+      "name": "a picked effort is set",
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-quick",
+        "effort": null
+      },
+      "change": {
+        "effort": "persistent"
+      },
       "effort": "persistent"
+    },
+    {
+      "name": "Default removes a set effort",
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-quick",
+        "effort": "medium"
+      },
+      "change": {
+        "effort": null
+      },
+      "effort": null
     }
   ],
   "harnessChanges": [
     {
       "name": "a listed model gives way to the first one of the new harness",
-      "brain": { "harness": "codex", "model": "gpt-deep", "effort": "xhigh" },
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-deep",
+        "effort": "xhigh"
+      },
       "harness": "claude",
       "model": "claude-large"
     },
     {
       "name": "a listed model with spaces around it gives way too",
-      "brain": { "harness": "codex", "model": " gpt-deep ", "effort": "xhigh" },
+      "brain": {
+        "harness": "codex",
+        "model": " gpt-deep ",
+        "effort": "xhigh"
+      },
       "harness": "claude",
       "model": "claude-large"
     },
     {
       "name": "an empty field gets the first model of the new harness",
-      "brain": { "harness": "pi", "model": "", "effort": "medium" },
+      "brain": {
+        "harness": "pi",
+        "model": "",
+        "effort": "medium"
+      },
       "harness": "codex",
       "model": "gpt-quick"
     },
     {
       "name": "a listed model is removed for a harness without models",
-      "brain": { "harness": "codex", "model": "gpt-deep", "effort": "xhigh" },
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-deep",
+        "effort": "xhigh"
+      },
       "harness": "pi",
       "model": ""
     },
     {
       "name": "a typed model stays",
-      "brain": { "harness": "codex", "model": "gpt-next", "effort": "medium" },
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-next",
+        "effort": "medium"
+      },
       "harness": "claude",
       "model": "gpt-next"
     },
     {
       "name": "a typed model keeps the spaces around it",
-      "brain": { "harness": "codex", "model": "  my-gateway-model  ", "effort": "medium" },
+      "brain": {
+        "harness": "codex",
+        "model": "  my-gateway-model  ",
+        "effort": "medium"
+      },
       "harness": "claude",
       "model": "  my-gateway-model  "
     },
     {
       "name": "a model that only the new harness lists stays",
-      "brain": { "harness": "codex", "model": "claude-small", "effort": "medium" },
+      "brain": {
+        "harness": "codex",
+        "model": "claude-small",
+        "effort": "medium"
+      },
       "harness": "claude",
       "model": "claude-small"
     },
     {
       "name": "the same harness keeps its model",
-      "brain": { "harness": "codex", "model": "gpt-deep", "effort": "xhigh" },
+      "brain": {
+        "harness": "codex",
+        "model": "gpt-deep",
+        "effort": "xhigh"
+      },
       "harness": "codex",
       "model": "gpt-deep"
     }

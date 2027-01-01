@@ -1,6 +1,6 @@
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { ModelId } from "@usine/core/agent/brain";
+import { Effort, effortOptions, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { InstanceDirectory } from "@usine/core/instance";
 import { RunId } from "@usine/core/run";
@@ -149,8 +149,8 @@ describe("run store", () => {
           const snapshot = yield* store.snapshot(runId);
           assert.deepStrictEqual(snapshot, before);
           assert.deepStrictEqual(
-            snapshot.attempts.map(({ brain }) => brain.effort),
-            ["high"],
+            snapshot.attempts.map(({ brain }) => brain.options),
+            [effortOptions(Effort.make("high"))],
           );
           const submitted = yield* store.submission(runId);
           assert.deepStrictEqual(submitted.agent, lifecycleSubmission.agent);

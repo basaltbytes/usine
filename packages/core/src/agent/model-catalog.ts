@@ -99,11 +99,11 @@ export const modelCatalog: ModelCatalog = /* @__PURE__ */ Result.getOrThrow(
   decodeModelCatalog(entries),
 );
 
-/** A harness, a model, and an effort as typed in a form, valid or not. */
+/** A harness, a model, and an effort, if one is set, as typed in a form, valid or not. */
 export type BrainDraft = {
   readonly harness: string;
   readonly model: string;
-  readonly effort: string;
+  readonly effort: string | undefined;
 };
 
 const harnessModels = (catalog: ModelCatalog, harness: string) =>
@@ -119,40 +119,34 @@ export const suggestedModels = (
     onSome: ({ models }) => models,
   });
 
-/** Returns the efforts to suggest for a model: its own, or those of its harness if it's unlisted. */
-export const effortChoices = (
+/** Returns the options of a model: its own, or those of its harness if the catalog doesn't list it. */
+export const modelOptions = (
   catalog: ModelCatalog,
   { harness, model }: Pick<BrainDraft, "harness" | "model">,
-): ReadonlyArray<ModelOptionChoice> =>
+): ReadonlyArray<ModelOption> =>
   Option.match(harnessModels(catalog, harness), {
     onNone: () => [],
     onSome: ({ models, options }) =>
-      (models.find(({ id }) => id === model.trim())?.options ?? options).flatMap((option) =>
-        option.id === EFFORT_OPTION && option.kind === "select" ? option.choices : [],
-      ),
+      models.find(({ id }) => id === model.trim())?.options ?? options,
   });
 
-const OTHER_EFFORT = Effort.make("medium");
-
-/** Returns the default effort of a model, or `medium` if the catalog doesn't name one. */
-export const defaultEffort = (
+/** Returns the efforts to suggest for a model. */
+export const effortChoices = (
   catalog: ModelCatalog,
   brain: Pick<BrainDraft, "harness" | "model">,
-): Effort => {
-  const choice = effortChoices(catalog, brain).find((choice) => choice.default === true);
-  return choice === undefined ? OTHER_EFFORT : Effort.make(choice.id);
+): ReadonlyArray<ModelOptionChoice> =>
+  modelOptions(catalog, brain).flatMap((option) =>
+    option.id === EFFORT_OPTION && option.kind === "select" ? option.choices : [],
+  );
+
+/**
+ * Returns the label of the choice that leaves an option unset, with the label of the choice that the
+ * harness then uses, if `choices` marks one.
+ */
+export const defaultLabel = (choices: ReadonlyArray<ModelOptionChoice>): string => {
+  const choice = choices.find((candidate) => candidate.default === true);
+  return choice === undefined ? "Default" : `Default (${choice.label})`;
 };
-
-/** Who chooses the effort of a brain: its model, by its default one, or the member. */
-export type EffortMode = "automatic" | "explicit";
-
-/** Returns `brain` as its form shows and saves it: with the default effort of its model, or its own. */
-export const withEffort = (
-  catalog: ModelCatalog,
-  brain: BrainDraft,
-  mode: EffortMode,
-): BrainDraft =>
-  mode === "automatic" ? { ...brain, effort: defaultEffort(catalog, brain) } : brain;
 
 /**
  * Returns `brain` with `harness`. Its model becomes the first one that `catalog` lists for `harness`,
