@@ -141,9 +141,14 @@ fn code(text: &str) -> String {
     format!("`{text}`")
 }
 
-/// A link to the section that [`Page::group_heading`] starts.
+/// The ID of the section of a group. The docs site derives the ID of a heading from its words and drops
+/// dots, so no heading gets this one, whatever a `doc` has in it.
+fn group_id(group: &str) -> String {
+    format!("group.{group}")
+}
+
 fn group_link(group: &str) -> String {
-    format!("[{}](#{}-properties)", code(group), group.to_lowercase())
+    format!("[{}](#{})", code(group), group_id(group))
 }
 
 /// What a shape lists: a field, or a group that stands for several.
@@ -185,23 +190,15 @@ impl Page {
         self.0.push_str(&format!("\n{text}\n"));
     }
 
-    /// Starts the section of a group. The docs site derives the ID of a heading from its words in lower
-    /// case, and numbers the ID when an earlier heading has it. Refuses a group whose ID would then
-    /// differ from the one in [`group_link`].
+    /// Starts the section of a group. Refuses a name that an ID or a link could not hold as it is.
     fn group_heading(&mut self, group: &str) -> Result<(), String> {
-        let refuse = |why| Err(format!("The group {group} needs another name: {why}"));
         if !group.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return refuse("it can have only the letters A to Z and digits");
+            return Err(format!(
+                "The group {group} needs another name: it can have only the letters A to Z and digits"
+            ));
         }
-        let words = format!("{group} properties");
-        let mut headings = self.0.lines().filter(|line| line.starts_with('#'));
-        if headings.any(|line| {
-            let heading = line.trim_start_matches('#').replace('`', "");
-            heading.trim().eq_ignore_ascii_case(&words)
-        }) {
-            return refuse("another heading has the same words");
-        }
-        self.block(&format!("### {} properties", code(group)));
+        let (id, name) = (group_id(group), code(group));
+        self.block(&format!("### <a id=\"{id}\"></a>{name} properties"));
         Ok(())
     }
 

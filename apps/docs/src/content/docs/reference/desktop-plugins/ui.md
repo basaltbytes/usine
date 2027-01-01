@@ -47,7 +47,7 @@ Puts its children side by side.
 | `disabled` | `boolean` | No | Ignores presses. |
 | `cursor` | `"default" \| "pointer"` | No | The shape of the pointer over the container. |
 
-Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin), [`reveal`](#group.reveal), [`spoken`](#group.spoken), [`tooltip`](#group.tooltip)
 
 ### `col`
 
@@ -87,7 +87,7 @@ Puts its children under one another.
 | `disabled` | `boolean` | No | Ignores presses. |
 | `cursor` | `"default" \| "pointer"` | No | The shape of the pointer over the container. |
 
-Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin), [`reveal`](#group.reveal), [`spoken`](#group.spoken), [`tooltip`](#group.tooltip)
 
 ### `box`
 
@@ -127,7 +127,7 @@ A container that neither lines up nor stacks its children.
 | `disabled` | `boolean` | No | Ignores presses. |
 | `cursor` | `"default" \| "pointer"` | No | The shape of the pointer over the container. |
 
-Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin), [`reveal`](#group.reveal), [`spoken`](#group.spoken), [`tooltip`](#group.tooltip)
 
 ### `spacer`
 
@@ -167,7 +167,7 @@ Takes the room that is left in a `row` or a `col`.
 | `disabled` | `boolean` | No | Ignores presses. |
 | `cursor` | `"default" \| "pointer"` | No | The shape of the pointer over the container. |
 
-Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin), [`reveal`](#group.reveal), [`spoken`](#group.spoken), [`tooltip`](#group.tooltip)
 
 ### `text`
 
@@ -189,7 +189,7 @@ A text in one style.
 | `opacity` | `number` | No | From 0 for invisible to 1 for solid. |
 | `hoverGroupColor` | `Color` | No | The color while the pointer is over the nearest `hoverGroup`. |
 
-Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin), [`reveal`](#group.reveal), [`spoken`](#group.spoken), [`tooltip`](#group.tooltip)
 
 ### `rich`
 
@@ -211,7 +211,7 @@ A text whose parts look different.
 | `opacity` | `number` | No | From 0 for invisible to 1 for solid. |
 | `hoverGroupColor` | `Color` | No | The color while the pointer is over the nearest `hoverGroup`. |
 
-Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin), [`reveal`](#group.reveal), [`spoken`](#group.spoken), [`tooltip`](#group.tooltip)
 
 ### `each`
 
@@ -240,7 +240,7 @@ A list of any length, which draws only the rows on screen.
 | `scrollToIndex` | `number` | No | Scrolls to this row when the number changes. The first row is 0. |
 | `gap` | `number` | No | The room between the rows. |
 
-Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`spoken`](#spoken-properties)
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin), [`spoken`](#group.spoken)
 
 ### `icon`
 
@@ -256,7 +256,7 @@ An icon of the app.
 | `color` | `Color` | No | `text-muted` unless set. |
 | `label` | `string` | No | What assistive technology reads. Without it, the icon is decoration. |
 
-Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`flex`](#group.flex), [`tooltip`](#group.tooltip)
 
 ### `pill`
 
@@ -273,7 +273,7 @@ A short label in a rounded frame.
 | `compact` | `boolean` | No | Makes the pill smaller. |
 | `code` | `boolean` | No | For an identifier or a path. |
 
-Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`flex`](#group.flex), [`tooltip`](#group.tooltip)
 
 ### `status`
 
@@ -287,7 +287,7 @@ The pill that the app shows for the state of a run.
 | --- | --- | --- | --- |
 | `label` | `string` | No | Text in place of the state's own. |
 
-Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`flex`](#group.flex), [`tooltip`](#group.tooltip)
 
 ### `heading`
 
@@ -301,7 +301,7 @@ A heading inside a card or an inspector section, with its children at the end of
 | --- | --- | --- | --- |
 | `count` | `number` | No | A whole number in a pill after the title. |
 
-Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties)
+Shared properties: [`identity`](#group.identity), [`flex`](#group.flex)
 
 ### `callout`
 
@@ -316,7 +316,7 @@ A notice in a frame. Its children are the buttons.
 | `title` | `string` | No | A heading over the text. |
 | `tone` | `Tone` | No | The color of the notice. `neutral` unless set. |
 
-Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties)
+Shared properties: [`identity`](#group.identity), [`flex`](#group.flex)
 
 ### `empty`
 
@@ -326,7 +326,7 @@ empty(message: string, props?: EmptyProps | null): View
 
 The line that the app shows in place of an empty list.
 
-Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties)
+Shared properties: [`identity`](#group.identity), [`flex`](#group.flex)
 
 ### `button`
 
@@ -342,7 +342,7 @@ A button. The card or the section is drawn again right after a press.
 | `icon` | `Icon` | No | The icon before the label. |
 | `variant` | `ButtonVariant` | No | `neutral` unless set. |
 
-Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`control`](#control-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`flex`](#group.flex), [`control`](#group.control), [`tooltip`](#group.tooltip)
 
 ### `iconButton`
 
@@ -358,7 +358,7 @@ A button that shows only an icon.
 | `onPress` | `() => unknown` | Yes | Runs when the user presses the button. |
 | `variant` | `ButtonVariant` | No | `ghost` unless set. |
 
-Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`control`](#control-properties)
+Shared properties: [`identity`](#group.identity), [`flex`](#group.flex), [`control`](#group.control)
 
 ### `link`
 
@@ -374,31 +374,31 @@ A text to press, with either `href` or `onPress`.
 | `onPress` | `() => unknown` | No | Runs in place of `href`. |
 | `icon` | `Icon` | No | The icon before the label. |
 
-Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`tooltip`](#tooltip-properties)
+Shared properties: [`identity`](#group.identity), [`flex`](#group.flex), [`tooltip`](#group.tooltip)
 
 ## Shared properties
 
-### `control` properties
+### <a id="group.control"></a>`control` properties
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `size` | `"small" \| "regular"` | No | `regular` unless set. |
 | `disabled` | `boolean` | No | Shows the button as unavailable, and ignores presses. |
 
-### `flex` properties
+### <a id="group.flex"></a>`flex` properties
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `grow` | `number` | No | The share of the room that is left in the container. |
 | `shrink` | `boolean` | No | Lets the node get narrower than its content. |
 
-### `identity` properties
+### <a id="group.identity"></a>`identity` properties
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `key` | `string \| number` | No | Tells this node from its siblings when they change places. |
 
-### `margin` properties
+### <a id="group.margin"></a>`margin` properties
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -410,13 +410,13 @@ Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties
 | `mb` | `number` | No | The room at the bottom. |
 | `ml` | `number` | No | The room on the left. |
 
-### `reveal` properties
+### <a id="group.reveal"></a>`reveal` properties
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `revealOnHover` | `boolean` | No | Shows the node only while the pointer is over the nearest `hoverGroup`. |
 
-### `size` properties
+### <a id="group.size"></a>`size` properties
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -427,14 +427,14 @@ Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties
 | `maxW` | `number` | No | The largest width, in points. |
 | `maxH` | `number` | No | The largest height, in points. |
 
-### `spoken` properties
+### <a id="group.spoken"></a>`spoken` properties
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `role` | `Role` | No | What the node is to assistive technology. |
 | `label` | `string` | No | What assistive technology reads. |
 
-### `tooltip` properties
+### <a id="group.tooltip"></a>`tooltip` properties
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |

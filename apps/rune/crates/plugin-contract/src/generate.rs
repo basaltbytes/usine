@@ -506,27 +506,21 @@ mod tests {
         }
     }
 
-    /// Catches a link to a group that opens another section, because the docs site gives the ID of
-    /// the group's heading to an earlier one or derives another ID.
+    /// Catches a group whose section no link can open, because its name ends the link or the ID.
     #[test]
-    fn a_group_that_a_link_would_miss_is_refused() {
-        for (added, refused) in [
-            ("shared", "shared"),
-            // Is written before `flex`, which then gets another ID.
-            ("Flex", "flex"),
-            ("probe.group", "probe.group"),
-        ] {
+    fn a_group_that_a_link_cannot_name_is_refused() {
+        for name in ["probe group", "probe)", "probe\"", "probe.group"] {
             let root = tempfile::tempdir().expect("a folder");
-            let folder = copy(root.path(), |name, file| {
-                if name == "ui.json" {
-                    file["groups"][added] =
+            let folder = copy(root.path(), |file, value| {
+                if file == "ui.json" {
+                    value["groups"][name] =
                         json!([{ "name": "own", "type": "string", "doc": "Is its own." }]);
                 }
             });
-            let words = format!("The group {refused} needs another name: ");
+            let words = format!("The group {name} needs another name: ");
             for error in [
-                write(&folder).expect_err(added),
-                stale(&folder).expect_err(added),
+                write(&folder).expect_err(name),
+                stale(&folder).expect_err(name),
             ] {
                 assert!(error.to_string().starts_with(&words), "{error}");
             }
@@ -554,9 +548,7 @@ mod tests {
         let lists_fields = |section: &str, shape: &Value| {
             for field in list(&shape["fields"]) {
                 let listed = match field["group"].as_str() {
-                    Some(group) => {
-                        format!("[`{group}`](#{}-properties)", group.to_lowercase())
-                    }
+                    Some(group) => format!("[`{group}`](#group.{group})"),
                     None => format!("\n| `{}` |", text(&field["name"])),
                 };
                 assert!(section.contains(&listed), "{listed} of {}", shape["name"]);
@@ -602,7 +594,8 @@ mod tests {
         }
         for (group, fields) in nodes["groups"].as_object().expect("groups") {
             let shared = section(&ui, "## Shared properties");
-            let shared = section(shared, &format!("### `{group}` properties"));
+            let heading = format!("### <a id=\"group.{group}\"></a>`{group}` properties");
+            let shared = section(shared, &heading);
             lists_fields(shared, &json!({ "name": group, "fields": fields }));
         }
         for shape in list(&nodes["shapes"]) {
@@ -753,13 +746,13 @@ mod tests {
             format!(
                 "\n```ts wrap\nprobe(props: ProbeProps): View\n```\n\nIs drawn.\n\n{table}\n\
                  | `own` | `string` | Yes | Is its own. |\n\n\
-                 Shared properties: [`probeGroup`](#probegroup-properties)\n"
+                 Shared properties: [`probeGroup`](#group.probeGroup)\n"
             )
         );
         assert_eq!(
             section(
                 section(&ui, "## Shared properties"),
-                "### `probeGroup` properties"
+                "### <a id=\"group.probeGroup\"></a>`probeGroup` properties"
             ),
             format!("\n{table}\n| `shared` | `number` | No | Is shared. |\n")
         );
