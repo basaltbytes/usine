@@ -29,7 +29,7 @@ import { type ServerOrigin } from "../../src/deployment.ts";
 import { LifecycleOptions, type UpLogLevel } from "../../src/cli.ts";
 import { startDetached } from "../../src/detach.ts";
 import { readStartAnswer } from "../../src/instance/operator-api.ts";
-import { InstanceLaunch, ProcessId } from "../../src/instance/record.ts";
+import { InstanceLaunch, ProcessId, instanceFiles } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
 
 /** Limits one CLI command. */
@@ -38,6 +38,7 @@ const COMMAND_TIMEOUT = Duration.seconds(60);
 export const SCENARIO_TIMEOUT_MS = 180_000;
 export const FIXTURE = fileURLToPath(new URL("../fixtures/instance.mjs", import.meta.url));
 export const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
+const LOCK_READER = fileURLToPath(new URL("../fixtures/lock-reader.mjs", import.meta.url));
 
 const folders: Array<string> = [];
 export const pids = new Set<number>();
@@ -160,10 +161,14 @@ export const runCli = Effect.fn("test.runCli")(function* (
 
 /**
  * Waits until the instance answers requests, and so listens for a stop. It writes its record before
- * that, and a stop that arrives in between ends the process without a handover. Fails after 40
- * seconds, because the real CLI starts slowly on a loaded machine.
+ * that, and a stop that arrives in between ends the process without a handover. Fails with the output
+ * of `server` when it exits first, or after 40 seconds, because the real CLI starts slowly on a
+ * loaded machine.
  */
-export const started = Effect.fn("test.started")(function* (directory: InstanceDirectory) {
+export const started = Effect.fn("test.started")(function* (
+  directory: InstanceDirectory,
+  server: { readonly isAlive: () => boolean; readonly output: () => string },
+) {
   const answers = yield* probeInstance(directory).pipe(
     Effect.flatMap((state) =>
       state._tag === "Running"
@@ -172,11 +177,11 @@ export const started = Effect.fn("test.started")(function* (directory: InstanceD
     ),
     Effect.repeat({
       schedule: Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "40 seconds" })),
-      until: (answered) => answered,
+      until: (answered) => answered || !server.isAlive(),
     }),
     Effect.provide(services),
   );
-  assert(answers, "the instance didn't start");
+  assert(answers, `the instance didn't start\n${server.output()}`);
 });
 
 /**
@@ -215,18 +220,40 @@ export const startWithInput = Effect.fn("test.startWithInput")(function* (
     {
       cwd: directory,
       env: { ...inherited, ...requests },
-      stdio: ["pipe", "ignore", "ignore"],
+      stdio: ["pipe", "pipe", "pipe"],
     },
   );
   assert(child.pid !== undefined, "the process didn't start");
   pids.add(child.pid);
+  let output = "";
+  for (const stream of [child.stdout, child.stderr])
+    stream.setEncoding("utf8").on("data", (text: string) => {
+      output += text;
+    });
   child.on("exit", (code) => Deferred.doneUnsafe(exited, Effect.succeed(code)));
   return {
     pid: ProcessId.make(child.pid),
     write: (text: string) => Effect.sync(() => child.stdin.write(text)),
     exited: Deferred.await(exited).pipe(Effect.timeout("20 seconds")),
-    isAlive: () => child.exitCode === null,
+    isAlive: () => child.exitCode === null && child.signalCode === null,
+    /** What the process wrote to its standard output and standard error so far. */
+    output: () => output,
   };
+});
+
+/** Starts a process that reads the instance lock without a pause, and waits for its first read. */
+export const readLock = Effect.fn("test.readLock")(function* (directory: InstanceDirectory) {
+  const { folder, lock } = instanceFiles(directory);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(lock, "");
+  const reading = yield* Deferred.make<void>();
+  const child = spawn(process.execPath, ["--no-warnings", LOCK_READER, lock], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  assert(child.pid !== undefined, "the process didn't start");
+  pids.add(child.pid);
+  child.stdout.once("data", () => Deferred.doneUnsafe(reading, Effect.void));
+  yield* Deferred.await(reading).pipe(Effect.timeout("20 seconds"));
 });
 
 /** Returns the environment for a CLI that finds the fake commands in `bin` first. */

@@ -15,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "~/components/ui/table";
-import { emptyListCopy, plural, workerTargetsCopy } from "~/features/configuration/strings";
+import { emptyListCopy, workerTargetsCopy } from "~/features/configuration/strings";
 import { showsWorkerTargets } from "~/features/configuration/lib/worker-targets";
 import { ListEmpty } from "~/features/configuration/components/list-empty";
 import { AgentModels } from "~/features/configuration/components/agent-models";
@@ -38,14 +38,6 @@ import {
 import { OpeningRow, rowLinkClass } from "~/components/opening-row";
 import { modelLine } from "~/lib/strings";
 import { TextTooltip } from "~/components/text-tooltip";
-
-const agentCounts = (configuration: ConfigurationView): string =>
-  [
-    plural(configuration.agents.length, "agent"),
-    ...(configuration.invalidAgents.length > 0
-      ? [`${configuration.invalidAgents.length} not loaded`]
-      : []),
-  ].join(", ");
 
 type AgentRowProps = { readonly agent: AgentFileView };
 
@@ -115,12 +107,7 @@ type AgentsListProps = { readonly configuration: ConfigurationView };
 export const AgentsList = ({ configuration }: AgentsListProps) => {
   const empty = configuration.agents.length === 0 && configuration.invalidAgents.length === 0;
   return (
-    <ConfigurationPage
-      title="Agents"
-      createKind="agent"
-      empty={empty}
-      counts={agentCounts(configuration)}
-    >
+    <ConfigurationPage title="Agents" createKind="agent" empty={empty}>
       {empty ? (
         <ListEmpty {...emptyListCopy.agent} />
       ) : (

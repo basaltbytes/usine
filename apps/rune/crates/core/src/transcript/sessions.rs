@@ -73,6 +73,8 @@ pub struct SessionGroup {
     pub held: bool,
     pub paused: bool,
     pub idle: bool,
+    /// Whether the last idle report replies to an operator message, after which no tool ran.
+    pub answered_operator: bool,
     pub earlier_loaded: bool,
     pub events: Vec<RecordedSessionEvent>,
     pub interventions: Vec<InterventionRecord>,
@@ -161,6 +163,7 @@ pub fn index_sessions(
                 held: false,
                 paused: false,
                 idle: false,
+                answered_operator: false,
                 earlier_loaded: !earlier_unloaded.contains(&record.attempt_id),
                 events: Vec::new(),
                 interventions: Vec::new(),
@@ -189,7 +192,13 @@ pub fn index_sessions(
                 }
             }
             "SessionFinished" => group.status = SessionStatus::Finished,
-            "SessionIdle" => group.idle = true,
+            "SessionIdle" => {
+                group.idle = true;
+                group.answered_operator = raw_event
+                    .get("answeredOperator")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+            }
             "SessionResumed" => group.idle = false,
             _ => {}
         }

@@ -1,7 +1,7 @@
 use rune::El;
 use usine_rune_core::api::types::LabelView;
 
-use super::pill::Pill;
+use super::pill::{Pill, dot_mark};
 use crate::theme::UsineTheme;
 
 /// Fits a board lane. GitHub allows label names of 50 characters.
@@ -31,6 +31,13 @@ pub fn described_label_chip(
 
 pub fn github_label_chip(name: &str, color: Option<&str>, theme: &UsineTheme) -> El {
     label_pill(name, color).build(theme)
+}
+
+/// A GitHub label in a neutral pill with its color in a dot, for a form that shows many of them.
+pub fn quiet_label_pill(name: &str, color: Option<&str>, theme: &UsineTheme) -> Pill {
+    Pill::new(name)
+        .lead(dot_mark(theme.label_ink(color.unwrap_or_default())))
+        .max_w(LABEL_MAX_W)
 }
 
 /// A GitHub label in its own color, for callers that add a button to it.

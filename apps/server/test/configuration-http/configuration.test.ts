@@ -604,13 +604,12 @@ it.each([{ paused: false }, { paused: true }])(
             key: { kind: "loop", identifier: "acme-project/implement" },
             value: stored,
             number: 1,
+            text: expect.stringContaining("outcome_labels:\n  - review\n"),
             quarantine: { message: RETIRED_OUTCOME_LABELS_MESSAGE },
           },
         });
-        expect(quarantined.body).toHaveProperty(
-          "text",
-          expect.stringContaining("outcome_labels:\n  - review\n"),
-        );
+        const page = yield* request("GET", "/entities/loop/implement/text");
+        expect(page).toMatchObject({ status: 200, body: { number: 1, quarantined: true } });
 
         const rewritten = yield* request("PUT", "/entities/loop/implement", {
           expected: 1,

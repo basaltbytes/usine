@@ -1,7 +1,6 @@
 import { Button } from "~/components/ui/button";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import type { AttemptId } from "@usine/core/attempt";
-import { ChildTarget, ParentTarget } from "@usine/core/attempt/channel";
 import type { RunDetailView } from "@usine/api/run";
 import { Option } from "effect";
 import { type Ref, useId, useImperativeHandle, useRef, useState } from "react";
@@ -24,6 +23,7 @@ import { type TranscriptHistory } from "~/components/runs/transcript/transcript"
 import { ReaderLine } from "~/components/runs/transcript/reader-line";
 import { EventDocument, TaskDocument } from "~/components/runs/documents";
 import { eventPreview } from "~/lib/runs/item";
+import { messagedSession } from "~/lib/runs/session-control";
 import { useRunReader } from "~/hooks/runs/reader";
 import { Outline, type OutlineSelection } from "~/features/runs/components/outline/outline";
 
@@ -103,12 +103,7 @@ export const RunWorkspace = ({ ref, detail, history }: RunWorkspaceProps) => {
         : next,
     );
 
-  const live = [...document.chapters].reverse().find((chapter) => chapter.live);
-  const liveSessions = live?.sessions.filter(({ status }) => status === "Live") ?? [];
-  const composer =
-    (selection._tag === "Attempt" && selection.attemptId === live?.attemptId
-      ? liveSessions.find(({ key }) => key === selection.sessionKey)
-      : undefined) ?? liveSessions.find(({ session }) => session._tag === "ParentSession");
+  const composer = messagedSession(document, selection._tag === "Attempt" ? selection : null);
 
   const [returnTo, setReturnTo] = useState<AttemptId | null>(null);
   const select = (next: OutlineSelection) => {
@@ -250,18 +245,7 @@ export const RunWorkspace = ({ ref, detail, history }: RunWorkspaceProps) => {
           <div className="shrink-0 border-t">
             <div className="mx-auto w-full max-w-[38.5rem] px-4 py-3 sm:px-2">
               <ReaderLine>
-                <SessionComposer
-                  key={composer.key}
-                  runId={run.id}
-                  attemptId={composer.attemptId}
-                  target={
-                    composer.session._tag === "ParentSession"
-                      ? ParentTarget.make()
-                      : ChildTarget.make({ sessionId: composer.session.id })
-                  }
-                  paused={composer.paused}
-                  held={composer.held}
-                />
+                <SessionComposer key={composer.key} runId={run.id} session={composer} />
               </ReaderLine>
             </div>
           </div>

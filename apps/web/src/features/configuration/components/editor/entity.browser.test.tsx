@@ -2,6 +2,7 @@
 import { seedViews } from "~/features/projects/views-fixture";
 import { adminGrants } from "~/lib/testing/access";
 import { interceptFetch } from "~/lib/testing/fetch";
+import { enterModel } from "~/lib/testing/model";
 import { configurationFixture, configurationJson } from "~/lib/configuration/fixture";
 import { Harness } from "@usine/core/agent/brain";
 import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
@@ -486,9 +487,9 @@ it.each([
   {
     page: "an agent",
     path: "/configuration/agents/developer",
-    role: "combobox",
-    label: "Model",
-    stored: "gpt-6.1-sol",
+    role: "textbox",
+    label: "Persona",
+    stored: "Implement.\n",
     readView: () => page.getByRole("heading", { name: "Persona", exact: true }),
     derived: () => page.getByRole("heading", { name: agentCopy.models, exact: true }),
   },
@@ -799,7 +800,10 @@ it("uses supported harnesses, accepts a custom model, and previews the edited Ma
     .poll(() => harnessField.element().querySelector("[data-slot=select-value]")?.textContent)
     .toBe("Claude Code");
   expect(harnessField.element().querySelector("[data-slot=brand-mark]")).not.toBeNull();
-  await page.getByRole("combobox", { name: "Model", exact: true }).fill("new-provider-model");
+  await enterModel(
+    page.getByRole("combobox", { name: "Model", exact: true }),
+    "new-provider-model",
+  );
   await page
     .getByRole("textbox", { name: "Persona", exact: true })
     .fill("## Review changes\n\nRun the checks.");
@@ -841,14 +845,24 @@ it("reorders project lanes by keyboard and pointer, then saves renamed lanes and
   await button("Add lane").click();
   await expect.element(names.nth(0)).toHaveValue("Queued");
   await names.nth(1).fill("In review");
-  await page.getByRole("checkbox", { name: "review", exact: true }).nth(1).click();
+  const addLabel = page.getByRole("combobox", { name: "Add label" }).nth(1);
+  const search = page.getByRole("combobox", { name: "Search or enter a label" });
+  await addLabel.click();
+  await page.getByRole("option", { name: "review", exact: true }).click();
+  // The label of the lane, in another case, adds nothing.
+  for (const typed of ["unlisted", "by hand", "REVIEW"]) {
+    await addLabel.click();
+    await search.fill(typed);
+    await page.getByRole("option", { name: `Use "${typed}"` }).click();
+  }
+  await button("Remove unlisted").click();
   await button("Save").click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
   expect((await commands.configurationEditorRequests())[0]?.payload).toMatchObject({
     value: {
       lanes: [
         { name: "Queued", sources: [{ label: "ready" }] },
-        { name: "In review", sources: [{ label: "review" }] },
+        { name: "In review", sources: [{ label: "review" }, { label: "by hand" }] },
       ],
     },
   });
@@ -1438,7 +1452,8 @@ it("creates a project with two ordered repositories and lanes without phone page
   await button("Move repository up: basaltbytes/site").click();
   await button("Add lane").click();
   await page.getByRole("textbox", { name: "Lane name", exact: true }).fill("Ready");
-  await page.getByRole("checkbox", { name: "ready", exact: true }).click();
+  await page.getByRole("combobox", { name: "Add label" }).click();
+  await page.getByRole("option", { name: "ready", exact: true }).click();
   await expect.poll(() => document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
   for (const theme of ["dark", "light"]) {
     document.documentElement.classList.toggle("dark", theme === "dark");

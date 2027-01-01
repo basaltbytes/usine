@@ -86,7 +86,7 @@ export const taskNumber = (task: BoardTaskView): string => String(cardIdentity(t
 
 /**
  * The Task's status in the Tasks list. `Running`, `AwaitingApproval`, `Queued`, and `Stalled` are in
- * flight, each with the Run whose open time orders it (see `rowPlace` and `countedAs`).
+ * flight, each with the Run whose open time orders it (see `rowPlace`).
  */
 type TaskStatus =
   /** `run` has ended its session and waits for checks. */
@@ -104,13 +104,13 @@ type TaskStatus =
    */
   | { readonly _tag: "Stalled"; readonly stall: StalledItemView; readonly run: RunSummaryView }
   /**
-   * A Loop's trigger matches one of the Task's Items, but no Run is open and no stall needs the
+   * A Loop's trigger matches one of the Task's Items, but no Run is open and nothing needs the
    * operator: the last Run closed on the unchanged Item, the next poll handles it, the Loop is
    * paused, or the failure is resolved. `stall` is the first stall in desk order.
    */
   | { readonly _tag: "Idle"; readonly stall: StalledItemView }
-  /** Nothing is open or stalled, and a failed Run or a suppression of one of the Items needs the
-   * operator, as on the Board card. */
+  /** No Run is open and no stall keeps the work in flight, and a failed Run or a suppression of one
+   * of the Items needs the operator, as on the Board card. */
   | { readonly _tag: "NeedsAttention" }
   /** The current Item is merged or closed and no Run is open. */
   | { readonly _tag: "Done" }
@@ -156,7 +156,7 @@ const newestIn = (
 /**
  * Returns the first status that applies: a running Run, a Run waiting for approval, a pending or
  * queued Run with the desk's reason for it, `Done` for a merged or closed current Item, a stall that
- * keeps the work in flight, any other stall as `Idle`, `NeedsAttention`, and finally the outcome of
+ * keeps the work in flight, `NeedsAttention`, any other stall as `Idle`, and finally the outcome of
  * `last`.
  */
 const taskStatus = (
@@ -186,9 +186,9 @@ const taskStatus = (
   const stalls = taskStalls(stalled, task);
   const open = stalls.find(keepsInFlight);
   if (open !== undefined) return { _tag: "Stalled", stall: open, run: stallRun(open) ?? last };
+  if (task.needsYou) return { _tag: "NeedsAttention" };
   const [idle] = stalls;
   if (idle !== undefined) return { _tag: "Idle", stall: idle };
-  if (task.needsYou) return { _tag: "NeedsAttention" };
   return { _tag: "Ended", run: last };
 };
 
@@ -248,44 +248,6 @@ export const taskRows = (
         groupA - groupB || atB - atA || b.task.number - a.task.number,
     )
     .map(({ row }) => row);
-
-const HEADING_COUNTS = ["in flight", "needs attention", "done"] as const;
-
-/**
- * Returns the heading count that a row adds to; `null` for a Task that shows its last Run's outcome,
- * and for an idle Task unless a failed Run or a suppression of one of its Items needs the
- * operator.
- */
-const countedAs = ({ task, status }: TaskRow): (typeof HEADING_COUNTS)[number] | null => {
-  switch (status._tag) {
-    case "Running":
-    case "AwaitingApproval":
-    case "AwaitingCi":
-    case "Queued":
-    case "Stalled":
-      return "in flight";
-    case "Idle":
-      return task.needsYou ? "needs attention" : null;
-    case "NeedsAttention":
-      return "needs attention";
-    case "Done":
-      return "done";
-    case "Ended":
-      return null;
-  }
-};
-
-/**
- * Returns the Tasks list heading counts, for example `2 in flight, 1 needs attention, 2 done`,
- * without zero counts; `undefined` if all are zero.
- */
-export const taskCounts = (rows: ReadonlyArray<TaskRow>): string | undefined => {
-  const shown = HEADING_COUNTS.flatMap((what) => {
-    const count = rows.filter((row) => countedAs(row) === what).length;
-    return count === 0 ? [] : [`${count} ${what}`];
-  });
-  return shown.length === 0 ? undefined : shown.join(", ");
-};
 
 /**
  * Returns the Task's Attempt time at `now`: the ended Attempts' time plus each running Attempt from

@@ -44,6 +44,7 @@ const session: TranscriptSession = {
   held: false,
   paused: false,
   idle: false,
+  answeredOperator: false,
   entries: [command],
 };
 

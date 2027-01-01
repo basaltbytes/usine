@@ -71,16 +71,14 @@ type NoticeOrigin =
   | { readonly _tag: "Operator"; readonly operator: string }
   | { readonly _tag: "Envelope"; readonly payload: TranscriptEventView["payload"] };
 
-/** The session that queued an operator input until its current step ends. */
-export type QueuedFor = "parent" | "child";
 export type MessageDelivery = "parent" | "child" | "forwarded" | "not-acted-on";
 
 /** A message or lifecycle notice in the conversation. */
 export interface TranscriptNotice extends TranscriptPosition, NoticeContent {
   readonly _tag: "Notice";
   readonly origin: NoticeOrigin;
-  /** The session that queued this operator input until its current step ends, or `null`. */
-  readonly queued: QueuedFor | null;
+  /** Whether the agent hasn't read this operator message yet. */
+  readonly queued: boolean;
   readonly delivery: MessageDelivery | null;
 }
 
@@ -131,6 +129,8 @@ export interface TranscriptSession extends TranscriptPosition {
   readonly held: boolean;
   readonly paused: boolean;
   readonly idle: boolean;
+  /** Whether the last answer of an idle session replies to the operator. */
+  readonly answeredOperator: boolean;
   readonly entries: ReadonlyArray<TranscriptEntry>;
 }
 
@@ -160,7 +160,7 @@ const notice = (
   ...position(event),
   ...content,
   origin,
-  queued: null,
+  queued: false,
   delivery: null,
 });
 
@@ -379,19 +379,10 @@ const messageDelivery = ({ payload }: InterventionRecord): MessageDelivery | nul
 };
 
 const interventionNotice = (record: InterventionRecord): TranscriptNotice => {
-  const { action, operator, target } = record.payload.intervention;
+  const { action, operator } = record.payload.intervention;
   const rejected = record.payload._tag === "InterventionRejected";
   const message = action._tag === "OperatorMessage" || action._tag === "Steer";
-  const forwarded =
-    record.payload._tag === "InterventionApplied" &&
-    Option.isSome(record.payload.state.forwardedTo);
-  const queued: QueuedFor | null =
-    record.payload._tag === "InterventionApplied" && record.payload.state.queued
-      ? target._tag === "Parent" && !forwarded
-        ? "parent"
-        : "child"
-      : null;
-  const released = `${operator} released the ${target._tag === "Parent" ? "parent" : "child"}`;
+  const queued = record.payload._tag === "InterventionApplied" && record.payload.state.queued;
   const entry = notice(
     record,
     {
@@ -401,7 +392,7 @@ const interventionNotice = (record: InterventionRecord): TranscriptNotice => {
         : message
           ? operator
           : action._tag === "Release"
-            ? released
+            ? `${operator} resumed the session`
             : action._tag === "ReturnAnswer"
               ? `${operator} requested the waiting answer`
               : `${operator} paused the session`,
@@ -530,8 +521,8 @@ export const projectTranscript = (
           }),
           Release: (): NoticeContent => ({
             kind: "status",
-            label: "Released",
-            detail: "Held child released by the operator",
+            label: "Resume requested",
+            detail: "Sent by the operator",
             format: "plain",
             tone: "plain",
           }),
@@ -572,6 +563,7 @@ export const projectTranscript = (
       held: group.status === "Live" && group.held,
       paused: group.status === "Live" && group.paused,
       idle: group.status === "Live" && group.idle,
+      answeredOperator: group.status === "Live" && group.idle && group.answeredOperator,
       entries: [
         ...sessionEntries(group, group.status, harnessLabel),
         ...group.interventions.map((record) => interventionNotice(record)),
@@ -603,11 +595,12 @@ export const projectTranscript = (
 /** Returns a label for the session's recorded activity, without inferring unrecorded thinking or success. */
 export const sessionActivityLabel = (session: TranscriptSession): string => {
   if (session.status !== "Live") return session.status;
-  if (session.paused) return "Paused";
-  if (session.held) return session.idle ? "Held, waiting for input" : "Held, working";
-  if (session.idle) return "Waiting for input";
   const tool = [...session.entries]
     .reverse()
     .find((entry) => entry._tag === "Tool" && entry.state._tag === "Running");
+  // A command that runs when the operator pauses the session still finishes.
+  if (session.paused) return tool === undefined ? "Paused" : "Pausing…";
+  if (session.held && session.idle) return "Waiting for you";
+  if (session.idle) return "Waiting for input";
   return tool?._tag === "Tool" ? `Running ${tool.name}` : "Working";
 };

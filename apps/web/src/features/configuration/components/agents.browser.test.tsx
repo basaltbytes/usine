@@ -23,7 +23,7 @@ import { configurationQuery } from "~/lib/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { enterEffort } from "~/lib/testing/effort";
-import { suggestionsOf } from "~/lib/testing/suggestions";
+import { enterModel } from "~/lib/testing/model";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -133,11 +133,12 @@ it("shows the sentences above the form of the agent, and none on another agent's
 
 const model = () => page.getByRole("combobox", { name: "Model", exact: true });
 const effort = () => page.getByRole("combobox", { name: "Effort", exact: true });
+const firstClaude = suggestedModels(modelCatalog, "claude")[0];
 
 it("saves an effort that isn't suggested, and shows it in the agents list and in the form", async () => {
   await mount("/configuration/agents/developer");
   await expect.element(effort()).toHaveTextContent("High");
-  await model().fill("claude-opus-5-6");
+  await enterModel(model(), "claude-opus-5-6");
   await enterEffort(effort(), "experimental");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
@@ -171,31 +172,34 @@ const chooseClaudeCode = async () => {
 // Catches a new agent that is saved with a model of the harness that its form started with, or that
 // loses the model that the member typed.
 it.each([
-  { typed: undefined, saved: suggestedModels(modelCatalog, "claude")[0]?.id },
-  { typed: "my-gateway-model", saved: "my-gateway-model" },
-])("saves $saved after a change of the harness (typed: $typed)", async ({ typed, saved }) => {
-  assert(saved !== undefined);
-  await startAgent();
-  await expect.element(model()).toHaveValue("gpt-6-astra");
-  if (typed !== undefined) await model().fill(typed);
-  await chooseClaudeCode();
-  await expect.element(model()).toHaveValue(saved);
-  expect(await savedPayload()).toMatchObject({
-    value: { harness: "claude", model: saved },
-  });
-});
+  { typed: undefined, saved: firstClaude?.id, shown: firstClaude?.label },
+  { typed: "my-gateway-model", saved: "my-gateway-model", shown: "my-gateway-model" },
+])(
+  "saves $saved after a change of the harness (typed: $typed)",
+  async ({ typed, saved, shown }) => {
+    assert(saved !== undefined && shown !== undefined);
+    await startAgent();
+    await expect.element(model()).toHaveTextContent("GPT-6-Astra");
+    if (typed !== undefined) await enterModel(model(), typed);
+    await chooseClaudeCode();
+    await expect.element(model()).toHaveTextContent(shown);
+    expect(await savedPayload()).toMatchObject({
+      value: { harness: "claude", model: saved },
+    });
+  },
+);
 
 // Catches a change of the harness that replaces the effort that the member set.
 it("keeps the effort that the member set when the harness of a new agent changes", async () => {
   await startAgent();
-  await model().fill("gpt-6-sol");
+  await enterModel(model(), "gpt-6-sol");
   await effort().click();
   await page.getByRole("option", { name: /^Extra high/u }).click();
   await chooseClaudeCode();
   expect(await savedPayload()).toMatchObject({
     value: {
       harness: "claude",
-      model: suggestedModels(modelCatalog, "claude")[0]?.id,
+      model: firstClaude?.id,
       effort: "xhigh",
     },
   });
@@ -255,7 +259,7 @@ it.each(["form", "text"])(
   async (from) => {
     const { loadCatalog } = holdCatalog();
     await startAgent();
-    await model().fill("gpt-6-sol");
+    await enterModel(model(), "gpt-6-sol");
     await expect.element(effort()).toHaveTextContent("Default");
     const source = page.getByRole("textbox", { name: "Configuration text" });
     if (from === "text") {
@@ -285,7 +289,7 @@ it.each([{ loads: true }, { loads: false }])(
     await chooseClaudeCode();
     await expect
       .element(model())
-      .toHaveValue(loads ? suggestedModels(modelCatalog, "claude")[0]?.id : "gpt-6-astra");
+      .toHaveTextContent(loads ? (firstClaude?.label ?? "") : "gpt-6-astra");
   },
 );
 
@@ -312,8 +316,15 @@ it("suggests the harness's models of the catalog, then the ones of its other age
     }),
   );
   await mount("/configuration/agents/developer");
-  await expect.element(model()).toBeVisible();
-  const listed = suggestedModels(modelCatalog, "codex").map(({ id }) => id);
-  expect(listed).toContain(developer.model);
-  expect(suggestionsOf(model().element())).toEqual([...listed, "gpt-tuned"]);
+  const listed = suggestedModels(modelCatalog, "codex");
+  expect(listed.map(({ id }) => id)).toContain(developer.model);
+  await model().click();
+  await expect
+    .poll(() =>
+      page
+        .getByRole("option")
+        .elements()
+        .map((option) => option.textContent),
+    )
+    .toEqual([...listed.map(({ label }) => label), "gpt-tuned"]);
 });

@@ -4,7 +4,8 @@ import { sessionName } from "~/features/runs/lib/outline";
 import { ResumeDetails } from "~/features/runs/components/outline/resume-details";
 import { Timeline } from "~/features/runs/components/outline/timeline";
 import { type Chapter, type Checkpoint } from "~/lib/runs/transcript/document/model";
-import type { TranscriptSession } from "~/lib/runs/transcript/model";
+import { sessionWaits } from "~/lib/runs/session-control";
+import { sessionActivityLabel, type TranscriptSession } from "~/lib/runs/transcript/model";
 import { cn } from "~/lib/utils";
 
 /** Returns a live session's status text; for a working session, it includes the elapsed time. */
@@ -12,12 +13,8 @@ const sessionStatus = (
   session: TranscriptSession,
 ): { readonly text: string; readonly tone: string; readonly since?: string } | null => {
   if (session.status !== "Live") return null;
-  if (session.paused) return { text: "Paused", tone: "text-needs-you" };
-  if (session.held)
-    return session.idle
-      ? { text: "Held, waiting for input", tone: "text-needs-you" }
-      : { text: "Held", tone: "text-run-active" };
-  if (session.idle) return { text: "Waiting for input", tone: "text-needs-you" };
+  if (sessionWaits(session) || session.idle)
+    return { text: sessionActivityLabel(session), tone: "text-needs-you" };
   return { text: "Working", tone: "text-run-active", since: session.receivedAt };
 };
 

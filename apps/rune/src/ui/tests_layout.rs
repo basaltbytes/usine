@@ -560,6 +560,13 @@ fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
             if matches!(menu, Some(MenuAnchor::Row { at, .. }) if at.y > vh) {
                 continue;
             }
+            // Nor one on a select there.
+            let mut lists = rt.state.entity_editor.value_lists.iter();
+            let open = lists.find(|(_, list)| list.is_open());
+            let select = open.and_then(|(key, _)| rt.presented(&format!("{key}-trigger")));
+            if select.is_some_and(|(rect, ..)| rect[1] > vh) {
+                continue;
+            }
             assert_layout_invariants(&rt, vw, vh, &context);
         }
     }

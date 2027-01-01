@@ -14,7 +14,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { ActingMember, localActor } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { type RunId } from "@usine/core/run";
-import { operatorPermissions } from "@usine/api/permissions";
+import { expectedTools } from "../support/operator-tools.ts";
 import { OperatorApi } from "@usine/api/operator";
 import { UpgradeView } from "@usine/api/upgrade";
 import { gitHubPlugin } from "@usine/plugin-github";
@@ -108,15 +108,6 @@ const initializeParams = {
   capabilities: {},
   clientInfo: { name: "test", version: "1" },
 };
-
-/** The tool names a grant set should list: public tools and tools of each granted permission. */
-const expectedTools = (permissions: ReadonlyArray<"public" | "read" | "operate">) =>
-  Object.entries(operatorPermissions)
-    .filter(
-      ([name, permission]) =>
-        name !== "changes" && permissions.some((allowed) => allowed === permission),
-    )
-    .map(([name]) => name);
 
 interface LogLine {
   readonly message: unknown;

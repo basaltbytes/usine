@@ -131,6 +131,15 @@ describe("operator MCP tools", () => {
         const cases = [
           ["overview", "Read a lane's cards with boardLaneItems and one task with task."],
           ["task", "Read the task's runs with taskRuns and an item's text with item."],
+          ["configuration", "Read one entity's text with configurationEntityText."],
+          ...[
+            "replaceConfigurationEntity",
+            "deleteConfigurationEntity",
+            "revertConfigurationRevision",
+          ].map(
+            (name) =>
+              [name, "Read the revision's changes with configurationRevisionChanges."] as const,
+          ),
           ["boardLaneItems", "Call boardLaneItems again from a larger offset."],
           ["serverVersion", "No operation reads the rest in smaller parts."],
         ] as const;

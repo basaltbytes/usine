@@ -3,6 +3,7 @@ import { suggestedModels, withHarness } from "@usine/core/agent/model-catalog";
 import { useId, useState } from "react";
 import { EffortSelect } from "~/components/configuration/effort-select";
 import { LabeledField } from "~/components/configuration/labeled-field";
+import { ValueSelect } from "~/components/configuration/value-select";
 import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";
 import { Markdown } from "~/components/markdown";
@@ -16,6 +17,7 @@ import {
 } from "~/lib/configuration/model-catalog";
 import { formCopy, workerTargetsCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
+import { modelSelectCopy } from "~/lib/configuration/strings";
 import { Fields, FormField } from "./fields";
 import { WorkersField } from "./workers-field";
 import { harnessChoices } from "~/components/configuration/harness-choices";
@@ -23,6 +25,7 @@ import { harnessChoices } from "~/components/configuration/harness-choices";
 export const AgentFields = (fields: FormFieldsProps) => {
   const catalog = useModelCatalog();
   const loadingCatalog = useSettledCatalog() === undefined;
+  const model = useId();
   const effort = useId();
   const brain = brainOf(fields.value);
   const capabilities = useQuery(capabilitiesQuery());
@@ -32,8 +35,9 @@ export const AgentFields = (fields: FormFieldsProps) => {
   const configured = agents.filter(({ harness }) => harness === brain.harness);
   const models = uniqueSuggestions([
     ...suggestedModels(catalog, brain.harness),
-    ...configured.map(({ model }) => ({ id: model })),
+    ...configured.map((agent) => ({ id: agent.model, label: agent.model })),
   ]);
+  const modelErrors = fields.problems.filter(({ path }) => path.join(".") === "model");
   const effortErrors = fields.problems.filter(({ path }) => path.join(".") === "effort");
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -57,13 +61,21 @@ export const AgentFields = (fields: FormFieldsProps) => {
             fields.onChange(withField(next, "model", model));
           }}
         />
-        <FormField
-          {...fields}
-          path="model"
+        <LabeledField
+          id={model}
           label={formCopy.model}
-          suggestions={models}
-          description={formCopy.modelHint}
-        />
+          errors={modelErrors.map(({ message }) => message)}
+        >
+          <ValueSelect
+            id={model}
+            choices={models}
+            value={brain.model}
+            search={modelSelectCopy.search}
+            aria-invalid={modelErrors.length > 0}
+            aria-describedby={`${model}-help`}
+            onChange={(next) => fields.onChange(withField(fields.value, "model", next))}
+          />
+        </LabeledField>
         <LabeledField
           id={effort}
           label={formCopy.effort}

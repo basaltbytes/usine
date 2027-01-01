@@ -456,13 +456,13 @@ describe("the link of a member's computer", () => {
         const refused = yield* laptop.start(origin, Redacted.make("not-a-token"));
         const [refusedCode, refusedOutput] = yield* refused.ended;
         assert.strictEqual(refusedCode, 1);
-        assert.include(refusedOutput, "The instance refused this computer: Sign in to continue.");
+        assert.include(refusedOutput, "Sign in to continue.");
         const running = yield* start;
         yield* connected(client);
         yield* client.computer.removeComputer({ params: { computer: laptopId } });
         const [code, output] = yield* running.ended;
         assert.strictEqual(code, 1);
-        assert.include(output, "A member removed this computer from the instance.");
+        assert.include(output, "This computer was removed from the instance.");
         const { computers } = yield* client.computer.computers();
         assert.isEmpty(computers);
       }).pipe(Effect.scoped, platform),

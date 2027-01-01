@@ -21,32 +21,28 @@ export const restartEffects = (
     }),
   );
 
-const countLabel = (count: number, one: string, other: string) =>
-  count === 1 ? `1 ${one}` : `${count} ${other}`;
+const running = (count: number) =>
+  count === 1 ? "1 running attempt" : `${count} running attempts`;
 
 /** Returns the sentences that say what an upgrade does to the attempts of `effects`. */
 export const upgradeEffect = (effects: ReadonlyArray<RestartEffect>): UpgradeEffect => {
   if (effects.length === 0)
     return UpgradeEffect.make({
       now: "No running attempts.",
-      idle: "Starts immediately (no running attempts).",
+      idle: "Starts immediately.",
     });
   const waits = effects.filter(({ effect }) => effect === "waits").length;
   const resumes = effects.length - waits;
   const now = [
-    ...(resumes === 0
-      ? []
-      : [
-          `${countLabel(resumes, "running attempt", "running attempts")} will pause and resume after restart.`,
-        ]),
+    ...(resumes === 0 ? [] : [`${running(resumes)} will be interrupted, then resume.`]),
     ...(waits === 0
       ? []
       : [
-          `Restart waits up to 5 minutes for ${countLabel(waits, "starting or finishing attempt", "starting or finishing attempts")}.`,
+          `${waits === 1 ? "1 attempt has" : `${waits} attempts have`} up to 5 minutes to start or finish.`,
         ]),
   ];
   return UpgradeEffect.make({
     now: now.join(" "),
-    idle: `Waits for ${countLabel(effects.length, "running attempt", "running attempts")} to finish before upgrading. No new attempts will start.`,
+    idle: `Waits for ${running(effects.length)} to finish. No new attempts start until then.`,
   });
 };

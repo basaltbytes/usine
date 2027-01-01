@@ -10,9 +10,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::transcript::{
     AttemptEnd, Chapter, ChapterRow, ConnectivitySignal, GitHubChangeKind, LabelChanges,
-    MessageDelivery, MessageFrom, NoticeTone, PoolMeter, QueuedFor, RateLimitWindowView,
-    SessionStatus, TextFormat, ToolCallEntry, ToolSection, TranscriptSession, call_activity_label,
-    retries_label,
+    MessageDelivery, MessageFrom, NoticeTone, PoolMeter, RateLimitWindowView, SessionStatus,
+    TextFormat, ToolCallEntry, ToolSection, TranscriptSession, call_activity_label, retries_label,
 };
 
 use crate::state::{
@@ -41,7 +40,7 @@ pub struct MessageRowParams<'a> {
     pub body: &'a str,
     pub format: TextFormat,
     pub undelivered: bool,
-    pub queued: Option<QueuedFor>,
+    pub queued: bool,
     pub delivery: Option<MessageDelivery>,
     pub blocked: bool,
     pub question: bool,
@@ -177,13 +176,9 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     }
     content_col = content_col.child(body_el);
 
-    if let Some(queued) = p.queued {
-        let msg = match queued {
-            QueuedFor::Parent => "Queued until the delegated task ends",
-            QueuedFor::Child => "Queued until the current child step ends",
-        };
+    if p.queued {
         content_col = content_col.child(
-            text(msg)
+            text("Queued")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted),
         );

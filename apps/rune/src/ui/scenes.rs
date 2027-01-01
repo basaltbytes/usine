@@ -10,6 +10,7 @@ pub(crate) mod detail;
 mod factory;
 mod full;
 mod menus;
+pub(crate) mod message;
 mod opened;
 mod permissions;
 pub(crate) mod plugins;
@@ -238,6 +239,40 @@ static SCENES: &[SceneEntry] = &[
     ("run-access-denied", permissions::run_access_denied),
     ("run-token-read", |s| run::token(s, "read")),
     ("run-token-write", |s| run::token(s, "write")),
+    ("run-message-working", |s| {
+        message::show(s, message::Session::Working, "")
+    }),
+    ("run-message-typing", |s| {
+        message::show(
+            s,
+            message::Session::Working,
+            "Also check a run that waits for CI.",
+        )
+    }),
+    ("run-message-sent", message::sent),
+    ("run-message-pausing", |s| {
+        message::show(s, message::Session::Pausing, "")
+    }),
+    ("run-message-paused", |s| {
+        message::show(s, message::Session::Paused, "")
+    }),
+    ("run-message-paused-typing", |s| {
+        message::show(
+            s,
+            message::Session::Paused,
+            "Skip the snapshot tests and finish the review.",
+        )
+    }),
+    ("run-message-answered", |s| {
+        message::show(s, message::Session::Answered, "")
+    }),
+    ("run-message-finished", message::finished),
+    ("run-message-drawer", |s| {
+        message::in_drawer(s, message::Session::Working)
+    }),
+    ("run-message-drawer-paused", |s| {
+        message::in_drawer(s, message::Session::Paused)
+    }),
     ("run-trigger", run::trigger),
     ("run-tools", scene_run_tools),
     ("run-long-output", |s| run::long_output(s, false)),
@@ -259,6 +294,7 @@ static SCENES: &[SceneEntry] = &[
         "loops-flow-opened-issue",
         detail::scene_loops_flow_opened_issue,
     ),
+    ("loops-flow-sources", detail::scene_loops_flow_sources),
     (
         "loops-drawer-opened-issue",
         detail::scene_loops_drawer_opened_issue,
@@ -330,11 +366,16 @@ static SCENES: &[SceneEntry] = &[
     ("overview-recent-menu", row_menus::overview_recent),
     ("cancel-run", row_menus::cancel_run),
     ("project-settings", scene_project_settings),
+    (
+        "project-settings-add-label",
+        full::selects::project_add_label,
+    ),
     ("agents", scene_agents),
     ("agent-detail", scene_agent_detail),
     ("agent-detail-unsaved", full::scene_agent_unsaved),
     ("agent-detail-effort", full::scene_agent_effort),
     ("agent-detail-efforts", full::scene_agent_efforts),
+    ("agent-detail-models", full::selects::agent_models),
     (
         "agent-detail-default-effort",
         full::scene_agent_default_effort,
@@ -354,6 +395,8 @@ static SCENES: &[SceneEntry] = &[
     ("worker-run-menu", row_menus::worker),
     ("plugins", scene_plugins),
     ("instance-settings", scene_instance_settings),
+    ("instance-settings-tab-hover", full::selects::tab_hover),
+    ("instance-settings-tab-focus", full::selects::tab_focus),
     (
         "instance-settings-upgrading",
         scene_instance_settings_upgrading,

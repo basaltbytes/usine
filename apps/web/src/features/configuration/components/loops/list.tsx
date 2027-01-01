@@ -9,7 +9,7 @@ import { ConfigurationPage } from "~/features/configuration/components/section";
 import { projectLoops, projectQuarantined } from "~/features/configuration/lib/flow/graph";
 import { usePauseLoop } from "~/features/configuration/queries";
 import { LoopsViewSwitch } from "./view-switch";
-import { flowCopy, loopCounts } from "~/features/configuration/strings";
+import { flowCopy } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
 
 export type PauseLoop = ReturnType<typeof usePauseLoop>;
@@ -45,7 +45,6 @@ export const LoopsList = ({ configuration, project, pause }: LoopsListProps) => 
       createKind="loop"
       project={project.id}
       empty={empty}
-      counts={loopCounts(loops, quarantined.length)}
       actions={<LoopsViewSwitch project={project.id} view="list" />}
     >
       {pause?.isError === true && <ErrorAlert message={pause.error.message} />}

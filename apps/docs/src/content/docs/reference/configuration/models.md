@@ -89,8 +89,8 @@ The catalog has one entry for each harness ID. This example has one model and le
 
 ## How the apps use it
 
-- The model field suggests the models of the harness, and accepts any other model ID.
-- If you change the harness of an agent or the supervisor, and the model field is empty or has a model that the catalog lists for the previous harness, the field gets the first model of the new harness. It becomes empty if the catalog lists no models for the new harness. A model that the catalog doesn't list for the previous harness stays. You can't change the harness while the app loads the catalog.
+- The model control lists the models of the harness. You can enter any other model ID.
+- If you change the harness of an agent or the supervisor, and the model is empty or one that the catalog lists for the previous harness, the model becomes the first one of the new harness. It becomes empty if the catalog lists no models for the new harness. A model that the catalog doesn't list for the previous harness stays. You can't change the harness while the app loads the catalog.
 - The first choice of the effort control is **Default**, which sets no effort, so the harness uses its own. If the catalog marks that effort, the choice names it, such as **Default (Low)**. The other choices are those of the model, with their descriptions, or those of the harness for a model that the catalog doesn't list. You can enter any other effort.
 - A new agent has no effort until you set one. A change of the model or the harness keeps the effort as it is, set or not.
 - In a conversation on your computer, the model control lists the models that the computer's agent reports, then the other ones of the catalog, and accepts any other model ID. If you choose another agent, the conversation gets a model that this agent reports.

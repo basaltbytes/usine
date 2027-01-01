@@ -1,3 +1,4 @@
+import { PauseIcon } from "@phosphor-icons/react";
 import { Match, Option } from "effect";
 import { UsineMark } from "~/components/usine-mark";
 import { useNow } from "~/hooks/use-now";
@@ -12,6 +13,7 @@ import {
   type TranscriptSession,
   type TranscriptTool,
 } from "~/lib/runs/transcript/model";
+import { sessionWaits } from "~/lib/runs/session-control";
 import { presentTool } from "~/lib/runs/transcript/tool/presentation";
 import { TextTooltip } from "~/components/text-tooltip";
 
@@ -52,11 +54,15 @@ interface Activity {
 export const describeActivity = (session: TranscriptSession): Activity => {
   if (session.status !== "Live")
     return { label: session.status, detail: "", since: Option.none<string>() };
-  if (session.paused || session.held || session.idle)
-    return { label: sessionActivityLabel(session), detail: "", since: Option.none<string>() };
   const tool = currentCall(
     session.entries.filter((entry): entry is TranscriptTool => entry._tag === "Tool"),
   );
+  if (sessionWaits(session) || session.idle)
+    return {
+      label: sessionActivityLabel(session),
+      detail: tool === undefined ? "" : presentTool(tool).subject,
+      since: Option.none<string>(),
+    };
   if (tool === undefined) return { label: "Working", detail: "", since: Option.none<string>() };
   const view = presentTool(tool);
   return {
@@ -90,10 +96,16 @@ export const CurrentActivity = ({ chapter }: CurrentActivityProps) => {
           since: Option.none(),
         }
       : describeActivity(session);
+  // A command that still runs keeps the running mark.
+  const waits = session !== undefined && sessionWaits(session) && activity.detail === "";
   return (
     <div role="status" aria-label="Current activity" className="min-w-0 space-y-0.5 text-xs">
       <p className="flex min-w-0 items-center gap-2">
-        <UsineMark running className="size-3 text-run-active" />
+        {waits ? (
+          <PauseIcon weight="bold" aria-hidden="true" className="size-3 shrink-0 text-needs-you" />
+        ) : (
+          <UsineMark running className="size-3 text-run-active" />
+        )}
         {session !== undefined && (
           <span className="shrink-0 font-medium text-foreground">
             {session.session._tag === "ParentSession" ? "Parent" : session.session.agent}

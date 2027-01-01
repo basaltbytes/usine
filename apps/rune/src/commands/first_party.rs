@@ -356,6 +356,9 @@ fn page_commands() -> Vec<Command> {
     use PageTarget::{None, Optional, Required};
     let save = Command::on_page(ids::EDITOR_SAVE, None)
         .chord(Chord::new(ChordKey::Enter).with(ChordMod::Primary));
+    // The page offers one of the two at a time.
+    let toggle = [ids::SESSION_PAUSE, ids::SESSION_RESUME]
+        .map(|id| Command::on_page(id, None).chord(primary('.')));
     let others = [
         (ids::EDITOR_EDIT, None),
         (ids::EDITOR_DELETE, None),
@@ -372,8 +375,6 @@ fn page_commands() -> Vec<Command> {
         (ids::RUN_APPLY_CI_LABELS, None),
         (ids::RUN_PICK_OUTCOME, Required),
         (ids::SESSION_SEND, None),
-        (ids::SESSION_PAUSE, None),
-        (ids::SESSION_RELEASE, None),
         (ids::NEED_CANCEL, Optional),
         (ids::NEED_RESET_BUDGET, Optional),
         (ids::NEED_DISMISS, Optional),
@@ -402,5 +403,9 @@ fn page_commands() -> Vec<Command> {
         .map(|(id, target)| Command::on_page(id, target));
     let approve =
         Command::on_page(ids::NEED_APPROVE, Optional).off_page(|s, entry, _| s.approve_need(entry));
-    [save, approve].into_iter().chain(others).collect()
+    [save, approve]
+        .into_iter()
+        .chain(toggle)
+        .chain(others)
+        .collect()
 }

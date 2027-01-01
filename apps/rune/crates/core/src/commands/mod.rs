@@ -565,11 +565,18 @@ pub enum RunActionKind {
     },
 }
 
-#[derive(Clone, Debug)]
+/// Its `Debug` leaves out the text of the operator, because a command can reach the log.
+#[derive(Clone)]
 pub enum InterveneKind {
     Steer(String),
     OperatorMessage(String),
     Interrupt,
     Release,
     ReturnAnswer,
+    /// Lets a session that waits for the operator go on: tells it to continue, ends its Hold, or
+    /// does both in this order.
+    Resume {
+        message: bool,
+        release: bool,
+    },
 }

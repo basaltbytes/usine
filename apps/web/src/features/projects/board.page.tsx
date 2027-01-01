@@ -91,7 +91,6 @@ export const ProjectBoard = ({ project, loops, stalled, disabled, openRun }: Pro
       ? loops
       : loops.filter((loop) => loop.name.startsWith(`${project.id}/`)),
   );
-  const itemCount = lanes.reduce((total, lane) => total + lane.totalItems, 0);
   const stallOf = (task: BoardTaskView): StalledItemView | null => taskStall(stalled, task);
   const catalog: LabelCatalog = new Map(project.labels.map((label) => [label.name, label]));
   const pending = disabled || isPending;
@@ -127,7 +126,6 @@ export const ProjectBoard = ({ project, loops, stalled, disabled, openRun }: Pro
           ) : undefined
         }
         leading={<RepositoryMark repository={project.repository} size="title" />}
-        counts={`${lanes.length} lane${lanes.length === 1 ? "" : "s"}, ${itemCount} item${itemCount === 1 ? "" : "s"}`}
         className="px-4 md:px-5"
       >
         {project.status === "needs-you" && <NeedsYouBadge />}

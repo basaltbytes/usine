@@ -44,10 +44,10 @@ const LAST_RETRY_MILLIS = 30_000;
 const REPORT_MILLIS = Duration.toMillis("10 minutes");
 
 const endedMessage = {
-  replaced: "Another usine process connected as this computer, so this one stopped.",
+  replaced: "Another process connected as this computer.",
   removed:
-    "A member removed this computer from the instance. To add it back, start usine computer with a new --id.",
-  limit: `You already have ${MAX_COMPUTERS} computers on this instance. Remove one, then start usine computer again.`,
+    "This computer was removed from the instance. To add it again, start usine computer with a new --id.",
+  limit: `Computer limit reached (${MAX_COMPUTERS}). Remove a computer, then start usine computer again.`,
 } as const;
 
 /** Fails when the instance ends the link for good; every other message is the link's own. */
@@ -282,10 +282,7 @@ export const keepLinked = Effect.fnUntraced(function* (
     yield* report({ _tag: "Disconnected" });
     const refusal = yield* instance.refusal;
     if (Option.isSome(refusal))
-      return yield* ComputerLinkEnded.make({
-        reason: "refused",
-        message: `The instance refused this computer: ${refusal.value}`,
-      });
+      return yield* ComputerLinkEnded.make({ reason: "refused", message: refusal.value });
     const attempt = yield* Ref.getAndUpdate(attempts, (count) => count + 1);
     const jitter = yield* Random.nextBetween(0.5, 1);
     const delay = Math.min(FIRST_RETRY_MILLIS * 2 ** attempt, LAST_RETRY_MILLIS) * jitter;

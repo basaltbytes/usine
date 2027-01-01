@@ -8,7 +8,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper launchd (requires GNU tools an
     const result = run("unconfirmed-stop", "normal", "launchd");
     assert(result.record.status === "failed");
     expect(result.record.reason).toBe(
-      "Could not stop the server. The previous version runs again and no package was changed. Check the upgrade service output.",
+      "Could not stop the server. The previous version is running again. Check the upgrade service output.",
     );
     expect(result.running).toBe("@usine/server@1.0.0");
   });
@@ -51,7 +51,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper launchd (requires GNU tools an
       if (scenario === "bad-stop") {
         expect(result.failed).toBe(true);
         assert(result.record.status === "failed");
-        expect(result.record.reason).toContain("The previous version runs again");
+        expect(result.record.reason).toContain("The previous version is running again");
         expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
         return;
       }

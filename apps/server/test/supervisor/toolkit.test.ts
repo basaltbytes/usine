@@ -4,7 +4,7 @@ import { PermissionGrant, ProjectScope, type PermissionGrant as Grant } from "@u
 import { ActingMember } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import type { RunId } from "@usine/core/run";
-import { operatorPermissions } from "@usine/api/permissions";
+import { expectedTools } from "../support/operator-tools.ts";
 import {
   Context,
   DateTime,
@@ -43,15 +43,6 @@ import { alice, authFixture } from "../auth/fixture.ts";
 const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
 const grant = (permission: "read" | "operate") =>
   PermissionGrant.make({ permission, scope: alpha });
-
-/** The operator tools that a member with `permissions` may call. */
-const permitted = (permissions: ReadonlyArray<"public" | "read" | "operate">) =>
-  Object.entries(operatorPermissions)
-    .filter(
-      ([name, permission]) =>
-        name !== "changes" && permissions.some((allowed) => allowed === permission),
-    )
-    .map(([name]) => name);
 
 const fixture = Effect.gen(function* () {
   const approvals: Array<{ readonly runId: RunId; readonly actor: Option.Option<string> }> = [];
@@ -235,7 +226,7 @@ describe("the supervisor's operator toolkit", () => {
         services.authentication,
         [],
       );
-      assert.sameMembers(Object.keys(reader.toolkit.tools), permitted(["public", "read"]));
+      assert.sameMembers(Object.keys(reader.toolkit.tools), expectedTools(["public", "read"]));
       assert.notProperty(reader.toolkit.tools, "approve");
       const operatorToken = yield* token([grant("read"), grant("operate")]);
       const operator = yield* memberOperatorToolkit(
@@ -247,7 +238,7 @@ describe("the supervisor's operator toolkit", () => {
       );
       assert.sameMembers(
         Object.keys(operator.toolkit.tools),
-        permitted(["public", "read", "operate"]),
+        expectedTools(["public", "read", "operate"]),
       );
     }).pipe(Effect.scoped),
   );

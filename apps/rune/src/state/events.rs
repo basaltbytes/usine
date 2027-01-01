@@ -45,8 +45,8 @@ impl AppState {
             | BackendEvent::AttentionLoadFailed(_)
             | BackendEvent::ConfigurationLoadFailed(_)
             | BackendEvent::CapabilitiesLoadFailed(_)
-            | BackendEvent::AgentsLoadFailed(_)
-            | BackendEvent::RunLoadFailed { .. } => {}
+            | BackendEvent::AgentsLoadFailed(_) => {}
+            BackendEvent::RunLoadFailed { run_id, .. } => self.settle_composer(&run_id),
             BackendEvent::ServerStatusChanged(snapshot) => {
                 let was_ready = self.server.phase == ServerPhase::Ready;
                 let other_member = snapshot.member_login.is_some()

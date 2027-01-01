@@ -11,6 +11,7 @@ disallowed-methods = [
   { path = "rune_kit::headless::Menu::new", reason = "use rune_kit::Menu, the app's one menu" },
   { path = "rune_kit::headless::RadioGroup::new", reason = "use crate::ui::components::SegmentedControl, the app's one choice between a few values" },
   { path = "rune_kit::headless::Segmented::new", reason = "use crate::ui::components::SegmentedControl, the app's one choice between a few values" },
+  { path = "rune_kit::Combobox::new", reason = "use crate::ui::components::ValueSelect, the app's one select that also takes a typed value" },
   { path = "rune_kit::Combobox::build", reason = "use build_trigger and ThemedOverlay::mount, which give the list the app's look" },
   { path = "rune_kit::Combobox::build_overlay", reason = "use ThemedOverlay::mount, which gives the list the app's look" },
   { path = "rune_kit::Loader::build", reason = "use crate::ui::components::usine_mark_running_el, the app's one busy mark" },

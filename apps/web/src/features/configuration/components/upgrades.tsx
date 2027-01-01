@@ -9,7 +9,6 @@ import { upgradeQuery, useUpgradeCheck } from "~/features/configuration/queries"
 import {
   upgradeCancel,
   upgradeCheck,
-  upgradeTarget,
   upgradeCopy,
   upgradeAvailable,
   upgradesTitle,
@@ -21,6 +20,7 @@ import {
   upgradeOff,
   upgradeStale,
   upgradeRolledBack,
+  upgradeFailed,
 } from "~/features/configuration/strings";
 import { api, rejectionMessage } from "~/lib/api";
 import { useInstanceCan } from "~/lib/permissions";
@@ -101,11 +101,11 @@ export const Upgrades = () => {
                     : upgradeAvailable(data.available)}
             </p>
           )}
-          {data.target !== null && <p>{upgradeTarget(data.target)}</p>}
           {data.phase === "waiting" && (
             <CommandButton
               command={upgradeCancel}
               variant="outline"
+              className="self-start"
               disabled={cancel.isPending}
               onClick={() => cancel.mutate()}
             >
@@ -158,12 +158,12 @@ export const Upgrades = () => {
       )}
       {data.outcome?.status === "failed" && (
         <p role="alert" className="text-destructive">
-          {data.outcome.reason}
+          {upgradeFailed(data.outcome.target, data.outcome.reason)}
         </p>
       )}
-      {data.phase === "failed" && (
+      {data.phase === "failed" && data.message !== null && (
         <p role="alert" className="text-destructive">
-          {data.message}
+          {upgradeFailed(null, data.message)}
         </p>
       )}
       {stale && (

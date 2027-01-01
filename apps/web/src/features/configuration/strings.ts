@@ -175,32 +175,20 @@ export const preflightSummary = (worker: WorkerConfigurationView): PreflightSumm
   return { state: "unchecked", checkedAt: null };
 };
 
-/** Returns the count text for the Loops heading, for example `5 loops, 1 paused, 1 not loaded`. */
-export const loopCounts = (
-  loops: ReadonlyArray<{ readonly paused: boolean }>,
-  quarantined: number,
-): string => {
-  const paused = loops.filter(({ paused: isPaused }) => isPaused).length;
-  return [
-    plural(loops.length, "loop"),
-    ...(paused > 0 ? [`${paused} paused`] : []),
-    ...(quarantined > 0 ? [`${quarantined} not loaded`] : []),
-  ].join(", ");
-};
-
 export const upgradesTitle = "Server upgrades";
 export const upgradeNow = "Upgrade now";
 export const upgradeAfterAttempts = "Wait for running attempts";
 export const upgradeChanges = "View changes";
 export const upgradeUnsupported =
-  "Requires a global npm install managed by systemd or launchd. Upgrade via CLI with usine upgrade.";
-export const upgradeCurrent = "No newer version is available.";
+  "Requires a global npm install with systemd or launchd. Run usine upgrade instead.";
+export const upgradeCurrent = "Up to date.";
 /** Replaces the upgrade status when the last read of it failed with `reason`. */
-export const upgradeStale = (reason: string) =>
-  `Could not refresh upgrade status; displayed status may be out of date. ${reason}`;
+export const upgradeStale = (reason: string) => `Status may be out of date. ${reason}`;
 export const upgradeOff = "Upgrade checks are off.";
 export const upgradeRolledBack = (previous: string, target: string, reason: string) =>
   `Upgrade to ${target} failed. Restored ${previous}. ${reason}`;
+export const upgradeFailed = (target: string | null, reason: string) =>
+  `Upgrade${target === null ? "" : ` to ${target}`} failed. ${reason}`;
 
 export const upgradeCopy = {
   running: "Running version",
@@ -383,7 +371,6 @@ export const formCopy = {
   effort: "Effort",
   model: "Model",
   persona: "Persona",
-  modelHint: "Choose a suggestion or enter any model ID supported by this harness.",
   preview: "Preview persona",
   hidePreview: "Hide preview",
   loading: "Loading choices…",
@@ -402,8 +389,10 @@ export const formCopy = {
   removeLane: "Remove lane",
   laneName: "Lane name",
   labels: "Labels",
-  states: "Item states",
-  noLabels: "No labels on this repository",
+  states: "States",
+  addLabel: "Add label",
+  searchLabels: "Search or enter a label",
+  removeLabel: (name: string) => `Remove ${name}`,
   moveUp: "Move up",
   moveDown: "Move down",
   reorder: "Reorder lane",
@@ -601,7 +590,6 @@ export const gitHubIdentityCopy = {
 /** The label of the **Check** button of the upgrades, and the name of its command. */
 export const upgradeCheck = { label: "Check", command: "Check for upgrades" } as const;
 export const upgradeCancel = "Cancel pending upgrade";
-export const upgradeTarget = (version: string): string => `Requested version: ${version}`;
 export const runPreflightLabel = "Run preflight";
 export const runningPreflightLabel = "Running preflight…";
 export const preflightCommand = (worker: string) => `Run preflight on ${worker}`;

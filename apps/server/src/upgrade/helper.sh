@@ -151,20 +151,20 @@ prepare_backup() {
   backup_keep=${USINE_UPGRADE_BACKUP_KEEP-3}
   backup_hook=${USINE_UPGRADE_BACKUP_HOOK-}
   if [[ ! "$backup_keep" =~ ^[1-9][0-9]{0,8}$ ]]; then
-    backup_reason='USINE_UPGRADE_BACKUP_KEEP must be an integer between 1 and 999999999; the server and packages were not changed.'
+    backup_reason='USINE_UPGRADE_BACKUP_KEEP must be an integer between 1 and 999999999. Nothing was changed.'
     return 1
   fi
   if [[ "$backup_root" != /* ]]; then
-    backup_reason='USINE_UPGRADE_BACKUP_DIR must be an absolute path; the server and packages were not changed.'
+    backup_reason='USINE_UPGRADE_BACKUP_DIR must be an absolute path. Nothing was changed.'
     return 1
   fi
   if [ -n "$backup_hook" ]; then
     if [[ "$backup_hook" != /* ]]; then
-      backup_reason='USINE_UPGRADE_BACKUP_HOOK must be an absolute path; the server and packages were not changed.'
+      backup_reason='USINE_UPGRADE_BACKUP_HOOK must be an absolute path. Nothing was changed.'
       return 1
     fi
     if [ ! -f "$backup_hook" ] || [ ! -x "$backup_hook" ]; then
-      backup_reason="USINE_UPGRADE_BACKUP_HOOK ($backup_hook) must be an executable file; the server and packages were not changed."
+      backup_reason="USINE_UPGRADE_BACKUP_HOOK ($backup_hook) must be an executable file. Nothing was changed."
       return 1
     fi
   fi
@@ -185,7 +185,7 @@ prepare_backup() {
     [[ "$available" =~ ^[0-9]+$ ]] || return 1
     printf 'upgrade backup-space folder=%s required_bytes=%s available_bytes=%s\n' "$space_folder" "$required" "$available"
     if [ "$available" -lt "$required" ]; then
-      backup_reason="Insufficient free disk space in $space_folder. Clean this folder before retrying; the server and packages were not changed."
+      backup_reason="Not enough disk space in $space_folder. Nothing was changed. Free some space, then retry."
       return 1
     fi
   done
@@ -354,7 +354,7 @@ end_stopped() {
 # Ends an upgrade that changed no package, for the reason $1, with the previous version running.
 end_unchanged() {
   if start_server || [ "$(service_state)" = active ]; then
-    record failed "$1. The previous version runs again and no package was changed. Check the upgrade service output."
+    record failed "$1. The previous version is running again. Check the upgrade service output."
   else
     record failed "$1, and could not start it again. No package was changed. Start it manually and check the upgrade service output."
   fi
@@ -426,17 +426,17 @@ if [ -f "$folder/restore-pending" ]; then
   rm -f "$folder/restore-pending"
   printf 'upgrade restore-pending unit=%s previous=%s target=%s action=removed reason=new-upgrade\n' "$unit" "$previous" "$target"
 fi
-backup_reason='Could not prepare database backups; the server and packages were not changed. Check the upgrade service output.'
+backup_reason='Could not prepare database backups. Nothing was changed. Check the upgrade service output.'
 if ! prepare_backup; then
   record failed "$backup_reason"
   exit 1
 fi
 if ! download_version "$target"; then
-  record failed 'Could not download the target version; the server and packages were not changed. Check the upgrade service output.'
+  record failed 'Could not download the target version. Nothing was changed. Check the upgrade service output.'
   exit 1
 fi
 if ! backup_data; then
-  record failed 'Could not back up the databases; the server and packages were not changed. Check the upgrade service output.'
+  record failed 'Could not back up the databases. Nothing was changed. Check the upgrade service output.'
   exit 1
 fi
 if ! stop_server "$handover_seconds"; then

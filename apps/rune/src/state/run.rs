@@ -36,7 +36,7 @@ pub struct CancelQuestion {
 
 impl CancelQuestion {
     /// How long a press doesn't confirm yet: it is the second one of a double click.
-    const DOUBLE_CLICK: f64 = 0.5;
+    pub(crate) const DOUBLE_CLICK: f64 = 0.5;
 
     pub fn now(tx: &rune::Tx) -> Self {
         Self {
@@ -51,6 +51,11 @@ impl CancelQuestion {
 }
 
 impl RunState {
+    /// Whether the button of the message box waits for what the last press did.
+    pub(crate) fn composer_busy(&self) -> bool {
+        self.composer_sending || self.composer_settling
+    }
+
     /// Closes what is open over the page.
     pub(super) fn close_popovers(&mut self) {
         self.confirm_cancel = None;
@@ -336,7 +341,12 @@ pub struct RunState {
     pub raw_trigger_open: bool,
     pub steer_input: TextEdit,
     pub composer_input: TextEdit,
+    /// A request of the message box has no answer yet.
     pub composer_sending: bool,
+    /// The server took a request of the message box, and the run wasn't read since.
+    pub composer_settling: bool,
+    /// When the operator last used the button of the message box, on the clock of [`rune::Tx`].
+    pub composer_used_at: Option<f64>,
     pub composer_error: Option<String>,
     pub resume_popover_session: Option<String>,
     pub reader: super::reader::Reader,
@@ -387,6 +397,8 @@ impl RunState {
             steer_input: TextEdit::default(),
             composer_input: TextEdit::default(),
             composer_sending: false,
+            composer_settling: false,
+            composer_used_at: None,
             composer_error: None,
             resume_popover_session: None,
             reader: Default::default(),

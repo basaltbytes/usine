@@ -40,8 +40,8 @@ const available = UpgradeView.make({
   message: null,
   outcome: null,
   effect: UpgradeEffect.make({
-    now: "7 attempts stop their current command and resume.",
-    idle: "The upgrade waits until 7 attempts finish.",
+    now: "7 running attempts will be interrupted, then resume.",
+    idle: "Waits for 7 running attempts to finish.",
   }),
 });
 const json = Schema.encodeSync(Schema.fromJsonString(UpgradeView));
@@ -83,7 +83,7 @@ it.each([
       );
       for (const width of [1280, 390]) {
         await page.viewport(width, 900);
-        const effect = page.getByText("7 attempts stop their current command and resume.");
+        const effect = page.getByText("7 running attempts will be interrupted, then resume.");
         await expect.element(effect).toBeVisible();
         const [now, wait] = page
           .getByRole("button", { name: /^(Upgrade now|Wait for)/u })
@@ -155,9 +155,9 @@ it("keeps the rollback reason visible and explains a refused retry", async () =>
     await page.getByRole("button", { name: "Wait for running attempts" }).click();
     await expect
       .element(
-        page.getByText(
-          'usine refused the upgrade request: "Install usine-upgrade.service before upgrading."',
-        ),
+        page.getByText("Upgrade request failed. Install usine-upgrade.service before upgrading.", {
+          exact: true,
+        }),
       )
       .toBeVisible();
   } finally {
@@ -192,13 +192,10 @@ it("cancels a waiting upgrade and reports a cancellation rejected after installa
         </AccessContext.Provider>,
       ),
     );
-    await expect
-      .element(page.getByText(`Requested version: ${waiting.target}`, { exact: true }))
-      .toBeVisible();
     await page.getByRole("button", { name: "Cancel pending upgrade" }).click();
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent('usine refused the upgrade request: "Installation already started."');
+      .toHaveTextContent("Upgrade request failed. Installation already started.");
     await commands.upgradeResponses(json(waiting), json(available), "cancel", "");
     await page.getByRole("button", { name: "Cancel pending upgrade" }).click();
     await expect
@@ -246,12 +243,12 @@ it("checks for an upgrade and shows the release it found, or why the check faile
   await commands.upgradeResponses(json(current), json(available), "check", "npm is down.");
   mountUpgrades(current);
   const status = page.getByRole("status");
-  await expect.element(status).toHaveTextContent("No newer version is available.");
+  await expect.element(status).toHaveTextContent("Up to date.");
   await checkButton.click();
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent('usine refused the upgrade request: "npm is down."');
-  await expect.element(status).toHaveTextContent("No newer version is available.");
+    .toHaveTextContent("Upgrade request failed. npm is down.");
+  await expect.element(status).toHaveTextContent("Up to date.");
   await commands.upgradeResponses(json(current), json(available), "check", "");
   await checkButton.click();
   await expect.element(status).toHaveTextContent(`Version ${available.available} is available.`);
@@ -489,9 +486,6 @@ it("keeps the waiting upgrade that a check returns when the next status read fai
   await expect.element(page.getByRole("alert")).toMatchTextContent("may be out of date.");
   await expect.element(checkButton).toBeEnabled();
   await expect
-    .element(page.getByText(`Requested version: ${waiting.target}`, { exact: true }))
-    .toBeVisible();
-  await expect
     .element(page.getByRole("button", { name: "Cancel pending upgrade", exact: true }))
     .toBeEnabled();
   await expect.element(page.getByRole("button", { name: "Upgrade now" })).not.toBeInTheDocument();
@@ -552,7 +546,7 @@ it("offers no check, nor the reason it is refused, when the server can't manage 
   await expect
     .element(
       page.getByText(
-        "Requires a global npm install managed by systemd or launchd. Upgrade via CLI with usine upgrade.",
+        "Requires a global npm install with systemd or launchd. Run usine upgrade instead.",
         { exact: true },
       ),
     )

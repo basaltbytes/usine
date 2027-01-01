@@ -1,6 +1,36 @@
-//! Secret-redacting `Debug` implementation for [`AppCommand`].
+//! `Debug` implementations that leave out secrets and what the operator wrote.
 
-use super::AppCommand;
+use super::{AppCommand, InterveneKind};
+
+impl InterveneKind {
+    /// Names the action in a log.
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Steer(_) => "steer",
+            Self::OperatorMessage(_) => "operator_message",
+            Self::Interrupt => "interrupt",
+            Self::Release => "release",
+            Self::ReturnAnswer => "return_answer",
+            Self::Resume { .. } => "resume",
+        }
+    }
+}
+
+impl std::fmt::Debug for InterveneKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut action = f.debug_struct(self.name());
+        match self {
+            Self::Steer(text) | Self::OperatorMessage(text) => {
+                action.field("characters", &text.chars().count())
+            }
+            Self::Resume { message, release } => {
+                action.field("message", message).field("release", release)
+            }
+            Self::Interrupt | Self::Release | Self::ReturnAnswer => &mut action,
+        }
+        .finish()
+    }
+}
 
 impl std::fmt::Debug for AppCommand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -642,6 +672,33 @@ impl std::fmt::Debug for AppCommand {
             Self::ConfirmUpdateChannelSwitch => f.write_str("ConfirmUpdateChannelSwitch"),
             Self::ToggleUpdateChannel => f.write_str("ToggleUpdateChannel"),
             Self::Shutdown => f.write_str("Shutdown"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Catches the message of the operator in the log, through a line that formats the command.
+    #[test]
+    fn the_text_of_a_message_stays_out_of_debug() {
+        let secret = "the deploy key is hunter2";
+        for action in [
+            InterveneKind::Steer(secret.to_owned()),
+            InterveneKind::OperatorMessage(secret.to_owned()),
+        ] {
+            let requests = format!("{:?}", action.requests());
+            let command = AppCommand::Intervene {
+                run_id: "run-1".to_owned(),
+                attempt_id: "att-1".to_owned(),
+                target: None,
+                action,
+                review_request: None,
+            };
+            for written in [format!("{command:?}"), requests] {
+                assert!(!written.contains("hunter2"), "{written}");
+            }
         }
     }
 }

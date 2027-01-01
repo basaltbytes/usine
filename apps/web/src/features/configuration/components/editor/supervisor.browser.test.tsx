@@ -19,6 +19,7 @@ import { configurationQuery } from "~/lib/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { enterEffort } from "~/lib/testing/effort";
+import { enterModel } from "~/lib/testing/model";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -72,11 +73,11 @@ it.each([
   await page.getByRole("option", { name: "Codex", exact: true }).click();
   await expect
     .element(control("Supervisor model"))
-    .toHaveValue(suggestedModels(modelCatalog, "codex")[0]?.id);
-  await control("Supervisor model").fill("gpt-6-astra");
+    .toHaveTextContent(suggestedModels(modelCatalog, "codex")[0]?.label ?? "");
+  await enterModel(control("Supervisor model"), "gpt-6-astra");
   await expect.element(control("Supervisor effort")).toHaveTextContent("Default (Low)");
   if (effort !== undefined) await enterEffort(control("Supervisor effort"), effort);
-  await control("Supervisor model").fill(model);
+  await enterModel(control("Supervisor model"), model);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
   expect((await commands.configurationEditorRequests())[0]?.payload).toHaveProperty(

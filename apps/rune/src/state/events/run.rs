@@ -36,22 +36,25 @@ impl AppState {
         clear_draft: bool,
         error: Option<String>,
     ) {
+        let open = self.active_run.as_ref().is_some_and(|run| run.id == run_id);
         if let Some(rs) = self.run_for_update(&run_id) {
             rs.composer_sending = false;
-            match error {
-                None => {
-                    if clear_draft {
-                        rs.composer_input = TextEdit::default();
-                    }
-                    rs.composer_error = None;
-                }
-                Some(err) => {
-                    rs.composer_error = Some(err.clone());
-                    self.push_toast(format!("Message failed: {err}"), true);
-                }
+            rs.composer_settling = open && error.is_none();
+            if clear_draft && error.is_none() {
+                rs.composer_input = TextEdit::default();
             }
-        } else if let Some(err) = error {
-            self.push_toast(format!("Message failed: {err}"), true);
+            rs.composer_error.clone_from(&error);
+        }
+        // The box of an open run shows the error itself.
+        if let Some(error) = error.filter(|_| !open) {
+            self.push_toast(format!("Run action failed: {error}"), true);
+        }
+    }
+
+    /// The button of the message box follows the session that was read now.
+    pub(super) fn settle_composer(&mut self, run_id: &str) {
+        if let Some(run) = self.run_for_update(run_id) {
+            run.composer_settling = false;
         }
     }
 
@@ -84,6 +87,7 @@ impl AppState {
         } else {
             RunRead::Full
         };
+        self.settle_composer(&detail.run.id);
         self.on_run_read(detail, read);
     }
 

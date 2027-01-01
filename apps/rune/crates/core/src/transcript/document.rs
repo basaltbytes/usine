@@ -28,13 +28,6 @@ pub enum NoticeTone {
     Failed,
 }
 
-/// Which session queued an operator input until its current step finishes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QueuedFor {
-    Parent,
-    Child,
-}
-
 /// Delivery disposition of an operator steer or message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageDelivery {
@@ -200,7 +193,8 @@ pub enum ChapterRow {
         text: String,
         format: TextFormat,
         undelivered: bool,
-        queued: Option<QueuedFor>,
+        /// The agent hasn't read the message yet.
+        queued: bool,
         delivery: Option<MessageDelivery>,
         blocked: bool,
         question: bool,
@@ -307,6 +301,8 @@ pub struct TranscriptSession {
     pub held: bool,
     pub paused: bool,
     pub idle: bool,
+    /// Whether the last answer of an idle session replies to the operator.
+    pub answered_operator: bool,
     pub activity_label: String,
 }
 
@@ -423,7 +419,7 @@ struct ProjectedNotice {
     format: TextFormat,
     tone: NoticeTone,
     origin: NoticeOrigin,
-    queued: Option<QueuedFor>,
+    queued: bool,
     delivery: Option<MessageDelivery>,
 }
 
@@ -539,6 +535,7 @@ pub fn build_chapters(
                 held,
                 paused,
                 idle,
+                answered_operator: idle && group.answered_operator,
                 activity_label,
             });
     }

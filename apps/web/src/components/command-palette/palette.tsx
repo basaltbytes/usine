@@ -43,16 +43,19 @@ export const CommandPalette = ({ overview }: CommandPaletteProps) => {
     setSearch("");
     setOpen(true);
   };
-  // oxlint-disable-next-line usine/no-unreasoned-effect -- Listen for the document keyboard shortcut.
+  // oxlint-disable-next-line usine/no-unreasoned-effect -- Listen for the document keyboard shortcuts.
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (
-        event.key.toLowerCase() !== "k" ||
-        !(event.metaKey || event.ctrlKey) ||
-        event.altKey ||
-        event.repeat
-      )
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.repeat) return;
+      const command = open
+        ? undefined
+        : currentCommands.current.find(({ key }) => key === event.key);
+      if (command !== undefined) {
+        event.preventDefault();
+        command.run();
         return;
+      }
+      if (event.key.toLowerCase() !== "k") return;
       event.preventDefault();
       if (open) setOpen(false);
       else show();

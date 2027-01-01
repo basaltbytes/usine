@@ -37,11 +37,15 @@ export {
   WorkerSummaryView,
 } from "./summary.ts";
 export {
+  ConfigurationChangeCursor,
+  ConfigurationChangePart,
   ConfigurationDraft,
   ConfigurationDraftView,
   ConfigurationEntityRequest,
+  ConfigurationEntityTextPage,
   ConfigurationEntityView,
   ConfigurationReplacement,
+  ConfigurationRevisionChangePage,
   ConfigurationRevisionEntry,
   ConfigurationRevisionPage,
   ConfigurationRevisionQuery,

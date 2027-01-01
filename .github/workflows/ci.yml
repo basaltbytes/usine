@@ -510,6 +510,7 @@ jobs:
             packages/api/test/fixtures/computer-sentences.json
             packages/core/src/agent/model-catalog.json
             packages/core/test/fixtures/model-options.json
+            packages/core/test/fixtures/run-message-box.json
           )
           windows=(apps/rune .github/release .github/workflows/{desktop-release,ci}.yml)
           changed() {

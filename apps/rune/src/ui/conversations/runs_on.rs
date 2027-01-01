@@ -3,8 +3,7 @@
 
 use rune::{El, Tx, icon, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Combobox, ComboboxOption, ComboboxState, ControlSize, Menu, MenuItem,
-    Placement,
+    Button, ButtonVariant, Combobox, ComboboxState, ControlSize, Menu, MenuItem, Placement,
 };
 use usine_rune_core::api::types::{
     BrainSpec, Effort, HarnessReport, ModelOptionChoice, default_label,
@@ -16,18 +15,14 @@ use usine_rune_core::conversations::computers::{
 use crate::commands::{CommandCall, CommandId, effort_target, ids};
 use crate::state::{AppState, Composer, ControlHost, PlaceControl};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::Callout;
+use crate::ui::components::{Callout, TYPED_MODEL, TypedValue, UNSET, ValueChoice, ValueSelect};
 use crate::ui::markdown::sanitize_key_segment;
 
 const VALUE_MAX_W: f32 = 168.0;
 const MENU_MIN_W: f32 = 200.0;
 const VALUES_W: f32 = 480.0;
-const VALUES_MAX_H: f32 = 280.0;
-/// The ID of the entry for the text that the member types. The others have their position.
-const TYPED: &str = "typed";
-/// The ID of the choice that leaves the effort to the agent. No effort is blank.
-const UNSET: &str = "";
 
+#[derive(Clone)]
 struct Choice {
     id: String,
     label: String,
@@ -56,31 +51,13 @@ impl From<&ModelOptionChoice> for Choice {
     }
 }
 
-/// What a control accepts beside its choices, although neither the catalog nor the computer lists it.
-struct TypedValue {
-    /// Says what the member can type.
-    placeholder: &'static str,
-    /// What the member reads about a text that `read` refuses.
-    refusal: &'static str,
-    /// Returns the text as the harness gets it, or `None` for one that it can't get.
-    read: fn(&str) -> Option<String>,
-}
-
-const TYPED_MODEL: TypedValue = TypedValue {
-    placeholder: "Search or enter a model",
-    refusal: "",
-    read: |text| {
-        let model = text.trim();
-        (!model.is_empty()).then(|| model.to_owned())
-    },
-};
-
 const TYPED_EFFORT: TypedValue = TypedValue {
     placeholder: "Search or enter an effort",
     refusal: "An effort can have at most 64 characters.",
     read: |text| Effort::new(text).map(|effort| effort.as_str().to_owned()),
 };
 
+#[derive(Clone)]
 struct Control {
     host: ControlHost,
     kind: PlaceControl,
@@ -155,64 +132,25 @@ impl Control {
             .min_width(MENU_MIN_W)
     }
 
-    /// Returns the choices that match what the member types, and that text itself.
-    fn values(&self, typed: &TypedValue, state: &AppState) -> Combobox<AppState> {
-        let list = state.computers.value_list(self.host, self.kind);
-        let list = list.cloned().unwrap_or_default();
-        let other = (typed.read)(&list.search().text);
-        let query = list.search().text.trim().to_lowercase();
-        // The default effort answers only to the start of its label, so that `low` finds `Low` and
-        // not `Default (Low)`.
-        let matches = |(_, choice): &&(usize, &Choice)| {
-            let label = choice.label.to_lowercase();
-            if choice.id == UNSET {
-                label.starts_with(&query)
-            } else {
-                label.contains(&query) || choice.id.to_lowercase().contains(&query)
-            }
-        };
-        let choices: Vec<_> = self.choices.iter().enumerate().collect();
-        let mut options: Vec<_> = choices
-            .iter()
-            .filter(matches)
-            .map(|(index, choice)| {
-                ComboboxOption::new(index.to_string(), &choice.label).detail(&choice.detail)
-            })
-            .collect();
-        let refused = other.is_none() && !query.is_empty();
-        let other = other.filter(|other| self.choices.iter().all(|choice| choice.id != *other));
-        if let Some(other) = &other {
-            options.push(ComboboxOption::new(TYPED, format!("Use \"{other}\"")));
-        }
-        let current = self.choices.iter().position(|c| c.id == self.chosen);
-        let calls: Vec<_> = self
+    fn values(&self, typed: &'static TypedValue, state: &AppState) -> Combobox<AppState> {
+        let (host, kind) = (self.host, self.kind);
+        let choices = self
             .choices
             .iter()
-            .map(|choice| self.call(&choice.id))
-            .collect();
-        let other = other.map(|other| self.call(&other));
-        let (host, kind) = (self.host, self.kind);
-        let values = Combobox::new(self.key(), &list, &options, move |s: &mut AppState| {
-            s.computers.value_list_mut(host, kind)
-        })
-        .label(self.name)
-        .search_placeholder(typed.placeholder)
-        .external_filter(true)
-        .current(current.map(|index| index.to_string()).as_deref())
-        .placement(self.placement())
-        .width(VALUES_W)
-        .max_height(VALUES_MAX_H)
-        .on_choose(move |s, id, tx| {
-            let listed = id.parse().ok().and_then(|index: usize| calls.get(index));
-            if let Some(call) = listed.or(other.as_ref()) {
-                s.run_command(call.clone(), tx);
-            }
-        });
-        if refused {
-            values.empty_message(typed.refusal)
-        } else {
-            values
-        }
+            .map(|choice| ValueChoice::new(&choice.id, &choice.label).detail(&choice.detail));
+        let control = self.clone();
+        ValueSelect::new(self.key(), self.name, typed)
+            .choices(choices)
+            .chosen(&self.chosen)
+            .build(
+                state.computers.value_list(host, kind),
+                move |s: &mut AppState| s.computers.value_list_mut(host, kind),
+                move |s, value, tx| {
+                    s.run_command(control.call(value), tx);
+                },
+            )
+            .placement(self.placement())
+            .width(VALUES_W)
     }
 
     fn trigger(&self, state: &AppState, theme: &UsineTheme) -> El {
