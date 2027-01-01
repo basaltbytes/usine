@@ -102,6 +102,14 @@ fn a_page_opens_from_the_palette_and_from_a_script() {
         .map(|entry| entry.icon.map(|icon| icon.name))
         .collect();
     assert_eq!(icons, [Some(icons::HISTORY.name)]);
+    let drawn = rt.elements();
+    let row = drawn
+        .iter()
+        .find(|e| e.role == "button" && e.label.as_deref() == Some("Page a"))
+        .expect("the row of the page");
+    let inside = format!("{}/", row.path);
+    let drawn = drawn.iter().filter(|e| e.role == "icon");
+    assert_eq!(drawn.filter(|e| e.path.starts_with(&inside)).count(), 1);
     press_key(&mut rt, Key::Enter);
     opened(&mut rt, "palette");
 
@@ -205,11 +213,14 @@ export default definePlugin({
     assert_eq!(texts(&rt), ["Page a", "page"]);
 }
 
-/// Catches a listener that isn't told when one page of a script takes the place of another.
+/// Catches a listener that isn't told when one page of a script takes the place of another, and one that
+/// is told of data that didn't change with the page.
 #[test]
 fn a_listener_hears_of_every_page_that_opens() {
-    let init = r#"import { app } from "@usine/desktop";
-app.onRoute((route) => console.log(JSON.stringify(route)));"#;
+    let init = r#"import { app, data } from "@usine/desktop";
+app.onRoute((route) => console.log(JSON.stringify(route)));
+data.onChange("overview", () => console.log("overview"));
+data.onChange("projects", () => console.log("projects"));"#;
     let scripts = ["builds", "deploys"].map(|id| {
         let page = |own| json!({ "id": own, "title": own, "icon": "history" });
         let code = r#"import { definePlugin } from "@usine/desktop";
