@@ -24,6 +24,8 @@ cd my-factory
 pnpm usine up
 ```
 
+By default, pnpm 12 skips versions published in the last 24 hours and installs an older one ([`minimumReleaseAge`](https://pnpm.io/settings/dependency-resolution#minimumreleaseage)). To install a new release on the day it comes out, name its version: `pnpm create usine@<version>`.
+
 ### Templates
 
 - `--template empty` (default): creates an empty instance folder that you configure in the web UI on first start.

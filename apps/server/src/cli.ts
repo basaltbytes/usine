@@ -434,8 +434,9 @@ const exportRunCommand = (args: ReadonlyArray<string>) => {
 
 const backupCommand = (args: ReadonlyArray<string>) => {
   const [output] = args;
-  if (args.length !== 1 || output === undefined || output.startsWith("-"))
-    return Effect.fail(usageError());
+  const option = args.find((arg) => arg.startsWith("-"));
+  if (option !== undefined) return Effect.fail(unknownArgument(option));
+  if (args.length !== 1 || output === undefined) return Effect.fail(usageError());
   return Schema.decodeEffect(BackupCommand)({ _tag: "BackupCommand", output }).pipe(
     Effect.mapError(() => usageError()),
   );
@@ -792,11 +793,12 @@ export const parseCli = Effect.fn("Cli.parse")((
     case "sign-in":
     case "sign-in-link":
       return Effect.gen(function* () {
+        if (command === "sign-in-link" && rest[0] !== undefined)
+          return yield* unknownArgument(rest[0]);
         const flags = rest.filter((arg) => arg.startsWith("--"));
         const urls = rest.filter((arg) => !arg.startsWith("--"));
         const flag = flags[0];
         if (
-          (command === "sign-in-link" && rest.length !== 0) ||
           flags.length > 1 ||
           urls.length > 1 ||
           (flag !== undefined && flag !== "--code" && flag !== "--browser")
@@ -838,7 +840,9 @@ export const parseCli = Effect.fn("Cli.parse")((
     case "up":
       return upCommand(rest, environment);
     case "status":
-      return rest.length === 0 ? Effect.succeed(StatusCommand.make()) : Effect.fail(usageError());
+      return rest[0] === undefined
+        ? Effect.succeed(StatusCommand.make())
+        : Effect.fail(unknownArgument(rest[0]));
     case "stop":
     case "restart":
       return stopOrRestartCommand(command, rest);
