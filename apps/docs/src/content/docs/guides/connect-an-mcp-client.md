@@ -51,8 +51,8 @@ Run `/mcp` in Claude Code or Codex and confirm that **usine** lists only the too
 
 - Each tool call runs against the operator API with the token's permissions and attributes actions (such as approvals) to the token's member.
 - Tool inputs combine path parameters, query parameters, and an optional `body` field into one JSON object.
-- Responses return JSON text, using pagination cursors (`nextOffset` or `next`) for lists, diffs, item bodies, and transcripts (`runTranscript` and `runText`). Responses larger than 24 KB (or errors larger than 10 KB) are truncated with guidance on reading the rest.
-- `GET /api/changes` has no MCP tool.
+- Responses return JSON text, using pagination cursors (`nextOffset` or `next`) for lists, diffs, item bodies, transcripts (`runTranscript` and `runText`), and configuration text (`configurationEntityText` and `configurationRevisionChanges`). Responses larger than 24 KB (or errors larger than 10 KB) are truncated with guidance on reading the rest.
+- `GET /api/changes` has no MCP tool. Neither do `GET /api/configuration/entities/:kind/:identifier` and `GET /api/configuration/revisions/:number`, which return whole texts for the configuration editors. A token that lists operations needs `operator.configurationEntityText` and `operator.configurationRevisionChanges` to read that text.
 - The tool `callOperation` calls an operation of a loaded plugin, such as a repair that the plugin offers. It appears only when the token lists plugin operations: on **Tokens**, pick them under **Plugin operations**. A call of an operation that the token doesn't list gets `operation.not_listed`.
 - MCP sessions expire after one hour of inactivity or when the token's allowed tool list changes; reconnect the client after editing token scopes.
 

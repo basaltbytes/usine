@@ -4,8 +4,10 @@ import {
   configurationHeadRead,
   configurationWritesRead,
   configurationCapabilitiesRead,
+  configurationEntityTextRead,
   configurationModelsRead,
   configurationPluginsRead,
+  configurationRevisionChangesRead,
   configurationTemplateRead,
 } from "./configuration.ts";
 import { StaleOn, staleOn, staleOnAndDaily } from "../changes.ts";
@@ -747,6 +749,8 @@ export const OperatorApi = operatorApi.add(
       configurationModelsRead,
       configurationPluginsRead,
       configurationTemplateRead,
+      configurationEntityTextRead,
+      configurationRevisionChangesRead,
       HttpApiEndpoint.get("configurationRepositories", "/api/configuration/repositories", {
         error: configurationChoiceErrors,
         success: Schema.Array(RepositoryName),
@@ -886,7 +890,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read instance configuration")
         .annotate(
           OpenApi.Description,
-          "Returns the configuration entities by kind: projects, repositories, loops with their trigger stream and pause state, agents with their harness and model, workers with their slots, label names, and settings. Prompts, personas, lanes, and preflight results are left out; read one entity with configurationEntity, with the entity's kind and its name as identifier.",
+          "Returns the configuration entities by kind: projects, repositories, loops with their trigger stream and pause state, agents with their harness and model, workers with their slots, label names, and settings. Prompts, personas, lanes, and preflight results are left out; read one entity's text with configurationEntityText, with the entity's kind and its name as identifier.",
         ),
     )
     .add(

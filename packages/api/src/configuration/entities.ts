@@ -208,3 +208,83 @@ export class ConfigurationRevisionDetailView extends Schema.Class<
   /** Whether this member may revert the revision now: they may undo each change it made. */
   can: Schema.Struct({ revertConfigurationRevision: Can }),
 }) {}
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+/** The key of a page's entity. A long identifier is cut, so that the page keeps its size. */
+const PageEntityKey = Schema.Struct({
+  kind: ConfigurationEntityKey.fields.kind,
+  /** The identifier within the kind, or only its start when `identifierLength` is present. */
+  identifier: Schema.String,
+  /** The length of the whole identifier, in UTF-16 code units; absent when it isn't cut. */
+  identifierLength: Schema.optionalKey(Count),
+});
+
+/** A page of the editable text of a configuration entity. */
+export class ConfigurationEntityTextPage extends Schema.Class<
+  ConfigurationEntityTextPage,
+  Brand.Brand<"@usine/api/configuration/entities/ConfigurationEntityTextPage">
+>("ConfigurationEntityTextPage")({
+  key: PageEntityKey,
+  /** The stored configuration revision used for this read. */
+  number: ConfigurationRevisionNumber,
+  /** Whether a validation failure quarantines this stored loop, which then opens no runs. */
+  quarantined: Schema.Boolean,
+  /** The text from `offset`, as much as fits the page. */
+  text: Schema.String,
+  /** The position of `text` in the whole text, in UTF-16 code units. */
+  offset: Count,
+  /** The length of the whole text. */
+  length: Count,
+  /** The position where the next page starts, or null after the end of the text. */
+  nextOffset: Schema.NullOr(Count),
+}) {}
+
+/** A text of a revision's change: the entity's text before or after the revision. */
+export const ConfigurationChangePart = Schema.Literals(["before", "after"]);
+/** A text of a revision's change: the entity's text before or after the revision. */
+export type ConfigurationChangePart = typeof ConfigurationChangePart.Type;
+
+/** Where a page of a revision's changes starts. */
+export class ConfigurationChangeCursor extends Schema.Class<
+  ConfigurationChangeCursor,
+  Brand.Brand<"@usine/api/configuration/entities/ConfigurationChangeCursor">
+>("ConfigurationChangeCursor")({
+  /** The position of the change in the revision, from 0. */
+  change: Count,
+  /** The text of the change to start from. */
+  part: ConfigurationChangePart,
+  /** The position in that text, in UTF-16 code units. */
+  offset: Count,
+}) {}
+
+/** The part of a text that a page shows; `text` is empty when the page has none of it. */
+const TextSlice = Schema.Struct({
+  text: Schema.String,
+  /** The position of `text` in the whole text, in UTF-16 code units. */
+  offset: Count,
+  /** The length of the whole text. */
+  length: Count,
+});
+
+/** A page of the changes of a configuration revision: one change, with a part of its texts. */
+export class ConfigurationRevisionChangePage extends Schema.Class<
+  ConfigurationRevisionChangePage,
+  Brand.Brand<"@usine/api/configuration/entities/ConfigurationRevisionChangePage">
+>("ConfigurationRevisionChangePage")({
+  /** The stored revision number. */
+  number: ConfigurationRevisionNumber,
+  /** The position of this change in the revision, from 0. */
+  change: Count,
+  /** The number of changes in the revision. */
+  total: Count,
+  key: PageEntityKey,
+  /** The position that the revision gave a worker in the list of workers. */
+  position: ConfigurationRevisionChange.fields.position,
+  /** The text before the change, or null when the revision created the entity. */
+  before: Schema.NullOr(TextSlice),
+  /** The text after the change, or null when the revision removed the entity. */
+  after: Schema.NullOr(TextSlice),
+  /** Where the next page starts, or null after the last change. */
+  next: Schema.NullOr(ConfigurationChangeCursor),
+}) {}

@@ -19,7 +19,7 @@ import { HttpClient } from "effect/http";
 import { assert } from "vitest";
 import { type OperatorCall, OperatorUnavailableError } from "../../src/mcp/server.ts";
 import { loadOperatorTools, MAX_RESULT_BYTES, PublishedApi } from "../../src/mcp/tools.ts";
-import { operatorOpenApi } from "@usine/api/openapi";
+import { operatorOpenApi, PERMISSION_EXTENSION } from "@usine/api/openapi";
 import { operatorToolkit } from "../../src/supervisor/toolkit.ts";
 import {
   BUSY_ITEM,
@@ -102,8 +102,9 @@ const callTool = (toolkit: ReturnType<typeof operatorToolkit>, name: string, par
     return { failed, text };
   }).pipe(Effect.provide(toolkit.handlers));
 
-/** The read tools that no check calls, with the reason. */
+/** The read operations that no check calls as a tool, with the reason. */
 const NOT_CALLED = new Map([
+  ["changes", "It is an event stream, which has no tool."],
   ["githubChanges", "It reads the GitHub timeline of the run's item; this fixture has no GitHub."],
   ["configurationLabels", "It reads live GitHub labels; this fixture has no GitHub."],
   [
@@ -128,11 +129,19 @@ const NOT_CALLED = new Map([
   ],
   [
     "configurationRevision",
-    "It needs the configuration editor; one revision's changes aren't paged, so a large import can be cut.",
+    "It has no tool: it returns every change whole, for the editors. configurationRevisionChanges reads them in pages.",
   ],
   [
     "configurationEntity",
-    "It needs the configuration editor; one entity's value and text aren't paged, so a long prompt can be cut.",
+    "It has no tool: it returns the value and the whole text, for the editors. configurationEntityText reads the text in pages.",
+  ],
+  [
+    "configurationRevisionChanges",
+    "It needs the configuration editor; test/configuration-http bounds its pages to one result.",
+  ],
+  [
+    "configurationEntityText",
+    "It needs the configuration editor; test/configuration-http bounds its pages to one result.",
   ],
   [
     "configurationTemplate",
@@ -503,13 +512,26 @@ export const TOOL_CHECKS = [
   },
 ] as const;
 
-/** Checks that `TOOL_CHECKS` names every read tool, except those in `NOT_CALLED`. */
+const OPERATOR_GROUP = "operator.";
+
+/**
+ * Checks that `TOOL_CHECKS` names every read operation of the operator group, except those in
+ * `NOT_CALLED`. It reads the published operations, so that one left out of the tools needs a
+ * reason too.
+ */
 export const checkReadTools = Effect.gen(function* () {
-  const tools = yield* readOperatorTools;
+  const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi());
+  const reads = Object.values(document.paths)
+    .flatMap((item) => Object.values(item))
+    .flatMap((operation) => {
+      const permission = operation?.[PERMISSION_EXTENSION];
+      return operation?.operationId.startsWith(OPERATOR_GROUP) === true &&
+        (permission === "read" || permission === "public")
+        ? [operation.operationId.slice(OPERATOR_GROUP.length)]
+        : [];
+    });
   assert.sameMembers(
-    tools
-      .filter(({ permission }) => permission === "read" || permission === "public")
-      .map(({ name }) => name),
+    reads,
     [...TOOL_CHECKS.flatMap(({ tools }) => tools), ...NOT_CALLED.keys()],
     "Call every read tool, or list it in NOT_CALLED with the reason",
   );

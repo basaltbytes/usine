@@ -25,6 +25,7 @@ import {
   configurationRead,
   deskRead,
   entityRead,
+  entityTextRead,
   fullConfigurationRead,
   fullDeskRead,
   fullOverviewRead,
@@ -36,6 +37,7 @@ import {
   projectBoardRead,
   pluginsRead,
   projectRead,
+  revisionChangeRead,
   revisionRead,
   runDetailRead,
   runRead,
@@ -92,6 +94,7 @@ import {
 } from "@usine/orchestrator/operator/http";
 import {
   ConfigurationCapabilitiesView,
+  ConfigurationChangeCursor,
   ConfigurationEntityRequest,
   ConfigurationRevisionQuery,
 } from "@usine/api/configuration";
@@ -683,6 +686,20 @@ const handlers = HttpApiBuilder.group(
       )
       .handle("configurationEntity", ({ params }) =>
         entityRead(ConfigurationEntityRequest.make(params)),
+      )
+      .handle("configurationEntityText", ({ params, query }) =>
+        entityTextRead(ConfigurationEntityRequest.make(params), query.offset ?? 0),
+      )
+      .handle("configurationRevisionChanges", ({ params, query }) =>
+        revisionChangeRead(
+          params.number,
+          Option.fromUndefinedOr(query.project),
+          ConfigurationChangeCursor.make({
+            change: query.change ?? 0,
+            part: query.part ?? "before",
+            offset: query.offset ?? 0,
+          }),
+        ),
       )
       .handle("draftConfigurationEntity", ({ params, payload }) =>
         fromConfiguration((editor) =>
