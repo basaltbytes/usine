@@ -39,6 +39,10 @@ The listener answers immediately with HTTP 503 (`Retry-After: 1`) until migratio
 
 Only one process can own an instance folder. `usine up` rejects temporary paths by default, and on Linux under WSL2 rejects folders on Windows drives (such as `/mnt/c`) with no override because those mounts cannot enforce `0600` credential permissions or safe SQLite locking; see [Run usine on Windows](/guides/run-usine-on-windows/). On macOS, startup warns if system sleep can interrupt remote sessions. Logs use ISO 8601 UTC timestamps, and `--log-level debug` adds per-report session usage and billing-window projection logs.
 
+### Backup before a migration
+
+When a release has new database migrations, `usine up` first writes a backup to `.usine/backups/runtime-<time>-before-<version>.sqlite`, where `<version>` is the release that starts, and prints `Backed up the runtime store to <path>`. It keeps the two newest of these backups, and never removes one that `usine upgrade`, the upgrade helper, or `usine backup` wrote. It writes none when `.usine/backups/` or the upgrade helper's folder already has a backup that is newer than the last change to the database, as after `usine upgrade`. If it can't write the backup, `usine up` exits with the path and the reason, and doesn't change the database.
+
 ### Background start
 
 `usine up --detach` preserves the Node binary, entry point, and launch flags, returning once the child acquires the lock and `GET /api/version` returns HTTP 200 (poll `GET /api/ready` to wait until every route is available). An answer from another instance on the same port doesn't count: the child exits, and the command fails with the busy port, and the process that has it if `lsof` finds one. If the process exits early or produces no startup progress within 120 seconds, the command fails and prints the log tail. `.usine/usine.log` has owner-only permissions and requires operator-managed rotation.
@@ -319,6 +323,8 @@ usine computer sign-in claude
 ## Configuration commands
 
 See [`usine config`](/reference/configuration/config/) for `export`, `import`, `edit`, and `log`.
+
+After you install a release with new database migrations, `usine config` exits without a change until `usine up` has migrated the database.
 
 ## Environment variables
 

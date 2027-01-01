@@ -243,6 +243,8 @@ export const attempts = snakeCase.table(
 
 `usine backup <path>` copies `runtime.sqlite` and moves the copy into place with a hard link, so it never overwrites an existing file ([backup.ts](https://github.com/basaltbytes/usine/blob/main/apps/server/src/backup.ts)). It doesn't copy `durable.sqlite`.
 
+`usine up` calls `backupBeforeMigration` ([migration-backup.ts](https://github.com/basaltbytes/usine/blob/main/apps/server/src/instance/migration-backup.ts)) with the instance lock and before `localSqliteLayer` opens the store. It writes `.usine/backups/runtime-<time>-before-<version>.sqlite` when `pendingMigrations` returns a name, unless a backup's modification time is after the store's last write. That write is the latest modification or change time of `runtime.sqlite` and of a non-empty `-wal` file. The candidates are the backups in `.usine/backups/` and `.usine/upgrade/`, and the one in `.usine/upgrade/restore-plan`. `usine config` also opens the store with `localSqliteLayer`, so it stops when a migration is pending.
+
 ## Durable storage
 
 Versions with a Pi parent kept each attempt's parent task, conversation, and documents in `.usine/durable.sqlite` through pi-durable. usine doesn't open, back up, or restore that file, and an upgrade rollback leaves it as it is, so the operator can delete it. An open attempt stored there isn't reattached; see [Reattachment after a restart](./execution.mdx#reattachment-after-a-restart).

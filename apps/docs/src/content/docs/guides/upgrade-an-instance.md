@@ -190,7 +190,7 @@ The command updates the entries each time it runs, also when `@usine/server` is 
 
 When you run `usine up` directly in a terminal (as in [Run usine locally](/guides/run-usine-locally/) and [Run usine on Windows](/guides/run-usine-on-windows/)), managed upgrades are unavailable. Upgrade manually:
 
-1. Back up the runtime database from the instance folder:
+1. Optional: back up the runtime database to a place of your choice, from the instance folder. If the new release migrates the database, `usine up` first writes a backup to `.usine/backups/` by itself.
 
    ```sh
    usine backup ~/usine-backups/before-upgrade.sqlite
@@ -220,7 +220,9 @@ When you run `usine up` directly in a terminal (as in [Run usine locally](/guide
    usine status
    ```
 
-To roll back, install the earlier version the same way. If startup applied database migrations, see [Restore instance state](/guides/restore-instance-state/).
+`usine up` prints `Backed up the runtime store to <path>` when it writes a backup, and keeps the two newest ones. If it can't write the backup, it stops and leaves the database as it was, so you can still start the earlier version.
+
+To roll back, install the earlier version the same way. If startup applied database migrations, [restore](/guides/restore-instance-state/) the newest `.usine/backups/runtime-<time>-before-<version>.sqlite` first, where `<version>` is the release that migrated the database.
 
 ## Upgrade from a version with a Pi parent session
 
