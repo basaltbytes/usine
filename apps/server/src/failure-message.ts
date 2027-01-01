@@ -311,11 +311,11 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
         : `${unit} started, but usine didn't finish starting within ${Duration.format(timeout)}, and the service is ${state}. Read ${serviceOutput(unit)} and check it with usine status.`,
     EngineOutsideInstanceError: ({ script, version, packaged }) =>
       packaged
-        ? `usine upgrade changed nothing: the running engine, @usine/server ${version}, runs from ${script}, outside this instance's node_modules. Update that install with its package manager, then run usine restart.`
+        ? `usine upgrade changed nothing: the running engine, @usine/server ${version}, runs from ${script}, outside this instance's node_modules. To upgrade that install, run usine backup <file>, then npm install --global @usine/server@<version>, then usine restart.`
         : `usine upgrade changed nothing: the running engine, @usine/server ${version}, runs from ${script}, a checkout outside this instance. Pull and build that checkout (git pull, pnpm install --frozen-lockfile, pnpm build), then run usine restart.`,
     EnginePinError: ({ path, missing, linked }) =>
       missing
-        ? `usine upgrade changed nothing: ${path} doesn't exist. usine upgrade moves the @usine/server pin of an instance that installs the engine from npm.`
+        ? `usine upgrade changed nothing: ${path} doesn't exist. usine upgrade moves the @usine/server pin of an instance that installs the engine from npm. To upgrade a global install, run npm install --global @usine/server@<version>.`
         : Option.match(linked, {
             onNone: () =>
               `usine upgrade changed nothing: ${path} doesn't pin @usine/server to a registry version. Add it with an exact version, such as "@usine/server": "0.3.0", and install it.`,

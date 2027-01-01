@@ -295,7 +295,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
         return yield* EngineOutsideInstanceError.make({
           script,
           version: running.value.version,
-          packaged: script.includes(`${path.sep}node_modules${path.sep}`),
+          packaged: scriptPath.includes(`${path.sep}node_modules${path.sep}`),
         });
       }
 
