@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 
 use crate::api::types::{
     AgentBrain, AgentSessionView, AttemptGitHubChangesView, AttemptOutcomeView, AttemptView,
-    EarlierTranscriptCursor, FailureView, GitHubChangeView, LabelView, RunCan, RunDetailView,
-    RunDurationView, RunGitHubChangesView, RunStateView, RunUsageView, RunView,
+    BrainOptionView, EarlierTranscriptCursor, FailureView, GitHubChangeView, LabelView, RunCan,
+    RunDetailView, RunDurationView, RunGitHubChangesView, RunStateView, RunUsageView, RunView,
     TranscriptEventView,
 };
 use crate::transcript::{
@@ -27,7 +27,7 @@ fn brain() -> Value {
     json!({
         "harness": "harness-a",
         "model": "model-1",
-        "effort": "medium"
+        "options": [{ "id": "effort", "label": "Effort", "value": "medium", "valueLabel": "Medium" }]
     })
 }
 
@@ -79,7 +79,7 @@ fn sample_attempt(id: &str, number: u64, outcome: Option<AttemptOutcomeView>) ->
         brain: AgentBrain {
             harness: "harness-a".to_owned(),
             model: "model-1".to_owned(),
-            effort: "medium".to_owned(),
+            options: vec![BrainOptionView::effort("medium", "Medium")],
         },
         task: "Fix #1".to_owned(),
         agent: "developer".to_owned(),
@@ -112,7 +112,7 @@ fn sample_detail(
             agent_brain: AgentBrain {
                 harness: "harness-a".to_owned(),
                 model: "model-1".to_owned(),
-                effort: "medium".to_owned(),
+                options: vec![BrainOptionView::effort("medium", "Medium")],
             },
             state: RunStateView::from("Running"),
             ci_wait: None,
@@ -1280,4 +1280,21 @@ fn text_helpers_and_unified_diff_parser_handle_edge_cases() {
             },
         ]
     );
+}
+
+/// Catches a session line with an empty part for an effort that the agent doesn't set, and one with
+/// the value of the effort in place of its label.
+#[test]
+fn a_session_line_has_the_label_of_each_option() {
+    let line = |options| {
+        let brain = AgentBrain {
+            harness: "harness-a".to_owned(),
+            model: "model-1".to_owned(),
+            options,
+        };
+        super::text::brain_line(&brain, &|harness| harness.to_uppercase())
+    };
+    let xhigh = BrainOptionView::effort("xhigh", "Extra high");
+    assert_eq!(line(Vec::new()), "HARNESS-A · model-1");
+    assert_eq!(line(vec![xhigh]), "HARNESS-A · model-1 · Extra high");
 }

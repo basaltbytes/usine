@@ -1019,7 +1019,7 @@ mod tests {
                 "loop": "main/work",
                 "repository": "acme/repo",
                 "agent": "builder",
-                "agentBrain": { "harness": "h", "model": "m", "effort": "low" },
+                "agentBrain": { "harness": "h", "model": "m", "options": [] },
                 "state": "Queued",
                 "openedAt": "2026-12-08T10:00:00Z"
             },
@@ -1172,7 +1172,7 @@ mod tests {
                     "loop": "alpha/new",
                     "repository": "acme/alpha",
                     "agent": "reviewer",
-                    "agentBrain": { "harness": "h", "model": "m", "effort": "low" },
+                    "agentBrain": { "harness": "h", "model": "m", "options": [] },
                     "state": "Running",
                     "openedAt": "2026-12-10T10:00:00Z"
                 }],

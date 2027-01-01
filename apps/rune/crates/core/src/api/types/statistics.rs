@@ -278,7 +278,7 @@ pub struct AgentStatisticsView {
     pub usage: UsageSummaryView,
 }
 
-/// Ended attempt statistics grouped by harness, model, and effort.
+/// Ended attempt statistics grouped by harness, model, and options.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BrainStatisticsView {
@@ -528,7 +528,13 @@ mod tests {
                 "usage": { "measured": 6, "tokens": 120000, "meanTokens": 20000, "pools": [], "cost": null }
             }],
             "brains": [{
-                "brain": { "harness": "harness-a", "model": "model-1", "effort": "high" },
+                "brain": {
+                    "harness": "harness-a",
+                    "model": "model-1",
+                    "options": [
+                        { "id": "effort", "label": "Effort", "value": "high", "valueLabel": "High" },
+                    ],
+                },
                 "outcomes": { "succeeded": 5, "failed": 1, "canceled": 0 },
                 "time": { "count": 6, "medianMillis": 95000 },
                 "usage": { "measured": 6, "tokens": 120000, "meanTokens": 20000, "pools": [], "cost": null }
@@ -551,7 +557,10 @@ mod tests {
 
         assert_eq!(run_stats.window, StatisticsWindow::Days7);
         assert_eq!(run_stats.runs.succeeded, 5);
-        assert_eq!(run_stats.brains[0].brain.effort, "high");
+        assert_eq!(
+            run_stats.brains[0].brain.model_and_options(),
+            "model-1 (High)"
+        );
         assert_eq!(run_stats.machine_starts[0].count, 3);
     }
 }

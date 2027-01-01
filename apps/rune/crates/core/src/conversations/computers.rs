@@ -155,20 +155,16 @@ impl<'a> From<&'a BrainSpec> for BrainWish<'a> {
         Self {
             harness: Some(&brain.harness),
             model: Some(&brain.model),
-            effort: Some(brain.effort.clone()),
+            effort: brain.effort.clone(),
         }
     }
 }
 
 /// Returns `wish` as far as a computer with `harnesses` can run it. Its agent stays when it can run
 /// there, with any model, since an agent can run one that its report doesn't list. Otherwise, it's
-/// the first agent that can run, with a model that it reports. Without an effort, the wish gets the
-/// default one of the model in `catalog`. Returns `None` when no agent there can run.
-pub fn brain_on(
-    catalog: &ModelCatalog,
-    harnesses: &[HarnessReport],
-    wish: BrainWish<'_>,
-) -> Option<BrainSpec> {
+/// the first agent that can run, with a model that it reports. The effort is the one of the wish.
+/// Returns `None` when no agent there can run.
+pub fn brain_on(harnesses: &[HarnessReport], wish: BrainWish<'_>) -> Option<BrainSpec> {
     let find = |harness| runnable_agents(harnesses).find(|report| report.harness == harness);
     let chosen = wish.harness.and_then(find);
     let agent = chosen.or_else(|| runnable_agents(harnesses).next())?;
@@ -181,9 +177,7 @@ pub fn brain_on(
     Some(BrainSpec {
         harness: agent.harness.clone(),
         model: model.to_owned(),
-        effort: wish
-            .effort
-            .unwrap_or_else(|| catalog.default_effort(&agent.harness, model)),
+        effort: wish.effort,
     })
 }
 
@@ -349,6 +343,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::api::types::{AgentBrain, BrainOptionView};
 
     /// The cases that `apps/web/src/lib/conversations/computers.test.ts` reads too.
     #[derive(Deserialize)]
@@ -395,11 +390,11 @@ mod tests {
         available: bool,
     }
 
-    fn brain() -> BrainSpec {
-        BrainSpec {
+    fn brain() -> AgentBrain {
+        AgentBrain {
             harness: "claude".to_owned(),
             model: "claude-opus-5-6".to_owned(),
-            effort: Effort::new("high").expect("an effort"),
+            options: vec![BrainOptionView::effort("high", "High")],
         }
     }
 
@@ -474,20 +469,49 @@ mod tests {
         assert_eq!(Sentence::AgentCodex as usize + 1, raw.len());
     }
 
-    /// Catches an effort of one harness that another value replaces, and a value that the instance
+    /// Catches an effort of one harness that another value replaces, and one that the instance
     /// refuses with the whole message.
     #[test]
     fn keeps_any_effort_that_the_instance_accepts() {
-        let read = |json: Value| serde_json::from_value::<Effort>(json).expect("an effort");
+        let read = |text: &str| Effort::new(text).map(|effort| effort.as_str().to_owned());
         let longest = "é".repeat(64);
         for kept in ["xhigh", "Ultra think", &longest] {
-            assert_eq!(read(json!(kept)).as_str(), kept);
-            assert_eq!(json!(read(json!(kept))), json!(kept));
+            assert_eq!(read(kept).as_deref(), Some(kept));
         }
-        assert_eq!(read(json!(" high ")).as_str(), "high");
-        for refused in [json!("  "), json!("é".repeat(65)), json!(3)] {
-            assert_eq!(read(refused), Effort::default());
+        assert_eq!(read(" high ").as_deref(), Some("high"));
+        for refused in ["  ", &"é".repeat(65)] {
+            assert_eq!(read(refused), None);
         }
+    }
+
+    /// Catches a message that runs again with another effort than its turn had, or that names one
+    /// when the turn had none.
+    #[test]
+    fn a_turn_that_runs_again_keeps_its_effort() {
+        let rerun = |options| {
+            let Place::Computer {
+                computer,
+                name,
+                member,
+                brain,
+            } = laptop()
+            else {
+                panic!("expected a computer");
+            };
+            let brain = AgentBrain { options, ..brain };
+            let place = Place::Computer {
+                computer,
+                name,
+                member,
+                brain,
+            };
+            json!(place.choice())["brain"].clone()
+        };
+        let brain = json!({ "harness": "claude", "model": "claude-opus-5-6" });
+        assert_eq!(rerun(Vec::new()), brain);
+        let mut brain = brain;
+        brain["effort"] = json!("high");
+        assert_eq!(rerun(vec![BrainOptionView::effort("high", "High")]), brain);
     }
 
     /// Catches a choice of an agent that can't run, and a line that isn't the chosen agent's.
@@ -559,49 +583,32 @@ mod tests {
                 model: Some(model),
                 effort,
             };
-            let brain = brain_on(&ModelCatalog::default(), &reports, wish).expect("a brain");
-            [brain.harness, brain.model, brain.effort.as_str().to_owned()]
+            let brain = brain_on(&reports, wish).expect("a brain");
+            (brain.harness, brain.model, brain.effort)
         };
+        let brain = |harness: &str, model: &str, effort| (harness.into(), model.into(), effort);
+        let high = || Effort::new("high");
         assert_eq!(
-            on("claude", "sonnet", Effort::new("high")),
-            ["claude", "sonnet", "high"]
+            on("claude", "sonnet", high()),
+            brain("claude", "sonnet", high())
         );
         assert_eq!(
             on("codex", "gpt-next", None),
-            ["codex", "gpt-next", "medium"]
+            brain("codex", "gpt-next", None)
         );
-        assert_eq!(on("gemini", "sonnet", None), ["claude", "sonnet", "medium"]);
-        assert_eq!(on("gemini", "pro", None), ["claude", "opus", "medium"]);
-        let catalog: ModelCatalog = serde_json::from_value(serde_json::json!({
-            "codex": {
-                "options": [],
-                "models": [{
-                    "id": "gpt",
-                    "label": "GPT",
-                    "options": [{
-                        "id": "effort",
-                        "label": "Effort",
-                        "kind": "select",
-                        "choices": [{ "id": "low", "label": "Low", "default": true }],
-                    }],
-                }],
-            },
-        }))
-        .expect("a catalog");
-        let wish = BrainWish {
-            harness: Some("codex"),
-            ..BrainWish::default()
-        };
-        let brain = brain_on(&catalog, &reports, wish).expect("a brain");
-        assert_eq!(brain.effort.as_str(), "low");
-        assert_eq!(brain_on(&catalog, &[], BrainWish::default()), None);
+        assert_eq!(
+            on("gemini", "sonnet", None),
+            brain("claude", "sonnet", None)
+        );
+        assert_eq!(on("gemini", "pro", high()), brain("claude", "opus", high()));
+        assert_eq!(brain_on(&[], BrainWish::default()), None);
     }
 
     /// Catches a message that asks for another member's computer, which the instance refuses.
     #[test]
     fn runs_another_members_message_on_the_instance() {
         let own = place_of(&laptop(), Some(7));
-        assert_eq!(own.brain(), Some(&brain()));
+        assert_eq!(own.brain(), Some(&BrainSpec::from(&brain())));
         assert_eq!(place_of(&laptop(), Some(8)), PlaceChoice::Instance);
         assert_eq!(place_of(&laptop(), None), PlaceChoice::Instance);
     }

@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub use session::{
     AgentBrain, AgentSessionView, ApprovalSourceView, ApprovalView, AttemptStartView,
-    BrainSpecView, CiHandoffView, CiLabelMutationView, HandedOffView, MachineQuotaWaitView,
+    BrainOptionView, CiHandoffView, CiLabelMutationView, HandedOffView, MachineQuotaWaitView,
     OutOfMemoryKillsView, OutOfMemoryProcessView, ProviderRetryView, RunAgainView,
-    UnconfirmedStopView, WorkerAccessView,
+    UnconfirmedStopView, WorkerAccessView, brain_parts,
 };
 
 /// GitHub changes recorded across a run's attempts, returned by `GET /api/runs/:runId/github-changes`.
@@ -811,7 +811,7 @@ mod tests {
                         "id": "s-1",
                         "parentId": "p-1",
                         "agent": "builder",
-                        "brain": { "harness": "h1", "model": "m1", "effort": "high" }
+                        "brain": { "harness": "h1", "model": "m1", "options": [] }
                     },
                     "pool": "default",
                     "tokens": 1200,
