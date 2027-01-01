@@ -292,6 +292,14 @@ impl EntityEditorState {
         matches!(self.draft_check, DraftCheck::Rewriting(_))
     }
 
+    /// Opens the form in place of a source that nobody edited. Drops that source and a pending
+    /// rewrite of it, so the next switch asks for the text of the form.
+    pub fn reopen_form(&mut self) {
+        self.reset_check();
+        self.source_input = TextEdit::default();
+        self.text_mode = false;
+    }
+
     pub fn reset_check(&mut self) {
         self.draft_check = DraftCheck::Idle;
         self.draft_error = None;

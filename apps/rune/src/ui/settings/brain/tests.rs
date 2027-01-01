@@ -7,7 +7,9 @@ use usine_rune_core::api::types::{
     ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey, ConfigurationReplacement,
     ModelCatalog, ModelOptionChoice,
 };
-use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError, ServerPhase};
+use usine_rune_core::commands::{
+    AppCommand, BackendEvent, ConfigurationEntityProbe, ConfigurationWriteError, ServerPhase,
+};
 
 use super::BrainField;
 use crate::state::{AppState, EditorSlot};
@@ -136,6 +138,47 @@ impl Form {
         });
         supervisor.click("instance-supervisor-enabled");
         [agent, supervisor]
+    }
+
+    /// Starts the agent `builder` with **New agent**.
+    fn create() -> Self {
+        let mut form = Self {
+            kind: "agent",
+            identifier: "builder",
+            path: "",
+            harness: "agent-harness-picker-builder",
+            model: "agent-model-input-builder",
+            models: "agent-model-sug-builder",
+            effort: "agent-effort-input-builder",
+            efforts: "agent-effort-builder",
+            ..Self::mount("agents", |_| {})
+        };
+        form.click("agents-new-button");
+        form.name("builder");
+        form
+    }
+
+    /// Gives the new agent a free name.
+    fn name(&mut self, name: &'static str) {
+        self.type_in("create-entity-name-agent", name);
+        self.click("create-entity-continue-agent");
+        self.identifier = name;
+        self.apply(BackendEvent::ConfigurationEntityProbed {
+            kind: "agent".to_owned(),
+            identifier: name.to_owned(),
+            result: Ok(ConfigurationEntityProbe::Available {
+                head: 1,
+                template: Box::new(ConfigurationDraftView {
+                    key: ConfigurationEntityKey::new("agent", name),
+                    value: json!({
+                        "name": name, "harness": "codex", "model": "", "effort": "medium",
+                        "persona": "Write.",
+                    }),
+                    text: "---\nharness: codex\n---\nWrite.\n".to_owned(),
+                    problems: Vec::new(),
+                }),
+            }),
+        });
     }
 
     fn frame(&mut self) {
@@ -510,30 +553,120 @@ fn an_agent_waits_for_the_read_of_the_catalog() {
 #[test]
 fn a_retry_sends_the_effort_of_the_form_after_a_refused_save() {
     let shared = shared_cases();
-    for written in [true, false] {
+    for mut form in Form::new() {
+        form.set(BrainField::Model, "gpt-deep");
+        let value = form.rt.state.entity_editor.form_value.clone();
+        form.switch(&value);
+        form.load_catalog(&shared["catalog"]);
+        form.answer(&value, "effort: xhigh\n");
+        assert_eq!(form.save()["effort"], "xhigh", "{}", form.kind);
+        form.refuse_save();
+        form.edit_source("early\n");
+        assert_eq!(form.try_save(), None, "{}", form.kind);
+        form.answer(&value, "effort: xhigh\n");
+        form.edit_source("better\n");
+        let text = form.replacement().text.expect("a source");
+        assert!(text.contains("effort: xhigh"), "{}: {text}", form.kind);
+        assert!(text.contains("better"), "{}: {text}", form.kind);
+        assert!(!text.contains("early"), "{}: {text}", form.kind);
+    }
+}
+
+/// Catches a source that can be edited with the effort from before the catalog, because the
+/// instance couldn't write its new text before or after a refused save.
+#[test]
+fn a_source_that_cant_be_written_again_gives_way_to_its_form() {
+    let shared = shared_cases();
+    for refused in [false, true] {
         for mut form in Form::new() {
-            let title = format!("{}: {written}", form.kind);
+            let title = format!("{}: {refused}", form.kind);
             form.set(BrainField::Model, "gpt-deep");
             let value = form.rt.state.entity_editor.form_value.clone();
-            form.toggle();
-            form.answer(&value, "effort: medium\n");
+            form.switch(&value);
             form.load_catalog(&shared["catalog"]);
-            if written {
+            if refused {
                 form.answer(&value, "effort: xhigh\n");
-            } else {
-                form.reply(Err("Unavailable".to_owned()));
+                assert_eq!(form.save()["effort"], "xhigh", "{title}");
+                form.refuse_save();
             }
+            form.reply(Err("Unavailable".to_owned()));
+            let editor = &form.rt.state.entity_editor;
+            assert!(!editor.text_mode, "{title}");
+            assert_eq!(
+                editor.draft_error.as_deref(),
+                Some("Unavailable"),
+                "{title}"
+            );
+            assert_eq!(form.effort(), "xhigh", "{title}");
             assert_eq!(form.save()["effort"], "xhigh", "{title}");
             form.refuse_save();
-            form.edit_source("early\n");
-            assert_eq!(form.try_save(), None, "{title}");
-            form.answer(&value, "effort: xhigh\n");
+            assert_eq!(form.save()["effort"], "xhigh", "{title}");
+        }
+    }
+}
+
+/// Catches a switch to the form that unlocks the source with the effort from before the catalog,
+/// whether the catalog arrives before or after the switch, and a later switch that shows that
+/// source again.
+#[test]
+fn a_switch_to_the_form_leaves_no_old_source() {
+    let shared = shared_cases();
+    for loaded in [true, false] {
+        for mut form in Form::new() {
+            let title = format!("{}: {loaded}", form.kind);
+            form.set(BrainField::Model, "gpt-deep");
+            let value = form.rt.state.entity_editor.form_value.clone();
+            form.switch(&value);
+            if loaded {
+                form.load_catalog(&shared["catalog"]);
+            }
+            form.toggle();
+            if !loaded {
+                form.load_catalog(&shared["catalog"]);
+            }
+            assert!(!form.rt.state.entity_editor.text_mode, "{title}");
+            assert_eq!(form.effort(), "xhigh", "{title}");
+            form.sent();
+            form.draft = None;
+            form.toggle();
+            let draft = form.answer(&value, "effort: xhigh\n");
+            let Some(ConfigurationDraft::Form { value }) = draft else {
+                panic!("{title}: {draft:?}");
+            };
+            let brain = value.pointer(form.path).expect("a brain");
+            assert_eq!(brain["effort"], "xhigh", "{title}");
             form.edit_source("better\n");
             let text = form.replacement().text.expect("a source");
             assert!(text.contains("effort: xhigh"), "{title}: {text}");
-            assert!(text.contains("better"), "{title}: {text}");
-            assert!(!text.contains("early"), "{title}: {text}");
         }
+    }
+}
+
+/// Catches a check of the name that unlocks the source with the effort from before the catalog, or
+/// with the previous name.
+#[test]
+fn a_change_of_the_name_keeps_the_source_locked_until_its_new_text() {
+    let shared = shared_cases();
+    for name in ["builder", "planner"] {
+        let mut form = Form::create();
+        form.set(BrainField::Model, "gpt-deep");
+        let value = form.rt.state.entity_editor.form_value.clone();
+        form.switch(&value);
+        form.load_catalog(&shared["catalog"]);
+        form.click("create-entity-back-agent");
+        form.name(name);
+        form.edit_source("early\n");
+        assert_eq!(form.try_save(), None, "{name}");
+        let draft = form.answer(&value, "effort: xhigh\n");
+        let Some(ConfigurationDraft::Form { value }) = draft else {
+            panic!("{name}: {draft:?}");
+        };
+        assert_eq!(value["name"], name);
+        assert_eq!(value["effort"], "xhigh", "{name}");
+        form.edit_source("better\n");
+        let text = form.replacement().text.expect("a source");
+        assert!(text.contains("effort: xhigh"), "{name}: {text}");
+        assert!(!text.contains("early"), "{name}: {text}");
     }
 }
 

@@ -110,12 +110,17 @@ const EditorForm = ({
   /** Who chooses the effort of the draft's brain. A stored entity has the one of its member. */
   const [effort, setEffort] = useState<EffortMode>(creating ? "automatic" : "explicit");
   const followed = useFollowedDraft(entity, edited, effort);
-  const { shown: editor, payload: content, failure } = followed;
+  const { shown: editor, payload: content } = followed;
   const [draft, setDraft] = useState<string | null>(null);
   /** The problems that stopped the last switch to the form. */
   const [switchProblems, setSwitchProblems] = useState<readonly FormProblem[]>([]);
   /** The message of the last draft request that failed. */
   const [draftFailure, setDraftFailure] = useState<string | null>(null);
+  if (followed.failure !== null) {
+    // The member goes on in the form, also when the server can write the text again.
+    setEdited(editor);
+    setDraftFailure(followed.failure);
+  }
   const [message, setMessage] = useState("");
   const write = useConfigurationWrite();
   const changed = differs(editor, base);
@@ -124,7 +129,6 @@ const EditorForm = ({
     editor,
     hasForm && changed && !(editor.mode === "form" && entity.kind === "loop"),
   );
-  const textFailure = failure ?? typed.failure;
   const changeDraft = (next: EditorDraft) => {
     setEdited(next);
     setSwitchProblems([]);
@@ -191,7 +195,7 @@ const EditorForm = ({
         </CommandButton>
       )}
       {draftFailure !== null && <ErrorAlert message={draftFailure} />}
-      {draftFailure === null && textFailure !== null && <ErrorAlert message={textFailure} />}
+      {draftFailure === null && typed.failure !== null && <ErrorAlert message={typed.failure} />}
       {editor.mode === "text" && problems.length > 0 && <Problems problems={problems} />}
       <fieldset disabled={write.isPending} className="min-w-0">
         {editor.mode === "text" ? (

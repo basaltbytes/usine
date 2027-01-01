@@ -119,6 +119,9 @@ impl AppState {
                 ed.write_error = None;
                 ed.create_step = CreateEntityStep::Form;
                 refresh_effort(self, slot);
+                // The source can have the old name, or the effort from before a rewrite that the
+                // reset dropped.
+                self.rewrite_unedited_source(slot);
             }
             Ok(ConfigurationEntityProbe::Exists(_)) => {
                 let msg = format!("A {kind} named \"{identifier}\" already exists.");
@@ -292,13 +295,19 @@ impl AppState {
                         }
                     }
                     // The save can have sent a form that is newer than the source on screen.
-                    let ed = self.editor(slot);
-                    if ed.text_mode && !ed.drafts_source() {
-                        rewrite_source(self, slot);
-                    }
+                    self.rewrite_unedited_source(slot);
                 }
                 self.push_toast(format!("Save {kind}: {}", err.message()), true);
             }
+        }
+    }
+
+    /// Writes the source that is open in `slot` again, unless someone edited it or its new text is
+    /// already on the way.
+    fn rewrite_unedited_source(&mut self, slot: EditorSlot) {
+        let ed = self.editor(slot);
+        if ed.text_mode && !ed.drafts_source() && !ed.is_rewriting() {
+            rewrite_source(self, slot);
         }
     }
 

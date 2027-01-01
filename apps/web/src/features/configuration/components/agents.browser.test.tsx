@@ -270,6 +270,13 @@ it.each([
   },
 );
 
+/** Saves again after a refused save, and returns what the second request has. */
+const nextPayload = async () => {
+  await save().click();
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(2);
+  return (await commands.configurationEditorRequests())[1]?.payload;
+};
+
 const source = () => page.getByRole("textbox", { name: "Configuration text" });
 
 /** Starts an agent with the model Sol while the catalog loads, and shows its text. */
@@ -299,50 +306,60 @@ it.each(["text", "form"])(
   },
 );
 
-// Catches a save or an edit of a text that waits for its new effort, and a retry that sends the old
-// effort because the text didn't get the new one before a refused save.
-it("writes an unedited text again after a refused save", async () => {
-  await commands.configurationEditorResponses(
-    [{ status: 503, body: "{}" }],
-    JSON.stringify(configurationJson),
-  );
-  const { loadCatalog } = holdCatalog();
-  await startAsText();
-  let fail = () => {};
-  const held = new Promise<void>((resolve) => {
-    fail = resolve;
-  });
-  onTestFinished(() => fail());
-  let rewrites = 0;
-  interceptFetch(async (request) => {
-    if (!request.url.endsWith("/draft")) return undefined;
-    const body: unknown = await request.json();
-    if (!Predicate.hasProperty(body, "value")) return undefined;
-    rewrites += 1;
-    if (rewrites > 1) return undefined;
-    await held;
-    return unavailable();
-  });
-  await loadCatalog();
-  await expect.poll(() => rewrites).toBe(1);
-  await expect.element(save()).toBeDisabled();
-  await expect.element(source()).toBeDisabled();
-  fail();
-  await expect.element(save()).toBeEnabled();
-  expect(await savedPayload()).toMatchObject({ value: { effort: "medium" } });
+// Catches a save or an edit of a text that waits for its new effort, an edit that saves the old
+// effort because the server couldn't write the new text, and a written text that closes when a
+// refused save reads it again in vain.
+it.each([{ written: false }, { written: true }])(
+  "keeps the default effort in an edit after a refused save (new text written before it: $written)",
+  async ({ written }) => {
+    await commands.configurationEditorResponses(
+      [{ status: 503, body: "{}" }],
+      JSON.stringify(configurationJson),
+    );
+    const { loadCatalog } = holdCatalog();
+    await startAsText();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    onTestFinished(() => release());
+    let rewrites = 0;
+    interceptFetch(async (request) => {
+      if (!request.url.endsWith("/draft")) return undefined;
+      const body: unknown = await request.json();
+      if (!Predicate.hasProperty(body, "value")) return undefined;
+      rewrites += 1;
+      await held;
+      return written && rewrites === 1 ? undefined : unavailable();
+    });
+    await loadCatalog();
+    await expect.poll(() => rewrites).toBe(1);
+    await expect.element(save()).toBeDisabled();
+    await expect.element(source()).toBeDisabled();
+    release();
+    await expect.element(save()).toBeEnabled();
+    expect(await savedPayload()).toMatchObject({ value: { effort: "medium" } });
+    await expect.element(save()).toBeEnabled();
 
-  await expect.element(source()).toHaveValue(expect.stringContaining("effort: medium"));
-  await expect.element(source()).toBeEnabled();
-  const element = source().element();
-  assert(element instanceof HTMLTextAreaElement);
-  const edited = `${element.value}description: Mine\n`;
-  await source().fill(edited);
-  await save().click();
-  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(2);
-  expect((await commands.configurationEditorRequests())[1]?.payload).toMatchObject({
-    text: edited,
-  });
-});
+    if (written) {
+      await expect.poll(() => rewrites).toBe(2);
+      await expect.poll(() => queryClient.isFetching()).toBe(0);
+      const element = source().element();
+      assert(element instanceof HTMLTextAreaElement);
+      expect(element.value).toContain("effort: medium");
+      const edited = `${element.value}description: Mine\n`;
+      await source().fill(edited);
+      expect(await nextPayload()).toMatchObject({ text: edited });
+      return;
+    }
+    await expect.element(source()).not.toBeInTheDocument();
+    await expect.element(effort()).toHaveTextContent("Medium");
+    await page.getByRole("textbox", { name: "Persona", exact: true }).fill("Write better.");
+    expect(await nextPayload()).toMatchObject({
+      value: { model: "gpt-6-sol", effort: "medium", persona: "Write better." },
+    });
+  },
+);
 
 // Catches a catalog that replaces the text that the member edits.
 it("keeps an edited text when the catalog loads", async () => {

@@ -46,9 +46,13 @@ pub fn poll_draft(state: &mut AppState, now: f64, tx: &mut Tx) {
     }
 }
 
+/// Switches between the form and the source of `slot`. A source that nobody edited has nothing that
+/// the form lacks, so its form opens at once.
 pub(super) fn toggle(state: &mut AppState, slot: EditorSlot) {
     let ed = state.editor_mut(slot);
-    if !ed.dirty && !ed.text_mode && !ed.source_input.text.is_empty() {
+    if ed.text_mode && !ed.drafts_source() {
+        ed.reopen_form();
+    } else if !ed.dirty && !ed.text_mode && !ed.source_input.text.is_empty() {
         ed.text_mode = true;
     } else {
         let request = send_draft(state, slot);
@@ -151,6 +155,10 @@ pub fn apply_draft(
     match result {
         Err(err) => {
             tracing::info!(request, ?slot, "The draft check failed");
+            if matches!(check, DraftCheck::Rewriting(_)) {
+                tracing::info!(?slot, "Opened the form, because its source is out of date");
+                ed.reopen_form();
+            }
             ed.draft_error = Some(err);
         }
         Ok(view) => {
