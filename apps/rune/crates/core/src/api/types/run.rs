@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub use session::{
     AgentBrain, AgentSessionView, ApprovalSourceView, ApprovalView, AttemptStartView,
-    BrainOptionView, CiHandoffView, CiLabelMutationView, HandedOffView, MachineQuotaWaitView,
-    OutOfMemoryKillsView, OutOfMemoryProcessView, ProviderRetryView, RunAgainView,
-    UnconfirmedStopView, WorkerAccessView, brain_parts,
+    BrainOptionView, CiHandoffView, CiLabelMutationView, EFFORT_OPTION, HandedOffView,
+    MachineQuotaWaitView, OutOfMemoryKillsView, OutOfMemoryProcessView, ProviderRetryView,
+    RunAgainView, UnconfirmedStopView, WorkerAccessView, brain_parts,
 };
 
 /// GitHub changes recorded across a run's attempts, returned by `GET /api/runs/:runId/github-changes`.

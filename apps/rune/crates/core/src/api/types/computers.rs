@@ -3,7 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use super::AgentBrain;
+use super::{AgentBrain, EFFORT_OPTION};
 
 /// A model that a computer's agent offers.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -98,7 +98,10 @@ pub struct BrainSpec {
 
 impl From<&AgentBrain> for BrainSpec {
     fn from(brain: &AgentBrain) -> Self {
-        let effort = brain.options.iter().find(|option| option.id == "effort");
+        let effort = brain
+            .options
+            .iter()
+            .find(|option| option.id == EFFORT_OPTION);
         Self {
             harness: brain.harness.clone(),
             model: brain.model.clone(),

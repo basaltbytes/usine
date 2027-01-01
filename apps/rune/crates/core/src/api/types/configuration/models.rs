@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::api::types::EFFORT_OPTION;
+
 /// A value that an option suggests.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ModelOptionChoice {
@@ -78,7 +80,7 @@ impl ModelCatalog {
         let listed = entry.models.iter().find(|entry| entry.id == model.trim());
         let options = listed.map_or(&entry.options, |model| &model.options);
         let efforts = options.iter().find_map(|option| match option {
-            ModelOption::Select { id, choices } if id == "effort" => Some(choices.as_slice()),
+            ModelOption::Select { id, choices } if id == EFFORT_OPTION => Some(choices.as_slice()),
             _ => None,
         });
         efforts.unwrap_or_default()

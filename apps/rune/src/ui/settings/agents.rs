@@ -596,7 +596,13 @@ mod tests {
             for agent in agents {
                 let effort = saved["effort"].as_str().expect("effort");
                 agent.options = if saved["name"] == json!(agent.name) {
-                    vec![BrainOptionView::effort(effort, effort)]
+                    let tier = BrainOptionView {
+                        id: "tier".to_owned(),
+                        label: "tier".to_owned(),
+                        value: json!("flex"),
+                        value_label: "flex".to_owned(),
+                    };
+                    vec![tier, BrainOptionView::effort(effort, effort)]
                 } else {
                     Vec::new()
                 };
@@ -613,6 +619,12 @@ mod tests {
             .collect();
         assert!(texts.contains(&"persistent"), "{texts:?}");
         assert!(!texts.contains(&"High"), "{texts:?}");
+        // Another option is with the model, and not in the column of the effort.
+        assert!(!texts.contains(&"flex"), "{texts:?}");
+        assert!(
+            texts.iter().any(|text| text.ends_with(" · flex")),
+            "{texts:?}"
+        );
     }
 
     #[test]

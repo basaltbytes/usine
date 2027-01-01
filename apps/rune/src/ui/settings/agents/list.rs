@@ -12,7 +12,9 @@ use crate::ui::settings::editor::{
 };
 use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView, Message};
+use usine_rune_core::api::types::{
+    AgentConfigSummary, EFFORT_OPTION, InvalidAgentView, Message, brain_parts,
+};
 
 const EFFORT_W: f32 = 92.0;
 
@@ -137,6 +139,11 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
             theme.colors.text_muted
         };
 
+        let (effort, others): (Vec<_>, Vec<_>) = agent
+            .options
+            .iter()
+            .partition(|option| option.id == EFFORT_OPTION);
+
         let row_el = table.row(
             row()
                 .key(format!("agent-row-{safe_name}"))
@@ -167,7 +174,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                     .gap(6.0)
                     .center_y()
                     .child(
-                        text(agent.model.clone())
+                        text(brain_parts(&agent.model, others).join(" · "))
                             .font(theme.mono_sm())
                             .color(theme.colors.text_secondary)
                             .truncate()
@@ -175,9 +182,8 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                             .min_w(0.0),
                     )
                     .children(model_warning_mark(agent, theme)),
-                row().gap(4.0).center_y().children(
-                    agent
-                        .options
+                row().center_y().children(
+                    effort
                         .iter()
                         .map(|option| option_pill(&option.value_label, EFFORT_W, theme)),
                 ),

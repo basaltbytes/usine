@@ -2,6 +2,9 @@ use super::super::ItemRef;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// The ID of the option that holds the effort (`@usine/core/agent/brain::EFFORT_OPTION`).
+pub const EFFORT_OPTION: &str = "effort";
+
 /// An option that a brain sets (`@usine/api/brain::BrainOptionView`). The instance gives the labels.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,7 +20,7 @@ impl BrainOptionView {
     /// Returns the option of a brain with `effort`, which the catalog calls `value_label`.
     pub fn effort(effort: &str, value_label: &str) -> Self {
         Self {
-            id: "effort".to_owned(),
+            id: EFFORT_OPTION.to_owned(),
             label: "Effort".to_owned(),
             value: Value::from(effort),
             value_label: value_label.to_owned(),
@@ -27,8 +30,13 @@ impl BrainOptionView {
 
 /// Returns `model` and the label of the value of each of `options`, without a blank one. An option
 /// that the brain leaves to the harness, such as an unset effort, isn't among them.
-pub fn brain_parts<'a>(model: &'a str, options: &'a [BrainOptionView]) -> Vec<&'a str> {
-    let labels = options.iter().map(|option| option.value_label.as_str());
+pub fn brain_parts<'a>(
+    model: &'a str,
+    options: impl IntoIterator<Item = &'a BrainOptionView>,
+) -> Vec<&'a str> {
+    let labels = options
+        .into_iter()
+        .map(|option| option.value_label.as_str());
     std::iter::once(model)
         .chain(labels)
         .map(str::trim)

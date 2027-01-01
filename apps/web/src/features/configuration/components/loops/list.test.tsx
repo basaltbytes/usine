@@ -280,6 +280,22 @@ describe("Agents page", () => {
     assert.include(markup, 'href="/configuration/agents/reviewer"');
   });
 
+  // Catches another option of a brain that the Effort column shows as an effort.
+  it("lists the effort in its column, and the other options with the model", async () => {
+    const configuration = Schema.decodeUnknownSync(ConfigurationView)({
+      ...configurationJson,
+      agents: configurationJson.agents.map((agent) => ({
+        ...agent,
+        options: [
+          { id: "tier", label: "tier", value: "flex", valueLabel: "flex" },
+          ...agent.options,
+        ],
+      })),
+    });
+    const page = text(await render(() => <AgentsList configuration={configuration} />));
+    assert.include(page, "gpt-5.6-sol · flex High ");
+  });
+
   it("shows an Agent's brain, persona, and the Loops that name it to a member who can't edit", async () => {
     const markup = await render(
       () => <AgentDetail name="developer" configuration={configurationFixture()} />,
