@@ -49,7 +49,7 @@ Moving a card to a label lane adds that lane's labels and removes labels from ot
 
 ## Registry entry
 
-Register a repository in **Instance > Settings** (**Repositories without a project** > **New repository**), then add it to a project on `<Project> > Settings`. You can also edit one with `usine config edit repository acme/widgets`.
+Register a repository in **Instance > Settings** (**Repositories without a project** > **New repository**), then add it to a project on `<Project> > Settings`. To change its tags or its **Merge method**, open the repository from `<Project> > Settings`. You can also edit one with `usine config edit repository acme/widgets`.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |

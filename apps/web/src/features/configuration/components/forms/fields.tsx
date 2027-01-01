@@ -21,6 +21,8 @@ export type FieldDefinition = {
   readonly options?: readonly string[];
   /** Choices with a label each; a choice's `leading` node, such as a mark, goes before its label. */
   readonly labeledOptions?: readonly LabeledOption[];
+  /** The label of the choice that stands for no value; "Choose…" by default. */
+  readonly unsetOption?: string;
   /** Values to offer for a text field, which accepts any other. */
   readonly suggestions?: readonly string[];
   readonly readOnly?: boolean;
@@ -37,6 +39,7 @@ export const FormField = ({
   kind,
   options,
   labeledOptions,
+  unsetOption = formCopy.choose,
   suggestions,
   readOnly,
   optional,
@@ -86,7 +89,7 @@ export const FormField = ({
         />
       ) : choices !== undefined ? (
         <NativeSelect {...props} className="w-full" disabled={readOnly}>
-          <option value="">{formCopy.choose}</option>
+          <option value="">{unsetOption}</option>
           {choices.map(({ value, label }) => (
             <option key={value} value={value}>
               {label}

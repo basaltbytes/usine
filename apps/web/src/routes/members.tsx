@@ -1,7 +1,7 @@
 import { configurationQuery } from "~/lib/configuration/queries";
 import { createFileRoute } from "@tanstack/react-router";
 import { MembersPage } from "~/features/members/members.page";
-import { gitHubIdentityQuery } from "~/features/members/queries";
+import { gitHubIdentityQuery } from "~/lib/github-identity";
 import { membersQuery } from "~/lib/members/queries";
 export const Route = createFileRoute("/members")({
   loader: ({ context }) =>

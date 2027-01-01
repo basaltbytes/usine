@@ -19,14 +19,17 @@ import { deskQuery } from "~/lib/desk/queries";
 import { runDetailKeys } from "~/lib/runs/queries";
 import {
   infiniteQueryOptions,
+  type MutationState,
   queryOptions,
   useMutation,
+  useMutationState,
   useIsMutating,
   useQueryClient,
 } from "@tanstack/react-query";
 import type { LoopName } from "@usine/core/loop";
 import type { ProjectId } from "@usine/core/project";
 import { api } from "~/lib/api";
+import { refreshQueries } from "~/lib/changes";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery } from "~/lib/overview";
 import { entityKey } from "~/features/configuration/lib/entities";
@@ -53,6 +56,49 @@ export const upgradeQuery = () =>
     staleTime: 30_000,
     retry: 3,
   });
+
+const upgradeCheckKey = ["upgrade-check"] as const;
+
+/**
+ * Returns the state of the latest check for an upgrade, and a function to send one. The state comes
+ * from the mutation cache, so it stays when Settings switches to its form and mounts the upgrades
+ * again. A check is pending until the status is read again after it, also when the check fails.
+ */
+export const useUpgradeCheck = () => {
+  const queryClient = useQueryClient();
+  const queryKey = upgradeQuery().queryKey;
+  // Also reads the status when Settings was closed during the check, so that it doesn't open again
+  // with the earlier release.
+  const refreshStatus = () => refreshQueries(queryClient, { queryKey, refetchType: "all" });
+  const { mutate } = useMutation({
+    mutationKey: upgradeCheckKey,
+    mutationFn: () => api((client) => client.checkUpgrade()),
+    // A read that started before the check can't have its result. Returns how often the status was
+    // stored before the check.
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey });
+      return queryClient.getQueryState(queryKey)?.dataUpdateCount;
+    },
+    // Another admin's request can arrive during the check, so a status read since it started can be
+    // newer than the answer. Without one, the page keeps the answer if the next read fails.
+    onSuccess: (answer, _, updatesBefore) => {
+      if (queryClient.getQueryState(queryKey)?.dataUpdateCount === updatesBefore)
+        queryClient.setQueryData(queryKey, answer);
+      return refreshStatus();
+    },
+    // The server can have found a release even when its answer is lost.
+    onError: refreshStatus,
+  });
+  const latest = useMutationState<MutationState<unknown>>({
+    filters: { mutationKey: upgradeCheckKey, exact: true },
+    select: ({ state }) => state,
+  }).at(-1);
+  return {
+    isPending: latest?.status === "pending",
+    error: latest?.error ?? null,
+    send: () => mutate(),
+  };
+};
 
 const configurationEditorKeys = ["configuration-editor"] as const;
 

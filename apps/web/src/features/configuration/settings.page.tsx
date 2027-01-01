@@ -1,10 +1,12 @@
 import { ciPollIntervalEffect } from "~/features/configuration/lib/settings-form";
 import {
+  gitHubIdentityCopy,
   hintStatusCopy,
   settingsStatusTitle,
   supervisorCopy,
   webPagesEffect,
 } from "~/features/configuration/strings";
+import { GitHubIdentity } from "~/features/configuration/components/github-identity";
 import { SupervisorRules } from "~/features/configuration/components/rules";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
@@ -82,12 +84,15 @@ const lastHint = (settings: SettingsView): Setting => ({
   effect: hintStatusCopy.hintEffect,
 });
 
+const gitHubIdentity: Setting = { key: gitHubIdentityCopy.title, value: <GitHubIdentity /> };
+
 /** The rows that aren't fields of the form, for a member who gets the form. */
 const status = (settings: SettingsView): ReadonlyArray<Setting> => [
   ...(settings.supervisor === null
     ? []
     : supervisorStatus(settings.supervisor, settings.supervisorPlacement)),
   lastHint(settings),
+  gitHubIdentity,
 ];
 
 const groups = (
@@ -218,7 +223,7 @@ const groups = (
       },
     ],
   ],
-  ["GitHub", [lastHint(settings)]],
+  ["GitHub", [lastHint(settings), gitHubIdentity]],
   [
     "Tracing",
     settings.tracing === null
@@ -255,8 +260,8 @@ const entity = entityKey("settings", "instance");
 /**
  * The instance's Settings page. An instance admin gets the form of the settings entity, then the
  * state that isn't a field of it, then `children`. Another member gets `children`, then the
- * `settings`, `operator`, and `tracing` keys of `usine.yaml` and the GitHub plugin's last hint to
- * read, with defaults applied.
+ * `settings`, `operator`, and `tracing` keys of `usine.yaml` and the GitHub plugin's last hint and
+ * the GitHub identity to read, with defaults applied.
  */
 export const SettingsPage = ({ configuration, children }: SettingsPageProps) => {
   const editable = useCanEditEntity(entity);

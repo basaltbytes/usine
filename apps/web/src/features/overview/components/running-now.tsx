@@ -1,13 +1,9 @@
-import { namesOf } from "~/lib/runs/running";
 import { approvalAskLine, upgradeWaitLine } from "~/lib/runs/strings";
 import { WarningIcon } from "@phosphor-icons/react";
 import type { NavigationView } from "@usine/api/overview";
 import type { RunningAttemptView, WorkerView } from "@usine/api/desk";
-import { Option } from "effect";
 import { FillCell } from "~/components/fill-cell";
-import { ItemHeading } from "~/components/item/heading";
 import { useOverview } from "~/components/item/identity";
-import { SourceItem } from "~/components/item/source";
 import {
   Table,
   TableBody,
@@ -19,7 +15,8 @@ import {
 import { UsineMark } from "~/components/usine-mark";
 import { agoLabel, dayTimeLabel, timestampLabel } from "~/lib/strings";
 import { nothingRunning, warningLine } from "~/features/overview/strings";
-import { EmptyLine, RunPageLink, RunRow } from "~/components/overview/section";
+import { RunningName } from "~/components/overview/running-name";
+import { EmptyLine, RunRow } from "~/components/overview/section";
 import { TextTooltip } from "~/components/text-tooltip";
 import { useReconnection } from "~/hooks/runs/reconnection";
 
@@ -44,31 +41,12 @@ type RunningRowProps = {
 
 const RunningRow = ({ running, overview, now }: RunningRowProps) => {
   const { run, attempt, lastActivityAt, warnings } = running;
-  const { item, source } = namesOf(overview, run.itemKey, running.item, running.source);
   const reconnection = useReconnection(run);
   const ask = approvalAskLine(run.approvalDecision);
   return (
     <RunRow run={run}>
       <FillCell size="roomy" className="whitespace-normal align-top">
-        <RunPageLink run={run} title={item?.title ?? source?.label}>
-          {item !== null ? (
-            <ItemHeading
-              variant="row"
-              item={Option.some(item)}
-              title={item.title}
-              linked={false}
-              tooltip={false}
-            />
-          ) : source !== null ? (
-            <span className="block truncate text-sm font-medium">
-              <SourceItem item={source} linked={false} />
-            </span>
-          ) : (
-            <span className="block truncate text-sm font-medium">
-              Run <span className="font-mono text-xs">{run.id.slice(0, 8)}</span>
-            </span>
-          )}
-        </RunPageLink>
+        <RunningName running={running} overview={overview} />
         {reconnection !== null && (
           <p role="status" className="mt-0.5 text-xs text-muted-foreground">
             {reconnection}

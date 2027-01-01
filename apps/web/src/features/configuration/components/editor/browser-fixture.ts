@@ -22,10 +22,19 @@ const ConfigurationAgents = Schema.fromJsonString(
 const FormWrite = Schema.Struct({ value: Schema.JsonObject });
 const lookups = new WeakMap<Page, Map<string, Promise<Route>>>();
 
-/** The actions on an entity that the mocked API allows: an admin's, which are all of them. */
-const can = {
-  replaceConfigurationEntity: { allowed: true },
-  deleteConfigurationEntity: { allowed: true },
+const allowed = { allowed: true };
+const refused = {
+  allowed: false,
+  reason: {
+    code: "access.denied",
+    data: { needs: "admin" },
+    message: "You need the admin permission on the instance.",
+  },
+};
+/** The actions on an entity that the mocked API allows, by the member's permission. */
+const entityCan = {
+  admin: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
+  read: { replaceConfigurationEntity: refused, deleteConfigurationEntity: refused },
 };
 
 export const delayConfigurationLookup = async (
@@ -190,7 +199,9 @@ export const configurationEditorResponses = async (
   { page }: { readonly page: Page },
   rejections: readonly { readonly status: number; readonly body: string }[],
   configuration: string,
+  permission: keyof typeof entityCan = "admin",
 ) => {
+  const can = entityCan[permission];
   await page.route("**/api/views/navigation", (route) =>
     route.fulfill({
       contentType: "application/json",
@@ -237,6 +248,8 @@ export const configurationEditorResponses = async (
   // What the last form saves of the agent `developer` and of a loop wrote, which later reads return.
   let savedAgent: Schema.JsonObject = {};
   let savedLoop = storedValue("loop");
+  // The value that the last form save of a repository or a worker wrote, by kind.
+  const saved = new Map<string, Schema.JsonObject>();
   const key = { kind: "worker", identifier: "local" };
   const revision = (number: number) => ({
     number,
@@ -357,6 +370,10 @@ export const configurationEditorResponses = async (
           onNone: () => savedLoop,
           onSome: ({ value }) => value,
         });
+      if (request.method() === "PUT" && (kind === "repository" || kind === "worker"))
+        Option.map(Schema.decodeUnknownOption(FormWrite)(request.postDataJSON()), ({ value }) =>
+          saved.set(kind, value),
+        );
       await route.fulfill({
         contentType: "application/json",
         body: JSON.stringify(revision(number)),
@@ -463,19 +480,22 @@ export const configurationEditorResponses = async (
       });
       return;
     }
+    const written = saved.get(kind ?? "");
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
         key: { kind, identifier: last },
         value:
-          kind === "worker"
-            ? { ...storedValues.worker, max_concurrent_attempts: slots }
-            : kind === "agent"
-              ? { ...storedValues.agent, ...savedAgent }
-              : kind === "loop"
-                ? savedLoop
-                : storedValue(kind ?? ""),
-        text: entityText.get(kind ?? "") ?? text,
+          written !== undefined
+            ? written
+            : kind === "worker"
+              ? { ...storedValues.worker, max_concurrent_attempts: slots }
+              : kind === "agent"
+                ? { ...storedValues.agent, ...savedAgent }
+                : kind === "loop"
+                  ? savedLoop
+                  : storedValue(kind ?? ""),
+        text: written === undefined ? (entityText.get(kind ?? "") ?? text) : yamlText(written),
         number,
         can,
       }),

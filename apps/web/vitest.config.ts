@@ -397,6 +397,22 @@ export default mergeConfig(
                 ) => {
                   let current = initial;
                   await page.unroute("**/api/upgrade");
+                  await page.unroute("**/api/upgrade/check");
+                  await page.route("**/api/upgrade/check", (route) => {
+                    const accepted =
+                      timing === "check" && route.request().method() === "POST" && rejection === "";
+                    if (accepted) current = after;
+                    return accepted
+                      ? route.fulfill({ contentType: "application/json", body: after })
+                      : route.fulfill({
+                          status: 409,
+                          json: {
+                            code: "usine.upgrade_refused",
+                            data: { detail: rejection },
+                            message: `usine refused the upgrade request: "${rejection}"`,
+                          },
+                        });
+                  });
                   await page.route("**/api/upgrade", (route) => {
                     if (route.request().method() === "GET")
                       return route.fulfill({ contentType: "application/json", body: current });

@@ -17,7 +17,7 @@ import { membersQuery } from "~/lib/members/queries";
 import { GitHubIdentityView } from "@usine/api/github";
 import { Member } from "@usine/api/auth";
 import { Schema } from "effect";
-import { gitHubIdentityQuery } from "./queries";
+import { gitHubIdentityQuery } from "~/lib/github-identity";
 import "~/index.css";
 
 const decodeIdentity = Schema.decodeUnknownSync(GitHubIdentityView);

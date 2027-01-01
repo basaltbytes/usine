@@ -142,6 +142,12 @@ export const WorkerFields = (fields: FormFieldsProps) => {
             definitions={[
               { path: "root", label: copy.root },
               { path: "identity_file", label: copy.identity, optional: true },
+              {
+                path: "min_free_disk_gib",
+                label: copy.minFreeDisk,
+                kind: "number",
+                optional: true,
+              },
               ...(provider === ""
                 ? [
                     { path: "destination", label: copy.destination },

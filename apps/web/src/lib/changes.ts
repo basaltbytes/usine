@@ -1,6 +1,6 @@
 import {
   type QueryClient,
-  type QueryFilters,
+  type InvalidateQueryFilters,
   queryOptions,
   skipToken,
 } from "@tanstack/react-query";
@@ -47,7 +47,15 @@ export const connectionQuery = () =>
     gcTime: Infinity,
   });
 
-const refreshQueries = (client: QueryClient, filters: QueryFilters) =>
+/**
+ * Invalidates the queries that match `filters`. A query that is being read is invalidated when that
+ * read ends, because the read can have started before the change. Only active queries are read again,
+ * unless `refetchType` says otherwise. Resolves when the reads end, also when they fail.
+ */
+export const refreshQueries = (
+  client: QueryClient,
+  { refetchType = "active", ...filters }: InvalidateQueryFilters,
+) =>
   Promise.all(
     client
       .getQueryCache()
@@ -55,7 +63,7 @@ const refreshQueries = (client: QueryClient, filters: QueryFilters) =>
       .map((query) => {
         const refresh = () =>
           client.invalidateQueries(
-            { predicate: (candidate) => candidate === query },
+            { predicate: (candidate) => candidate === query, refetchType },
             { cancelRefetch: false },
           );
         const pending = query.state.fetchStatus === "fetching" ? query.promise : undefined;
