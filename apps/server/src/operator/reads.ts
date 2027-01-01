@@ -1,13 +1,25 @@
 import { Permissions } from "@usine/orchestrator/conversation/permissions";
-import { permitsSomewhere } from "@usine/orchestrator/operator/http";
+import {
+  configurationEntityTextPage,
+  configurationRevisionChangePage,
+  permitsSomewhere,
+} from "@usine/orchestrator/operator/http";
 import { RequestPermissions } from "@usine/core/access";
 import { conversationPermissions } from "@usine/api/permissions";
 import { requestCaller } from "../auth/caller.ts";
-import { LaneNotFound, ProjectNotFound, StoreFailed } from "@usine/api/errors";
+import {
+  ConfigurationNotFound,
+  LaneNotFound,
+  ProjectNotFound,
+  StoreFailed,
+} from "@usine/api/errors";
 import type { FactoryOverview } from "@usine/api/overview";
 import { apiError } from "@usine/api/messages";
 import type { ActivityLogQuery } from "@usine/api/operator";
-import type { ConfigurationEntityRequest } from "@usine/api/configuration";
+import type {
+  ConfigurationChangeCursor,
+  ConfigurationEntityRequest,
+} from "@usine/api/configuration";
 import type { TranscriptRequest } from "@usine/api/transcript";
 import type { ConfigurationRevisionNumber } from "@usine/config/configuration";
 import { type BoardLaneId, laneErrorData, writableLaneIds } from "@usine/api/board";
@@ -254,6 +266,33 @@ export const entityRead = (request: ConfigurationEntityRequest) =>
   fromConfiguration((editor) => editor.entity(request)).pipe(
     Effect.flatMap(forCaller(personalEntity)),
   );
+
+/** Serves the page of a configuration entity's text from `offset`. */
+export const entityTextRead = (request: ConfigurationEntityRequest, offset: number) =>
+  fromConfiguration((editor) => editor.entity(request)).pipe(
+    Effect.map((entity) => configurationEntityTextPage(entity, offset)),
+  );
+
+/** Serves the page of a configuration revision's changes that starts at `cursor`. */
+export const revisionChangeRead = Effect.fn("Http.configurationRevisionChanges")(function* (
+  number: ConfigurationRevisionNumber,
+  project: Option.Option<ProjectId>,
+  cursor: ConfigurationChangeCursor,
+) {
+  yield* Effect.annotateCurrentSpan({ revision: number, change: cursor.change });
+  const revision = yield* fromConfiguration((editor) => editor.revisionDetail(number, project));
+  const page = configurationRevisionChangePage(revision, cursor);
+  if (Option.isSome(page)) return page.value;
+  const total = revision.changes.length;
+  yield* Effect.logInfo("The configuration revision has no such change", {
+    revision: number,
+    change: cursor.change,
+    total,
+  });
+  return yield* apiError(ConfigurationNotFound, {
+    detail: `Change ${cursor.change} was not found. Configuration revision ${number} has ${total} ${total === 1 ? "change" : "changes"}, numbered from 0.`,
+  });
+});
 
 /** Serves `GET /api/views/desk`: the whole desk for the caller. */
 export const fullDeskRead = fromOperator((operator) => operator.desk).pipe(

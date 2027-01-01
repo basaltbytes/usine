@@ -1,14 +1,21 @@
 import { ModelCatalog } from "@usine/core/agent/model-catalog";
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
+import { ProjectId } from "@usine/core/project";
 import { Schema } from "effect";
 import { HttpApiEndpoint, OpenApi } from "effect/http-api";
 import { StaleOn, staleOn } from "../changes.ts";
 import { ConfigurationCapabilitiesView } from "../configuration/capabilities.ts";
-import { ConfigurationDraftView } from "../configuration/entities.ts";
+import {
+  ConfigurationChangePart,
+  ConfigurationDraftView,
+  ConfigurationEntityTextPage,
+  ConfigurationRevisionChangePage,
+} from "../configuration/entities.ts";
 import { ConfigurationWriteProgress } from "../configuration/instance.ts";
 import { PluginsView } from "../configuration/plugins.ts";
 import { configurationErrors } from "./errors.ts";
-import { entityParams } from "./requests.ts";
+import { describeQuery, position } from "./reads.ts";
+import { entityParams, revisionParams } from "./requests.ts";
 
 export const configurationHeadRead = HttpApiEndpoint.get(
   "configurationHead",
@@ -92,4 +99,77 @@ export const configurationTemplateRead = HttpApiEndpoint.get(
   .annotate(
     OpenApi.Description,
     "Returns the draft that a new entity of the kind starts from, named identifier, as form JSON and text. It stores nothing; create the entity with replaceConfigurationEntity.",
+  );
+
+export const configurationEntityTextRead = HttpApiEndpoint.get(
+  "configurationEntityText",
+  "/api/configuration/entities/:kind/:identifier/text",
+  {
+    error: configurationErrors,
+    params: entityParams,
+    query: { offset: position },
+    success: ConfigurationEntityTextPage,
+  },
+)
+  .annotate(StaleOn, staleOn({ kind: "configuration" }))
+  .annotate(
+    OpenApi.Transform,
+    describeQuery(
+      new Map([
+        [
+          "offset",
+          "The position in the text to start from, as `nextOffset` gives it. Defaults to 0.",
+        ],
+      ]),
+    ),
+  )
+  .annotate(OpenApi.Summary, "Read a page of a configuration entity's text")
+  .annotate(
+    OpenApi.Description,
+    "Returns a page of the entity's current export-format text, such as an agent's file with its persona or a loop's file with its prompt, and the revision `number` it was read at. A page ends before 20 KB of JSON; pass `nextOffset` as `offset` to read on, until it is null. If `number` changes between two pages, read again from offset 0. `quarantined` is true for a stored loop that fails validation; configuration returns the reason. A loop is named project/loop and a label project/label.",
+  );
+
+export const configurationRevisionChangesRead = HttpApiEndpoint.get(
+  "configurationRevisionChanges",
+  "/api/configuration/revisions/:number/changes",
+  {
+    error: configurationErrors,
+    params: revisionParams,
+    query: {
+      project: Schema.optionalKey(ProjectId),
+      change: position,
+      part: Schema.optionalKey(ConfigurationChangePart),
+      offset: position,
+    },
+    success: ConfigurationRevisionChangePage,
+  },
+)
+  .annotate(StaleOn, "never")
+  .annotate(
+    OpenApi.Transform,
+    describeQuery(
+      new Map([
+        [
+          "project",
+          "Return only the changes to this project, or every change when none is. Pass the same value for each page.",
+        ],
+        [
+          "change",
+          "The position of the change to read, from 0, as `next.change` gives it. Defaults to 0.",
+        ],
+        [
+          "part",
+          "The text of the change to start from, as `next.part` gives it. Defaults to `before`.",
+        ],
+        [
+          "offset",
+          "The position in that text to start from, as `next.offset` gives it. Defaults to 0.",
+        ],
+      ]),
+    ),
+  )
+  .annotate(OpenApi.Summary, "Read a page of a configuration revision's changes")
+  .annotate(
+    OpenApi.Description,
+    "Returns one change of the revision: the key of the changed entity and its text `before` and `after` the revision, as the entity's file, or YAML of the stored JSON for a value that today's rules refuse. `before` is null for a created entity and `after` for a removed one. `total` counts the changes. A page ends before 20 KB of JSON and can end inside a long text. Pass `next.change`, `next.part`, and `next.offset` as `change`, `part`, and `offset` to read on, until `next` is null. configurationRevisions returns the author, time, and message.",
   );

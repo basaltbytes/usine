@@ -28,6 +28,10 @@ export {
   needsMoreThanRead,
   permitsSomewhere,
 } from "./operations/permissions.ts";
+export {
+  configurationEntityTextPage,
+  configurationRevisionChangePage,
+} from "./configuration/pages.ts";
 export { gitHubIdentityView } from "./github-identity/projection.ts";
 export { type ApiErrorOf, toApiError } from "./api-errors.ts";
 
