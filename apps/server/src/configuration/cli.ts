@@ -5,7 +5,7 @@ import {
   ConfigurationStoreError,
   configurationDiff,
   configurationEntities,
-  quarantinedStoredLoops,
+  quarantinedEntities,
   resolveConfigurationEntityKey,
   storedEntities,
   type ConfigurationChange,
@@ -57,7 +57,7 @@ export const runConfigCommand = Effect.fn("Cli.config")(
       }
     }
     const { instance, number } = yield* initializeConfiguration(directory);
-    // A quarantined stored loop is an entity that an operator reads and replaces.
+    // A quarantined stored loop or rule is an entity that an operator reads and replaces.
     const entities = storedEntities(instance);
     const resolveKey = (
       key: ConfigurationEntityKey,
@@ -105,13 +105,13 @@ export const runConfigCommand = Effect.fn("Cli.config")(
         const after = configurationEntities(imported);
         const replaced = new Set(after.map(({ key }) => key.key));
         const before = [...configurationEntities(instance)];
-        for (const { entity } of quarantinedStoredLoops(instance)) {
+        for (const { entity } of quarantinedEntities(instance)) {
           if (replaced.has(entity.key.key)) {
             before.push(entity);
             continue;
           }
           yield* Effect.logInfo(
-            "Kept a quarantined stored loop that the imported folder doesn't contain",
+            "Kept a quarantined stored entity that the imported folder doesn't contain",
             { entity: entity.key.key },
           );
         }
@@ -146,9 +146,9 @@ export const runConfigCommand = Effect.fn("Cli.config")(
             message: `Unknown ${command.entity.kind} ${command.entity.identifier}.`,
           });
         const extension = entity.key.kind === "agent" || entity.key.kind === "loop" ? "md" : "yaml";
-        // A quarantined stored loop opens with its stored text.
-        const quarantined = quarantinedStoredLoops(instance).some(
-          (loop) => loop.entity.key.key === entity.key.key,
+        // A quarantined stored entity opens with its stored text.
+        const quarantined = quarantinedEntities(instance).some(
+          (quarantine) => quarantine.entity.key.key === entity.key.key,
         );
         const formattedEntity = yield* quarantined
           ? formatQuarantinedLoop(entity)
