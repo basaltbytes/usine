@@ -3,7 +3,7 @@ title: Work with runs
 description: Approve and follow runs, steer agents, and recover or repeat work.
 ---
 
-Follow runs from approval through their attempts and outcomes. Use these guides to inspect progress, intervene in live sessions, ask the supervisor, and recover or repeat work.
+Follow runs from approval through their attempts and outcomes. Use these guides to inspect progress, message, pause, and resume agents, ask the supervisor, and recover or repeat work.
 
 ## Read a run's header
 
@@ -23,7 +23,7 @@ The buttons beside the title are the ones that the state calls for. The **More a
 
 1. [Approve a run](/guides/approve-a-run/)
 2. [Follow a run](/guides/follow-a-run/)
-3. [Message a running agent](/guides/message-an-agent/)
+3. [Message, pause, or resume a running agent](/guides/message-an-agent/)
 4. [Ask the supervisor](/guides/ask-the-supervisor/)
 5. [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/)
 6. [Answer an agent question or blocker](/guides/answer-an-agent/)

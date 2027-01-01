@@ -565,7 +565,8 @@ pub enum RunActionKind {
     },
 }
 
-#[derive(Clone, Debug)]
+/// Its `Debug` leaves out the text of the operator, because a command can reach the log.
+#[derive(Clone)]
 pub enum InterveneKind {
     Steer(String),
     OperatorMessage(String),

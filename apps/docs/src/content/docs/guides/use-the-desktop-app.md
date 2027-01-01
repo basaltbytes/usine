@@ -446,7 +446,7 @@ For example, on a task, search for **Move to** and select a lane. While a move s
 
 Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page and in the run drawer, the heading is the issue that the work started from, and its facts appear below it. Actions that have no button are in the **⋯** menu.
 
-If your permissions prevent all actions on a run, the run page and drawer show the server's explanation in place of the action buttons. The palette shows the same explanation under **Run actions**. When you can intervene in a live session, you can message the agent from the run page or the **Transcript** tab in the drawer.
+If your permissions prevent all actions on a run, the run page and drawer show the server's explanation in place of the action buttons. The palette shows the same explanation under **Run actions**. While an agent works, you can [message, pause, or resume it](/guides/message-an-agent/) from the run page or the **Transcript** tab in the drawer.
 
 On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
 
@@ -644,8 +644,8 @@ These commands work while the page or run drawer offers the action. For a comman
 | `diff.show-comment:<comment ID>` | Scroll to the lines of a comment | None |
 | `run.approve`, `run.retry`, `run.retry-with-current-agent`, `run.edit-and-retry`, `run.run-again`, `run.edit-and-run-again`, `run.resolve`, `run.cancel`, `run.apply-ci-labels` | Act on the open run, or on the newest run of a task | None |
 | `run.pick-outcome:<outcome>` | Pick the outcome of a run | None |
-| `session.send` | Message a live session | None |
-| `session.pause`, `session.resume` | Pause or resume a live session | **Command+.** or **Ctrl+.** |
+| `session.send` | Send the message to the agent of the open run | None |
+| `session.pause`, `session.resume` | Pause or resume the agent of the open run | **Command+.** or **Ctrl+.** |
 | `need.approve` | Approve the run of the first entry in **Needs attention** that allows it | None |
 | `need.cancel[:<entry ID>]`, `need.reset-budget[:<entry ID>]` | Cancel a run, or reset a cycle budget, in **Needs attention** | None |
 | `need.dismiss[:<entry ID>]`, `need.retry[:<entry ID>]`, `need.apply-ci-labels[:<entry ID>]` | Dismiss an entry, retry its run, or apply the CI labels of its run | None |

@@ -272,7 +272,9 @@ Columns follow the table's width, not the window's: **Tokens** and **Estimated c
 
 - **Outline:** a 288px column with a hairline on its right, its own scroll, and 12px side padding. It scrolls to keep the reading-line mark in view with 8px to spare. Below `lg`, it folds into a 36px Outline button naming the part being read, which opens a hairline box at most 60% of the screen tall that closes on a choice.
 - **Reader:** at most 616px wide, centred beside the outline, 20px above and 32px below. Each row is a 72px time-and-speaker gutter, a 24px gap, and content at most 504px wide (about 72 characters of 14px prose); below `sm`, time and speaker are one line above the content. It opens on the latest attempt, or below `lg`, at a finished run's outcome.
-- **Foot band:** 40px under the reader for Jump to latest or the new-updates count, so no control covers the outcome or salvage line. A live attempt's composer is below it, behind a hairline, on the reader's grid.
+- **Foot band:** 40px under the reader for Jump to latest or the new-updates count, so no control covers the outcome or salvage line. A live attempt's message box is below it, behind a hairline, on the reader's grid; in the drawer, it is at the foot of **Transcript**.
+
+**Message box of a run.** The box of the supervisor chat, without files, a line about its keys, or any text around it: the placeholder names the agent, such as `Message reviewer`. One button at its end follows the agent. While the agent works, it is a round icon: Pause on the secondary fill when the box is empty, Send on the primary fill when it has text. When the run waits for the member, it is a primary button with its icon and words, **Resume** or **Send and resume**. Two of these never show together. The activity line above says `Pausing…`, `Paused`, or `Waiting for you`, with a peach pause icon once nothing runs.
 
 Reader spacing: 40px, a hairline, and 32px between attempts; within one, rows 16px apart, fold lines 2px, notes and board move lines 8px, and a GitHub change line 2px under a fold or change line and 8px under prose.
 

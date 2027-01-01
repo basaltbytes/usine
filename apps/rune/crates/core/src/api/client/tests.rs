@@ -1155,7 +1155,7 @@ async fn new_run_task_diff_text_output_and_targeted_intervene_endpoints_match_wi
         .expect_err("pruned 410");
     assert!(matches!(pruned_err, ApiError::Http { status: 410, .. }));
 
-    let _ = client
+    client
         .intervene(
             "run-1",
             "att-1",

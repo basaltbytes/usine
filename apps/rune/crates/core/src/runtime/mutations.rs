@@ -271,10 +271,12 @@ impl FetchCtx {
                     (Some(request), res) => self.finish_review(request, res),
                     // The message box shows what the action did, so it has no `ActionFinished`,
                     // which would show a toast.
-                    (None, Ok(())) => info!(run_id = %run_id, ?action, "Session action sent"),
+                    (None, Ok(())) => {
+                        info!(run_id = %run_id, action = action.name(), "Session action sent");
+                    }
                     (None, Err(err)) => {
                         self.observe_api_error(&err);
-                        warn!(run_id = %run_id, ?action, error = %err, "Session action failed");
+                        warn!(run_id = %run_id, action = action.name(), error = %err, "Session action failed");
                     }
                 }
             }
