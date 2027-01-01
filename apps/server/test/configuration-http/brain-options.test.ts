@@ -225,5 +225,20 @@ it("refuses a brain without an effort, without a map of options, or with an unkn
           },
         },
       });
+      // So does a text that parses and that the save then refuses.
+      const blank = yield* request("PUT", "/entities/settings/instance", {
+        expected: 1,
+        text: 'version: 2\noperator: operator\nsettings:\n  supervisor: { harness: claude, model: claude-opus-5-6, options: { effort: "" } }\n',
+      });
+      expect(blank).toMatchObject({
+        status: 422,
+        body: {
+          data: {
+            problems: expect.arrayContaining([
+              expect.objectContaining({ path: ["settings", "supervisor", "options", "effort"] }),
+            ]),
+          },
+        },
+      });
     }).pipe(Effect.scoped),
   ));

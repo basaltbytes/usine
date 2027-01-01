@@ -50,6 +50,13 @@ import {
   trace,
 } from "./support.ts";
 
+/** The options of a saved child's brain, as the journal stores them. */
+const SavedOptions = Schema.Struct({
+  session: Schema.Struct({
+    brain: Schema.Struct({ options: Schema.optionalKey(Schema.Json) }),
+  }),
+});
+
 /**
  * Rewrites the saved conversation of the Attempt's first delegation, as a different version stores
  * it: with fields of a newer version, with the effort of an earlier one, with another harness, or
@@ -69,6 +76,9 @@ const rewriteSaved = (
     assert(Option.isSome(delegation));
     const saved = Option.flatMap(delegation.value.progress, ({ saved }) => saved);
     assert(Option.isSome(saved));
+    // Read before decoding, which also accepts a brain that was saved without its options.
+    const stored = yield* Schema.decodeUnknownEffect(SavedOptions)(saved.value);
+    assert.deepStrictEqual(stored.session.brain.options, { effort: "high" });
     const child = yield* Schema.decodeUnknownEffect(SavedChild)(saved.value);
     const encoded = yield* Schema.encodeEffect(SavedChild)(child);
     const { session } = encoded;
@@ -233,7 +243,8 @@ describe("event-driven coordinator child recovery on SQLite", () => {
       }).pipe(Effect.scoped),
   );
 
-  // Catches an upgrade that abandons the conversation of a running child and starts another one.
+  // Catches an upgrade that abandons the conversation of a running child and starts another one, and
+  // a journal that saves a child's brain without its options.
   it.live.each([
     ["fields of a newer version", "newer-fields"],
     ["the effort of an earlier version", "earlier-effort"],
