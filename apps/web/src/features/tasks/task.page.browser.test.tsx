@@ -75,6 +75,11 @@ const menuItems = async () => {
     .elements()
     .map((item) => item.textContent);
 };
+/** Closes the open menu, and waits for its closing animation so that `menuItems` can't read it again. */
+const closeMenu = async () => {
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+};
 
 it("names the originating issue in the breadcrumb for a secondary repository in other casing", async () => {
   fake.overview = ReadyOverview.make({
@@ -239,14 +244,14 @@ it("offers only the actions that apply to each Run, and never a disabled button"
     .getByRole("button", { name: /^Actions for/u })
     .click();
   expect(await menuItems()).toEqual(["Cancel run"]);
-  await userEvent.keyboard("{Escape}");
+  await closeMenu();
 
   await expect.element(stepOf("start-dev").getByRole("button", { name: "Retry" })).toBeVisible();
   await stepOf("start-dev")
     .getByRole("button", { name: /^Actions for/u })
     .click();
   expect(await menuItems()).toEqual(["Edit and retry", "Mark resolved"]);
-  await userEvent.keyboard("{Escape}");
+  await closeMenu();
 
   await stepOf("plan")
     .getByRole("button", { name: /^Actions for/u })
