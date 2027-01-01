@@ -57,6 +57,28 @@
         }
       ]
     },
+    "claude": {
+      "options": [],
+      "models": [
+        {
+          "id": "claude-large",
+          "label": "Claude Large",
+          "options": [
+            {
+              "id": "effort",
+              "label": "Effort",
+              "kind": "select",
+              "role": "reasoning",
+              "choices": [
+                { "id": "medium", "label": "Medium" },
+                { "id": "high", "label": "High", "default": true }
+              ]
+            }
+          ]
+        },
+        { "id": "claude-small", "label": "Claude Small", "options": [] }
+      ]
+    },
     "pi": {
       "options": [
         {
@@ -189,6 +211,50 @@
       "change": { "effort": "persistent" },
       "effortSet": false,
       "effort": "persistent"
+    }
+  ],
+  "harnessChanges": [
+    {
+      "name": "a listed model gives way to the first one of the new harness",
+      "brain": { "harness": "codex", "model": "gpt-deep", "effort": "xhigh" },
+      "harness": "claude",
+      "model": "claude-large"
+    },
+    {
+      "name": "a listed model with spaces around it gives way too",
+      "brain": { "harness": "codex", "model": " gpt-deep ", "effort": "xhigh" },
+      "harness": "claude",
+      "model": "claude-large"
+    },
+    {
+      "name": "an empty field gets the first model of the new harness",
+      "brain": { "harness": "pi", "model": "", "effort": "medium" },
+      "harness": "codex",
+      "model": "gpt-quick"
+    },
+    {
+      "name": "a listed model is removed for a harness without models",
+      "brain": { "harness": "codex", "model": "gpt-deep", "effort": "xhigh" },
+      "harness": "pi",
+      "model": ""
+    },
+    {
+      "name": "a typed model stays",
+      "brain": { "harness": "codex", "model": "gpt-next", "effort": "medium" },
+      "harness": "claude",
+      "model": "gpt-next"
+    },
+    {
+      "name": "a model that only the new harness lists stays",
+      "brain": { "harness": "codex", "model": "claude-small", "effort": "medium" },
+      "harness": "claude",
+      "model": "claude-small"
+    },
+    {
+      "name": "the same harness keeps its model",
+      "brain": { "harness": "codex", "model": "gpt-deep", "effort": "xhigh" },
+      "harness": "codex",
+      "model": "gpt-deep"
     }
   ]
 }

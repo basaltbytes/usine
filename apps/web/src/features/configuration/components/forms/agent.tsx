@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { suggestedModels } from "@usine/core/agent/model-catalog";
+import { suggestedModels, withHarness } from "@usine/core/agent/model-catalog";
 import { useId, useState } from "react";
 import { EffortSelect } from "~/components/configuration/effort-select";
 import { LabeledField } from "~/components/configuration/labeled-field";
@@ -9,7 +9,11 @@ import { Markdown } from "~/components/markdown";
 import { brainOf } from "~/features/configuration/lib/brain";
 import { type FormFieldsProps, stringValue, withField } from "~/features/configuration/lib/forms";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
-import { uniqueSuggestions, useModelCatalog } from "~/lib/configuration/model-catalog";
+import {
+  uniqueSuggestions,
+  useModelCatalog,
+  useSettledCatalog,
+} from "~/lib/configuration/model-catalog";
 import { formCopy, workerTargetsCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { Fields, FormField } from "./fields";
@@ -18,6 +22,7 @@ import { harnessChoices } from "~/components/configuration/harness-choices";
 
 export const AgentFields = (fields: FormFieldsProps) => {
   const catalog = useModelCatalog();
+  const loadingCatalog = useSettledCatalog() === undefined;
   const effort = useId();
   const brain = brainOf(fields.value);
   const capabilities = useQuery(capabilitiesQuery());
@@ -38,19 +43,27 @@ export const AgentFields = (fields: FormFieldsProps) => {
         {...fields}
         definitions={[
           { path: "name", label: formCopy.name, readOnly: true, description: formCopy.identity },
-          {
-            path: "harness",
-            label: formCopy.harness,
-            labeledOptions: harnessChoices(capabilities.data?.harnessDetails),
-          },
-          {
-            path: "model",
-            label: formCopy.model,
-            suggestions: models,
-            description: formCopy.modelHint,
-          },
         ]}
       >
+        <FormField
+          {...fields}
+          path="harness"
+          label={formCopy.harness}
+          labeledOptions={harnessChoices(capabilities.data?.harnessDetails)}
+          // The catalog decides whether the model stays.
+          readOnly={loadingCatalog}
+          onChange={(next) => {
+            const { model } = withHarness(catalog, brain, brainOf(next).harness);
+            fields.onChange(withField(next, "model", model));
+          }}
+        />
+        <FormField
+          {...fields}
+          path="model"
+          label={formCopy.model}
+          suggestions={models}
+          description={formCopy.modelHint}
+        />
         <LabeledField
           id={effort}
           label={formCopy.effort}

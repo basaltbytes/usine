@@ -23,6 +23,7 @@ import { runtimeQuery } from "~/features/setup/queries";
 import { supervisorCopy } from "~/features/setup/strings";
 import { rejectionMessage } from "~/lib/api";
 import { capabilitiesQuery, useHarnessShown } from "~/lib/configuration/capabilities";
+import { useSettledCatalog } from "~/lib/configuration/model-catalog";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 
@@ -124,6 +125,7 @@ type SupervisorChoiceProps = {
 /** The configured supervisor with its status and its change action, or the fields that set it. */
 const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) => {
   const [editing, setEditing] = useState(false);
+  const catalog = useSettledCatalog();
   // The control that takes the focus when it mounts: the harness after Change, and Change after
   // Cancel or a save.
   const pendingFocus = useRef<"harness" | "change" | null>(null);
@@ -139,7 +141,8 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
   const configured = configuration.settings.supervisor;
   if (configured === null)
     return <SupervisorForm {...startingBrain(configuration, harnesses)} saved={close} />;
-  if (editing)
+  // The harness choice is disabled until the catalog loads, and couldn't take the focus.
+  if (editing && catalog !== undefined)
     return (
       <SupervisorForm
         initial={{

@@ -1,6 +1,6 @@
 // @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { modelCatalog } from "@usine/core/agent/model-catalog";
+import { modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
 import { Suspense } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -113,6 +113,7 @@ it.each([
   const control = (name: string) => section.getByRole("combobox", { name });
   await control("Harness").click();
   await page.getByRole("option", { name: "Codex", exact: true }).click();
+  await expect.element(control("Model")).toHaveValue(suggestedModels(modelCatalog, "codex")[0]?.id);
   await control("Model").fill("gpt-6-astra");
   await expect.element(control("Effort")).toHaveTextContent("Low");
   if (chosen !== undefined) await enterEffort(control("Effort"), chosen);

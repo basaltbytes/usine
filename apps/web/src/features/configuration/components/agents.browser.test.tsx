@@ -4,7 +4,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import { AgentFileView, ConfigurationView } from "@usine/api/configuration";
 import { AgentName } from "@usine/core/agent";
 import { ModelId } from "@usine/core/agent/brain";
-import { modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
+import { defaultEffort, modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
 import { coreMessage } from "@usine/api/messages";
 import { ReadyOverview } from "@usine/api/overview";
 import { Predicate } from "effect";
@@ -176,6 +176,34 @@ it("gives a new agent the default effort of its model until the member sets one"
   await expect.element(effort()).toHaveTextContent("Extra high");
 });
 
+const harness = () => page.getByRole("combobox", { name: "Harness", exact: true });
+
+const chooseClaudeCode = async () => {
+  await harness().click();
+  await page.getByRole("option", { name: "Claude Code", exact: true }).click();
+};
+
+// Catches a new agent that is saved with a model of the harness that its form started with, or that
+// loses the model that the member typed.
+it.each([
+  { typed: undefined, saved: suggestedModels(modelCatalog, "claude")[0]?.id },
+  { typed: "my-gateway-model", saved: "my-gateway-model" },
+])("saves $saved after a change of the harness (typed: $typed)", async ({ typed, saved }) => {
+  assert(saved !== undefined);
+  await startAgent();
+  await expect.element(model()).toHaveValue("gpt-6-astra");
+  if (typed !== undefined) await model().fill(typed);
+  await chooseClaudeCode();
+  await expect.element(model()).toHaveValue(saved);
+  expect(await savedPayload()).toMatchObject({
+    value: {
+      harness: "claude",
+      model: saved,
+      effort: defaultEffort(modelCatalog, { harness: "claude", model: saved }),
+    },
+  });
+});
+
 // Catches a look at the text that counts as a choice of the effort, and an edit of it that doesn't.
 it("keeps the effort of a new agent on its model's default until the member edits its text", async () => {
   await startAgent();
@@ -267,6 +295,22 @@ it.each([
     await expect.element(effort()).toHaveTextContent(shown);
     expect(await commands.configurationEditorRequests()).toEqual([]);
     expect(await savedPayload()).toMatchObject({ value: { model: "gpt-6-sol", effort: saved } });
+  },
+);
+
+// Catches a harness that changes before the app knows which models the previous one has, and one
+// that can't change without a catalog.
+it.each([{ loads: true }, { loads: false }])(
+  "changes the harness only once the read of the catalog ends (loads: $loads)",
+  async ({ loads }) => {
+    const { loadCatalog, failCatalog } = holdCatalog();
+    await startAgent();
+    await expect.element(harness()).toBeDisabled();
+    await (loads ? loadCatalog : failCatalog)();
+    await chooseClaudeCode();
+    await expect
+      .element(model())
+      .toHaveValue(loads ? suggestedModels(modelCatalog, "claude")[0]?.id : "gpt-6-astra");
   },
 );
 
