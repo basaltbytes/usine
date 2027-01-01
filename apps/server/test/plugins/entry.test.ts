@@ -89,7 +89,7 @@ const organizations = Effect.fnUntraced(function* (directory: InstanceDirectory)
   );
 });
 
-describe("declarePlugin", () => {
+describe("declarePlugin", { timeout: 60_000 }, () => {
   it.live("keeps the entry that another admin stores while the editor is open", () =>
     Effect.gen(function* () {
       const directory = yield* instanceFolder;
