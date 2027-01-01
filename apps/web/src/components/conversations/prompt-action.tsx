@@ -65,7 +65,7 @@ const Face = ({ label, words, busy, icon: Glyph, filled, ...props }: FaceProps) 
   <InputGroupButton
     {...props}
     {...(words
-      ? { size: "sm", className: "pointer-coarse:h-11 max-sm:h-11" }
+      ? { size: "sm", className: "gap-1.5 pointer-coarse:h-11 max-sm:h-11" }
       : {
           size: "icon-sm",
           appearance: "round",
