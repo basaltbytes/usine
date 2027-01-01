@@ -5,12 +5,12 @@ import { gitHubIdentityCopy } from "~/features/configuration/strings";
 import { gitHubIdentityQuery } from "~/lib/github-identity";
 
 /**
- * Renders how the instance acts on GitHub, or a button that reads it again when that failed. The page
- * doesn't wait for this read, which can need a request to GitHub.
+ * Renders how the instance acts on GitHub, or a button that reads it again when the last read
+ * failed. The page doesn't wait for this read, which can need a request to GitHub.
  */
 export const GitHubIdentity = () => {
-  const { data: identity, isFetching, refetch } = useQuery(gitHubIdentityQuery());
-  if (identity === undefined)
+  const { data: identity, isError, isFetching, refetch } = useQuery(gitHubIdentityQuery());
+  if (identity === undefined || isError)
     return (
       <span className="inline-flex items-center gap-2">
         <span className="text-muted-foreground">

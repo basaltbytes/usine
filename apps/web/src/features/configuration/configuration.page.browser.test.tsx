@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { DeskView, RunningAttemptView } from "@usine/api/desk";
 import { ReadyOverview } from "@usine/api/overview";
-import { AttemptSummaryView } from "@usine/api/run";
+import { AttemptSummaryView, RunSummaryView } from "@usine/api/run";
 import { AgentName } from "@usine/core/agent";
 import { WorkerName } from "@usine/core/worker";
 import { flushSync } from "react-dom";
@@ -189,18 +189,16 @@ it("lists the attempts that run on a worker, each opening its run, and none on a
   const { overview, desk } = runningFixture();
   queryClient.setQueryData(overviewQuery().queryKey, overview);
   // Another worker runs the second attempt, with an agent that isn't its run's.
-  const running = desk.running.map((entry) =>
-    entry.run.id === "run-2041"
-      ? RunningAttemptView.make({
-          ...entry,
-          attempt: AttemptSummaryView.make({
-            ...entry.attempt,
-            worker: WorkerName.make("hz-pool"),
-            agent: AgentName.make("fixer"),
-          }),
-        })
-      : entry,
-  );
+  const running = desk.running.map((entry) => {
+    if (entry.run.id !== "run-2041") return entry;
+    const attempt = AttemptSummaryView.make({
+      ...entry.attempt,
+      worker: WorkerName.make("hz-pool"),
+      agent: AgentName.make("fixer"),
+    });
+    const run = RunSummaryView.make({ ...entry.run, attempts: [attempt] });
+    return RunningAttemptView.make({ ...entry, run, attempt });
+  });
   queryClient.setQueryData(deskQuery().queryKey, DeskView.make({ ...desk, running }));
   const attempts = page.getByRole("region", { name: "Attempts on this worker", exact: true });
   const links = () =>

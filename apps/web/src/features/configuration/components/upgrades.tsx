@@ -45,11 +45,9 @@ export const Upgrades = () => {
   });
   const check = useMutation({
     mutationFn: () => api((client) => client.checkUpgrade()),
-    onSuccess: async (view) => {
-      // A status read that is still running can hold an older answer, and would replace this one.
-      await queries.cancelQueries(upgradeQuery());
-      queries.setQueryData(upgradeQuery().queryKey, view);
-    },
+    // The status can change while the check runs, such as when another admin requests the upgrade, so
+    // the answer can be older than the status on the page. A read that starts now returns both results.
+    onSuccess: () => queries.invalidateQueries(upgradeQuery()),
   });
   const checkRefusal = refusal(useInstanceCan().checkUpgrade);
   const busy = data.phase === "waiting" || data.phase === "installing";

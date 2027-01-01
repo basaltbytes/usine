@@ -11,6 +11,7 @@ import {
 import { entityKey } from "~/features/configuration/lib/entities";
 import { entityQuery } from "~/features/configuration/queries";
 import { configurationJson } from "~/lib/configuration/fixture";
+import { gitHubIdentityQuery } from "~/lib/github-identity";
 import { heldResponse, interceptFetch } from "~/lib/testing/fetch";
 import "~/index.css";
 
@@ -103,12 +104,12 @@ const identities = [
 
 it.each(
   identities.flatMap((entry) => [
-    { ...entry, permission: "admin" as const, form: 1, heading: "Status" },
-    { ...entry, permission: "read" as const, form: 0, heading: "GitHub" },
+    { ...entry, permission: "admin" as const, adminOnly: 1, heading: "Status" },
+    { ...entry, permission: "read" as const, adminOnly: 0, heading: "GitHub" },
   ]),
 )(
   "shows the $identity.kind GitHub identity in Settings with the $permission permission",
-  async ({ identity, shown, permission, form, heading }) => {
+  async ({ identity, shown, permission, adminOnly, heading }) => {
     const fetch = interceptFetch((path) =>
       path === "/api/github" ? Promise.resolve(Response.json(identity)) : undefined,
     );
@@ -119,7 +120,10 @@ it.each(
     await expect
       .element(page.getByRole("heading", { name: heading, level: 2, exact: true }))
       .toBeVisible();
-    expect(button("Save").elements()).toHaveLength(form);
+    expect(button("Save").elements()).toHaveLength(adminOnly);
+    expect(page.getByRole("region", { name: "Server upgrades" }).elements()).toHaveLength(
+      adminOnly,
+    );
     await expect
       .element(page.getByRole("definition").filter({ hasText: identity.login }))
       .toHaveTextContent(shown);
@@ -138,6 +142,7 @@ it("opens Settings while the GitHub identity loads, and reads it again with Chec
   const check = button("Check GitHub identity");
   await expect.element(button("Save")).toBeVisible();
   await expect.element(check).toBeDisabled();
+  await expect.element(page.getByText("Loading…", { exact: true })).toBeVisible();
   first.resolve(Response.json({ message: "Down" }, { status: 503 }));
   await expect.element(page.getByText("Not loaded", { exact: true })).toBeVisible();
   await check.click();
@@ -147,24 +152,48 @@ it("opens Settings while the GitHub identity loads, and reads it again with Chec
   await expect.element(check).not.toBeInTheDocument();
 });
 
-it("checks for a server upgrade from the command palette", async () => {
-  const fetch = interceptFetch((path, method) =>
-    path === "/api/upgrade/check" && method === "POST"
+it("replaces a loaded GitHub identity with Check when a later read fails", async () => {
+  const identity = { kind: "personal", login: "octocat", source: "gh" };
+  let down = false;
+  const fetch = interceptFetch((path) =>
+    path === "/api/github"
       ? Promise.resolve(
-          Response.json({
-            running: "1.0.0",
-            channel: "latest",
-            mode: "propose",
-            supported: true,
-            available: "1.2.0",
-            phase: "idle",
-            message: null,
-            outcome: null,
-            effect: null,
-          }),
+          down ? Response.json({ message: "Down" }, { status: 503 }) : Response.json(identity),
         )
       : undefined,
   );
+  onTestFinished(() => fetch.mockRestore());
+  await mount("/configuration/settings");
+  const shown = page.getByText("@octocat (gh)", { exact: true });
+  await expect.element(shown).toBeVisible();
+  down = true;
+  await app.client.invalidateQueries(gitHubIdentityQuery());
+  await expect.element(page.getByText("Not loaded", { exact: true })).toBeVisible();
+  await expect.element(shown).not.toBeInTheDocument();
+  down = false;
+  await button("Check GitHub identity").click();
+  await expect.element(shown).toBeVisible();
+});
+
+it("checks for a server upgrade from the command palette", async () => {
+  let available: string | null = null;
+  const fetch = interceptFetch((path, method) => {
+    if (path === "/api/upgrade/check" && method === "POST") available = "1.2.0";
+    else if (path !== "/api/upgrade") return undefined;
+    return Promise.resolve(
+      Response.json({
+        running: "1.0.0",
+        channel: "latest",
+        mode: "propose",
+        supported: true,
+        available,
+        phase: "idle",
+        message: null,
+        outcome: null,
+        effect: null,
+      }),
+    );
+  });
   onTestFinished(() => fetch.mockRestore());
   await mount("/configuration/settings");
   await expect.element(button("Check for upgrades")).toBeEnabled();

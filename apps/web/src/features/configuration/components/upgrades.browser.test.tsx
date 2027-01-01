@@ -1,9 +1,11 @@
 // @module-tag timing
 import { adminAccess } from "~/lib/testing/access";
 import { heldResponse, interceptFetch } from "~/lib/testing/fetch";
+import { invalidateChanges } from "~/lib/changes";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReleaseVersion, UpgradeRecord, type UpgradeTiming } from "@usine/core/upgrade";
+import { ChangeNotice } from "@usine/api/changes";
 import { UpgradeEffect, UpgradeView } from "@usine/api/upgrade";
 import { refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
@@ -235,6 +237,7 @@ const mountUpgrades = (view: UpgradeView, { access = adminAccess, age = 0 } = {}
     client.clear();
     host.remove();
   });
+  return client;
 };
 const current = UpgradeView.make({ ...available, available: null, effect: null });
 const checkButton = page.getByRole("button", { name: "Check for upgrades", exact: true });
@@ -256,24 +259,35 @@ it("checks for an upgrade and shows the release it found, or why the check faile
   await expect.element(page.getByRole("button", { name: "Upgrade now" })).toBeVisible();
 });
 
+const answer = (view: UpgradeView) =>
+  new Response(json(view), { headers: { "content-type": "application/json" } });
+
+/** Answers the first status read with `first`, later ones with `later`, and the check with `checked`. */
+const interceptUpgrade = (
+  first: Promise<Response>,
+  later: UpgradeView,
+  checked: Promise<Response>,
+) => {
+  let reads = 0;
+  const fetch = interceptFetch((path) => {
+    if (path === "/api/upgrade/check") return checked;
+    if (path !== "/api/upgrade") return undefined;
+    reads += 1;
+    return reads === 1 ? first : Promise.resolve(answer(later));
+  });
+  onTestFinished(() => fetch.mockRestore());
+  return fetch;
+};
+
 it("waits for a check to end before another, and keeps its result over an older status read", async () => {
   const read = heldResponse();
   const checked = heldResponse();
-  const fetch = interceptFetch((path) =>
-    path === "/api/upgrade"
-      ? read.promise
-      : path === "/api/upgrade/check"
-        ? checked.promise
-        : undefined,
-  );
-  onTestFinished(() => fetch.mockRestore());
+  const fetch = interceptUpgrade(read.promise, available, checked.promise);
   // The status is old enough that the page reads it again when it opens.
   mountUpgrades(current, { age: 40_000 });
   await expect.poll(() => fetch.mock.calls.length).toBe(1);
   await checkButton.click();
   await expect.element(checkButton).toBeDisabled();
-  const answer = (view: UpgradeView) =>
-    new Response(json(view), { headers: { "content-type": "application/json" } });
   checked.resolve(answer(available));
   const status = page.getByRole("status");
   await expect.element(status).toHaveTextContent(`Version ${available.available} is available.`);
@@ -285,6 +299,44 @@ it("waits for a check to end before another, and keeps its result over an older 
   await new Promise((resolve) => setTimeout(resolve, 100));
   await expect.element(status).toHaveTextContent(`Version ${available.available} is available.`);
 });
+
+it.each(["check", "status read"] as const)(
+  "shows an upgrade that another admin requests during a check when the %s answers first",
+  async (first) => {
+    const waiting = UpgradeView.make({
+      ...available,
+      phase: "waiting",
+      target: available.available,
+    });
+    const read = heldResponse();
+    const checked = heldResponse();
+    const fetch = interceptUpgrade(read.promise, waiting, checked.promise);
+    const client = mountUpgrades(available);
+    const cancel = page.getByRole("button", { name: "Cancel pending upgrade", exact: true });
+    await checkButton.click();
+    await expect.poll(() => fetch.mock.calls.length).toBe(1);
+    const noticed = invalidateChanges(
+      client,
+      ChangeNotice.make({
+        revision: 1,
+        reset: false,
+        changes: [{ kind: "configuration", id: "instance" }],
+      }),
+    );
+    await expect.poll(() => fetch.mock.calls.length).toBe(2);
+    if (first === "status read") {
+      read.resolve(answer(waiting));
+      await expect.element(cancel).toBeVisible();
+    }
+    // The server answered the check before the other admin's request.
+    checked.resolve(answer(available));
+    await expect.element(checkButton).toBeEnabled();
+    read.resolve(answer(waiting));
+    await noticed;
+    await expect.element(cancel).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Upgrade now" })).not.toBeInTheDocument();
+  },
+);
 
 it("disables Check with the reason when the member may read the status but not check", async () => {
   const message = "You need the admin permission on the instance.";
