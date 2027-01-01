@@ -590,6 +590,8 @@ export class ConfigurationView extends Schema.Class<
       stream: StreamName,
       paused: Schema.Boolean,
       active: Schema.Boolean,
+      /** The validation failure of a stored rule that isn't loaded and starts no turn. */
+      quarantine: Schema.optionalKey(ConfigFileError),
     }),
   ).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),

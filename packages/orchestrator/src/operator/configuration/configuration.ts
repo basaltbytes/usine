@@ -1,5 +1,12 @@
 import { SupervisorEvents } from "../../conversation/events/events.ts";
-import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
+import {
+  AccessScope,
+  RequestPermissions,
+  InstanceScope,
+  ProjectScope,
+  permits,
+} from "@usine/core/access";
+import { StreamName } from "@usine/core/plugin";
 import { visibleRepository, visibleLoop } from "../access.ts";
 import { loopStateCan, workerStateCan } from "../can.ts";
 import { LoopName, OutcomeName } from "@usine/core/loop";
@@ -12,7 +19,7 @@ import { boardRepositories, matchesLoop, repositoryProject } from "@usine/config
 import type { EnginePersistenceError } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
-import { Context, DateTime, Effect, Layer, Option, Result, Struct } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Result, Schema, Struct } from "effect";
 import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
 import { brainView } from "@usine/api/brain";
@@ -52,6 +59,35 @@ const fileStem = (file: InstancePath): string => {
   const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.md$/u, "");
   return name === "" ? file : name;
 };
+
+/** The fields of a stored rule that its view shows, each read on its own. */
+const storedRuleField = {
+  stream: Schema.decodeUnknownOption(Schema.Struct({ trigger: Schema.Struct({ on: StreamName }) })),
+  scope: Schema.decodeUnknownOption(Schema.Struct({ scope: AccessScope })),
+  paused: Schema.decodeUnknownOption(Schema.Struct({ paused: Schema.Boolean })),
+};
+
+/** Returns the view of a rule that isn't loaded, with a default for a field that doesn't decode. */
+const quarantinedRuleView = ({
+  entity: { key, value },
+  error,
+}: LoadedInstance["quarantinedRules"][number]): ConfigurationView["rules"][number] => ({
+  name: key.identifier,
+  stream: Option.match(storedRuleField.stream(value), {
+    onNone: () => StreamName.make("unknown"),
+    onSome: ({ trigger }) => trigger.on,
+  }),
+  scope: Option.match(storedRuleField.scope(value), {
+    onNone: () => InstanceScope.make(),
+    onSome: ({ scope }) => scope,
+  }),
+  paused: Option.match(storedRuleField.paused(value), {
+    onNone: () => true,
+    onSome: ({ paused }) => paused,
+  }),
+  active: false,
+  quarantine: error,
+});
 
 const workerConnection = (worker: Worker) =>
   worker.kind === "ssh"
@@ -313,13 +349,16 @@ const makeOperatorConfiguration = Effect.gen(function* () {
     const active = Option.isSome(events) ? yield* events.value.active(config, placement) : [];
     const configuration = ConfigurationView.make({
       supervisorEventTurnsToday: Option.isSome(events) ? yield* events.value.journal.count : 0,
-      rules: config.rules.map((rule) => ({
-        name: rule.name,
-        stream: rule.trigger.on,
-        scope: rule.scope,
-        paused: rule.paused,
-        active: active.some((entry) => entry.rule.name === rule.name),
-      })),
+      rules: [
+        ...config.rules.map((rule) => ({
+          name: rule.name,
+          stream: rule.trigger.on,
+          scope: rule.scope,
+          paused: rule.paused,
+          active: active.some((entry) => entry.rule.name === rule.name),
+        })),
+        ...instance.quarantinedRules.map(quarantinedRuleView),
+      ],
       bindings: config.bindings,
       projects: config.projects,
       loops,

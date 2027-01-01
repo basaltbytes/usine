@@ -331,6 +331,7 @@ export class CurrentInstance extends Context.Service<
                     settingsChanged: changes.settingsChanged,
                     operatorChanged: changes.operatorChanged,
                     quarantinedLoops: changes.quarantinedLoops.map(({ file }) => file),
+                    quarantinedRules: loaded.quarantinedRules.map(({ entity }) => entity.key.key),
                     invalidAgents: changes.invalidAgents.map(({ file }) => file),
                   },
                 );
