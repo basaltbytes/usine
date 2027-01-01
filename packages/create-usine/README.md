@@ -36,9 +36,10 @@ The destination folder must be new or empty. `create-usine` writes:
 - `package.json` with `@usine/server` pinned to the matching release and a `usine` script
 - `.gitignore` excluding `.usine/`, `node_modules/`, and `.env`
 - `.env` with mode `0600` for instance environment variables
+- `pnpm-workspace.yaml` when you use pnpm; with pnpm 10.26 and later, it skips the install script of `protobufjs`, which usine doesn't need
 - starter configuration files when `--template essential` is selected
 
-It then installs dependencies into an isolated lockfile (`npm install --workspaces=false` or `pnpm install --ignore-workspace`), independent of any parent workspace. If installation fails, rerun that install command inside the created folder.
+It then installs dependencies into an isolated lockfile (`npm install --workspaces=false` or `pnpm install`), independent of any parent workspace. If installation fails, rerun that install command inside the created folder.
 
 On the first start, `usine up` imports any starter files into `.usine/runtime.sqlite` (or initializes an empty configuration revision for the `empty` template) and opens GitHub App setup. Store the instance folder on persistent storage and include `.usine/` in backups. Pass `--detach` to run in the background, and use the local script for `status`, `stop`, `restart`, and `sign-in-link`.
 

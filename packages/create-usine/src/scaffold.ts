@@ -41,6 +41,14 @@ export const detectInstaller = Effect.fn("Scaffold.detectInstaller")(function* (
   );
 });
 
+// The postinstall script of `protobufjs` only prints a version warning. pnpm 11 and later fail an
+// install that has no decision for a dependency's script. pnpm 10.4 and earlier need `packages`.
+const pnpmWorkspace = `packages:
+  - .
+allowBuilds:
+  protobufjs: false
+`;
+
 const copyEssentialTemplate = Effect.fn("Scaffold.copyEssentialTemplate")(function* (
   directory: InstanceDirectory,
 ) {
@@ -97,6 +105,11 @@ export const scaffold = Effect.fn("Scaffold.create")(function* (
     flag: "wx",
     mode: 0o600,
   });
+  if (installer === "pnpm") {
+    yield* fs.writeFileString(path.join(directory, "pnpm-workspace.yaml"), pnpmWorkspace, {
+      flag: "wx",
+    });
+  }
   yield* Match.value(template).pipe(
     Match.when("empty", () => Effect.void),
     Match.when("essential", () => copyEssentialTemplate(directory)),
@@ -108,8 +121,9 @@ export const scaffold = Effect.fn("Scaffold.create")(function* (
     installer,
   });
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const installArgs =
-    installer === "pnpm" ? ["install", "--ignore-workspace"] : ["install", "--workspaces=false"];
+  // The folder's `pnpm-workspace.yaml` makes it its own workspace. `--ignore-workspace` would make
+  // pnpm skip that file, and `allowBuilds` with it.
+  const installArgs = installer === "pnpm" ? ["install"] : ["install", "--workspaces=false"];
   const installCommand = [installer, ...installArgs].join(" ");
   const exitCode = yield* spawner.exitCode(
     ChildProcess.make(installer, installArgs, {
