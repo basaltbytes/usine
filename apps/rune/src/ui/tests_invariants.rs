@@ -317,14 +317,14 @@ const MOTION_ALLOW: &[AllowRow] = &[
         "sidebar/toggle",
         "rune-kit SplitView mounts its invisible pointer-peek edge hit sensor with Transition::none() when collapsed",
     )
-    .max(3),
+    .max(4),
     AllowRow::new(
         "pop-out",
         "split/sidebar-peek-edge",
         "sidebar/toggle",
         "rune-kit SplitView unmounts its invisible pointer-peek edge hit sensor with Transition::none() when expanded",
     )
-    .max(3),
+    .max(4),
     AllowRow::new(
         "jump",
         "plugin-page-ci-builds.builds@1/",
@@ -332,6 +332,13 @@ const MOTION_ALLOW: &[AllowRow] = &[
         "the rows of a virtual list take their final width at once, as on the Tasks page",
     )
     .max(84),
+    AllowRow::new(
+        "jump",
+        "plugin-diff-lines/",
+        "sidebar/toggle-beside-plugin-nodes",
+        "the lines of a patch are virtual rows, which take their final width at once",
+    )
+    .max(40),
     AllowRow::new(
         "pop-in",
         "page-container/",
@@ -448,6 +455,43 @@ fn plugin_page_recording() -> motion_gate::Recording {
     }
     for open in [false, true] {
         r.act("toggle sidebar beside the page", toggle_sidebar);
+        r.play(0.8);
+        assert_eq!(r.rt.state.sidebar.is_open(), open);
+    }
+    r.quiet();
+    r.play(1.2);
+    r.rec
+}
+
+fn plugin_nodes_recording() -> motion_gate::Recording {
+    let (rt, _rx) = build_invariant_runtime("plugin-nodes", true);
+    let mut r = Run::new(rt, 120.0);
+    r.idle(1.0);
+    r.step();
+    let inside = r.rt.elements().into_iter();
+    let lines = [
+        "eu-hetzner-1",
+        "local",
+        "+        let most = self.characters;",
+    ];
+    let targets: Vec<_> = inside
+        .filter(|e| e.path.contains("/plugin-page"))
+        .filter(|e| e.text.as_deref().is_some_and(|text| lines.contains(&text)))
+        .map(|e| e.rect)
+        .collect();
+    assert_eq!(
+        targets.len(),
+        3,
+        "two rows of the table and a line of the diff"
+    );
+    for [x, y, _, h] in targets {
+        r.act("point into the nodes", |rt| {
+            rt.pointer_move(x + 4.0, y + h / 2.0);
+        });
+        r.play(0.4);
+    }
+    for open in [false, true] {
+        r.act("toggle sidebar beside the nodes", toggle_sidebar);
         r.play(0.8);
         assert_eq!(r.rt.state.sidebar.is_open(), open);
     }
@@ -657,6 +701,10 @@ fn motion_gate_critical_transitions() {
         (
             "sidebar/toggle-beside-plugin-page".to_owned(),
             Box::new(plugin_page_recording),
+        ),
+        (
+            "sidebar/toggle-beside-plugin-nodes".to_owned(),
+            Box::new(plugin_nodes_recording),
         ),
         (
             "run-drawer/open-close".to_owned(),

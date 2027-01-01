@@ -3,7 +3,7 @@
   "id": "hello",
   "name": "Hello",
   "version": "0.1.0",
-  "contract": "0.5",
+  "contract": "0.6",
   "contributes": {
     "commands": [{ "id": "greet", "title": "Say hello" }],
     "slots": {

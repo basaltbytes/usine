@@ -890,6 +890,175 @@ declare module "@usine/desktop" {
     help?: string;
   }
 
+  export interface TableProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The columns, from left to right. */
+    columns: readonly TableColumn[];
+    /** The rows, from top to bottom. */
+    rows: readonly TableRow[];
+    /** The width. */
+    w?: Size;
+    /** The height. */
+    h?: Size;
+    /** The smallest width, in points. */
+    minW?: number;
+    /** The smallest height, in points. */
+    minH?: number;
+    /** The largest width, in points. */
+    maxW?: number;
+    /** The largest height, in points. */
+    maxH?: number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
+    m?: number;
+    /** The room on the left and on the right. */
+    mx?: number;
+    /** The room at the top and at the bottom. */
+    my?: number;
+    /** The room at the top. */
+    mt?: number;
+    /** The room on the right. */
+    mr?: number;
+    /** The room at the bottom. */
+    mb?: number;
+    /** The room on the left. */
+    ml?: number;
+  }
+
+  /** A column of a `table`. Without `w` and `grow`, it shares the room that is left equally with the other columns that grow. */
+  export interface TableColumn {
+    /** The text in the header row. */
+    title: string;
+    /** The width, in points. With `grow`, the smallest width, which is 96 unless set. */
+    w?: number;
+    /** The share of the room that the other columns leave. */
+    grow?: number;
+    /** Places the title and the cells in the width of the column. `start` unless set. */
+    align?: "start" | "center" | "end";
+  }
+
+  /** A row of a `table`. */
+  export interface TableRow {
+    /** A cell for each column, from left to right. A row can have fewer cells than columns, but not more. */
+    cells: readonly TableCell[];
+    /** Makes the row a button, which the app highlights under the pointer. */
+    onPress?: () => unknown;
+  }
+
+  /** A text, which ends with an ellipsis when it doesn't fit, or a node. `null`, `undefined`, and `false` leave the cell empty. */
+  export type TableCell = string | number | View | null | undefined | false;
+
+  export interface MarkdownProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The width. */
+    w?: Size;
+    /** The height. */
+    h?: Size;
+    /** The smallest width, in points. */
+    minW?: number;
+    /** The smallest height, in points. */
+    minH?: number;
+    /** The largest width, in points. */
+    maxW?: number;
+    /** The largest height, in points. */
+    maxH?: number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
+    m?: number;
+    /** The room on the left and on the right. */
+    mx?: number;
+    /** The room at the top and at the bottom. */
+    my?: number;
+    /** The room at the top. */
+    mt?: number;
+    /** The room on the right. */
+    mr?: number;
+    /** The room at the bottom. */
+    mb?: number;
+    /** The room on the left. */
+    ml?: number;
+  }
+
+  export interface CodeProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The language that colors the code, such as `rust`, `ts`, or `json`. Without it, or with one that the app doesn't know, the code has one color. */
+    language?: string;
+    /** The width. */
+    w?: Size;
+    /** The height. */
+    h?: Size;
+    /** The smallest width, in points. */
+    minW?: number;
+    /** The smallest height, in points. */
+    minH?: number;
+    /** The largest width, in points. */
+    maxW?: number;
+    /** The largest height, in points. */
+    maxH?: number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
+    m?: number;
+    /** The room on the left and on the right. */
+    mx?: number;
+    /** The room at the top and at the bottom. */
+    my?: number;
+    /** The room at the top. */
+    mt?: number;
+    /** The room on the right. */
+    mr?: number;
+    /** The room at the bottom. */
+    mb?: number;
+    /** The room on the left. */
+    ml?: number;
+  }
+
+  export interface DiffProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+    /** The width. */
+    w?: Size;
+    /** The height. */
+    h?: Size;
+    /** The smallest width, in points. */
+    minW?: number;
+    /** The smallest height, in points. */
+    minH?: number;
+    /** The largest width, in points. */
+    maxW?: number;
+    /** The largest height, in points. */
+    maxH?: number;
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
+    m?: number;
+    /** The room on the left and on the right. */
+    mx?: number;
+    /** The room at the top and at the bottom. */
+    my?: number;
+    /** The room at the top. */
+    mt?: number;
+    /** The room on the right. */
+    mr?: number;
+    /** The room at the bottom. */
+    mb?: number;
+    /** The room on the left. */
+    ml?: number;
+  }
+
   /** Supplies the handlers of a plugin, one for each ID in its `plugin.json`. Export the result as the default export. */
   export function definePlugin(plugin: Plugin): Plugin;
   export const commands: {
@@ -926,7 +1095,7 @@ declare module "@usine/desktop" {
 
 /** The parts of a card, an inspector section, or a page, for the function that draws it. */
 declare module "@usine/desktop/ui" {
-  import type { Icon, RunState, View, Child, Version, BoxProps, TextProps, RichPart, ListProps, IconProps, PillProps, StatusProps, HeadingProps, CalloutProps, EmptyProps, ButtonProps, IconButtonProps, LinkProps } from "@usine/desktop";
+  import type { Icon, RunState, View, Child, Version, BoxProps, TextProps, RichPart, ListProps, IconProps, PillProps, StatusProps, HeadingProps, CalloutProps, EmptyProps, ButtonProps, IconButtonProps, LinkProps, TableProps, MarkdownProps, CodeProps, DiffProps } from "@usine/desktop";
 
   /** Puts its children side by side. */
   export function row(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View;
@@ -936,7 +1105,7 @@ declare module "@usine/desktop/ui" {
   export function box(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View;
   /** Takes the room that is left in a `row` or a `col`. */
   export function spacer(props?: BoxProps | null): View;
-  /** A text in one style. */
+  /** A text in one style. The app cuts it after 200,000 characters. */
   export function text(content: string | number, props?: TextProps | null): View;
   /** A text whose parts look different. */
   export function rich(parts: readonly (string | number | RichPart)[], props?: TextProps | null): View;
@@ -962,6 +1131,14 @@ declare module "@usine/desktop/ui" {
   export function iconButton(icon: Icon, props: IconButtonProps): View;
   /** A text to press, with either `href` or `onPress`. */
   export function link(label: string, props: LinkProps): View;
+  /** A table with a header row, as the app has them. It scrolls sideways when its columns need more width than it has, and up and down when it's higher than `h` or `maxH`. For more than 200 rows, use `virtualList`. */
+  export function table(props: TableProps): View;
+  /** A text in Markdown, drawn as the app draws the report of an agent. A link opens in the browser, or in the app when it leads to a page of the instance. HTML shows as text. The text scrolls when it's higher than `h` or `maxH`. The app cuts it after 200,000 characters. */
+  export function markdown(text: string, props?: MarkdownProps | null): View;
+  /** Lines of code with their numbers. They scroll when they're higher than `h` or `maxH`, or than 384 points without these. The app cuts the text after 200,000 characters. */
+  export function code(text: string, props?: CodeProps | null): View;
+  /** The changes in a unified diff, such as the output of `git diff`. The names of the files set the colors of the code. A text without a hunk shows as `code`. The lines scroll when they're higher than `h` or `maxH`, or than 384 points without these. The app cuts the text after 200,000 characters. */
+  export function diff(patch: string, props?: DiffProps | null): View;
 }
 
 /** For `init.js` only. A plugin declares its commands, entries, and pages in `plugin.json`. */

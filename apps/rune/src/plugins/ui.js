@@ -75,9 +75,21 @@ return (host, { check, callable, attempt, warn }) => {
     return () => attempt(id, title, () => press());
   };
 
+  const nameOf = (node, { key }) =>
+    `${key === undefined ? `ui.${node}` : `ui.${node} "${key}"`} in ${card.title}`;
   const words = (node, value) => {
     if (typeof value === "string" || typeof value === "number") return String(value);
     throw new TypeError(`ui.${node} needs a text`);
+  };
+  const MOST_CHARACTERS = 200_000;
+  // The words of a node that can take a whole file.
+  const longWords = (node, fields, value) => {
+    const text = words(node, value);
+    if (text.length <= MOST_CHARACTERS) return text;
+    warnOnce(`${nameOf(node, fields)} has more than 200,000 characters. The rest doesn't show.`);
+    // Half of a character that takes two places, such as an emoji, is none.
+    const isHalf = /[\uD800-\uDBFF]/.test(text[MOST_CHARACTERS - 1]);
+    return text.slice(0, MOST_CHARACTERS - (isHalf ? 1 : 0));
   };
   const styleOf = (fields) => {
     const { style = "body-sm" } = fields;
@@ -91,15 +103,15 @@ return (host, { check, callable, attempt, warn }) => {
       if (Array.isArray(child)) return sum + count(child);
       return child === undefined || child === null || child === false ? sum : sum + 1;
     }, 0);
+  const warnOfMany = (node, fields, total) => {
+    if (total <= MOST_CHILDREN) return;
+    const more = `has more than ${MOST_CHILDREN} children. Use ui.virtualList.`;
+    warnOnce(`${nameOf(node, fields)} ${more}`);
+  };
   const childrenOf = (node, fields, given) => {
     if (given === undefined || given === null) return [];
     const children = Array.isArray(given) ? given : [given];
-    const total = count(children);
-    if (total > MOST_CHILDREN) {
-      const name = fields.key === undefined ? `ui.${node}` : `ui.${node} "${fields.key}"`;
-      const more = `has more than ${MOST_CHILDREN} children. Use ui.virtualList.`;
-      warnOnce(`${name} in ${card.title} ${more}`);
-    }
+    warnOfMany(node, fields, count(children));
     return children;
   };
 
@@ -118,6 +130,31 @@ return (host, { check, callable, attempt, warn }) => {
   const control = (node, holder) => (lead, given, children) => {
     const fields = fieldsOf(node, holder, given);
     return engine[node](words(node, lead), fields, childrenOf(node, fields, children));
+  };
+
+  // The app scrolls what is in such a node when it has less height than it needs.
+  const noteHeight = (fields) => {
+    fields.hasHeight = fields.h !== undefined || fields.maxH !== undefined;
+  };
+  const document = (node, holder) => (content, given) => {
+    const fields = fieldsOf(node, holder, given);
+    noteHeight(fields);
+    return engine[node](longWords(node, fields, content), fields);
+  };
+  // Every cell is one element, so that the app can tell them apart.
+  const cellOf = (cell) => {
+    const isText = typeof cell === "string" || typeof cell === "number";
+    const shown = isText ? nodes.text(cell, { truncate: true, shrink: true, minW: 0 }) : cell;
+    return engine.row({ align: "center" }, [shown]);
+  };
+  const cellsOf = (row, most) => {
+    const { cells } = row;
+    if (!Array.isArray(cells)) throw new TypeError("A row of ui.table needs a list of cells");
+    if (cells.length > most) {
+      const counts = `${cells.length} for ${most}`;
+      throw new TypeError(`A row of ui.table has more cells than columns: ${counts}`);
+    }
+    return Array.from({ length: most }, (_, at) => cellOf(cells[at]));
   };
 
   const SCROLLS = ["h", "maxH", "grow"];
@@ -189,7 +226,7 @@ return (host, { check, callable, attempt, warn }) => {
     spacer: (given) => engine.spacer(boxFieldsOf("spacer", given)),
     text(content, given) {
       const fields = fieldsOf("text", "TextProps", given);
-      return engine.text(words("text", content), styleOf(fields), fields);
+      return engine.text(longWords("text", fields, content), styleOf(fields), fields);
     },
     rich(parts, given) {
       const fields = fieldsOf("rich", "TextProps", given);
@@ -238,6 +275,34 @@ return (host, { check, callable, attempt, warn }) => {
     button: control("button", "ButtonProps"),
     iconButton: control("iconButton", "IconButtonProps"),
     link: control("link", "LinkProps"),
+    table(given) {
+      const { columns, rows, ...fields } = fieldsOf("table", "TableProps", given);
+      if (!Array.isArray(columns) || columns.length === 0) {
+        throw new TypeError("ui.table needs a list of columns");
+      }
+      if (!Array.isArray(rows)) throw new TypeError("ui.table needs a list of rows");
+      warnOfMany("table", fields, rows.length);
+      noteHeight(fields);
+      fields.columns = columns.map((column) => {
+        const own = fieldsOf("table", "TableColumn", column);
+        if (typeof own.title !== "string") {
+          throw new TypeError("ui.table needs a title for each column");
+        }
+        return own;
+      });
+      const lines = rows.map((row) => fieldsOf("table", "TableRow", row));
+      fields.pressable = lines.map(({ onPress }) => onPress !== undefined);
+      fields.onPress = ({ row }) => lines[row].onPress();
+      // A card has the frame of a table already, and a page hasn't.
+      fields.nested = !card.isPage;
+      return engine.table(
+        fields,
+        lines.flatMap((row) => cellsOf(row, columns.length)),
+      );
+    },
+    markdown: document("markdown", "MarkdownProps"),
+    code: document("code", "CodeProps"),
+    diff: document("diff", "DiffProps"),
   };
 
   return {

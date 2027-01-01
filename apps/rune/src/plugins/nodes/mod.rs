@@ -4,6 +4,8 @@
 mod controls;
 mod labels;
 mod look;
+mod table;
+mod texts;
 
 use rune::{El, Tx};
 use rune_psychoscript::{HostNode, NodeArgs, Prop};
@@ -17,7 +19,7 @@ pub(super) use look::{Look, text_styles};
 
 type Build = fn(&NodeArgs, Vec<El>, &str, &UsineTheme) -> Result<El, String>;
 
-const NODES: [(&str, Build); 9] = [
+const NODES: [(&str, Build); 13] = [
     ("icon", labels::icon),
     ("pill", labels::pill),
     ("status", labels::status),
@@ -27,6 +29,10 @@ const NODES: [(&str, Build); 9] = [
     ("button", controls::button),
     ("iconButton", controls::icon_button),
     ("link", controls::link),
+    ("table", table::table),
+    ("markdown", texts::markdown),
+    ("code", texts::code),
+    ("diff", texts::diff),
 ];
 
 /// The app's nodes in the current theme of `look`.
@@ -43,9 +49,10 @@ pub(super) fn host_nodes(look: &Look) -> impl Iterator<Item = HostNode> {
     })
 }
 
-/// The shapes that hold the properties of the nodes.
+/// The shapes of the properties of the nodes and of their parts.
 pub(super) fn shapes() -> impl Iterator<Item = &'static Shape> {
-    let holds = |shape: &&Shape| shape.name.ends_with("Props") || shape.name == "RichPart";
+    const PARTS: [&str; 3] = ["RichPart", "TableColumn", "TableRow"];
+    let holds = |shape: &&Shape| shape.name.ends_with("Props") || PARTS.contains(&shape.name);
     contract::SHAPES.iter().filter(holds)
 }
 

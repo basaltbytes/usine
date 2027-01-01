@@ -216,9 +216,9 @@ fn opens(id: &str, key: &str, code: &str) -> ScriptFiles {
     plugin(id, &name, contributes, code)
 }
 
-/// The plugin `builds` for the contract 0.6.
+/// The plugin `builds` for the contract 0.7.
 fn newer(code: &str) -> ScriptFiles {
-    for_contract("0.6", code)
+    for_contract("0.7", code)
 }
 
 /// The plugin `builds` for the contract `version`.
@@ -555,7 +555,7 @@ fn a_plugin_that_is_off_gives_back_what_it_covered() {
 /// before.
 #[test]
 fn a_plugin_for_another_contract_is_not_started() {
-    for contract in ["0.4", "0.6"] {
+    for contract in ["0.5", "0.7"] {
         let other = for_contract(contract, &code("nav.board", "Builds"));
         let (mut rt, _sent) = mount(vec![other], &[]);
         assert_eq!(status(&rt, "builds"), Status::NotCompatible, "{contract}");
@@ -564,7 +564,7 @@ fn a_plugin_for_another_contract_is_not_started() {
             state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
         });
         frame(&mut rt);
-        let words = format!("Builds requires contract {contract}. This version of usine has 0.5.");
+        let words = format!("Builds requires contract {contract}. This version of usine has 0.6.");
         let mut shown = rt.elements().into_iter().filter_map(|e| e.text);
         assert!(shown.any(|text| text == words), "{contract}");
     }

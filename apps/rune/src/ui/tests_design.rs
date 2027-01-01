@@ -156,7 +156,10 @@ fn scene_borders_stay_visible_and_use_theme_colors() {
                         );
                     }
                     if parent.border_color.is_some() && el.fill.a >= 0.1 {
-                        check_top_corners(&mut rt, parent, &shown, &context);
+                        // Rune's code view has a square gutter, which the clip of its card rounds.
+                        if !(parent.clips && el.key.as_deref() == Some("gutter")) {
+                            check_top_corners(&mut rt, parent, &shown, &context);
+                        }
                         for side in 0..4 {
                             if overlaps(parent, &shown, side) {
                                 covered.entry(index).or_default()[side] = Some(shown.clone());
