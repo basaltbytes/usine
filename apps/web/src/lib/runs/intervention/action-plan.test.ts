@@ -37,7 +37,7 @@ const attempt = (outcome: AttemptView["outcome"]) =>
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
     task: AttemptTask.make("Fix issue 33."),
     agent: AgentName.make("developer"),
@@ -53,7 +53,7 @@ const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
     agentBrain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("test-model"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
     id: RunId.make("run-33"),
     itemKey: ItemKey.make('["github","basaltbytes/usine",33]'),

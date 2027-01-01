@@ -42,7 +42,7 @@ const capacityMessage = "Selected model is at capacity. Please try a different m
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-test"),
-  effort: Effort.make("high"),
+  options: { effort: Effort.make("high") },
 });
 const agent = Agent.make({
   name: AgentName.make("developer"),

@@ -194,7 +194,7 @@ workers:
     ],
     [
       "agents/developer.md",
-      "---\nharness: codex\nmodel: gpt-5.6-sol\neffort: high\n---\nImplement.\n",
+      "---\nharness: codex\nmodel: gpt-5.6-sol\noptions: { effort: high }\n---\nImplement.\n",
     ],
     [
       "loops/start-dev.md",

@@ -23,7 +23,7 @@ import { fakeGateway, gatewayAddress, gatewayRuntime } from "./support.ts";
 const CODEX_BRAIN = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: Effort.make("low"),
+  options: { effort: Effort.make("low") },
 });
 
 const sink = {

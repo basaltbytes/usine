@@ -1353,7 +1353,7 @@ workers:
 
       const agent = yield* parser.parseAgentFile(
         InstancePath.make("agents/developer.md"),
-        "---\nharness: codex\nmodel: gpt-5.6-sol\neffort: xhigh\ncoordinator: session\nparent_model: openai-codex/gpt-5.6-terra\nparent_effort: low\ndecision:\n  model: gpt-5.6-terra\n  effort: low\n---\nPersona body.",
+        "---\nharness: codex\nmodel: gpt-5.6-sol\noptions: { effort: xhigh }\ncoordinator: session\nparent_model: openai-codex/gpt-5.6-terra\nparent_effort: low\ndecision:\n  model: gpt-5.6-terra\n  options: { effort: low }\n---\nPersona body.",
       );
       expect(agent.agent.brain.model).toBe("gpt-5.6-sol");
       expect(Option.map(agent.decision, ({ model }) => model)).toEqual(
@@ -1363,7 +1363,7 @@ workers:
       const unknownHarness = yield* parser
         .parseAgentFile(
           InstancePath.make("agents/developer.md"),
-          "---\nharness: new-harness\nmodel: model\neffort: high\n---\nPersona body.",
+          "---\nharness: new-harness\nmodel: model\noptions: { effort: high }\n---\nPersona body.",
         )
         .pipe(Effect.flip);
       expect(unknownHarness.stage).toBe("schema");
@@ -1377,18 +1377,22 @@ workers:
       const parse = (effort: string, decision: string) =>
         parseAgentFile(
           InstancePath.make("agents/developer.md"),
-          `---\nharness: codex\nmodel: gpt-6.1-sol\neffort: ${effort}\ndecision: { model: gpt-6.1-sol, effort: ${decision} }\n---\nPersona body.`,
+          `---\nharness: codex\nmodel: gpt-6.1-sol\noptions: { effort: ${effort} }\ndecision: { model: gpt-6.1-sol, options: { effort: ${decision} } }\n---\nPersona body.`,
         );
       const agent = yield* parse("persistent", "'  ultra '");
       expect(agent.agent.brain.effort).toBe("persistent");
-      expect(Option.map(agent.decision, ({ effort }) => effort)).toEqual(Option.some("ultra"));
+      expect(Option.map(agent.decision, ({ options }) => options.effort)).toEqual(
+        Option.some("ultra"),
+      );
       const longest = yield* parse("x".repeat(64), "😀".repeat(64));
       expect(longest.agent.brain.effort).toHaveLength(64);
       for (const effort of ["''", "' '", "x".repeat(65), "😀".repeat(65)]) {
         const own = yield* parse(effort, "low").pipe(Effect.flip);
-        expect(own.details?.map(({ path }) => path)).toEqual([["effort"]]);
+        expect(own.details?.map(({ path }) => path)).toEqual([["options", "effort"]]);
         const decision = yield* parse("low", effort).pipe(Effect.flip);
-        expect(decision.details?.map(({ path }) => path)).toEqual([["decision", "effort"]]);
+        expect(decision.details?.map(({ path }) => path)).toEqual([
+          ["decision", "options", "effort"],
+        ]);
       }
     }).pipe(Effect.provide(testParserLayer)),
   );
@@ -2275,7 +2279,7 @@ describe("InstanceFolder", () => {
       expect(loaded.quarantinedLoops[1]?.error.message).toBe(
         'Unknown agent "ghost": agents/ghost.md is missing or invalid. Fix the agent file, or set agent to an existing agent.',
       );
-      expect(loaded.agents.map(({ name, effort }) => [name, effort])).toEqual([
+      expect(loaded.agents.map(({ name, options }) => [name, options.effort])).toEqual([
         ["developer", "high"],
         ["intern", "sometimes"],
         ["reviewer", "xhigh"],
@@ -2354,11 +2358,11 @@ describe("YamlWriter", () => {
 
       const updatedMarkdown = yield* updateFrontmatter(
         InstancePath.make("agents/developer.md"),
-        "---\r\nharness: codex\r\nmodel: gpt-5\r\neffort: medium\r\n---\r\nPersona body.",
-        YamlEdit.make({ path: ["effort"], value: "high" }),
+        "---\r\nharness: codex\r\nmodel: gpt-5\r\noptions: { effort: medium }\r\n---\r\nPersona body.",
+        YamlEdit.make({ path: ["options", "effort"], value: "high" }),
       );
       expect(updatedMarkdown).toBe(
-        "---\r\nharness: codex\r\nmodel: gpt-5\r\neffort: high\r\n---\r\nPersona body.",
+        "---\r\nharness: codex\r\nmodel: gpt-5\r\noptions: { effort: high }\r\n---\r\nPersona body.",
       );
     }),
   );

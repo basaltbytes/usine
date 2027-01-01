@@ -109,7 +109,7 @@ export const openAntigravityFixture = (
     const brain = BrainSpec.make({
       harness: Harness.make("antigravity"),
       model: ModelId.make(MODEL),
-      effort: Effort.make(EFFORT),
+      options: { effort: Effort.make(EFFORT) },
     });
     const session = ChildSession.make({
       id: AgentSessionId.make(`replay-antigravity-${scenario}`),

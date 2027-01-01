@@ -23,7 +23,7 @@ const parent = ParentSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("pi"),
     model: ModelId.make("openai/model"),
-    effort: Effort.make("medium"),
+    options: { effort: Effort.make("medium") },
   }),
 });
 export const child = (id: string) =>

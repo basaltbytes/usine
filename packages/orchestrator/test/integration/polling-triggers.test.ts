@@ -94,7 +94,7 @@ const makeInstance = (repository: RepositoryName, label: string) =>
       name: AgentName.make("integration-agent"),
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5.6-sol"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
       persona: AgentPersona.make("Exercise the polling integration path."),
     });
     const loop = LoopFile.make({

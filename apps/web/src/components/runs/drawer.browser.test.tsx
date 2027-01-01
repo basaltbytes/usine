@@ -108,7 +108,7 @@ const run = RunView.make({
   agentBrain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("test-model"),
-    effort: Effort.make("high"),
+    options: { effort: Effort.make("high") },
   }),
   id: runId,
   itemKey: ItemKey.make("github:resolution/project:1"),
@@ -129,7 +129,7 @@ const run = RunView.make({
       brain: BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("test"),
-        effort: Effort.make("high"),
+        options: { effort: Effort.make("high") },
       }),
       task: AttemptTask.make("Complete the issue"),
       agent,

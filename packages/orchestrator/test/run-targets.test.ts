@@ -27,7 +27,7 @@ const removedAgent = (harness: string, model: string) =>
     brain: BrainSpec.make({
       harness: Harness.make(harness),
       model: ModelId.make(model),
-      effort: Effort.make("medium"),
+      options: { effort: Effort.make("medium") },
     }),
     persona: AgentPersona.make("Work on the task."),
   });

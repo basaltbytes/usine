@@ -152,7 +152,7 @@ export const onLaptop = (member: TurnMember) =>
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-6-astra"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
   });
 
@@ -164,7 +164,7 @@ const session = RoleSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-5-5"),
-    effort: Effort.make("low"),
+    options: { effort: Effort.make("low") },
   }),
 });
 

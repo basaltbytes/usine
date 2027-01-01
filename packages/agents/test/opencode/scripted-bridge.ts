@@ -272,7 +272,7 @@ export const childRequest = ChildRequest.make({
     brain: BrainSpec.make({
       harness: Harness.make("opencode"),
       model: ModelId.make("gpt-test"),
-      effort: Effort.make("low"),
+      options: { effort: Effort.make("low") },
     }),
   }),
   prompt: "Do the scripted task.",

@@ -35,7 +35,7 @@ const agent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("test-model"),
-    effort: Effort.make("high"),
+    options: { effort: Effort.make("high") },
   }),
 });
 const worker = WorkerName.make("test-worker");

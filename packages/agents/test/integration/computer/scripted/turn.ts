@@ -297,7 +297,7 @@ export const scriptedTurn = Effect.fn("test.scriptedTurn")(function* (
       brain: BrainSpec.make({
         harness: id,
         model: yield* offeredModel(id, environment),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       }),
       seat: SupervisorSeat.make({
         host: LocalProcess.make(),

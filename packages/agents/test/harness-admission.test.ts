@@ -70,7 +70,7 @@ const brain = (harness: string, model = "test-model") =>
   BrainSpec.make({
     harness: Harness.make(harness),
     model: ModelId.make(model),
-    effort: Effort.make("high"),
+    options: { effort: Effort.make("high") },
   });
 const local = AdmissionContext.make({ placement: "local", credential: "host-login" });
 const orchestrator = AdmissionContext.make({ placement: "orchestrator", credential: "host-login" });

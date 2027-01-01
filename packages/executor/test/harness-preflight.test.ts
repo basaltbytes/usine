@@ -27,7 +27,7 @@ const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }):
 const claude = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("sonnet"),
-  effort: Effort.make("low"),
+  options: { effort: Effort.make("low") },
 });
 const host = RemoteShell.make({
   ssh: { command: "ssh", args: ["-o", "BatchMode=yes"] },
@@ -160,7 +160,7 @@ describe("harness readiness on a Worker", () => {
       const codex = BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-5.6-sol"),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       });
       const models = HarnessModels.make({
         harness: claude.harness,

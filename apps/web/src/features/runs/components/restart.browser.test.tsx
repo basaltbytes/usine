@@ -43,7 +43,7 @@ const detail = (
   const brain = BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("gpt-5"),
-    effort: Effort.make("high"),
+    options: { effort: Effort.make("high") },
   });
   const attempt = AttemptView.make({
     id: AttemptId.make("attempt-1"),

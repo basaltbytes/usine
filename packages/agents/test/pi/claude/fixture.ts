@@ -100,7 +100,13 @@ export const rateLimitEvent = { type: "rate_limit_event", rate_limit_info: { sta
 
 export const request = (
   model = "claude-sonnet-4-6",
-  options?: { readonly harness?: Harness; readonly effort?: Effort },
+  {
+    harness = Harness.make("claude"),
+    effort = Effort.make("high"),
+  }: {
+    readonly harness?: Harness;
+    readonly effort?: Effort;
+  } = {},
   host: ChildHost = LocalProcess.make(),
 ) =>
   ChildRequest.make({
@@ -113,10 +119,9 @@ export const request = (
       parentId: AgentSessionId.make("parent:attempt-1"),
       agent: AgentName.make("developer"),
       brain: BrainSpec.make({
-        harness: Harness.make("claude"),
+        harness,
         model: ModelId.make(model),
-        effort: Effort.make("high"),
-        ...options,
+        options: { effort },
       }),
     }),
     cwd: WorkingDirectory.make("/workspace/repo"),

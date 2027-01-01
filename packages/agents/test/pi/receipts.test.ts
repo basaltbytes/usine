@@ -538,7 +538,7 @@ describe("a harness adapter that supplies only a receipt decoder", () => {
     brain: BrainSpec.make({
       harness: Harness.make("pi"),
       model: ModelId.make("openai/model"),
-      effort: Effort.make("medium"),
+      options: { effort: Effort.make("medium") },
     }),
   });
 

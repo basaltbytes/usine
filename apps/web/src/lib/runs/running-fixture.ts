@@ -45,7 +45,7 @@ const brainOf = (harness: string, model: string, effort: string) =>
   BrainSpec.make({
     harness: Harness.make(harness),
     model: ModelId.make(model),
-    effort: Effort.make(effort),
+    options: { effort: Effort.make(effort) },
   });
 const opus = brainOf("claude", "claude-opus-5-6", "high");
 const sonnet = brainOf("claude", "claude-sonnet-5-6", "medium");

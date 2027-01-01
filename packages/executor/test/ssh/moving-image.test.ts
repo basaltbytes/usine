@@ -312,7 +312,7 @@ describe("the harness check in an Attempt's container", () => {
       brain: BrainSpec.make({
         harness: Harness.make(harness),
         model: ModelId.make(model),
-        effort: Effort.make("high"),
+        options: { effort: Effort.make("high") },
       }),
     });
   const codexAgent = agentOn("codex", "gpt-5.6-sol");

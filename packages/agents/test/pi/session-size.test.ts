@@ -92,7 +92,7 @@ describe("Pi supervisor turn", () => {
         brain: BrainSpec.make({
           harness: Harness.make("pi"),
           model: options.model,
-          effort: Effort.make("medium"),
+          options: { effort: Effort.make("medium") },
         }),
         seat: SupervisorSeat.make({
           ...options.seat,

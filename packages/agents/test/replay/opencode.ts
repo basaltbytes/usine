@@ -354,7 +354,7 @@ export const openOpenCodeFixture = (
         brain: BrainSpec.make({
           harness: Harness.make("opencode"),
           model: ModelId.make(model),
-          effort: Effort.make("low"),
+          options: { effort: Effort.make("low") },
         }),
         gatewayCredential: provider === "openai" ? Option.none() : Option.some("api-key"),
       }),

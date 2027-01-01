@@ -72,12 +72,12 @@ const repository = RepositoryName.make("basaltbytes/usine");
 const opus = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-opus"),
-  effort: Effort.make("high"),
+  options: { effort: Effort.make("high") },
 });
 const gpt = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5"),
-  effort: Effort.make("high"),
+  options: { effort: Effort.make("high") },
 });
 const agentOf = (name: string, brain: BrainSpec) =>
   Agent.make({

@@ -1565,7 +1565,7 @@ describe("Worker scheduler on reload", () => {
           yield* writeInstanceFiles(root, [
             [
               "agents/developer.md",
-              "---\nharness: codex\nmodel: gpt-5.5\neffort: high\n---\nImplement the issue.\n",
+              "---\nharness: codex\nmodel: gpt-5.5\noptions: { effort: high }\n---\nImplement the issue.\n",
             ],
           ]);
           yield* instances.reload;
@@ -2178,7 +2178,7 @@ describe("Worker status", () => {
             yield* writeInstanceFiles(root, [
               [
                 "agents/reviewer.md",
-                "---\nharness: claude\nmodel: claude-opus-4-1\neffort: high\n---\nReview the pull request.\n",
+                "---\nharness: claude\nmodel: claude-opus-4-1\noptions: { effort: high }\n---\nReview the pull request.\n",
               ],
             ]);
             const refused = yield* Effect.flip(instances.reload);
@@ -2203,7 +2203,7 @@ describe("Worker status", () => {
           ...instanceFiles(localWorkers([["local", 1]])),
           [
             "agents/reviewer.md",
-            "---\nharness: claude\nmodel: claude-opus-4-1\neffort: high\n---\nReview the pull request.\n",
+            "---\nharness: claude\nmodel: claude-opus-4-1\noptions: { effort: high }\n---\nReview the pull request.\n",
           ],
         ],
         (root) =>
@@ -2252,7 +2252,7 @@ describe("Worker status", () => {
             yield* writeInstanceFiles(root, [
               [
                 "agents/builder.md",
-                "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nBuild.\n",
+                "---\nharness: opencode\nmodel: opencode-go/glm-5.3\noptions: { effort: low }\n---\nBuild.\n",
               ],
             ]);
             yield* instances.reload;
@@ -2309,7 +2309,7 @@ describe("Worker status", () => {
             ),
             [
               "agents/reviewer.md",
-              "---\nharness: claude\nmodel: claude-opus-4-1\neffort: high\n---\nReview the pull request.\n",
+              "---\nharness: claude\nmodel: claude-opus-4-1\noptions: { effort: high }\n---\nReview the pull request.\n",
             ],
           ],
           (root) =>

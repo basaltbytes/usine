@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { LINK_PROTOCOL } from "@usine/api/computer/link";
 import { InstanceScope, PermissionGrant, permits, RequestPermissions } from "@usine/core/access";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
 import { ComputerName, HarnessReport, instancePlace, type RanOn } from "@usine/core/computer";
@@ -312,7 +312,11 @@ describe("a conversation on a member's computer", () => {
         yield* Effect.gen(function* () {
           const service = yield* Conversations;
           const computer = yield* connect(ada);
-          const pi = { ...brain, harness: Harness.make("pi"), model: ModelId.make("openai/gpt-6") };
+          const pi = BrainSpec.make({
+            ...brain,
+            harness: Harness.make("pi"),
+            model: ModelId.make("openai/gpt-6"),
+          });
           const refused = yield* service
             .start(
               {

@@ -60,7 +60,7 @@ it.live("gives Pi the effort as written for a session and a completion", () =>
         brain: BrainSpec.make({
           harness: Harness.make("pi"),
           model: ModelId.make(`${faux.provider.id}/${faux.getModel().id}`),
-          effort: Effort.make("persistent"),
+          options: { effort: Effort.make("persistent") },
         }),
       }),
       cwd: WorkingDirectory.make(directory),

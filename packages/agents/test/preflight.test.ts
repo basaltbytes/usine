@@ -89,7 +89,11 @@ const claudeVersion = Schema.decodeEffect(
 );
 
 const brain = (harness: BrainSpec["harness"]) =>
-  BrainSpec.make({ harness, model: ModelId.make("provider/model"), effort: Effort.make("low") });
+  BrainSpec.make({
+    harness,
+    model: ModelId.make("provider/model"),
+    options: { effort: Effort.make("low") },
+  });
 const coder = brain(Harness.make("codex"));
 const local = LocalProcess.make();
 const remote = RemoteShell.make({

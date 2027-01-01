@@ -55,7 +55,7 @@ export const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: Effort.make("high"),
+  options: { effort: Effort.make("high") },
   persona: AgentPersona.make("Implement the issue."),
 });
 

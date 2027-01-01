@@ -157,7 +157,7 @@ it.effect("opens coding sessions on the server with only the attempt's tools", (
           brain: BrainSpec.make({
             harness: Harness.make(harness),
             model: ModelId.make("model"),
-            effort: Effort.make("off"),
+            options: { effort: Effort.make("off") },
           }),
           gatewayCredential: harness === "pi" ? Option.none() : Option.some("api-key"),
         });

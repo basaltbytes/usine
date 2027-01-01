@@ -419,7 +419,7 @@ describe("harness catalog", () => {
       BrainSpec.make({
         harness: Harness.make(harness),
         model: ModelId.make(model),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       });
     const held = [openai.slot, opencodeGo.slot];
     assert.deepStrictEqual(
@@ -464,7 +464,7 @@ describe("harness catalog", () => {
       BrainSpec.make({
         harness: Harness.make("opencode"),
         model: ModelId.make(model),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       });
     const goModel = brain("opencode-go/glm-5.3");
     const keyed = {
