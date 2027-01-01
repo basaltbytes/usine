@@ -67,7 +67,7 @@ const fixture = (installer = "npm") =>
         join(bin, installer),
         `#!${process.execPath}
 import { mkdirSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs';
-if (process.argv.slice(2).join(' ') !== ${jsonKey(installer === "pnpm" ? "install --ignore-workspace" : "install --workspaces=false")}) process.exit(65);
+if (process.argv.slice(2).join(' ') !== ${jsonKey(installer === "pnpm" ? "install" : "install --workspaces=false")}) process.exit(65);
 if (process.env.INSTALL_FAILURE) process.exit(42);
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
 mkdirSync('node_modules/@usine', { recursive: true });
@@ -197,7 +197,7 @@ it.live(
 );
 
 it.live.each(["npm", "pnpm"])(
-  "isolates a real %s install from an enclosing workspace",
+  "completes a real %s install of a dependency with an install script, isolated from an enclosing workspace",
   (installer) =>
     Effect.gen(function* () {
       const actual13 = yield* Config.option(Config.String("PATH"));
@@ -208,30 +208,53 @@ it.live.each(["npm", "pnpm"])(
           fileSystem.remove(f.root, { recursive: true, force: true }),
         ).pipe(Effect.orDie),
       );
-      const manifest = { name: "@usine/server", version: release.version };
-      yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-        fileSystem.makeDirectory(join(f.root, "package")),
-      );
-      yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-        fileSystem.writeFileString(join(f.root, "package/package.json"), jsonKey(manifest)),
-      );
-      yield* Effect.promise(() => exec("tar", ["-czf", "server.tgz", "package"], { cwd: f.root }));
-      const tarball = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-        fileSystem.readFile(join(f.root, "server.tgz")).pipe(Effect.map(Buffer.from)),
-      );
+      const manifest = {
+        name: "@usine/server",
+        version: release.version,
+        dependencies: { protobufjs: "7.6.6" },
+      };
+      const protobufjs = {
+        name: "protobufjs",
+        version: "7.6.6",
+        scripts: { postinstall: "node --version" },
+      };
+      // pnpm reads `hasInstallScript` from the registry, and the script itself from the tarball.
+      const published = [manifest, { ...protobufjs, hasInstallScript: true }];
+      const tarballs = new Map<string, Buffer>();
+      for (const [index, content] of [manifest, protobufjs].entries()) {
+        const source = join(f.root, `tarball-${index}`);
+        yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+          fileSystem.makeDirectory(join(source, "package"), { recursive: true }),
+        );
+        yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+          fileSystem.writeFileString(join(source, "package/package.json"), jsonKey(content)),
+        );
+        yield* Effect.promise(() =>
+          exec("tar", ["-czf", "package.tgz", "package"], { cwd: source }),
+        );
+        const tarball = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+          fileSystem.readFile(join(source, "package.tgz")).pipe(Effect.map(Buffer.from)),
+        );
+        tarballs.set(`/${content.name}.tgz`, tarball);
+      }
       const registry = createRegistry((request, response) => {
-        if (request.url === "/server.tgz") {
+        const requested = decodeURIComponent(request.url ?? "");
+        const tarball = tarballs.get(requested);
+        const found = published.find(({ name }) => requested === `/${name}`);
+        if (tarball !== undefined) {
           response.end(tarball);
+        } else if (found === undefined) {
+          response.writeHead(404).end();
         } else {
           response.setHeader("Content-Type", "application/json");
           response.end(
             jsonKey({
-              name: manifest.name,
-              "dist-tags": { latest: release.version },
+              name: found.name,
+              "dist-tags": { latest: found.version },
               versions: {
-                [release.version]: {
-                  ...manifest,
-                  dist: { tarball: `http://${request.headers.host}/server.tgz` },
+                [found.version]: {
+                  ...found,
+                  dist: { tarball: `http://${request.headers.host}/${found.name}.tgz` },
                 },
               },
             }),
@@ -292,6 +315,12 @@ it.live.each(["npm", "pnpm"])(
         fileSystem.readFileString(join(folder, "node_modules/@usine/server/package.json")),
       );
       assert.deepEqual(parseJson(actual5), manifest);
+      if (installer === "pnpm") {
+        const settings = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+          fileSystem.readFileString(join(folder, "pnpm-workspace.yaml")),
+        );
+        assert.include(settings, "allowBuilds:\n  protobufjs: false\n");
+      }
       const actual6 = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
         fileSystem.readDirectory(f.root),
       );
@@ -322,7 +351,7 @@ it.live.each([
           timeout: 30_000,
         }),
         new RegExp(
-          `${message}.*${installer} install${installer === "pnpm" ? " --ignore-workspace" : " --workspaces=false"} in this folder`,
+          `${message}.*${installer} install${installer === "pnpm" ? "" : " --workspaces=false"} in this folder`,
         ),
       ),
     );
