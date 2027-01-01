@@ -41,11 +41,11 @@ Only one process can own an instance folder. `usine up` rejects temporary paths 
 
 ### Background start
 
-`usine up --detach` preserves the Node binary, entry point, and launch flags, returning once the child acquires the lock and `GET /api/version` returns HTTP 200 (poll `GET /api/ready` to wait until every route is available). An answer from another instance on the same port doesn't count: the child exits, and the command fails with the busy port and the process that has it. If the process exits early or produces no startup progress within 120 seconds, the command fails and prints the log tail. `.usine/usine.log` has owner-only permissions and requires operator-managed rotation.
+`usine up --detach` preserves the Node binary, entry point, and launch flags, returning once the child acquires the lock and `GET /api/version` returns HTTP 200 (poll `GET /api/ready` to wait until every route is available). An answer from another instance on the same port doesn't count: the child exits, and the command fails with the busy port, and the process that has it if `lsof` finds one. If the process exits early or produces no startup progress within 120 seconds, the command fails and prints the log tail. `.usine/usine.log` has owner-only permissions and requires operator-managed rotation.
 
 ### Instance record
 
-`.usine/instance.json` records the PID, release, start time, launch flags, service target (systemd or launchd), whether the process answers on its port, and drain start time; the next start replaces stale records once it acquires the lock. Preserve `.usine/instance-id` during moves and restores so attempt containers remain associated with the instance.
+`.usine/instance.json` records the PID, release, start time, launch flags, service target (systemd or launchd), whether the process answers on its port, and drain start time; the next start replaces stale records once it acquires the lock. `usine up` exits with an error if it can't write the record. Preserve `.usine/instance-id` during moves and restores so attempt containers remain associated with the instance.
 
 ### systemd instances
 

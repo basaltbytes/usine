@@ -96,7 +96,7 @@ export class InstanceRecord extends Schema.Class<
     Schema.withConstructorDefault(Effect.succeed(Option.none<LaunchdService>())),
   ),
   /**
-   * Whether the process has started, so that `GET /api/version` on its port returns HTTP 200. While
+   * Whether the process has its port and is about to return HTTP 200 for `GET /api/version`. While
    * it is `false`, HTTP 200 on that port comes from another process. Absent from the record of a
    * usine version that doesn't write it.
    */

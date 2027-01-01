@@ -244,13 +244,36 @@ export const slowLsof = (directory: InstanceDirectory, holder: ProcessId) => {
   return environmentWith(bin);
 };
 
+/**
+ * Returns the environment for a CLI whose `usine up` fails the first `times` synchronous renames to
+ * its instance record with `EBUSY`, as when another program has the file open.
+ */
+export const refuseRecordRenames = (directory: InstanceDirectory, times: number) => {
+  const preload = join(directory, "refuse-renames.cjs");
+  writeFileSync(
+    preload,
+    `const fs = require("node:fs");
+const { renameSync } = fs;
+let left = ${times};
+fs.renameSync = (from, to) => {
+  if (String(to).endsWith("instance.json") && left-- > 0)
+    throw Object.assign(new Error("EBUSY: resource busy or locked, rename"), { code: "EBUSY" });
+  renameSync(from, to);
+};
+require("node:module").syncBuiltinESMExports();
+`,
+  );
+  return { ...process.env, NODE_OPTIONS: `--require ${preload}` };
+};
+
 export const UNIT = "usine-test.service";
 
 /**
  * Writes a `systemctl` that acts as systemd would for `UNIT` running the fixture in `directory`,
  * and logs its arguments to `systemctl.log` there. `show` reports the PID in `.usine/instance.pid`
  * as the main one, unless `systemctl-other-main` exists; `stop` sends it `SIGTERM`; and `start`
- * starts the fixture with `launch`'s port in the background. With `systemctl-failing`, `start`
+ * starts the fixture with `launch`'s port in the background. Once that process exits, `show` reports
+ * a failed service. With `systemctl-failing`, `start`
  * starts nothing and `show` reports a service that waits to restart. With `systemctl-start-fails`,
  * `start` also fails, as for a `Type=exec` service whose command can't run. With
  * `systemctl-denied`, every verb but `show` fails as without the permission to manage the service.
@@ -263,7 +286,7 @@ export const fakeSystemctl = (directory: InstanceDirectory, launch: InstanceLaun
   writeFileSync(
     script,
     `#!${process.execPath}
-const { appendFileSync, existsSync, openSync, readFileSync } = require("node:fs");
+const { appendFileSync, existsSync, openSync, readFileSync, writeFileSync } = require("node:fs");
 const { spawn } = require("node:child_process");
 const { join } = require("node:path");
 const directory = ${jsonKey(directory)};
@@ -272,6 +295,15 @@ appendFileSync(join(directory, "systemctl.log"), args.join(" ") + "\\n");
 const flag = (name) => existsSync(join(directory, name));
 const pidFile = join(directory, ".usine", "instance.pid");
 const pid = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0);
+const startedFile = join(directory, "systemctl-started");
+const exited = () => {
+  if (!existsSync(startedFile)) return false;
+  try {
+    return !process.kill(Number(readFileSync(startedFile, "utf8")), 0);
+  } catch {
+    return true;
+  }
+};
 const verb = args[0];
 if (verb !== "show" && flag("systemctl-denied")) {
   console.error("Failed to " + verb + " " + args.at(-1) + ": Access denied");
@@ -281,7 +313,8 @@ if (verb === "show" && args.includes("--property=MainPID")) {
   console.log(flag("systemctl-other-main") ? 1 : pid());
 } else if (verb === "show") {
   const failing = flag("systemctl-failing") || flag("systemctl-start-fails");
-  console.log(failing ? "ActiveState=activating\\nSubState=auto-restart" : "ActiveState=active\\nSubState=running");
+  const [active, sub] = failing ? ["activating", "auto-restart"] : exited() ? ["failed", "failed"] : ["active", "running"];
+  console.log("ActiveState=" + active + "\\nSubState=" + sub);
 } else if (verb === "stop" && pid() !== 0) {
   process.kill(pid(), "SIGTERM");
 } else if (verb === "start" && flag("systemctl-start-fails")) {
@@ -289,7 +322,9 @@ if (verb === "show" && args.includes("--property=MainPID")) {
   process.exit(1);
 } else if (verb === "start" && !flag("systemctl-failing")) {
   const log = openSync(join(directory, ".usine", "usine.log"), "a");
-  spawn(${jsonKey(launch.node)}, ${jsonKey([...launch.nodeOptions, launch.script, "up", "--port", String(launch.port)])}, { cwd: directory, detached: true, stdio: ["ignore", log, log] }).unref();
+  const child = spawn(${jsonKey(launch.node)}, ${jsonKey([...launch.nodeOptions, launch.script, "up", "--port", String(launch.port)])}, { cwd: directory, detached: true, stdio: ["ignore", log, log] });
+  child.unref();
+  writeFileSync(startedFile, String(child.pid));
 }
 `,
   );

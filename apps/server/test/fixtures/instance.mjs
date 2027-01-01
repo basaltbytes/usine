@@ -13,8 +13,8 @@
 // does. If its port is busy, it holds the instance for two more seconds and then exits with status
 // 1, as `usine up` does while it looks up the process that has the port. If
 // `fixture-unit` contains a systemd service name, it records that a service by that name runs it.
-// If `fixture-older` exists, it answers HTTP 404 for the views and leaves no count, as a release from
-// before them does.
+// If `fixture-older` exists, it answers HTTP 404 for the views, leaves no count, and doesn't record
+// whether it answers, as a release from before them does.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -32,6 +32,7 @@ import { takeStopRequests } from "../../src/input-requests.ts";
 
 const directory = process.cwd();
 const fixtureFile = (name) => join(directory, name);
+const older = () => existsSync(fixtureFile("fixture-older"));
 const runs = () =>
   existsSync(fixtureFile("fixture-runs.json"))
     ? JSON.parse(readFileSync(fixtureFile("fixture-runs.json"), "utf8"))
@@ -108,7 +109,7 @@ const listen = (port, started, answered) =>
           response.writeHead(401).end();
           return;
         }
-        const body = existsSync(fixtureFile("fixture-older")) ? undefined : responses[request.url];
+        const body = older() ? undefined : responses[request.url];
         if (body === undefined) {
           response.writeHead(404).end();
           return;
@@ -146,7 +147,7 @@ Effect.gen(function* () {
     return yield* Effect.die(new Error(`Unexpected arguments: ${process.argv}`));
   }
   const { port } = command;
-  const record = InstanceRecord.make({
+  const fields = {
     pid: ProcessId.make(process.pid),
     version: "0.0.0-fixture",
     startedAt: yield* DateTime.now,
@@ -157,11 +158,12 @@ Effect.gen(function* () {
           LaunchdService.make(readFileSync(fixtureFile("fixture-launchd"), "utf8").trim()),
         )
       : Option.none(),
-    answering: false,
-  });
+  };
+  if (!older()) fields.answering = false;
+  const record = InstanceRecord.make(fields);
   const { markAnswering } = yield* holdInstance(directory, record);
   yield* takeStopRequests;
-  if (!existsSync(fixtureFile("fixture-older")))
+  if (!older())
     yield* leaveUnfinished(directory, record.pid).pipe(Effect.provideService(RunReader, reader));
   const started = { value: false };
   const answered = yield* Deferred.make();
@@ -180,8 +182,8 @@ Effect.gen(function* () {
         Effect.suspend(() => (never("fixture-close") ? Effect.never : Effect.void)),
       );
       yield* Console.log(`fixture listening on ${port}`);
+      if (!older()) yield* markAnswering();
       started.value = true;
-      yield* markAnswering;
       return {
         running: Effect.never,
         handover: Effect.sleep("50 millis").pipe(

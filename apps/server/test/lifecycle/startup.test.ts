@@ -1,5 +1,5 @@
 // @module-tag timing
-import { Duration, Effect, Option, Schedule, Schema } from "effect";
+import { Duration, Effect, FileSystem, Option, Schedule, Schema } from "effect";
 import {
   existsSync,
   mkdirSync,
@@ -34,6 +34,7 @@ import {
   options,
   pids,
   recordedOnly,
+  refuseRecordRenames,
   registerLifecycleCleanup,
   run,
   runCli,
@@ -169,6 +170,54 @@ describe("instance startup lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
     }),
   );
 
+  it.live("rejects another instance's answer while the new process publishes its record", () =>
+    Effect.gen(function* () {
+      const other = yield* startFixture(instanceFolder());
+      const directory = instanceFolder();
+      const files = instanceFiles(directory);
+      const fileSystem = yield* FileSystem.FileSystem;
+      let reads = 0;
+      // The first probe looks for the record before the new process writes it, and for the PID
+      // file after.
+      const publishedBetweenReads = FileSystem.make({
+        ...fileSystem,
+        access: (path, options) =>
+          path === files.record && reads++ === 0
+            ? Effect.sync(() => existsSync(files.pid)).pipe(
+                Effect.repeat({
+                  until: (published) => published,
+                  schedule: Schedule.spaced("10 millis"),
+                }),
+                Effect.andThen(fileSystem.access(join(files.folder, "not-written-yet"))),
+              )
+            : fileSystem.access(path, options),
+      });
+      const error = yield* startDetached(directory, other.launch, Duration.seconds(20)).pipe(
+        Effect.provideService(FileSystem.FileSystem, publishedBetweenReads),
+        Effect.flip,
+      );
+      assert(error._tag === "DetachedStartError", error._tag);
+      assert.strictEqual(error.outcome, "exited");
+      assert.include(error.tail, `fixture port ${other.launch.port} is busy`);
+      assert.isAbove(reads, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.live("rejects the answer of a process that already holds the folder", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const first = yield* startFixture(directory);
+      const error = yield* startDetached(directory, first.launch, Duration.seconds(20)).pipe(
+        Effect.flip,
+        Effect.provide(services),
+      );
+      assert(error._tag === "DetachedStartError", error._tag);
+      assert.strictEqual(error.outcome, "exited");
+      assert.notDeepEqual(error.pid, Option.some(first.pid));
+      assert.isTrue(alive(first.pid));
+    }),
+  );
+
   it.live("reports a restart whose new process fails after its port answered", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
@@ -260,6 +309,27 @@ describe("usine up --detach and usine restart", { timeout: SCENARIO_TIMEOUT_MS }
       const state = yield* probeInstance(directory).pipe(Effect.provide(services));
       assert(state._tag === "Stopped");
       assert.isTrue(alive(other.pid));
+    }),
+  );
+
+  it.live("retry a record that usine up can't write once, and fail when it never can", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const port = yield* freePort;
+      const args = ["up", "--detach", "--port", String(port), "--allow-volatile-instance"];
+      yield* runCli(directory, args, refuseRecordRenames(directory, 1));
+      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+      assert.isTrue(state.record.answering);
+      yield* runCli(directory, ["stop"]);
+
+      const failed = yield* runCli(directory, args, refuseRecordRenames(directory, 1000)).pipe(
+        Effect.flip,
+      );
+      assert.include(failed.message, "before it finished starting");
+      assert.include(failed.message, `could not write ${realpathSync(directory)}/.usine/`);
+      assert.include(failed.message, "EBUSY");
     }),
   );
 

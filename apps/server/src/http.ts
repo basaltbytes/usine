@@ -884,7 +884,7 @@ const requestBodyLimit = HttpRouter.middleware(
 export const serverLayer = (
   operator: Layer.Layer<Operator>,
   webRoot: string | undefined,
-  listener: StartupListener,
+  listener: Pick<StartupListener, "install">,
   auth: AuthServices,
   services:
     | Layer.Layer<

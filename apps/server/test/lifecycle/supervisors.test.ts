@@ -1,5 +1,6 @@
 // @module-tag timing
-import { Config, Effect, Option, Schema } from "effect";
+import { Config, Duration, Effect, Option, Schema } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   existsSync,
   readFileSync,
@@ -11,8 +12,11 @@ import {
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
 import { assert, describe, it } from "@effect/vitest";
+import { startUnit } from "../../src/detach.ts";
 import { LaunchdService } from "../../src/instance/launchd.ts";
+import { instanceFiles } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
+import { SystemdUnit } from "../../src/instance/systemd.ts";
 import {
   alive,
   fakeLaunchctl,
@@ -161,13 +165,67 @@ describe("instance service supervisors", { timeout: SCENARIO_TIMEOUT_MS }, () =>
       // The service starts its new process on the port of the other instance.
       const environment = fakeSystemctl(directory, other.launch);
 
-      const failed = yield* runCli(directory, ["restart", "--timeout", "5"], environment).pipe(
+      const failed = yield* runCli(directory, ["restart", "--timeout", "20"], environment).pipe(
         Effect.match({ onSuccess: () => "", onFailure: (error) => error.message }),
       );
 
-      assert.include(failed, `${UNIT} started, but usine didn't finish starting`);
+      assert.include(failed, `systemctl start ${UNIT} ran, but the service was failed (failed)`);
+      assert.include(
+        readFileSync(instanceFiles(directory).log, "utf8"),
+        `fixture port ${other.launch.port} is busy`,
+      );
       assert.isTrue(alive(other.pid));
     }),
+  );
+
+  it.live("waits until the service's process of an older release has started", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      writeFileSync(join(directory, "fixture-unit"), UNIT);
+      const first = yield* startFixture(directory);
+      const environment = fakeSystemctl(directory, first.launch);
+      // The new process doesn't record whether it answers, and returns HTTP 503 for two seconds.
+      writeFileSync(join(directory, "fixture-older"), "");
+      writeFileSync(join(directory, "fixture-startup"), "4 500");
+
+      yield* runCli(directory, ["restart", "--timeout", "20"], environment);
+
+      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+      assert.isUndefined(state.record.answering);
+      assert.include(
+        readFileSync(instanceFiles(directory).log, "utf8"),
+        "fixture reconciled checkout 4\n",
+      );
+    }),
+  );
+
+  it.live("doesn't take the previous process for the one that the service starts", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const previous = yield* startFixture(directory);
+      // The previous process still holds the folder, so the new one exits.
+      const environment = fakeSystemctl(directory, previous.launch);
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const error = yield* startUnit(
+        directory,
+        SystemdUnit.make(UNIT),
+        previous.pid,
+        Duration.seconds(20),
+      ).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) =>
+            spawner.spawn(ChildProcess.setEnv(command, environment)),
+          ),
+        ),
+        Effect.flip,
+      );
+      assert(error._tag === "ServiceStartError", error._tag);
+      assert.strictEqual(error.outcome, "failed");
+      assert.isTrue(alive(previous.pid));
+    }).pipe(Effect.provide(services)),
   );
 
   it.live(

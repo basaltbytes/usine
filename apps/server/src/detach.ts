@@ -155,9 +155,10 @@ const mayAnswer = ({ answering }: InstanceRecord): boolean => answering !== fals
  * usine version that writes only `.usine/instance.pid` counts.
  */
 const answeringHolder = Effect.fn("Cli.answeringHolder")(function* (directory: InstanceDirectory) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory });
   const first = yield* probeInstance(directory);
-  // A process that writes a record writes it before the PID file, so a second probe finds the record
-  // of a process that the first probe caught between the two reads.
+  // A process that writes a record keeps it for as long as its PID file exists, so a second probe
+  // finds the record of a process that wrote both files between the two reads of the first probe.
   const state =
     first._tag === "Unrecorded" && Option.isSome(first.pid)
       ? yield* probeInstance(directory)
@@ -238,6 +239,7 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
   // Polls HTTP first: the lock probe takes a read lock, and by the time the server has started, the
   // new process has held the instance lock for a while.
   const listening = Effect.gen(function* () {
+    let ignored = false;
     while (true) {
       if (yield* hasStarted(launch)) {
         const holder = yield* answeringHolder(directory);
@@ -248,6 +250,13 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
             port: launch.port,
           });
           return { _tag: "Listening", started } satisfies StartOutcome;
+        }
+        if (!ignored) {
+          ignored = true;
+          yield* Effect.logInfo(
+            "Ignoring an answer on the port: the background usine up hasn't recorded that it answers",
+            { pid: Option.getOrUndefined(pid), port: launch.port },
+          );
         }
       }
       yield* Effect.sleep(READY_POLL_INTERVAL);
@@ -397,21 +406,28 @@ export const startUnit = Effect.fn("Cli.startUnit")(function* (
   yield* startService(unit).pipe(Effect.tapError((failure) => cancelPendingRestart(unit, failure)));
   yield* Effect.logInfo("Started the instance's service", { unit });
   let last = "unknown";
+  let deferred = Option.none<ProcessId>();
   const listening = Effect.gen(function* () {
     while (true) {
       const state = yield* probeInstance(directory);
-      if (
-        state._tag === "Running" &&
-        state.record.pid !== previous &&
-        mayAnswer(state.record) &&
-        (yield* hasStarted(state.record.launch))
-      ) {
-        return StartedInstance.make({
-          pid: state.record.pid,
-          port: state.record.launch.port,
-          host: state.record.launch.host,
-          unit: Option.some(unit),
-        });
+      if (state._tag === "Running" && state.record.pid !== previous) {
+        const { pid, launch } = state.record;
+        if (!mayAnswer(state.record)) {
+          if (!Option.contains(deferred, pid)) {
+            deferred = Option.some(pid);
+            yield* Effect.logInfo(
+              "Not checking the port yet: the service's usine up hasn't recorded that it answers",
+              { unit, pid, port: launch.port },
+            );
+          }
+        } else if (yield* hasStarted(launch)) {
+          return StartedInstance.make({
+            pid,
+            port: launch.port,
+            host: launch.host,
+            unit: Option.some(unit),
+          });
+        }
       }
       const { active, sub } = yield* serviceState(unit);
       last = `${active} (${sub})`;
