@@ -12,6 +12,22 @@ import { linkServerPackages, writePlugin } from "./fixture.ts";
 export const echoPackage = "usine-plugin-echo";
 export const echoName = PluginName.make("echo");
 
+/** Installs another version of echo in the folder `plugins`, whose settings schema is `settings`. */
+export const replaceEcho = Effect.fnUntraced(function* (plugins: string, settings: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const modules = path.join(plugins, "node_modules");
+  // Node keeps the module of a path that it imported, so the replacement needs its own folder.
+  const next = path.join(plugins, ".installs", "install-next", "node_modules");
+  linkServerPackages(next);
+  writePlugin(next, echoPackage, { range: "*", manifest: { version: "1.2.4" }, settings });
+  yield* fileSystem.rename(modules, path.join(plugins, "replaced_modules"));
+  yield* fileSystem.symlink(next, modules);
+  const manifest = path.join(plugins, "package.json");
+  const text = yield* fileSystem.readFileString(manifest);
+  yield* fileSystem.writeFileString(manifest, text.replace("1.2.3", "1.2.4"));
+});
+
 /** Creates an instance that has the echo plugin in its `plugins` folder, without an entry. */
 export const undeclaredEcho = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;

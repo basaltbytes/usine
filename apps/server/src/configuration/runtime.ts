@@ -19,6 +19,7 @@ import { LoopControl } from "@usine/engine/loop-control";
 import { timedStep } from "@usine/orchestrator/current-instance";
 import { SqlClient } from "effect/sql";
 import { configurationLoopControlLayer } from "./store.ts";
+import { commitEntries } from "../plugins/save.ts";
 import { Effect, FileSystem, Layer, Option } from "effect";
 import { configurationPluginRegistry } from "@usine/orchestrator/runtime";
 import { pluginCheckedStore } from "@usine/orchestrator/plugins/save-checks";
@@ -186,7 +187,7 @@ export const initializeConfiguration = Effect.fn("Server.initializeConfiguration
   const importedEntities = configurationEntities(imported);
   yield* timedStep(
     "store",
-    store.commit({
+    commitEntries(directory, new Map(), {
       expected: current.number,
       actor: Option.some(localActor),
       message: Option.some(

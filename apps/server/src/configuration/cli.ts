@@ -26,17 +26,18 @@ import { editText } from "./editor.ts";
 import { initializeConfiguration } from "./runtime.ts";
 import { withStoredConfiguration } from "./stored.ts";
 import { declareInEditor } from "../plugins/cli.ts";
-import { declaredInstallations, storeEntries } from "../plugins/entry.ts";
-import { declaredPackage } from "../plugins/loader.ts";
-
-type Installations = Effect.Success<ReturnType<typeof declaredInstallations>>;
+import { commitEntries, declaredInstallations, type ReadInstallations } from "../plugins/save.ts";
 
 /**
  * Runs `command` on the configuration store. `installations` has the installs of the declared
  * plugins from before the store loaded their manifests.
  */
 export const runConfigCommand = Effect.fn("Cli.config")(
-  function* (directory: InstanceDirectory, command: ConfigCommand, installations: Installations) {
+  function* (
+    directory: InstanceDirectory,
+    command: ConfigCommand,
+    installations: ReadInstallations,
+  ) {
     const path = yield* Path.Path;
     const store = yield* ConfigurationStore;
     const folder = yield* ConfigurationFolder;
@@ -44,7 +45,7 @@ export const runConfigCommand = Effect.fn("Cli.config")(
       const current = yield* store.read;
       if (Option.isNone(current.instance)) {
         const imported = yield* folder.load(InstanceDirectory.make(path.resolve(command.folder)));
-        const revision = yield* store.commit({
+        const revision = yield* commitEntries(directory, installations, {
           expected: current.number,
           changes: configurationDiff([], configurationEntities(imported)),
           message: command.message,
@@ -77,24 +78,12 @@ export const runConfigCommand = Effect.fn("Cli.config")(
           yield* Console.log("No configuration changes.");
           return;
         }
-        const commit = store.commit({
+        const revision = yield* commitEntries(directory, installations, {
           expected,
           changes,
           message,
           actor,
         });
-        const plugins = changes.filter(({ key }) => key.kind === "plugin");
-        const checked = plugins.flatMap(({ key, before, after }) => {
-          if (Option.isNone(after)) return [];
-          return Option.toArray(Option.flatMap(before, declaredPackage)).map((packageName) => ({
-            name: key.identifier,
-            package: packageName,
-            installation: Option.flatten(Option.fromUndefinedOr(installations.get(packageName))),
-          }));
-        });
-        const revision = yield* plugins.length === 0
-          ? commit
-          : storeEntries(directory, checked, commit);
         yield* Console.log(`Revision ${revision.number}: ${changes.length} change(s).`);
         yield* Effect.forEach(
           changes,
@@ -192,7 +181,7 @@ export const configCommand = Effect.fn("Cli.configCommand")(function* (
   const savesEntries =
     command._tag === "ConfigImportCommand" ||
     (command._tag === "ConfigEditCommand" && command.entity.kind === "plugin");
-  const installations: Installations = savesEntries
+  const installations: ReadInstallations = savesEntries
     ? yield* declaredInstallations(directory)
     : new Map();
   yield* withStoredConfiguration(
