@@ -125,7 +125,12 @@ export interface InstanceFiles {
   readonly record: string;
   /** The output of an instance that `usine up --detach` or `usine restart` started. */
   readonly log: string;
+  /** The backups that `usine upgrade` and the start before a migration write. */
   readonly backups: string;
+  /** The backups that the starts before a migration wrote. */
+  readonly migrationBackups: string;
+  /** The folder of the managed upgrade helper. */
+  readonly upgrade: string;
   /** The instance's ID, which every `usine up` of the folder reuses. */
   readonly id: string;
   /** Names the process whose next stop waits for its running attempts. */
@@ -144,6 +149,8 @@ export const instanceFiles = (directory: string): InstanceFiles => {
     record: join(folder, "instance.json"),
     log: join(folder, "usine.log"),
     backups: join(folder, "backups"),
+    migrationBackups: join(folder, "migration-backups.json"),
+    upgrade: join(folder, "upgrade"),
     id: join(folder, "instance-id"),
     waitForAttempts: join(folder, "wait-for-attempts"),
     unfinished: join(folder, "unfinished-attempts.json"),

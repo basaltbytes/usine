@@ -381,10 +381,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
             body = body.child(caps);
         }
     } else {
-        body = body.child(muted_small(
-            "Manifest unavailable because the server did not finish importing this plugin.",
-            theme,
-        ));
+        body = body.child(muted_small("Manifest unavailable.", theme));
     }
 
     body = body.child(field_divider(theme)).child(
@@ -530,7 +527,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             content = content.child(empty_state(
                 &icons::PLUG,
                 "No plugins loaded",
-                "Add a plugin entry in configuration to connect additional streams and operations.",
+                "Add a plugin to connect additional streams and operations.",
                 empty_action,
                 theme,
             ));
@@ -1154,7 +1151,7 @@ mod tests {
         rt.settle_all();
 
         let texts = collect_texts(&rt);
-        assert!(texts.iter().any(|t| t == "Ships with usine"));
+        assert!(texts.iter().any(|t| t == "Bundled"));
         assert!(texts.iter().any(|t| t == "SOURCE_WEBHOOK_SECRET"));
         assert!(
             texts

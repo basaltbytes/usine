@@ -16,13 +16,19 @@ const failure = (operation: string) => (cause: unknown) =>
   EnginePersistenceError.make({ operation, cause });
 const dayOf = (at: DateTime.Utc) => DateTime.formatIso(at).slice(0, 10);
 
+/** The migration ledger of `sqliteEventJournalLayer`. */
+export const eventJournalLedger = {
+  table: "usine_supervisor_event_migrations",
+  migrations: ["0001_matches"],
+} as const;
+
 /** Uses the conversation store's connection so that charging a turn and posting it commit together. */
 export const sqliteEventJournalLayer = Layer.effect(
   EventJournal,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* Migrator.make({})({
-      table: "usine_supervisor_event_migrations",
+      table: eventJournalLedger.table,
       loader: Migrator.fromRecord({
         "0001_matches": Effect.gen(function* () {
           yield* sql`CREATE TABLE usine_supervisor_matches (key TEXT PRIMARY KEY, value TEXT NOT NULL, turn TEXT, day TEXT, discarded INTEGER NOT NULL DEFAULT 0)`;
@@ -33,7 +39,10 @@ export const sqliteEventJournalLayer = Layer.effect(
           yield* sql`CREATE INDEX usine_supervisor_origin ON usine_supervisor_effects (origin, through)`;
           yield* sql`CREATE INDEX usine_supervisor_snapshot ON usine_supervisor_effects (snapshot_after)`;
         }),
-      }),
+      } satisfies Record<
+        (typeof eventJournalLedger.migrations)[number],
+        Effect.Effect<unknown, unknown, unknown>
+      >),
     });
     const countAt = (day: string) =>
       sql`SELECT count(DISTINCT turn) AS total FROM usine_supervisor_matches WHERE day=${day}`.pipe(

@@ -81,7 +81,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
                         )
                         .children((!grant.applies).then(|| {
                             status_pill("Inactive", theme.colors.warning, theme).help(format!(
-                                "{} lacks the access that this operation needs",
+                                "{} no longer has permission for this operation",
                                 grant.member.login
                             ))
                         })),
@@ -97,7 +97,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             if !grant.applies {
                 op_col = op_col.child(
                     text(format!(
-                        "{} lacks the access that this operation needs",
+                        "{} no longer has permission for this operation",
                         grant.member.login
                     ))
                     .font(theme.body_sm())

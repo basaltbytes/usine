@@ -454,11 +454,7 @@ fn instance_settings_renders_own_tools_unassigned_repos_providers_and_upgrades()
     assert!(!texts.iter().any(|t| t.contains("acme/assigned")));
     assert!(texts.iter().any(|t| t.contains("Provider Alpha")));
     assert!(texts.iter().any(|t| t.contains("Provider Beta")));
-    assert!(
-        texts
-            .iter()
-            .any(|t| t.contains("cannot refresh automatically"))
-    );
+    assert!(texts.iter().any(|t| t.contains("Does not auto-refresh")));
     assert!(
         texts
             .iter()
@@ -535,7 +531,7 @@ fn an_instance_that_cannot_manage_upgrades_offers_no_check() {
     rt.settle_all();
 
     assert!(collect_texts(&rt).iter().any(|t| t.contains(
-        "App upgrades require a global npm install managed by systemd or launchd. Use usine status and usine upgrade for this instance."
+        "Requires a global npm install managed by systemd or launchd. Upgrade via CLI with usine upgrade."
     )));
     assert!(rt.find("instance-upgrade-refresh").is_none());
 }

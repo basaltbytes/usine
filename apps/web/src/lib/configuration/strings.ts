@@ -19,9 +19,8 @@ export const modelSelectCopy = { search: "Search or enter a model" };
 export const supervisorFieldsCopy = {
   harness: "Supervisor harness",
   harnessHint: {
-    host: "Runs the supervisor on this host with the harness's own login and tools, like local runs. Only instance admins can ask it. The harness must serve usine tool sets.",
-    container:
-      "Runs the supervisor in a read-only container on the orchestrator, with the credential that the instance already uses. The harness must serve usine tool sets.",
+    host: "Runs on this host with full harness tools. Instance admins only.",
+    container: "Runs in a read-only container using instance credentials.",
   } satisfies Record<SupervisorPlacementKind, string>,
   model: "Supervisor model",
   effort: "Supervisor effort",
@@ -29,18 +28,18 @@ export const supervisorFieldsCopy = {
   short: { harness: "Harness", model: "Model", effort: "Effort" },
   aboutHarness: "About the harness",
   harnessShortHint: {
-    host: "Runs on this host with the harness's login and tools, like local runs. Only instance admins can ask it.",
-    container: "Runs in a read-only container on this host. No extra credential.",
+    host: "Runs on this host with full harness tools. Instance admins only.",
+    container: "Runs in a read-only container using instance credentials.",
   } satisfies Record<SupervisorPlacementKind, string>,
   /** On the host, every turn has the harness's tools, so a harness that keeps its own has no note. */
   ownToolsShort: {
     host: null,
-    container: "This harness keeps its own tools. The container limits what they reach.",
+    container: "Uses built-in harness tools, restricted by the read-only container.",
   } satisfies Record<SupervisorPlacementKind, string | null>,
   ownToolsEffect: {
     host: null,
     container: (reason: string) =>
-      `The harness's own tools stay on, and the read-only container limits what they reach: ${reason}.`,
+      `Built-in harness tools stay enabled inside the read-only container: ${reason}.`,
   } satisfies Record<SupervisorPlacementKind, ((reason: string) => string) | null>,
 };
 
@@ -62,10 +61,9 @@ export const navigationCopy = {
 export const ruleCopy = {
   title: "Supervisor rules",
   today: (count: number) => `Event turns queued today (UTC) · ${count}`,
-  hint: "New rules start paused. Clear Paused and save to start a rule with your current access.",
+  hint: "New rules start paused. Uncheck Paused and save to enable.",
   paused: "Paused",
-  inactive:
-    "Inactive. The last member who saved this rule can no longer start a turn in its scope.",
+  inactive: "Inactive: the member who last saved this rule no longer has access.",
   active: "Active",
   scope: "Scope",
   instance: "Instance",

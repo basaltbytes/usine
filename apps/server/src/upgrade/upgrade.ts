@@ -12,7 +12,7 @@ import {
   Path,
   Schema,
 } from "effect";
-import { backup } from "../backup.ts";
+import { backup, storeBackupName } from "../backup.ts";
 import type { UpgradeCommand } from "../cli.ts";
 import { runCommand, runInTerminal } from "../command.ts";
 import { startAgain, startedMessage } from "../detach.ts";
@@ -110,11 +110,6 @@ export class OverridesInstallError extends Schema.TaggedError<
   reason: Schema.String,
   packageManager: PackageManager,
 }) {}
-
-const backupStamp = (now: DateTime.Utc): string =>
-  DateTime.formatIso(now)
-    .replace(/[-:]/gu, "")
-    .replace(/\.\d+Z$/u, "Z");
 
 /**
  * Returns the versions for the pins that move with the server: the server's own, and that of each
@@ -412,7 +407,6 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
   const hasStore = yield* fileSystem
     .exists(runtimeStore)
     .pipe(Effect.mapError(fileError(runtimeStore)));
-  // Named after the engine that wrote the store, which its migrations match.
   const writer = Option.match(running, {
     onNone: () => previous,
     onSome: ({ version }) => version,
@@ -420,9 +414,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
   let backupPath = Option.none<string>();
   if (hasStore) {
     const now = yield* DateTime.now;
-    backupPath = Option.some(
-      path.join(files.backups, `runtime-${backupStamp(now)}-${writer}.sqlite`),
-    );
+    backupPath = Option.some(path.join(files.backups, storeBackupName(now, writer)));
   }
   if (Option.isSome(backupPath))
     yield* fileSystem

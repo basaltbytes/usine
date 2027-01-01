@@ -39,6 +39,14 @@ The listener answers immediately with HTTP 503 (`Retry-After: 1`) until migratio
 
 Only one process can own an instance folder. `usine up` rejects temporary paths by default, and on Linux under WSL2 rejects folders on Windows drives (such as `/mnt/c`) with no override because those mounts cannot enforce `0600` credential permissions or safe SQLite locking; see [Run usine on Windows](/guides/run-usine-on-windows/). On macOS, startup warns if system sleep can interrupt remote sessions. Logs use ISO 8601 UTC timestamps, and `--log-level debug` adds per-report session usage and billing-window projection logs.
 
+### Backup before a migration
+
+When a release has new database migrations, `usine up` first writes a backup to `.usine/backups/runtime-<time>-<version>.sqlite` and prints `Backed up the runtime store to <path>`. `<version>` is the release that last migrated the database, or `unknown` for 0.10.0 and earlier. In an instance that is still in setup mode, some migrations run only when setup is complete, and `usine up` writes the backup at that time.
+
+`usine up` keeps the two newest of these backups. If a migration fails and you start the release again, it keeps the backup of the earlier release and the newest one. It never removes a backup that `usine upgrade`, the upgrade helper, or `usine backup` wrote.
+
+It writes none when `.usine/backups/` or the upgrade helper's folder already has a backup with the same content, as after `usine upgrade`. It then prints `The runtime store is already backed up to <path>`, and needs no space for another copy. If it can't write the backup, `usine up` exits with the path and the reason, and doesn't change the database.
+
 ### Background start
 
 `usine up --detach` preserves the Node binary, entry point, and launch flags, returning once the child acquires the lock and `GET /api/version` returns HTTP 200 (poll `GET /api/ready` to wait until every route is available). An answer from another instance on the same port doesn't count: the child exits, and the command fails with the busy port, and the process that has it if `lsof` finds one. If the process exits early or produces no startup progress within 120 seconds, the command fails and prints the log tail. `.usine/usine.log` has owner-only permissions and requires operator-managed rotation.
@@ -320,9 +328,13 @@ usine computer sign-in claude
 
 See [`usine config`](/reference/configuration/config/) for `export`, `import`, `edit`, and `log`.
 
+When a release has new migrations for the engine's or the configuration's tables, `usine config` exits without a change until `usine up` has migrated the database. Other migrations, such as those of conversations, don't stop it.
+
 ## usine plugin
 
 Run these commands in the instance folder, while usine runs or while it is stopped. A change applies at the next `usine restart`. See [Install a plugin](/guides/install-a-plugin/).
+
+When a release has new migrations for the engine's or the configuration's tables, `usine plugin remove` also exits without a change until `usine up` has migrated the database. So does `usine plugin add` when it would store an entry.
 
 ### usine plugin add
 

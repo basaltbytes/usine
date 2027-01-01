@@ -181,8 +181,7 @@ export const gitHubPlugin = definePlugin<GitHubSettings, PluginGitHub, GitHubFac
   secrets: [
     {
       id: gitHubWebhookSecret,
-      description:
-        "The GitHub App's webhook secret, which signs each delivery; required with webhooks.mode: endpoint",
+      description: "GitHub App webhook secret. Required for endpoint mode.",
       required: false,
     },
   ],

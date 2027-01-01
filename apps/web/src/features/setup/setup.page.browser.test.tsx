@@ -428,7 +428,7 @@ describe("the GitHub identity choice", () => {
     await expect
       .element(personalOption())
       .toHaveAccessibleDescription(
-        "usine acts as andril-huco, with the token from gh. Agents can reach every repository you can, and their commits, comments, and pull requests show your name. Only for instances whose attempts run on this machine.",
+        "Uses andril-huco with the token from gh. Agents can access every repository you can, and commits, comments, and pull requests appear under your account. Local workers only.",
       );
     await expect
       .element(page.getByRole("status"))
@@ -486,9 +486,7 @@ describe("the GitHub identity choice", () => {
     await expect.element(personalOption()).toBeDisabled();
     await expect
       .element(personalOption())
-      .toHaveAccessibleDescription(
-        "Only for instances whose workers are all local. Worker build is ssh.",
-      );
+      .toHaveAccessibleDescription("Requires local workers only. Worker build is ssh.");
     await expect.element(appOption()).toBeChecked();
     await expect.element(page.getByLabelText("App name")).toBeVisible();
   });
@@ -867,7 +865,7 @@ describe("GitHub App access", () => {
 });
 
 describe("the Supervisor section", () => {
-  const containerNote = "Runs in a read-only container on this host.";
+  const containerNote = "Runs in a read-only container using instance credentials.";
   const section = () => page.getByRole("region", { name: "Supervisor", exact: true });
   const harness = () => section().getByRole("combobox", { name: "Harness" });
   const model = () => section().getByRole("combobox", { name: "Model" });
@@ -907,16 +905,12 @@ describe("the Supervisor section", () => {
     await expect.poll(() => harness().query()?.textContent).toContain("Codex");
     await section().getByRole("button", { name: "About the harness" }).click();
     await expect
-      .element(
-        page.getByText(
-          "Runs on this host with the harness's login and tools, like local runs. Only instance admins can ask it.",
-        ),
-      )
+      .element(page.getByText("Runs on this host with full harness tools. Instance admins only."))
       .toBeVisible();
     // Every turn on the host has the harness's tools, so Codex's own tools need no note.
-    expect(
-      page.getByText("This harness keeps its own tools.", { exact: false }).elements(),
-    ).toHaveLength(0);
+    expect(page.getByText("Uses built-in harness tools", { exact: false }).elements()).toHaveLength(
+      0,
+    );
     expect(page.getByText(containerNote).elements()).toHaveLength(0);
   });
 
@@ -929,7 +923,7 @@ describe("the Supervisor section", () => {
     // The fields say nothing about a status: there's no supervisor to check yet.
     expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
     // A click opens the harness's detail, so a tap on a phone does too.
-    const detail = page.getByText(`${containerNote} No extra credential.`);
+    const detail = page.getByText(containerNote);
     expect(detail.elements()).toHaveLength(0);
     await section().getByRole("button", { name: "About the harness" }).click();
     await expect.element(detail).toBeVisible();

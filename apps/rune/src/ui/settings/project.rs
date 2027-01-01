@@ -295,7 +295,7 @@ pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Ve
         "New project",
         "Project ID",
         "my-project",
-        "Use lowercase letters, numbers, and hyphens (kebab-case). This slug qualifies loop names and URLs.",
+        "Use lowercase letters, numbers, and hyphens.",
         form_body,
         move |s: &mut AppState| {
             let proj_id = s.entity_editor.identifier.clone();

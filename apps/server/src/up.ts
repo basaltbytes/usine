@@ -45,7 +45,7 @@ import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubPolling } from "@usine/github/polling";
 import { ServerUpgrades, UpgradeError } from "./upgrade/control.ts";
 import { systemUpgradePlatform } from "./upgrade/platform.ts";
-import { localSqliteLayer, SqliteReader } from "@usine/engine/local-sqlite";
+import { localSqliteLayer, recordStoreVersion, SqliteReader } from "@usine/engine/local-sqlite";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
 import { EnginePersistenceError } from "@usine/engine/engine";
 import { configurationLayer, initializeConfiguration } from "./configuration/runtime.ts";
@@ -103,6 +103,7 @@ import { serverLayer } from "./http.ts";
 import { admitInstanceDirectory } from "./instance/admission.ts";
 import { instanceIdOf } from "./instance/id.ts";
 import { holdInstance } from "./instance/lock.ts";
+import { backupBeforeMigration, backupBeforeRuntime } from "./instance/migration-backup.ts";
 import { InstanceRecord, ProcessId, currentLaunch, instanceFiles } from "./instance/record.ts";
 import { configuredLaunchdService, supervisingLaunchdService } from "./instance/launchd.ts";
 import { currentSystemService } from "./instance/systemd.ts";
@@ -337,6 +338,11 @@ const start = Effect.fnUntraced(function* (
     ),
   });
   const startup = Effect.gen(function* () {
+    const databaseContext = yield* Layer.build(database);
+    // Before the instance answers, so that `usine up --detach` reports a backup that fails.
+    yield* backupBeforeRuntime(directory, record.version).pipe(
+      Effect.provideContext(databaseContext),
+    );
     yield* listener.started;
     const { config } = yield* instances.get;
     const github = yield* prepared.success;
@@ -569,7 +575,10 @@ export const up = (command: UpCommand) =>
         const startup = yield* listenForStartup(port, record.version, host);
         const listener = instanceListener(startup, markAnswering());
         if (process.platform === "darwin") yield* warnIfSystemSleeps();
+        const migrated = yield* backupBeforeMigration(directory, record.version);
         const databaseContext = yield* Layer.build(localSqliteLayer(directory));
+        if (migrated)
+          yield* recordStoreVersion(record.version).pipe(Effect.provideContext(databaseContext));
         const database = Layer.succeedContext(databaseContext);
         // No other server runs here: this one holds the instance.
         yield* preparePlugins(directory);

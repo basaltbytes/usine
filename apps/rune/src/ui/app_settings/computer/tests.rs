@@ -477,7 +477,7 @@ fn a_row_follows_the_sign_in_of_its_agent() {
         });
     });
     assert!(rt.find("computer-sign-in-error-claude").is_some());
-    let failed = "The sign-in to Claude Code didn't finish. Try again, or sign in from a terminal.";
+    let failed = "Claude Code sign-in failed. Try again or sign in from a terminal.";
     assert!(shows(&rt, failed));
 
     change(&mut rt, |this| {
@@ -685,7 +685,7 @@ fn the_state_of_the_link_shows_below_its_switch() {
         (LinkState::Connected, "Connected"),
         (
             LinkState::Disconnected,
-            "Not connected. Usine connects again by itself.",
+            "Not connected. Reconnecting automatically.",
         ),
     ];
     for (link, words) in states {
@@ -707,23 +707,23 @@ fn the_state_of_the_link_shows_below_its_switch() {
     let problems = [
         (
             LinkState::Failed(CommandFailure::Ended),
-            "Conversations can't run on this computer now. Usine tries again by itself.",
+            "Connection failed. Retrying automatically.",
         ),
         (
             LinkState::Failed(broken),
-            "There's no program at /opt/codex. Correct the path of Codex, or clear it.",
+            "No executable at /opt/codex. Update or clear the Codex path.",
         ),
         (
             no_id,
-            "Usine can't use the file with this computer's ID, /data/computer-id.",
+            "Cannot read or write computer ID file /data/computer-id.",
         ),
         (
             ended(LinkEndReason::Replaced),
-            "Another process connected as this computer, so this one stopped.",
+            "Disconnected because another process connected as this computer.",
         ),
         (
             ended(LinkEndReason::Limit),
-            "You have the most computers that this instance allows.",
+            "Computer limit reached. Remove a computer, then check again.",
         ),
     ];
     for (link, words) in problems {
@@ -737,8 +737,7 @@ fn the_state_of_the_link_shows_below_its_switch() {
         this.settings.enabled = false;
         this.removed = true;
     });
-    let removed =
-        "This computer was removed from the instance. Turn the switch on to add it again.";
+    let removed = "Removed from this instance. Turn the switch on to add it again.";
     assert!(shows(&rt, removed));
 }
 

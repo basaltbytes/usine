@@ -12,7 +12,7 @@ const BoxdFacts = ({ provisioner }: BoxdFactsProps) => (
   <>
     <Fact label="Region">
       {provisioner.region === null ? (
-        <Unset>Where the endpoint runs machines</Unset>
+        <Unset>Endpoint default</Unset>
       ) : (
         <code className="font-mono text-xs">{provisioner.region}</code>
       )}
@@ -22,13 +22,13 @@ const BoxdFacts = ({ provisioner }: BoxdFactsProps) => (
     </Fact>
     <Fact label="Size">
       {provisioner.size === null ? (
-        <Unset>The snapshot's</Unset>
+        <Unset>Snapshot default</Unset>
       ) : (
         <code className="font-mono text-xs">{provisioner.size}</code>
       )}
     </Fact>
     <Fact label="Isolation">
-      {provisioner.isolated ? "Isolated" : <Unset>The snapshot's</Unset>}
+      {provisioner.isolated ? "Isolated" : <Unset>Snapshot default</Unset>}
     </Fact>
     <Fact label={managedSignInsCopy.label}>
       {provisioner.managedSignIns ? (
@@ -62,7 +62,7 @@ export const ProvisionerFacts = ({ provisioner }: ProvisionerFactsProps) => (
           </Fact>
           <Fact label="Network">
             {provisioner.network === null ? (
-              <Unset>None; each server has a public address</Unset>
+              <Unset>None (public IP)</Unset>
             ) : (
               <code className="font-mono text-xs">{provisioner.network}</code>
             )}

@@ -221,7 +221,7 @@ fn removed_workers_card(state: &AppState, removed: Vec<RemovedWorker>, theme: &U
 
     settings_card(
         "Removed workers",
-        Some("Workers removed from configuration that still hold state or draining attempts."),
+        Some("Removed from configuration with active attempts or leftover state."),
         Some(status_pill(&count.to_string(), theme.colors.warning, theme)),
         rows,
         theme,
@@ -335,7 +335,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(empty_state(
             &icons::SERVER,
             "No workers configured",
-            "A worker is a local host, SSH machine, or Cloudflare sandbox that runs agent attempts.",
+            "Workers run attempts locally, over SSH, or in Cloudflare sandboxes.",
             empty_action,
             theme,
         ));

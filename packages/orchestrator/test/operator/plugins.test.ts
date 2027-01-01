@@ -187,10 +187,10 @@ describe("OperatorPlugins", () => {
     Effect.gen(function* () {
       const plugins = yield* OperatorPlugins;
       const view = yield* plugins.view;
-      assert.include(view.trust.message, "Plugin code runs in the server process");
+      assert.include(view.trust.message, "Plugins run in the server process");
       assert.strictEqual(
         view.agentOperations.message,
-        "An agent can run one of these only when its token lists it.",
+        "Agents can only call operations explicitly listed on their token.",
       );
       assert.deepStrictEqual(
         view.plugins.map(({ name, load, running }) => [name, load, running]),
@@ -229,14 +229,14 @@ describe("OperatorPlugins", () => {
       );
       assert.deepStrictEqual(
         manifest?.uses.map(({ service, sentence }) => [service, sentence.message]),
-        [["github", "Uses this instance's GitHub identity."]],
+        [["github", "Uses the instance GitHub identity."]],
       );
       assert.deepStrictEqual(
         manifest?.factoryEvents.map(({ event, sentence }) => [event, sentence.message]),
         [
-          ["run.closed", "Receives the end of every run of this instance."],
-          ["need.opened", "Receives every need of this instance."],
-          ["need.closed", "Receives a notification when any need of this instance closes."],
+          ["run.closed", "Notified when runs close."],
+          ["need.opened", "Notified when attention items open."],
+          ["need.closed", "Notified when attention items close."],
         ],
       );
       assert.deepStrictEqual(manifest?.operations, [

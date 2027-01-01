@@ -88,7 +88,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
             )
             .child(
                 text(format!(
-                    "This instance acts on GitHub as @{login}, so only @{login} can sign in. Switch to a GitHub App to add additional members."
+                    "Using personal GitHub account @{login}. Only @{login} can sign in. Switch to a GitHub App to add members."
                 ))
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.text_secondary)
@@ -357,7 +357,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
         body = body.child(empty_state(
             &icons::USERS,
             "No members enrolled",
-            "Add a GitHub member above to grant sign-in access and configure role bindings.",
+            "Add a GitHub user above to enable sign-in and role bindings.",
             None,
             theme,
         ));
@@ -442,8 +442,7 @@ mod tests {
         assert!(
             texts
                 .iter()
-                .any(|t| t
-                    .contains("This instance acts on GitHub as @ada, so only @ada can sign in"))
+                .any(|t| t.contains("Using personal GitHub account @ada. Only @ada can sign in"))
         );
         assert!(rt.find("members-add-login-input").is_none());
         assert!(rt.find("members-personal-identity-card").is_some());

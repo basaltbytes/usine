@@ -83,6 +83,18 @@ const decodeUnreadCounts = Schema.decodeUnknownEffect(
 );
 const ReadRow = Schema.Struct({ through: Schema.Int, at: Schema.String });
 
+/** The migration ledger of `sqliteConversationStoreLayer`. */
+export const conversationLedger = {
+  table: "usine_conversation_migrations",
+  migrations: [
+    "0001_conversations",
+    "0002_conversation_reads",
+    "0003_attachments",
+    "0004_attachment_usage",
+    "0005_conversation_archives",
+  ],
+} as const;
+
 /**
  * Provides the conversation store on the application's `SqlClient`. Applies its migrations with
  * their own `usine_conversation_migrations` ledger, and runs each write in one `BEGIN IMMEDIATE`
@@ -93,7 +105,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* Migrator.make({})({
-      table: "usine_conversation_migrations",
+      table: conversationLedger.table,
       loader: Migrator.fromRecord({
         "0001_conversations": Effect.gen(function* () {
           yield* sql`CREATE TABLE usine_conversations (id TEXT PRIMARY KEY, anchor_key TEXT, created_at INTEGER NOT NULL, value TEXT NOT NULL)`;
@@ -123,7 +135,10 @@ export const sqliteConversationStoreLayer = Layer.effect(
         }),
         // `archived_at` is an ISO 8601 UTC string, as `read_at` is.
         "0005_conversation_archives": sql`CREATE TABLE usine_conversation_archives (conversation_id TEXT NOT NULL REFERENCES usine_conversations (id), member_id INTEGER NOT NULL, through INTEGER NOT NULL, archived_at TEXT NOT NULL, PRIMARY KEY (conversation_id, member_id))`,
-      }),
+      } satisfies Record<
+        (typeof conversationLedger.migrations)[number],
+        Effect.Effect<unknown, unknown, unknown>
+      >),
     }).pipe(Effect.orDie);
 
     const failure = (operation: string) => (cause: unknown) =>

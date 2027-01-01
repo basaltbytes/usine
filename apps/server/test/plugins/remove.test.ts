@@ -8,6 +8,7 @@ import { declarePlugin } from "../../src/plugins/entry.ts";
 import { readPlugins } from "../../src/plugins/list.ts";
 import { readDeclaredPlugins } from "../../src/plugins/plugins.ts";
 import { removePlugin } from "../../src/plugins/remove.ts";
+import { storePath, storeVersion, writeOldStore } from "../support/old-store.ts";
 import { echoName as name, echoPackage as packageName, undeclaredEcho } from "./echo.ts";
 
 const listedEcho = (directory: InstanceDirectory) =>
@@ -100,6 +101,26 @@ describe("removePlugin", () => {
         assert.deepStrictEqual(declared, [
           { name, entry: { package: packageName, greeting: "just-saved" } },
         ]);
+        const listed = yield* listedEcho(directory);
+        assert.deepStrictEqual(
+          listed.map(({ installed }) => installed),
+          [true],
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    { timeout: 60_000 },
+  );
+
+  // Catches a migration without a backup between the install of a release and its first start.
+  it.live(
+    "changes nothing when the runtime store is from an older version",
+    () =>
+      Effect.gen(function* () {
+        const { directory } = yield* undeclaredEcho;
+        yield* writeOldStore(directory);
+        const error = yield* removePlugin(directory, name).pipe(Effect.flip);
+        assert.strictEqual(error._tag, "ConfigCommandError");
+        const version = yield* storeVersion(storePath(directory));
+        assert.strictEqual(version, "old");
         const listed = yield* listedEcho(directory);
         assert.deepStrictEqual(
           listed.map(({ installed }) => installed),

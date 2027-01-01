@@ -486,7 +486,7 @@ it("keeps the waiting upgrade that a check returns when the next status read fai
   await checkButton.click();
   await expect.poll(() => fetch.mock.calls.length).toBe(2);
   checked.resolve(answer(waiting));
-  await expect.element(page.getByRole("alert")).toMatchTextContent("so it can be out of date.");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("may be out of date.");
   await expect.element(checkButton).toBeEnabled();
   await expect
     .element(page.getByText(`Requested version: ${waiting.target}`, { exact: true }))
@@ -508,7 +508,7 @@ it.each([
     const { client } = mountUpgrades(view);
     await checkButton.click();
     const alert = page.getByRole("alert");
-    await expect.element(alert).toMatchTextContent("so it can be out of date.");
+    await expect.element(alert).toMatchTextContent("may be out of date.");
     await expect.element(checkButton).toBeEnabled();
     await expect.element(page.getByRole("status")).not.toBeInTheDocument();
     for (const button of page.getByRole("button", { name: /^(Upgrade now|Wait for)/u }).all())
@@ -552,7 +552,7 @@ it("offers no check, nor the reason it is refused, when the server can't manage 
   await expect
     .element(
       page.getByText(
-        "App upgrades require a global npm install managed by systemd or launchd. Use usine status and usine upgrade for this instance.",
+        "Requires a global npm install managed by systemd or launchd. Upgrade via CLI with usine upgrade.",
         { exact: true },
       ),
     )

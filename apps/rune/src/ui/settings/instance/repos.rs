@@ -189,10 +189,12 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
             picker = picker.child(list.build(theme));
         } else if !catalog.available_repos_loading && catalog.available_repos_error.is_none() {
             picker = picker.child(
-                text("All discovered installation repositories are already registered. You can still enter one manually below.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted)
-                    .wrap(),
+                text(
+                    "All discovered repositories are already registered. Enter one manually below.",
+                )
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .wrap(),
             );
         }
 
@@ -393,7 +395,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
 
     Some(settings_card(
         "Unassigned repositories",
-        Some("Unassigned repositories."),
+        None,
         header_action,
         body,
         theme,

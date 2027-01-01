@@ -1,7 +1,8 @@
 // @module-tag git
 // @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
-import { fakeSystemctl, UNIT } from "../lifecycle/support.ts";
+import { fakeSystemctl, runCli, UNIT } from "../lifecycle/support.ts";
+import { backupsOf, storePath, storeVersion, writeOldStore } from "../support/old-store.ts";
 import { freePort } from "../support/port.ts";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 // These fixtures use synchronous subprocess operations.
@@ -289,6 +290,31 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         readFileSync(join(directory, "package.json"), "utf8"),
         '"@usine/server": "2.1.0-next.1"',
       );
+      yield* stop(directory, options).pipe(Effect.provide(services));
+    }),
+  );
+
+  // Catches a new version that backs up the store again right after the upgrade did.
+  it.live("leaves one backup after the new version has migrated the store", () =>
+    Effect.gen(function* () {
+      const { directory, launch } = yield* pinnedInstance();
+      yield* stop(directory, options).pipe(Effect.provide(services));
+      yield* run(writeOldStore(directory));
+
+      yield* upgrade(directory, implicit).pipe(Effect.provide(services));
+      yield* runCli(
+        directory,
+        ["up", "--detach", "--port", String(launch.port), "--allow-volatile-instance"],
+        { ...process.env, HTTPS_PROXY: "http://127.0.0.1:1" },
+      );
+      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+
+      const version = yield* run(storeVersion(storePath(directory)));
+      assert.strictEqual(version, "current");
+      const backups = yield* run(backupsOf(directory));
+      assert.lengthOf(backups, 1);
       yield* stop(directory, options).pipe(Effect.provide(services));
     }),
   );

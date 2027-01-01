@@ -128,11 +128,7 @@ it("saves the other loops and keeps a stale loop's draft with the conflict", asy
   expect(saved.filter((loop) => loop === "usine/rebase-pr")).toHaveLength(2);
   await page.getByRole("button", { name: /^review-pr/ }).click();
   await expect
-    .element(
-      page
-        .getByRole("alert")
-        .filter({ hasText: "The configuration changed since this page read the loop." }),
-    )
+    .element(page.getByRole("alert").filter({ hasText: "Changed on the server." }))
     .toBeVisible();
   await expect.element(row("review-pr", "when the run ends with findings")).toBeVisible();
   await page.getByRole("button", { name: "Reload loop" }).click();
@@ -784,7 +780,7 @@ it("orders the label changes start, outcomes, ci, stops, with a row for every mo
   const start = await openDrawer("start-dev");
   await expect
     .element(
-      start.getByText("An issue loop that waits for CI ends when CI passes", { exact: false }),
+      start.getByText("Issue loops that wait for CI end when CI passes and have no outcomes."),
     )
     .toBeVisible();
   await expect.element(drawerRow("CI passes", "when CI passes on the pushed commit")).toBeVisible();
@@ -1025,9 +1021,7 @@ it("deletes a label's declaration once the member confirms", async () => {
     name: "Delete the declaration of needs-design?",
   });
   await expect
-    .element(
-      confirm.getByText("No loop uses it. GitHub keeps the label on the items that have it."),
-    )
+    .element(confirm.getByText("Not used by any loop. Existing labels on GitHub are not removed."))
     .toBeVisible();
   await expect.element(confirm.getByRole("button", { name: "Delete label" })).toHaveFocus();
   await confirm.getByRole("button", { name: "Delete label" }).click();
@@ -1079,9 +1073,7 @@ it("keeps a label that another member changed with the conflict, until Reload la
     .element(page.getByRole("status").filter({ hasText: "1 label not saved." }))
     .toBeVisible();
   const alert = page.getByRole("alert").filter({ hasText: "Label needs-design not saved." });
-  await expect
-    .element(alert)
-    .toMatchTextContent(/The configuration changed since this page read it/);
+  await expect.element(alert).toMatchTextContent(/Configuration changed on the server/);
   await alert.getByRole("button", { name: "Reload label" }).click();
   await expect.element(alert).not.toBeInTheDocument();
   await expect.element(page.getByText("Unsaved changes")).not.toBeInTheDocument();

@@ -2,12 +2,12 @@ export const title = "Set up usine";
 /** The step heading while the configuration sets a personal identity. */
 const personalStep = {
   title: "Connect GitHub",
-  description: "github.identity is personal: usine acts on GitHub with your GitHub login.",
+  description: "github.identity is set to personal (uses your GitHub login).",
 };
 export const steps = {
   NoApp: {
     title: "Connect GitHub",
-    description: "Choose how usine acts on GitHub. You can switch later.",
+    description: "Choose a GitHub identity. You can switch later.",
   },
   PersonalReady: personalStep,
   PersonalUnavailable: personalStep,
@@ -33,16 +33,16 @@ export const steps = {
 
 /** The choice between a personal identity and a GitHub App. */
 export const identityChoice = {
-  label: "How usine acts on GitHub",
+  label: "GitHub identity",
   personal: "Use my GitHub login",
   /** What a personal identity means, for the account `login` and the token's `source`. */
   personalDetail: (login: string, source: "gh" | "environment") =>
-    `usine acts as ${login}, with ${source === "gh" ? "the token from gh" : "USINE_GITHUB_TOKEN"}. Agents can reach every repository you can, and their commits, comments, and pull requests show your name. Only for instances whose attempts run on this machine.`,
+    `Uses ${login} with ${source === "gh" ? "the token from gh" : "USINE_GITHUB_TOKEN"}. Agents can access every repository you can, and commits, comments, and pull requests appear under your account. Local workers only.`,
   notLocal: (worker: string, kind: string) =>
-    `Only for instances whose workers are all local. Worker ${worker} is ${kind}.`,
+    `Requires local workers only. Worker ${worker} is ${kind}.`,
   app: "Create a GitHub App",
   appDetail:
-    "usine acts as its own bot account, and each attempt gets a token for one repository that expires within an hour. You create the App on GitHub and install it; an organization can require an owner to approve it.",
+    "Uses a dedicated bot account with short-lived, per-repository tokens. Create and install the App on GitHub; organizations may require owner approval.",
   /** Saves the personal identity of `login` and signs in as that account. */
   continueAs: (login: string) => `Continue as ${login}`,
   checkingAccess: "Checking repository access…",

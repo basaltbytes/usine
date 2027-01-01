@@ -237,7 +237,7 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
                                 .shrink_by(0.0),
                         )
                         .child(
-                            text("Copy this token now — you will not be able to read it again.")
+                            text("Copy this token now. It will not be shown again.")
                                 .font(theme.kit.ty.ui_medium)
                                 .color(theme.ink(theme.colors.run_succeeded))
                                 .wrap()
@@ -378,7 +378,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         .child(field_divider(theme))
         .child(field_block(
             "Scopes",
-            Some("Choose the maximum permissions this device token can exercise."),
+            None,
             None,
             scope_matrix_el(
                 state,
@@ -420,15 +420,13 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         false,
         theme,
     ) {
-        form_body = form_body
-            .child(field_divider(theme))
-            .child(field_block(
-                "Plugin operations",
-                Some("Operations of loaded plugins that this token may call. Each call also needs the operation's permission."),
-                None,
-                plugin_ops_el,
-                theme,
-            ));
+        form_body = form_body.child(field_divider(theme)).child(field_block(
+            "Plugin operations",
+            Some("Allowed plugin operations. Each call still requires the operation's permission."),
+            None,
+            plugin_ops_el,
+            theme,
+        ));
     }
 
     if let Some(err) = &ui.create_error {

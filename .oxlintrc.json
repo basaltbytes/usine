@@ -83,6 +83,7 @@
         "usine/no-manual-memo": "error",
         "usine/no-unreasoned-effect": "error",
         "usine/no-em-dash-copy": "error",
+        "usine/no-slop-copy": "error",
         "usine/no-native-title-tooltip": "error",
         "usine/no-outset-state-indicators": "error",
         "usine/no-raw-resize-observer": "error",
@@ -114,6 +115,12 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "files": ["packages/*/src/**/messages.ts", "apps/server/src/**/messages.ts"],
+      "rules": {
+        "usine/no-slop-copy": "error"
       }
     },
     {

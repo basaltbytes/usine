@@ -10,6 +10,12 @@ const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ value
 const encodeComputer = (computer: Computer) =>
   Schema.encodeEffect(ComputerJson)(computer).pipe(Effect.orDie);
 
+/** The migration ledger of `sqliteComputerStoreLayer`. */
+export const computerLedger = {
+  table: "usine_computer_migrations",
+  migrations: ["0001_computers", "0002_removed_computers"],
+} as const;
+
 /**
  * Provides the computer store on the application's `SqlClient`. Applies its migrations with their
  * own `usine_computer_migrations` ledger. Each row holds one computer as JSON.
@@ -19,11 +25,14 @@ export const sqliteComputerStoreLayer = Layer.effect(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* Migrator.make({})({
-      table: "usine_computer_migrations",
+      table: computerLedger.table,
       loader: Migrator.fromRecord({
         "0001_computers": sql`CREATE TABLE usine_computers (member_id INTEGER NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (member_id, id))`,
         "0002_removed_computers": sql`CREATE TABLE usine_removed_computers (member_id INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY (member_id, id))`,
-      }),
+      } satisfies Record<
+        (typeof computerLedger.migrations)[number],
+        Effect.Effect<unknown, unknown, unknown>
+      >),
     }).pipe(Effect.orDie);
 
     const failing =

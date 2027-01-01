@@ -21,6 +21,7 @@ import {
   type LoaderInput,
   pluginHome,
 } from "./loader.ts";
+import { refuseOlderStore } from "../configuration/stored.ts";
 import { declarePlugin } from "./entry.ts";
 import { readInstallation, readSnapshot, type StagedPlugins, stagePlugins } from "./folder.ts";
 import { bundledPluginPackages, loaderInput, readDeclaredPlugins } from "./plugins.ts";
@@ -238,6 +239,10 @@ export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
           const latest = yield* readDeclaredPlugins(directory);
           const problem = conflict(load, installed, latest);
           if (Option.isSome(problem)) return yield* refuse(problem.value);
+          // Storing the entry opens the configuration store, and would fail once it's installed.
+          if (Option.isSome(entry) && !latest.some(({ name }) => name === load.origin.name)) {
+            yield* refuseOlderStore(directory);
+          }
         }),
         last: readInstallation(directory, packageName).pipe(
           Effect.map((installation) => ({ plugin: load, installation })),

@@ -128,7 +128,7 @@ pub(super) fn readonly_settings_body(state: &AppState, theme: &UsineTheme) -> El
 
     settings_card(
         "Instance configuration",
-        Some("Effective instance defaults (only instance administrators can edit settings)."),
+        Some("Read-only (admin required to edit)."),
         None,
         body,
         theme,

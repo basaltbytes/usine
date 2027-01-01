@@ -192,7 +192,7 @@ it.live(
       const view = yield* decodePlugins(body);
       assert.strictEqual(
         view.agentOperations.message,
-        "An agent can run one of these only when its token lists it.",
+        "Agents can only call operations explicitly listed on their token.",
       );
       const [plugin] = view.plugins;
       assert.strictEqual(plugin?.name, "echo");
@@ -208,7 +208,7 @@ it.live(
       ]);
       assert.strictEqual(
         plugin?.manifest?.uses[0]?.sentence.message,
-        "Uses this instance's GitHub identity.",
+        "Uses the instance GitHub identity.",
       );
       assert.deepStrictEqual(plugin?.manifest?.operations, [
         {

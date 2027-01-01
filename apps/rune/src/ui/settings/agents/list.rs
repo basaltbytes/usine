@@ -278,7 +278,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(empty_state(
             &icons::ROBOT,
             "No agents configured",
-            "An agent sets the harness, model, effort, and standing instructions used by runs.",
+            "Agents define the harness, model, effort, and instructions for runs.",
             empty_action,
             theme,
         ));

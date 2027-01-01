@@ -823,7 +823,7 @@ it("lists the registry repositories that the account can't use, and saves nothin
         {
           repository: "acme/gone",
           message:
-            "alice can't read acme/gone: GitHub returned 404. Check the name, and that alice has access to it. If acme uses SAML single sign-on, sign in to acme on github.com, then run gh auth login again. If the name is wrong, correct it in usine.yaml, then run usine config import . (or npm run usine -- config import .) in the instance folder.",
+            "GitHub returned 404 for acme/gone as alice. Check access (for SAML SSO, sign in to acme on github.com, then run gh auth login again), or fix the name in usine.yaml and run usine config import . (or npm run usine -- config import .).",
         },
       ],
     });

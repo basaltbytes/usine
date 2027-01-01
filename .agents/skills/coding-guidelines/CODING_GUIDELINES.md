@@ -34,7 +34,7 @@ opportunistically, not rewritten wholesale on an unrelated change.
   reviewable and revertible on its own.
 - **We are not a fan of comments** They should be used as a last resort when the function, class or 
 algorithm is not self-explanatory enough. At that point the comment should be written with care and no 
-AI Slop, load the /anti-slop-writing SKILL, this is a technical documentation not a novel.
+AI Slop, load the /software-copy SKILL, this is technical documentation not a novel.
 
 ## 1. Domain integrity (always-valid)
 

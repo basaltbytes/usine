@@ -46,6 +46,12 @@ const decodeRows = <A, I>(schema: Schema.Codec<A, I>, rows: ReadonlyArray<unknow
     ),
   );
 
+/** The migration ledger of `sqliteAuthLayer`. */
+export const authLedger = {
+  table: "usine_auth_migrations",
+  migrations: ["0001_members"],
+} as const;
+
 export const sqliteAuthLayer = Layer.effect(
   AuthStore,
   Effect.gen(function* () {
@@ -55,13 +61,16 @@ export const sqliteAuthLayer = Layer.effect(
         Effect.andThen(apiError(StoreFailed, { store: "member", operation })),
       );
     yield* Migrator.make({})({
-      table: "usine_auth_migrations",
+      table: authLedger.table,
       loader: Migrator.fromRecord({
         "0001_members": Effect.gen(function* () {
           yield* sql`CREATE TABLE usine_members (id INTEGER PRIMARY KEY, login TEXT NOT NULL COLLATE NOCASE UNIQUE, value TEXT NOT NULL)`;
           yield* sql`CREATE TABLE usine_instance_tokens (id TEXT PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES usine_members(id) ON DELETE CASCADE, hash TEXT NOT NULL UNIQUE, expires_at REAL NOT NULL, value TEXT NOT NULL)`;
         }),
-      }),
+      } satisfies Record<
+        (typeof authLedger.migrations)[number],
+        Effect.Effect<unknown, unknown, unknown>
+      >),
     }).pipe(Effect.catch(failure("migrate")));
     const members =
       sql`SELECT value FROM usine_members ORDER BY json_extract(value, '$.addedAt'), id`.pipe(

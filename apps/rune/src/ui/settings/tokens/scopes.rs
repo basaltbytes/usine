@@ -140,7 +140,7 @@ pub(super) fn scope_matrix_el(
                                     .color(theme.colors.text),
                             )
                             .child(
-                                text("Full administrative access across the instance and all projects.")
+                                text("Full access across the instance and all projects.")
                                     .font(theme.kit.ty.small)
                                     .color(theme.colors.text_muted)
                                     .wrap(),
@@ -294,7 +294,7 @@ fn unread_operations_el(
         .child(
             Callout::danger()
                 .role("alert")
-                .title("The plugins' operations couldn't be read.")
+                .title("Could not load plugin operations.")
                 .description(error)
                 .build(&theme.kit)
                 .key(format!("{safe_prefix}-plugin-ops-error")),
@@ -370,7 +370,7 @@ pub(super) fn plugin_operations_selector_el(
     for name in unloaded {
         let mut checkbox = Checkbox::new(name.clone(), true);
         if !unread {
-            checkbox = checkbox.detail("No loaded plugin declares this operation.");
+            checkbox = checkbox.detail("Unloaded plugin.");
         }
         list = list.child(
             checkbox

@@ -42,6 +42,18 @@ const Row = Schema.Struct({ value: Schema.String });
 const entityTable = getTableName(configurationEntitiesTable);
 const revisionTable = getTableName(configurationRevisionsTable);
 
+/** The migration ledger of the configuration tables. */
+export const configurationLedger = {
+  table: "usine_configuration_migrations",
+  migrations: migrations.map(([name]) => name),
+};
+
+/** The ledger of the upgrades of stored configuration values that run once. */
+export const configurationUpgradeLedger = {
+  table: "usine_configuration_upgrades",
+  migrations: ["1_efforts", "2_options"],
+} as const;
+
 const KEPT_STORED_VALUES = "Kept stored values; the upgraded configuration is invalid";
 
 /**
@@ -63,7 +75,7 @@ export const sqliteConfigurationLayer = Layer.effect(
     const failure = (operation: string) => (cause: unknown) =>
       ConfigurationStoreError.make({ operation, cause });
     yield* Migrator.make({})({
-      table: "usine_configuration_migrations",
+      table: configurationLedger.table,
       loader: Migrator.fromRecord(
         Object.fromEntries(
           migrations.map(([name, statements]) => [
@@ -177,7 +189,7 @@ export const sqliteConfigurationLayer = Layer.effect(
     // Each step runs once per database, unlike the upgrade below: a later save keeps an effort as
     // written.
     yield* Migrator.make({})({
-      table: "usine_configuration_upgrades",
+      table: configurationUpgradeLedger.table,
       loader: Migrator.fromRecord({
         "1_efforts": upgradeBrains({
           name: "sent efforts",
@@ -189,7 +201,10 @@ export const sqliteConfigurationLayer = Layer.effect(
           changes: optionsUpgrade,
           message: OPTIONS_UPGRADE_MESSAGE,
         }),
-      }),
+      } satisfies Record<
+        (typeof configurationUpgradeLedger.migrations)[number],
+        Effect.Effect<unknown, unknown, unknown>
+      >),
     }).pipe(Effect.mapError(failure("upgrade stored brains")));
 
     // Rewrites stored values that the current rules reject or ignore, in one recorded revision.
