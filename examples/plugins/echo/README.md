@@ -27,22 +27,20 @@ npm run build
 
 Run these steps in the instance folder, the folder that holds `usine.yaml` and `.env`.
 
-1. Install the package with an exact version:
+1. Install the plugin:
 
    ```sh
-   npm install --save-exact usine-plugin-echo
+   usine plugin add usine-plugin-echo
    ```
 
-   To install a package that you packed, give the path of its tarball instead of its name. usine loads a plugin only when the instance's `package.json` lists it.
+   To install your own plugin, give its npm package, or its GitHub repository, such as `github:acme/usine-plugin-foo`. A repository builds the plugin in a `prepare` script, or has the built files in Git.
 
-1. Declare the plugin under `plugins:` in `usine.yaml`. The key is the plugin's name. `package` names the package, `secrets` maps each secret of the plugin to the variable that holds its value, and every other key is one of the plugin's settings:
+1. Fill in the entry that opens in your editor, then save it. `secrets` maps each secret of the plugin to the variable that holds its value, and every other key is one of the plugin's settings:
 
    ```yaml
-   plugins:
-     echo:
-       package: usine-plugin-echo
-       secrets: { webhook_secret: ECHO_WEBHOOK_SECRET }
-       greeting: hello
+   package: usine-plugin-echo
+   secrets: { webhook_secret: ECHO_WEBHOOK_SECRET }
+   greeting: hello
    ```
 
 1. Set the variable in the instance's `.env` or in the environment of `usine up`. Configuration holds the variable's name, never its value:
@@ -50,6 +48,8 @@ Run these steps in the instance folder, the folder that holds `usine.yaml` and `
    ```sh
    ECHO_WEBHOOK_SECRET=<a long random string>
    ```
+
+1. Restart usine with `usine restart`. A new plugin loads at startup.
 
 1. Add a loop on `echo.ping`. A loop on this stream needs `if:`:
 
@@ -63,8 +63,6 @@ Run these steps in the instance folder, the folder that holds `usine.yaml` and `
 
    Answer the ping {{ item.ping.id }}: {{ item.ping.greeting }}. {{ item.ping.message }}
    ```
-
-1. Restart usine. A new plugin loads at startup.
 
 To send a ping, sign the body with the secret:
 

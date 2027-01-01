@@ -35,7 +35,7 @@ Validates all entities, expressions, and references before writing one revision.
 | Argument | Type | Default | Description |
 | --- | --- | --- | --- |
 | `<kind>` | entity kind | required | Entity type from the table below. |
-| `<name>` | entity identifier | required | Existing entity identifier. |
+| `<name>` | entity identifier | required | Existing entity identifier, or the name of an installed plugin without an entry. |
 | `EDITOR` | environment command | required | Editor command invoked with a temporary entity file. |
 
 ```sh
@@ -44,7 +44,7 @@ EDITOR=vi usine config edit loop widgets/start-dev
 EDITOR=vi usine config edit plugin github
 ```
 
-Validates the edited file on exit and saves one revision; unchanged content, a nonzero editor exit, validation errors, or concurrent edits save nothing. Use the web UI or `usine config import` to create or delete entities.
+Validates the edited file on exit and saves one revision; unchanged content, a nonzero editor exit, validation errors, or concurrent edits save nothing. For an installed plugin without an entry, `usine config edit plugin <name>` opens a new entry and saves it. To create or delete other entities, use the web UI or `usine config import`.
 
 ## Entity identifiers
 
