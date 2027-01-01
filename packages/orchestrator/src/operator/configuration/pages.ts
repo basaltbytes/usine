@@ -6,8 +6,20 @@ import {
   ConfigurationRevisionChangePage,
   type ConfigurationRevisionDetailView,
 } from "@usine/api/configuration";
+import type { ConfigurationEntityKey } from "@usine/core/configuration";
 import { Option } from "effect";
-import { fillText, jsonBytes, textPage } from "../page.ts";
+import { fillText, jsonBytes, textPage, textPrefix } from "../page.ts";
+
+/** The most bytes of JSON that an identifier takes of a page; the rest is for the text. */
+const IDENTIFIER_BYTES = 1_000;
+
+/** Returns `key` for a page, with a long identifier cut and its whole length. */
+const pageKey = ({ kind, identifier }: ConfigurationEntityKey) => {
+  const start = textPrefix(identifier, IDENTIFIER_BYTES);
+  return start.length === identifier.length
+    ? { kind, identifier: start }
+    : { kind, identifier: start, identifierLength: identifier.length };
+};
 
 /** Returns the page of the text of `entity` from `offset` that fits `PAGE_BYTES` of JSON. */
 export const configurationEntityTextPage = (
@@ -16,7 +28,7 @@ export const configurationEntityTextPage = (
 ): ConfigurationEntityTextPage =>
   textPage(entity.text, offset, (text, start, nextOffset) =>
     ConfigurationEntityTextPage.make({
-      key: entity.key,
+      key: pageKey(entity.key),
       number: entity.number,
       quarantined: entity.quarantine !== undefined,
       text,
@@ -54,7 +66,7 @@ export const configurationRevisionChangePage = (
       number: revision.number,
       change: cursor.change,
       total,
-      key: shown.key,
+      key: pageKey(shown.key),
       before: side("before"),
       after: side("after"),
       next,

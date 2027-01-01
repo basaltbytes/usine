@@ -211,12 +211,21 @@ export class ConfigurationRevisionDetailView extends Schema.Class<
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
+/** The key of a page's entity. A long identifier is cut, so that the page keeps its size. */
+const PageEntityKey = Schema.Struct({
+  kind: ConfigurationEntityKey.fields.kind,
+  /** The identifier within the kind, or only its start when `identifierLength` is present. */
+  identifier: Schema.String,
+  /** The length of the whole identifier, in UTF-16 code units; absent when it isn't cut. */
+  identifierLength: Schema.optionalKey(Count),
+});
+
 /** A page of the editable text of a configuration entity. */
 export class ConfigurationEntityTextPage extends Schema.Class<
   ConfigurationEntityTextPage,
   Brand.Brand<"@usine/api/configuration/entities/ConfigurationEntityTextPage">
 >("ConfigurationEntityTextPage")({
-  key: ConfigurationEntityKey,
+  key: PageEntityKey,
   /** The stored configuration revision used for this read. */
   number: ConfigurationRevisionNumber,
   /** Whether a validation failure quarantines this stored loop, which then opens no runs. */
@@ -269,7 +278,7 @@ export class ConfigurationRevisionChangePage extends Schema.Class<
   change: Count,
   /** The number of changes in the revision. */
   total: Count,
-  key: ConfigurationEntityKey,
+  key: PageEntityKey,
   /** The position that the revision gave a worker in the list of workers. */
   position: ConfigurationRevisionChange.fields.position,
   /** The text before the change, or null when the revision created the entity. */
