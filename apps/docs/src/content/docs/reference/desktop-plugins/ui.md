@@ -1,0 +1,597 @@
+---
+title: Desktop plugin nodes
+description: The nodes of @usine/desktop/ui that draw a card or an inspector section, and their properties.
+---
+
+This page is generated from `contract.json` and `ui.json` in `apps/rune/crates/plugin-contract`.
+
+The parts of a card or an inspector section, for the function that draws it.
+
+## Nodes
+
+### `row`
+
+```ts wrap
+row(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View
+```
+
+Puts its children side by side.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `pad` | `number` | No | The room inside the node: on every side, or on the sides that `px`, `py`, `pt`, `pr`, `pb`, and `pl` name. |
+| `px` | `number` | No | The room on the left and on the right. |
+| `py` | `number` | No | The room at the top and at the bottom. |
+| `pt` | `number` | No | The room at the top. |
+| `pr` | `number` | No | The room on the right. |
+| `pb` | `number` | No | The room at the bottom. |
+| `pl` | `number` | No | The room on the left. |
+| `gap` | `number` | No | The room between the children. |
+| `align` | `"start" \| "center" \| "end" \| "stretch"` | No | Places the children across the container. |
+| `justify` | `"start" \| "center" \| "end" \| "between"` | No | Places the children along the container. |
+| `center` | `boolean` | No | Centers the children both ways. |
+| `wrap` | `boolean` | No | Continues on another line when the children don't fit. |
+| `cols` | `number` | No | Lays the children out in this many columns of the same width. |
+| `fill` | `Color` | No | The color of the background. |
+| `hover` | `Color` | No | The fill under the pointer. The app applies it without the script. |
+| `press` | `Color` | No | The fill during a press. |
+| `border` | `Color` | No | The color of the border. |
+| `borderWidth` | `number` | No | The width of the border, in points. 1 unless set. |
+| `radius` | `number` | No | The radius of the corners, in points. |
+| `clip` | `boolean` | No | Cuts off what doesn't fit. |
+| `opacity` | `number` | No | From 0 for invisible to 1 for solid. |
+| `hoverGroup` | `boolean` | No | Has the nodes inside answer to the pointer together. |
+| `scrollX` | `boolean` | No | Lets the user scroll to what doesn't fit in the width. |
+| `scrollY` | `boolean` | No | Lets the user scroll to what doesn't fit in the height. |
+| `onPress` | `() => unknown` | No | Makes the container a button. Give it a `label` unless it has text. |
+| `disabled` | `boolean` | No | Ignores presses. |
+| `cursor` | `"default" \| "pointer"` | No | The shape of the pointer over the container. |
+
+Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+
+### `col`
+
+```ts wrap
+col(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View
+```
+
+Puts its children under one another.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `pad` | `number` | No | The room inside the node: on every side, or on the sides that `px`, `py`, `pt`, `pr`, `pb`, and `pl` name. |
+| `px` | `number` | No | The room on the left and on the right. |
+| `py` | `number` | No | The room at the top and at the bottom. |
+| `pt` | `number` | No | The room at the top. |
+| `pr` | `number` | No | The room on the right. |
+| `pb` | `number` | No | The room at the bottom. |
+| `pl` | `number` | No | The room on the left. |
+| `gap` | `number` | No | The room between the children. |
+| `align` | `"start" \| "center" \| "end" \| "stretch"` | No | Places the children across the container. |
+| `justify` | `"start" \| "center" \| "end" \| "between"` | No | Places the children along the container. |
+| `center` | `boolean` | No | Centers the children both ways. |
+| `wrap` | `boolean` | No | Continues on another line when the children don't fit. |
+| `cols` | `number` | No | Lays the children out in this many columns of the same width. |
+| `fill` | `Color` | No | The color of the background. |
+| `hover` | `Color` | No | The fill under the pointer. The app applies it without the script. |
+| `press` | `Color` | No | The fill during a press. |
+| `border` | `Color` | No | The color of the border. |
+| `borderWidth` | `number` | No | The width of the border, in points. 1 unless set. |
+| `radius` | `number` | No | The radius of the corners, in points. |
+| `clip` | `boolean` | No | Cuts off what doesn't fit. |
+| `opacity` | `number` | No | From 0 for invisible to 1 for solid. |
+| `hoverGroup` | `boolean` | No | Has the nodes inside answer to the pointer together. |
+| `scrollX` | `boolean` | No | Lets the user scroll to what doesn't fit in the width. |
+| `scrollY` | `boolean` | No | Lets the user scroll to what doesn't fit in the height. |
+| `onPress` | `() => unknown` | No | Makes the container a button. Give it a `label` unless it has text. |
+| `disabled` | `boolean` | No | Ignores presses. |
+| `cursor` | `"default" \| "pointer"` | No | The shape of the pointer over the container. |
+
+Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+
+### `box`
+
+```ts wrap
+box(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View
+```
+
+A container that neither lines up nor stacks its children.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `pad` | `number` | No | The room inside the node: on every side, or on the sides that `px`, `py`, `pt`, `pr`, `pb`, and `pl` name. |
+| `px` | `number` | No | The room on the left and on the right. |
+| `py` | `number` | No | The room at the top and at the bottom. |
+| `pt` | `number` | No | The room at the top. |
+| `pr` | `number` | No | The room on the right. |
+| `pb` | `number` | No | The room at the bottom. |
+| `pl` | `number` | No | The room on the left. |
+| `gap` | `number` | No | The room between the children. |
+| `align` | `"start" \| "center" \| "end" \| "stretch"` | No | Places the children across the container. |
+| `justify` | `"start" \| "center" \| "end" \| "between"` | No | Places the children along the container. |
+| `center` | `boolean` | No | Centers the children both ways. |
+| `wrap` | `boolean` | No | Continues on another line when the children don't fit. |
+| `cols` | `number` | No | Lays the children out in this many columns of the same width. |
+| `fill` | `Color` | No | The color of the background. |
+| `hover` | `Color` | No | The fill under the pointer. The app applies it without the script. |
+| `press` | `Color` | No | The fill during a press. |
+| `border` | `Color` | No | The color of the border. |
+| `borderWidth` | `number` | No | The width of the border, in points. 1 unless set. |
+| `radius` | `number` | No | The radius of the corners, in points. |
+| `clip` | `boolean` | No | Cuts off what doesn't fit. |
+| `opacity` | `number` | No | From 0 for invisible to 1 for solid. |
+| `hoverGroup` | `boolean` | No | Has the nodes inside answer to the pointer together. |
+| `scrollX` | `boolean` | No | Lets the user scroll to what doesn't fit in the width. |
+| `scrollY` | `boolean` | No | Lets the user scroll to what doesn't fit in the height. |
+| `onPress` | `() => unknown` | No | Makes the container a button. Give it a `label` unless it has text. |
+| `disabled` | `boolean` | No | Ignores presses. |
+| `cursor` | `"default" \| "pointer"` | No | The shape of the pointer over the container. |
+
+Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+
+### `spacer`
+
+```ts wrap
+spacer(props?: BoxProps | null): View
+```
+
+Takes the room that is left in a `row` or a `col`.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `pad` | `number` | No | The room inside the node: on every side, or on the sides that `px`, `py`, `pt`, `pr`, `pb`, and `pl` name. |
+| `px` | `number` | No | The room on the left and on the right. |
+| `py` | `number` | No | The room at the top and at the bottom. |
+| `pt` | `number` | No | The room at the top. |
+| `pr` | `number` | No | The room on the right. |
+| `pb` | `number` | No | The room at the bottom. |
+| `pl` | `number` | No | The room on the left. |
+| `gap` | `number` | No | The room between the children. |
+| `align` | `"start" \| "center" \| "end" \| "stretch"` | No | Places the children across the container. |
+| `justify` | `"start" \| "center" \| "end" \| "between"` | No | Places the children along the container. |
+| `center` | `boolean` | No | Centers the children both ways. |
+| `wrap` | `boolean` | No | Continues on another line when the children don't fit. |
+| `cols` | `number` | No | Lays the children out in this many columns of the same width. |
+| `fill` | `Color` | No | The color of the background. |
+| `hover` | `Color` | No | The fill under the pointer. The app applies it without the script. |
+| `press` | `Color` | No | The fill during a press. |
+| `border` | `Color` | No | The color of the border. |
+| `borderWidth` | `number` | No | The width of the border, in points. 1 unless set. |
+| `radius` | `number` | No | The radius of the corners, in points. |
+| `clip` | `boolean` | No | Cuts off what doesn't fit. |
+| `opacity` | `number` | No | From 0 for invisible to 1 for solid. |
+| `hoverGroup` | `boolean` | No | Has the nodes inside answer to the pointer together. |
+| `scrollX` | `boolean` | No | Lets the user scroll to what doesn't fit in the width. |
+| `scrollY` | `boolean` | No | Lets the user scroll to what doesn't fit in the height. |
+| `onPress` | `() => unknown` | No | Makes the container a button. Give it a `label` unless it has text. |
+| `disabled` | `boolean` | No | Ignores presses. |
+| `cursor` | `"default" \| "pointer"` | No | The shape of the pointer over the container. |
+
+Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+
+### `text`
+
+```ts wrap
+text(content: string | number, props?: TextProps | null): View
+```
+
+A text in one style.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `style` | `TextStyle` | No | `body-sm` unless set, as in the app's own rows. |
+| `color` | `Color` | No | The color of the text. |
+| `wrap` | `boolean` | No | Continues on another line when the text doesn't fit. |
+| `truncate` | `boolean` | No | Ends the text with an ellipsis when it doesn't fit. |
+| `maxLines` | `number` | No | The largest number of lines that the text takes. |
+| `textAlign` | `"start" \| "center" \| "end"` | No | Places the lines in the width of the node. |
+| `selectable` | `boolean` | No | Lets the user select the text. |
+| `opacity` | `number` | No | From 0 for invisible to 1 for solid. |
+| `hoverGroupColor` | `Color` | No | The color while the pointer is over the nearest `hoverGroup`. |
+
+Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+
+### `rich`
+
+```ts wrap
+rich(parts: readonly (string | number | RichPart)[], props?: TextProps | null): View
+```
+
+A text whose parts look different.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `style` | `TextStyle` | No | `body-sm` unless set, as in the app's own rows. |
+| `color` | `Color` | No | The color of the text. |
+| `wrap` | `boolean` | No | Continues on another line when the text doesn't fit. |
+| `truncate` | `boolean` | No | Ends the text with an ellipsis when it doesn't fit. |
+| `maxLines` | `number` | No | The largest number of lines that the text takes. |
+| `textAlign` | `"start" \| "center" \| "end"` | No | Places the lines in the width of the node. |
+| `selectable` | `boolean` | No | Lets the user select the text. |
+| `opacity` | `number` | No | From 0 for invisible to 1 for solid. |
+| `hoverGroupColor` | `Color` | No | The color while the pointer is over the nearest `hoverGroup`. |
+
+Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`reveal`](#reveal-properties), [`spoken`](#spoken-properties), [`tooltip`](#tooltip-properties)
+
+### `each`
+
+```ts wrap
+each<T>(items: readonly T[], key: keyof T | ((item: T, index: number) => string | number), version: keyof T | ((item: T, index: number) => Version), draw: (item: T, index: number) => View): View[]
+```
+
+Draws a node for each item, and keeps the nodes whose `version` is the same. Use `virtualList` for more than 200 items.
+
+### `virtualList`
+
+```ts wrap
+virtualList(props: ListProps): View
+```
+
+A list of any length, which draws only the rows on screen.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `count` | `number` | Yes | The number of rows. |
+| `estimatedRowHeight` | `number` | No | The height of a row before it was drawn. |
+| `renderRow` | `(index: number) => View \| null` | Yes | Draws one row, after the card or the section itself. Read data before the list, because `data` can't be read here. |
+| `rowKey` | `(index: number) => string \| number` | No | Tells a row from the others when they change places. |
+| `version` | `Version` | No | Draws the rows again when it changes. New data and code of the script that ran do so without it. |
+| `rowVersions` | `readonly Version[]` | No | The version of each row, so that only the rows that changed are drawn again. |
+| `scrollToIndex` | `number` | No | Scrolls to this row when the number changes. The first row is 0. |
+| `gap` | `number` | No | The room between the rows. |
+
+Shared properties: [`identity`](#identity-properties), [`size`](#size-properties), [`flex`](#flex-properties), [`margin`](#margin-properties), [`spoken`](#spoken-properties)
+
+### `icon`
+
+```ts wrap
+icon(name: Icon, props?: IconProps | null): View
+```
+
+An icon of the app.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `size` | `number` | No | 14 unless set. |
+| `color` | `Color` | No | `text-muted` unless set. |
+| `label` | `string` | No | What assistive technology reads. Without it, the icon is decoration. |
+
+Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`tooltip`](#tooltip-properties)
+
+### `pill`
+
+```ts wrap
+pill(label: string | number, props?: PillProps | null): View
+```
+
+A short label in a rounded frame.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tone` | `Tone` | No | The color of the pill. |
+| `icon` | `Icon` | No | The icon before the label. |
+| `compact` | `boolean` | No | Makes the pill smaller. |
+| `code` | `boolean` | No | For an identifier or a path. |
+
+Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`tooltip`](#tooltip-properties)
+
+### `status`
+
+```ts wrap
+status(state: RunState, props?: StatusProps | null): View
+```
+
+The pill that the app shows for the state of a run.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `label` | `string` | No | Text in place of the state's own. |
+
+Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`tooltip`](#tooltip-properties)
+
+### `heading`
+
+```ts wrap
+heading(title: string, props?: HeadingProps | null, children?: readonly Child[]): View
+```
+
+A heading inside a card or an inspector section, with its children at the end of the line.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `count` | `number` | No | A whole number in a pill after the title. |
+
+Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties)
+
+### `callout`
+
+```ts wrap
+callout(text: string, props?: CalloutProps | null, children?: readonly Child[]): View
+```
+
+A notice in a frame. Its children are the buttons.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | No | A heading over the text. |
+| `tone` | `Tone` | No | The color of the notice. `neutral` unless set. |
+
+Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties)
+
+### `empty`
+
+```ts wrap
+empty(message: string, props?: EmptyProps | null): View
+```
+
+The line that the app shows in place of an empty list.
+
+Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties)
+
+### `button`
+
+```ts wrap
+button(label: string, props: ButtonProps): View
+```
+
+A button. The card or the section is drawn again right after a press.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `onPress` | `() => unknown` | Yes | Runs when the user presses the button. |
+| `icon` | `Icon` | No | The icon before the label. |
+| `variant` | `ButtonVariant` | No | `neutral` unless set. |
+
+Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`control`](#control-properties), [`tooltip`](#tooltip-properties)
+
+### `iconButton`
+
+```ts wrap
+iconButton(icon: Icon, props: IconButtonProps): View
+```
+
+A button that shows only an icon.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `label` | `string` | Yes | What assistive technology reads, and the tooltip. |
+| `onPress` | `() => unknown` | Yes | Runs when the user presses the button. |
+| `variant` | `ButtonVariant` | No | `ghost` unless set. |
+
+Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`control`](#control-properties)
+
+### `link`
+
+```ts wrap
+link(label: string, props: LinkProps): View
+```
+
+A text to press, with either `href` or `onPress`.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `href` | `string` | No | An `http` or `https` address, which opens in the browser. |
+| `onPress` | `() => unknown` | No | Runs in place of `href`. |
+| `icon` | `Icon` | No | The icon before the label. |
+
+Shared properties: [`identity`](#identity-properties), [`flex`](#flex-properties), [`tooltip`](#tooltip-properties)
+
+## Shared properties
+
+### `control` properties
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `size` | `"small" \| "regular"` | No | `regular` unless set. |
+| `disabled` | `boolean` | No | Shows the button as unavailable, and ignores presses. |
+
+### `flex` properties
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `grow` | `number` | No | The share of the room that is left in the container. |
+| `shrink` | `boolean` | No | Lets the node get narrower than its content. |
+
+### `identity` properties
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `key` | `string \| number` | No | Tells this node from its siblings when they change places. |
+
+### `margin` properties
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `m` | `number` | No | The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. |
+| `mx` | `number` | No | The room on the left and on the right. |
+| `my` | `number` | No | The room at the top and at the bottom. |
+| `mt` | `number` | No | The room at the top. |
+| `mr` | `number` | No | The room on the right. |
+| `mb` | `number` | No | The room at the bottom. |
+| `ml` | `number` | No | The room on the left. |
+
+### `reveal` properties
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `revealOnHover` | `boolean` | No | Shows the node only while the pointer is over the nearest `hoverGroup`. |
+
+### `size` properties
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `w` | `Size` | No | The width. |
+| `h` | `Size` | No | The height. |
+| `minW` | `number` | No | The smallest width, in points. |
+| `minH` | `number` | No | The smallest height, in points. |
+| `maxW` | `number` | No | The largest width, in points. |
+| `maxH` | `number` | No | The largest height, in points. |
+
+### `spoken` properties
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `role` | `Role` | No | What the node is to assistive technology. |
+| `label` | `string` | No | What assistive technology reads. |
+
+### `tooltip` properties
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `help` | `string` | No | The tooltip. |
+
+## Types
+
+### `View`
+
+A node, which the functions of `@usine/desktop/ui` return while a card or an inspector section is drawn.
+
+```ts wrap
+type View = { readonly __view: never };
+```
+
+### `Child`
+
+```ts wrap
+type Child = View | null | undefined | boolean | readonly Child[];
+```
+
+### `Version`
+
+What a row shows. The app draws the row again when this changes.
+
+```ts wrap
+type Version = string | number | boolean | null | undefined | readonly Version[];
+```
+
+### `Size`
+
+Points, all the room of the container, or a share of it.
+
+```ts wrap
+type Size = number | "full" | `${number}%`;
+```
+
+### `Color`
+
+A color of the theme that the user chose.
+
+```ts wrap
+type Color =
+  | "sunken"
+  | "panel"
+  | "canvas"
+  | "surface"
+  | "surface-hover"
+  | "surface-active"
+  | "text"
+  | "text-secondary"
+  | "text-muted"
+  | "text-faint"
+  | "ink-on-accent"
+  | "accent"
+  | "info"
+  | "run-active"
+  | "run-waiting"
+  | "needs-you"
+  | "run-failed"
+  | "run-succeeded"
+  | "run-canceled"
+  | "warning"
+  | "border-subtle"
+  | "border-input"
+  | "border-strong"
+  | "border-overlay"
+  | "hover-subtle"
+  | "hover-strong"
+  | "overlay-scrim"
+  | "shadow"
+  | "note-fill"
+  | "brand-tile-bg"
+  | "chart-series-1"
+  | "chart-series-2"
+  | "chart-series-3"
+  | "chart-series-4"
+  | "chart-series-5"
+  | "chart-series-6";
+```
+
+### `TextStyle`
+
+A text style of the app.
+
+```ts wrap
+type TextStyle =
+  | "heading-xl"
+  | "heading-lg"
+  | "document"
+  | "body"
+  | "body-medium"
+  | "body-sm"
+  | "ui"
+  | "ui-medium"
+  | "small"
+  | "small-medium"
+  | "mono-md"
+  | "mono-sm"
+  | "mono-table"
+  | "tabular-sm"
+  | "tabular-ui";
+```
+
+### `Role`
+
+What a node is to assistive technology.
+
+```ts wrap
+type Role =
+  | "alert"
+  | "article"
+  | "blockquote"
+  | "button"
+  | "cell"
+  | "code"
+  | "columnheader"
+  | "figure"
+  | "grid"
+  | "gridcell"
+  | "group"
+  | "heading"
+  | "image"
+  | "link"
+  | "list"
+  | "listitem"
+  | "note"
+  | "paragraph"
+  | "region"
+  | "row"
+  | "rowheader"
+  | "separator"
+  | "status"
+  | "table"
+  | "text";
+```
+
+### `RichPart`
+
+Part of a text with a look of its own.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `text` | `string \| number` | Yes | What the part says. |
+| `color` | `Color` | No | The color of the part. |
+| `bold` | `boolean` | No | Makes the part bold. |
+| `italic` | `boolean` | No | Makes the part italic. |
+| `underline` | `boolean` | No | Draws a line under the part. |
+| `strike` | `boolean` | No | Draws a line through the part. |
+| `mono` | `boolean` | No | Uses the font for code. |
+
+### `ButtonVariant`
+
+```ts wrap
+type ButtonVariant =
+  | "neutral"
+  | "primary"
+  | "ghost"
+  | "danger";
+```

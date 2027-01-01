@@ -1,6 +1,6 @@
 //! `usine.d.ts`.
 
-use super::{Content, Contract, FieldSource, FunctionSource};
+use super::{Content, Contract, FieldSource, FunctionSource, mentions};
 
 const HEADER: &str = "\
 // What scripts of the usine desktop app can import.
@@ -47,14 +47,8 @@ fn shapes(out: &mut String, contract: &Contract) -> Result<(), String> {
         match &shape.content {
             Content::Type(text) => out.push_str(&format!("  export type {name} = {text};\n")),
             Content::Values(values) => {
-                out.push_str(&format!("  export type {name} =\n"));
-                let words: Vec<String> = contract
-                    .words(values)?
-                    .iter()
-                    .map(|word| format!("    | \"{word}\""))
-                    .collect();
-                out.push_str(&words.join("\n"));
-                out.push_str(";\n");
+                let words = union(&contract.words(values)?, "    ");
+                out.push_str(&format!("  export type {name} =\n{words};\n"));
             }
             Content::Fields(fields) => {
                 out.push_str(&format!("  export interface {name} {{\n"));
@@ -67,6 +61,15 @@ fn shapes(out: &mut String, contract: &Contract) -> Result<(), String> {
         out.push('\n');
     }
     Ok(())
+}
+
+/// The type of one of `words`, with a line for each.
+pub(super) fn union(words: &[&str], indent: &str) -> String {
+    let words: Vec<String> = words
+        .iter()
+        .map(|word| format!("{indent}| \"{word}\""))
+        .collect();
+    words.join("\n")
 }
 
 fn write_field(out: &mut String, field: &FieldSource) {
@@ -83,19 +86,15 @@ fn write_field(out: &mut String, field: &FieldSource) {
 
 /// The shapes that `functions` name, from the module that declares them.
 fn imports(out: &mut String, contract: &Contract, from: &str, functions: &[FunctionSource]) {
-    let mentions = |name: &str| {
-        functions.iter().any(|function| {
-            function
-                .signature
-                .split(|c: char| !c.is_ascii_alphanumeric())
-                .any(|word| word == name)
-        })
+    let is_used = |name: &str| {
+        let mut signatures = functions.iter().map(|function| &function.signature);
+        signatures.any(|signature| mentions(signature, name))
     };
     let used: Vec<&str> = contract
         .shapes
         .iter()
         .map(|shape| shape.name.as_str())
-        .filter(|name| mentions(name))
+        .filter(|name| is_used(name))
         .collect();
     let used = used.join(", ");
     out.push_str(&format!("  import type {{ {used} }} from \"{from}\";\n\n"));
@@ -121,7 +120,7 @@ fn functions(out: &mut String, functions: &[FunctionSource]) {
             Some(_) => ("    ", ""),
             None => ("  ", "export function "),
         };
-        doc(out, indent, Some(&function.doc));
+        doc(out, indent, function.doc.as_deref());
         out.push_str(&format!("{indent}{keyword}{name}{};\n", function.signature));
     }
     if open.is_some() {

@@ -4,37 +4,28 @@ use std::error::Error;
 use std::path::Path;
 use std::process::ExitCode;
 
-use usine_rune_plugin_contract::generate::{self, Contract};
+use usine_rune_plugin_contract::generate;
 
 const USAGE: &str = "Usage: usine-rune-plugin-contract --write | --check";
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let contract = Contract::read(folder)?;
-    let files = generate::files(&contract)?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--write"] => {
-            for (name, text) in files {
-                std::fs::write(folder.join(name), text)?;
-            }
+            generate::write(folder)?;
             Ok(ExitCode::SUCCESS)
         }
         ["--check"] => {
-            let mut stale = false;
-            for (name, text) in files {
-                // Git can check a file out with CRLF on Windows.
-                let current = std::fs::read_to_string(folder.join(name)).unwrap_or_default();
-                if current.replace("\r\n", "\n") != text {
-                    stale = true;
-                    eprintln!("{name} doesn't follow contract.json and ui.json");
-                }
+            let stale = generate::stale(folder)?;
+            if stale.is_empty() {
+                return Ok(ExitCode::SUCCESS);
             }
-            if stale {
-                eprintln!("Run cargo run -p usine-rune-plugin-contract -- --write");
-                return Ok(ExitCode::FAILURE);
+            for name in stale {
+                eprintln!("{name} doesn't follow contract.json and ui.json");
             }
-            Ok(ExitCode::SUCCESS)
+            eprintln!("Run cargo run -p usine-rune-plugin-contract -- --write");
+            Ok(ExitCode::FAILURE)
         }
         _ => {
             eprintln!("{USAGE}");

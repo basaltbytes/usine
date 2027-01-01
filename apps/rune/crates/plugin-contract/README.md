@@ -13,6 +13,9 @@ cargo run -p usine-rune-plugin-contract -- --write
 | `usine.d.ts`         | The modules that scripts import, for editors                         |
 | `usine.schema.json`  | The JSON schema of `plugin.json`                                     |
 | `src/generated.rs`   | The names that the app registers, and the types of `plugin.json`     |
+| `manifest.md`, `functions.md`, and `ui.md` in `apps/docs/src/content/docs/reference/desktop-plugins/` | The reference pages of the docs |
+
+Each function and each field needs a `doc`, in Markdown. `--write` and `--check` fail when one is missing, and name it.
 
 CI runs `--check`, which fails when a file differs.
 
