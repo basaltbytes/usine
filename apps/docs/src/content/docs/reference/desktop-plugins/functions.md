@@ -3,7 +3,7 @@ title: Desktop plugin functions
 description: The functions that init.js and desktop plugins can call, and the types of what they take and return.
 ---
 
-This page is generated from `contract.json` and `ui.json` in `apps/rune/crates/plugin-contract`.
+This page is generated from `contract.json`, `manifest.json`, and `ui.json` in `apps/rune/crates/plugin-contract`.
 
 ## `@usine/desktop`
 
@@ -21,7 +21,7 @@ Supplies the handlers of a plugin, one for each ID in its `plugin.json`. Export 
 commands.run(id: string, target?: string | null): Promise<RunResult>
 ```
 
-Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry and the function that draws a card or an inspector section can't call this.
+Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry and the function that draws a card, an inspector section, or a page can't call this.
 
 ### `data.overview`
 
@@ -85,7 +85,7 @@ The instance that the app is connected to.
 format.relativeTime(time: string): string
 ```
 
-An ISO 8601 time as an age, such as `5m ago`. A status bar entry, a sidebar section, a card, or an inspector section that shows one stays current.
+An ISO 8601 time as an age, such as `5m ago`. A status bar entry, a sidebar section, a card, an inspector section, or a page that shows one stays current.
 
 ### `format.duration`
 
@@ -105,7 +105,7 @@ A number with a separator between thousands, such as `12,500`.
 
 ## `@usine/desktop/ui`
 
-The parts of a card or an inspector section, for the function that draws it.
+The parts of a card, an inspector section, or a page, for the function that draws it.
 
 ### `row`
 
@@ -169,7 +169,7 @@ Draws a node for each item, and keeps the nodes whose `version` is the same. Use
 virtualList(props: ListProps): View
 ```
 
-A list of any length, which draws only the rows on screen.
+A list of any length, which draws only the rows on screen. A page that returns one keeps its header in place, and the list scrolls in the room below it, whatever its `h`, `maxH`, and `grow`.
 
 ### `icon`
 
@@ -201,7 +201,7 @@ The pill that the app shows for the state of a run.
 heading(title: string, props?: HeadingProps | null, children?: readonly Child[]): View
 ```
 
-A heading inside a card or an inspector section, with its children at the end of the line.
+A heading inside a card, an inspector section, or a page, with its children at the end of the line.
 
 ### `callout`
 
@@ -225,7 +225,7 @@ The line that the app shows in place of an empty list.
 button(label: string, props: ButtonProps): View
 ```
 
-A button. The card or the section is drawn again right after a press.
+A button. The card, the section, or the page is drawn again right after a press.
 
 ### `iconButton`
 
@@ -245,7 +245,7 @@ A text to press, with either `href` or `onPress`.
 
 ## `@usine/desktop/init`
 
-For `init.js` only. A plugin declares its commands and entries in `plugin.json`.
+For `init.js` only. A plugin declares its commands, entries, and pages in `plugin.json`.
 
 ### `addCommand`
 
@@ -262,6 +262,14 @@ addEntry<S extends SlotName>(slot: S, entry: InitEntries[S]): Remove
 ```
 
 Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 entries in each place.
+
+### `addPage`
+
+```ts wrap
+addPage(page: InitPage): Remove
+```
+
+Adds a page to the app. The app puts `user.` before its ID, and `page.open:user.<id>` opens it. A script has at most 32 pages.
 
 ### `bindKey`
 
@@ -641,6 +649,7 @@ What the page on screen shows, for a section in the inspector of a worker.
 | --- | --- | --- | --- |
 | `commands` | `Record<string, () => unknown>` | No | The function of each command in `plugin.json`, under the command's ID. |
 | `slots` | `{ sidebar?: Record<string, () => Rows \| null \| undefined>; status_bar?: Record<string, () => StatusItem \| null \| undefined>; "inspector.agent"?: Record<string, (shown: ShownAgent) => View \| null \| undefined>; "inspector.worker"?: Record<string, (shown: ShownWorker) => View \| null \| undefined>; overview?: Record<string, () => View \| null \| undefined> }` | No | The function of each entry in `plugin.json`, under its slot and its ID. |
+| `pages` | `Record<string, () => View \| null \| undefined>` | No | The function that draws each page in `plugin.json`, under the page's ID. |
 
 ### `InitCommand`
 
@@ -694,6 +703,15 @@ What the page on screen shows, for a section in the inspector of a worker.
 | `title` | `string` | Yes | The heading of the section. |
 | `position` | `number` | No | The app's own sections are at 10, 20, 90, and 100. |
 | `draw` | `(shown: ShownWorker) => View \| null \| undefined` | Yes | Draws the section under its heading. Returns `null` to show nothing, not even the heading. |
+
+### `InitPage`
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Yes | Lowercase letters, digits, and hyphens. |
+| `title` | `string` | Yes | The heading of the page. |
+| `icon` | `Icon` | Yes | The icon in the palette and on the tab. |
+| `draw` | `() => View \| null \| undefined` | Yes | Draws the page under its heading, while the page is on screen. |
 
 ### `InitEntries`
 

@@ -19,6 +19,7 @@ mod keys;
 mod links;
 pub(crate) mod page;
 mod pages;
+mod plugin_pages;
 mod tabs;
 
 #[cfg(test)]
@@ -41,7 +42,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rune::{Chord, KeyEvent, Tx};
+use rune::{Chord, Icon, KeyEvent, Tx};
 use usine_rune_core::config::{Experimental, Flag};
 
 use crate::registry::{Owner, Registered, Registry};
@@ -133,6 +134,24 @@ pub struct Target {
     pub title: String,
 }
 
+/// What the palette shows for a target.
+pub(crate) struct Row {
+    target: Target,
+    /// In place of the subtitle of the command.
+    subtitle: Option<String>,
+    icon: Option<&'static Icon>,
+}
+
+impl From<Target> for Row {
+    fn from(target: Target) -> Self {
+        Self {
+            target,
+            subtitle: None,
+            icon: None,
+        }
+    }
+}
+
 /// Whether a key can name a page command without the item it acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PageTarget {
@@ -163,7 +182,7 @@ enum Run {
     /// on for a call that names none.
     On {
         targets: Option<Shared<Vec<Target>>>,
-        rows: Option<Shared<Vec<Target>>>,
+        rows: Option<Shared<Vec<Row>>>,
         default: Option<Shared<Option<String>>>,
         run: TargetHandler,
     },
@@ -270,9 +289,11 @@ impl Command {
     }
 
     /// Lists these items in the palette, for a command that accepts others too.
-    fn rows(mut self, list: impl Fn(&AppState) -> Vec<Target> + 'static) -> Self {
+    fn rows<R: Into<Row>>(mut self, list: impl Fn(&AppState) -> Vec<R> + 'static) -> Self {
         if let Run::On { rows, .. } = &mut self.run {
-            *rows = Some(Rc::new(list));
+            *rows = Some(Rc::new(move |state| {
+                list(state).into_iter().map(Into::into).collect()
+            }));
         }
         self
     }
@@ -397,6 +418,7 @@ pub(crate) struct Entry {
     pub page: Option<Handler>,
     pub title: String,
     pub subtitle: String,
+    pub icon: Option<&'static Icon>,
     pub section: Section,
     pub enabled: bool,
 }
@@ -677,6 +699,7 @@ impl Command {
             subtitle: reason
                 .clone()
                 .unwrap_or_else(|| self.subtitle.clone().into_owned()),
+            icon: None,
             section: self.section,
             enabled,
         };
@@ -687,12 +710,22 @@ impl Command {
             )),
             Run::On {
                 rows: Some(rows), ..
-            }
-            | Run::On {
-                targets: Some(rows),
+            } => entries.extend(rows(state).into_iter().map(|row| {
+                let listed = entry(self.id.clone().on(row.target.id), row.target.title);
+                Entry {
+                    subtitle: match (&reason, row.subtitle) {
+                        (None, Some(subtitle)) => subtitle,
+                        _ => listed.subtitle,
+                    },
+                    icon: row.icon,
+                    ..listed
+                }
+            })),
+            Run::On {
+                targets: Some(targets),
                 ..
             } => entries.extend(
-                rows(state)
+                targets(state)
                     .into_iter()
                     .map(|target| entry(self.id.clone().on(target.id), target.title)),
             ),

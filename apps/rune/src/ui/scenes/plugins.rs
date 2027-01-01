@@ -83,7 +83,7 @@ pub(crate) fn plugin(
         "id": id,
         "name": name,
         "version": "0.1.0",
-        "contract": "0.4",
+        "contract": "0.5",
         "contributes": contributes,
     });
     plugin_from(PluginSource::Installed, id, &manifest, code)
@@ -360,6 +360,73 @@ pub(crate) fn worker_section(state: &mut AppState) {
         (worker.slots.leased, worker.slots.capacity) = (2, 6);
     }
     seed_record(state, RECORD);
+}
+
+/// A page with a list that is longer than the window.
+const HISTORY: &str = r#"
+import { data, definePlugin } from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
+
+const states = ["succeeded", "failed", "running", "canceled"];
+
+const line = (run, at) =>
+  ui.row({ align: "center", gap: 12, h: 52, px: 12, hover: "hover-subtle" }, [
+    ui.icon("git-branch"),
+    ui.col({ grow: 1, minW: 0 }, [
+      ui.text(run.item?.title ?? run.loop, { style: "ui-medium", truncate: true }),
+      ui.text(`Build ${400 - at}`, { style: "small", color: "text-muted" }),
+    ]),
+    ui.pill(run.repository, { code: true }),
+    ui.status(states[at % states.length]),
+  ]);
+
+export default definePlugin({
+  pages: {
+    builds: () => {
+      const runs = data.overview()?.recentRuns ?? [];
+      return ui.virtualList({
+        count: 400,
+        estimatedRowHeight: 52,
+        renderRow: (at) => line(runs[at % runs.length], at),
+      });
+    },
+  },
+});
+"#;
+
+fn seed_page(state: &mut AppState, code: &str, off: &[&str]) {
+    let page = json!({ "id": "builds", "title": "Build history", "icon": "history" });
+    let contributes = json!({ "pages": [page] });
+    let scripts = vec![plugin("ci-builds", "CI builds", contributes, code)];
+    seed(state, scripts, off);
+    if let Ok(id) = "ci-builds.builds".parse() {
+        state.route = Route::PluginPage { id };
+    }
+}
+
+pub(crate) fn page(state: &mut AppState) {
+    seed_page(state, HISTORY, &[]);
+}
+
+pub(crate) fn page_loading(state: &mut AppState) {
+    page(state);
+    state.desktop_plugins.hold_starts();
+}
+
+pub(crate) fn page_error(state: &mut AppState) {
+    seed_page(state, &HISTORY.replace("count: 400", "count: total"), &[]);
+}
+
+pub(crate) fn page_missing(state: &mut AppState) {
+    seed_page(state, HISTORY, &["ci-builds"]);
+}
+
+/// The palette lists the page of the plugin.
+pub(crate) fn page_palette(state: &mut AppState) {
+    page(state);
+    state.palette_open = true;
+    state.palette_query = TextEdit::new("b");
+    state.palette_query.focused = true;
 }
 
 /// Fourteen entries, of which a narrow window has no room for the last ones. The first one also has

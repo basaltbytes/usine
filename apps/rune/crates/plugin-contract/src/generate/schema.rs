@@ -15,17 +15,17 @@ pub(super) fn write(contract: &Contract) -> Result<String, String> {
         json!("https://json-schema.org/draft/2020-12/schema"),
     );
     schema.insert("title".into(), json!("A plugin of the usine desktop app"));
-    schema.extend(object(root)?);
+    schema.extend(object(contract, root)?);
     let mut defs = Map::new();
     for part in parts {
-        defs.insert(part.name.clone(), Value::Object(object(part)?));
+        defs.insert(part.name.clone(), Value::Object(object(contract, part)?));
     }
     schema.insert("$defs".into(), Value::Object(defs));
     let text = serde_json::to_string_pretty(&Value::Object(schema)).map_err(|e| e.to_string())?;
     Ok(text + "\n")
 }
 
-fn object(shape: &ShapeSource) -> Result<Map<String, Value>, String> {
+fn object(contract: &Contract, shape: &ShapeSource) -> Result<Map<String, Value>, String> {
     let Content::Fields(fields) = &shape.content else {
         return Err(format!("{} of the manifest needs fields", shape.name));
     };
@@ -48,6 +48,7 @@ fn object(shape: &ShapeSource) -> Result<Map<String, Value>, String> {
             "id" => json!({ "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }),
             "text" => json!({ "type": "string", "minLength": 1 }),
             "position" => json!({ "type": "integer", "minimum": 0, "maximum": u16::MAX }),
+            "icon" => json!({ "enum": contract.icons }),
             other => match other.strip_suffix("[]") {
                 Some(item) => json!({ "type": "array", "items": reference(item) }),
                 None => reference(other),

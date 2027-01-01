@@ -12,7 +12,7 @@ use super::*;
 use crate::commands::{BackendEvent, EventSink};
 
 const MANIFEST: &str =
-    r#"{ "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.4" }"#;
+    r#"{ "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.5" }"#;
 
 fn write(root: &Path, path: &str, text: &str) {
     let path = root.join(path);
@@ -145,8 +145,8 @@ fn a_wrong_manifest_on_disk_stops_the_plugin() {
     let root = config.path();
     let with = |commands: &str| {
         let contributes =
-            format!(r#""contract": "0.4", "contributes": {{ "commands": {commands} }}"#);
-        MANIFEST.replace(r#""contract": "0.4""#, &contributes)
+            format!(r#""contract": "0.5", "contributes": {{ "commands": {commands} }}"#);
+        MANIFEST.replace(r#""contract": "0.5""#, &contributes)
     };
     let command = r#"{ "id": "open", "title": "Open" }"#;
     write(root, "plugins/builds/init.js", "");
@@ -182,10 +182,10 @@ fn a_plugin_on_disk_declares_at_most_32_entries() {
     write(root, "plugins/builds/init.js", "");
     let declare = |slot: &str, entries: &[String]| {
         let contributes = format!(
-            r#""contract": "0.4", "contributes": {{ "slots": {{ "{slot}": [{}] }} }}"#,
+            r#""contract": "0.5", "contributes": {{ "slots": {{ "{slot}": [{}] }} }}"#,
             entries.join(",")
         );
-        let manifest = MANIFEST.replace(r#""contract": "0.4""#, &contributes);
+        let manifest = MANIFEST.replace(r#""contract": "0.5""#, &contributes);
         write(root, "plugins/builds/plugin.json", &manifest);
     };
     let titled = r#", "title": "Queue""#;

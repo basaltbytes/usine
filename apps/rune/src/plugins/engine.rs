@@ -242,6 +242,9 @@ pub(super) struct ListedCard {
     pub slot: CardSlot,
     pub id: String,
     pub title: String,
+    /// Only a page has one.
+    #[serde(default)]
+    pub icon: Option<String>,
     pub position: Option<u16>,
     /// Another one than that of every card before it, also of one with the same ID.
     pub number: u64,

@@ -10,7 +10,7 @@ use super::*;
 
 /// The plugin `builds` with the section `queue` under **Overview**. `show` is the code of its
 /// handler, and `before` runs once.
-fn lists(before: &str, show: &str) -> ScriptFiles {
+pub(super) fn lists(before: &str, show: &str) -> ScriptFiles {
     let section = json!({ "id": "queue", "title": "Queue", "position": 21 });
     let contributes = json!({
         "commands": [{ "id": "note", "title": "Write a note" }],
@@ -87,7 +87,7 @@ fn top_of(rt: &Runtime<AppState>, key: &str) -> f32 {
 }
 
 /// The labels of the rows of the section `id` that are highlighted.
-fn highlighted(rt: &Runtime<AppState>, id: &str) -> Vec<String> {
+pub(super) fn highlighted(rt: &Runtime<AppState>, id: &str) -> Vec<String> {
     let rows = rows(rt, id).into_iter().filter(|row| row.item_selected);
     rows.filter_map(|row| row.label).collect()
 }

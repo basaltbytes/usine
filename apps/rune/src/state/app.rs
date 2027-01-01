@@ -567,7 +567,8 @@ impl AppState {
             | Route::InstanceBinding { .. }
             | Route::InstanceHistory
             | Route::Tokens
-            | Route::AppSettings => {}
+            | Route::AppSettings
+            | Route::PluginPage { .. } => {}
         }
 
         tightest

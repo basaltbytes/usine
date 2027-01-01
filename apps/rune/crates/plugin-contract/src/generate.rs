@@ -1,5 +1,5 @@
-//! Turns `contract.json` and `ui.json` into the types for editors, the schema of `plugin.json`, Rust
-//! names, and the reference pages of the docs.
+//! Turns `contract.json`, `manifest.json`, and `ui.json` into the types for editors, the schema of
+//! `plugin.json`, Rust names, and the reference pages of the docs.
 
 mod names;
 mod pages;
@@ -12,7 +12,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-/// `contract.json`, with the shapes of `ui.json` once [`Contract::read`] has both.
+/// `contract.json`, with what `manifest.json` and `ui.json` hold once [`Contract::read`] has all three.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Contract {
@@ -27,6 +27,7 @@ struct Contract {
     text_styles: Vec<String>,
     roles: Vec<String>,
     slots: Vec<SlotSource>,
+    #[serde(skip)]
     manifest: Vec<ShapeSource>,
     #[serde(skip)]
     ui: UiSource,
@@ -227,6 +228,7 @@ impl Contract {
         let text = |name: &str| std::fs::read_to_string(folder.join(name));
         let mut contract: Self = serde_json::from_str(&text("contract.json")?)?;
         let ui: UiSource = serde_json::from_str(&text("ui.json")?)?;
+        contract.manifest = serde_json::from_str(&text("manifest.json")?)?;
         contract.shapes.extend(ui.expand()?);
         contract.ui = ui;
         contract.check_docs()?;
@@ -360,13 +362,13 @@ mod tests {
     const FOLDER: &str = "apps/rune/crates/plugin-contract";
     const PAGES: &str = "apps/docs/src/content/docs/reference/desktop-plugins";
 
-    /// Writes the contract of the app into `root`, with `change` applied to each of its two files, and
+    /// Writes the contract of the app into `root`, with `change` applied to each of its files, and
     /// returns its folder.
     fn copy(root: &Path, change: impl Fn(&str, &mut Value)) -> PathBuf {
         let own = Path::new(env!("CARGO_MANIFEST_DIR"));
         let folder = root.join(FOLDER);
         std::fs::create_dir_all(folder.join("src")).expect("the crate");
-        for name in ["contract.json", "ui.json"] {
+        for name in ["contract.json", "manifest.json", "ui.json"] {
             let text = std::fs::read_to_string(own.join(name)).expect(name);
             let mut value: Value = serde_json::from_str(&text).expect("JSON");
             change(name, &mut value);
@@ -466,8 +468,8 @@ mod tests {
                     &mut named(&mut file["shapes"], "Need")["fields"],
                     "id",
                 ));
-                let manifest = named(&mut file["manifest"], "Manifest");
-                remove(named(&mut manifest["fields"], "$schema"));
+            } else if name == "manifest.json" {
+                remove(named(&mut named(file, "Manifest")["fields"], "$schema"));
             } else {
                 file["groups"]["size"][0]["doc"] = json!(" ");
                 let props = named(&mut file["shapes"], "BoxProps");
@@ -555,7 +557,7 @@ mod tests {
             }
         };
 
-        for shape in list(&contract["manifest"]) {
+        for shape in list(&json("manifest.json")) {
             let heading = format!("### `{}`", text(&shape["name"]));
             lists_fields(section(section(&manifest, "## Fields"), &heading), &shape);
         }
@@ -669,7 +671,7 @@ mod tests {
                     "slots",
                     json!({ "name": "shut", "closed": "not yet" }),
                 );
-            } else {
+            } else if name == "ui.json" {
                 file["groups"]["probeGroup"] = json!([
                     { "name": "shared", "type": "number", "optional": true, "doc": "Is shared." },
                 ]);

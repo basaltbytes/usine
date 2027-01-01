@@ -1,4 +1,4 @@
-//! Writes or checks the files that follow from `contract.json` and `ui.json`.
+//! Writes or checks the files that follow from `contract.json`, `manifest.json`, and `ui.json`.
 
 use std::error::Error;
 use std::path::Path;
@@ -22,7 +22,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
                 return Ok(ExitCode::SUCCESS);
             }
             for name in stale {
-                eprintln!("{name} doesn't follow contract.json and ui.json");
+                eprintln!("{name} doesn't follow contract.json, manifest.json, and ui.json");
             }
             eprintln!("Run cargo run -p usine-rune-plugin-contract -- --write");
             Ok(ExitCode::FAILURE)

@@ -4,7 +4,7 @@ use super::{Content, Contract, FieldSource, FunctionSource, mentions};
 
 const HEADER: &str = "\
 // What scripts of the usine desktop app can import.
-// Generated from contract.json and ui.json of usine-rune-plugin-contract.
+// Generated from contract.json, manifest.json, and ui.json of usine-rune-plugin-contract.
 ";
 
 pub(super) fn write(contract: &Contract) -> Result<String, String> {

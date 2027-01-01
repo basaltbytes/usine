@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use rune::Chord;
-use usine_rune_core::plugins::contract::{EntryDeclaration, SectionDeclaration};
+use usine_rune_core::plugins::contract::{Contributes, EntryDeclaration, SectionDeclaration};
 use usine_rune_core::plugins::{
     PluginSource, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
 };
@@ -39,11 +39,13 @@ pub(crate) struct Declared<'a> {
     pub cards: Vec<DeclaredCard<'a>>,
 }
 
-/// A card on Overview or a section of an inspector.
+/// A card on Overview, a section of an inspector, or a page.
 pub(crate) struct DeclaredCard<'a> {
     pub slot: CardSlot,
     pub id: &'a str,
     pub title: &'a str,
+    /// Only a page has one.
+    pub icon: Option<&'a str>,
     pub position: Option<u16>,
 }
 
@@ -107,20 +109,28 @@ impl Accepted {
 
     /// What `plugin.json` declares, or `None` for `init.js`, which registers in code.
     pub fn declared(&self) -> Option<Declared<'_>> {
-        let slots = &self.script.contributes()?.slots;
+        let Contributes { slots, pages, .. } = self.script.contributes()?;
         let agent = sections_of(CardSlot::AgentInspector, &slots.inspector_agent);
         let worker = sections_of(CardSlot::WorkerInspector, &slots.inspector_worker);
         let cards = slots.overview.iter().map(|card| DeclaredCard {
             slot: CardSlot::Overview,
             id: &card.id,
             title: &card.title,
+            icon: None,
             position: card.position,
+        });
+        let pages = pages.iter().map(|page| DeclaredCard {
+            slot: CardSlot::Page,
+            id: &page.id,
+            title: &page.title,
+            icon: Some(&page.icon),
+            position: None,
         });
         Some(Declared {
             commands: &self.commands,
             entries: &slots.status_bar,
             sections: &slots.sidebar,
-            cards: agent.chain(worker).chain(cards).collect(),
+            cards: agent.chain(worker).chain(cards).chain(pages).collect(),
         })
     }
 
@@ -140,6 +150,7 @@ fn sections_of(
         slot,
         id: &section.id,
         title: &section.title,
+        icon: None,
         position: section.position,
     })
 }

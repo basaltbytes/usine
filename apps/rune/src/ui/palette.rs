@@ -4,7 +4,7 @@ use crate::ui::components::read::DetailPrefetch;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{Chord, ChordKey, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
+use rune::{Chord, ChordKey, El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{ScrollBar, TextInput, scrim};
 use usine_rune_core::api::types::{FactoryOverview, repository_project_slug};
 
@@ -188,6 +188,13 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 .role("button")
                 .label(item.title.clone())
                 .disabled(disabled)
+                .children(item.icon.map(|glyph| {
+                    icon(glyph, 16.0).color(if is_sel {
+                        theme.ink(theme.colors.text_muted)
+                    } else {
+                        theme.colors.text_muted
+                    })
+                }))
                 .child(
                     col()
                         .gap(2.0)
@@ -376,6 +383,7 @@ fn append_matching_tasks(state: &AppState, q: &str, out: &mut Vec<Entry>) {
             page: None,
             title: format!("#{number} {title}"),
             subtitle: format!("Task · {repository}"),
+            icon: None,
             section: Section::Tasks,
             enabled: true,
         });
@@ -451,6 +459,7 @@ fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<Entry>) {
                 short_loop_name(loop_name)
             ),
             subtitle: format!("{repository} · {item_key}"),
+            icon: None,
             section: Section::Runs,
             enabled: true,
         });
