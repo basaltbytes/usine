@@ -182,6 +182,45 @@ describe("Antigravity file-backed host login", () => {
     ),
   );
 
+  // The launch moves the session from `gemini-4-neon` at `high` to another model. Catches a launch
+  // that logs the level of the earlier model, and one that fails when the new model has no level.
+  it.effect.each([
+    ["low", [{ harnessSessionId: "conv-123", thoughtLevel: "low" }]],
+    [null, []],
+  ] as const)("keeps the thought level %s that a new model brings", ([level, kept]) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const writes: Array<Schema.Json> = [];
+        const model = { id: "model", category: "model", currentValue: "gemini-4-carbon" };
+        const thought = { id: "thought_level", category: "thought_level", currentValue: level };
+        const configOptions = level === null ? [model] : [model, thought];
+        const server = acpServer(() =>
+          Effect.succeed(
+            acpConnection({
+              request: (_operation, method, params) =>
+                Effect.sync(() => {
+                  if (method !== "session/set_config_option") return acpReply(method);
+                  writes.push(params);
+                  return { configOptions };
+                }),
+            }),
+          ),
+        );
+        const runtime = yield* antigravityRuntime.pipe(
+          Effect.provide([server, noLoginLock, NodeServices.layer]),
+        );
+        const { records, layer } = collectLogs(["Info"]);
+        const spec = makeAntigravitySpec({ model: "gemini-4-carbon", effort: null });
+        yield* openSession(runtime, spec).pipe(Effect.provide(layer));
+        assert.deepStrictEqual(writes, [
+          { sessionId: "conv-123", configId: "model", value: "gemini-4-carbon" },
+        ]);
+        const event = "The brain sets no effort; keeping the session's thinking level";
+        assert.deepStrictEqual(fieldsOf(records, event), [...kept]);
+      }),
+    ),
+  );
+
   // The owner of a remote child process reads Linux's /proc.
   it.live.skipIf(process.platform !== "linux")(
     "launches and recovers agy over SSH with the login defaults and the caller's overrides",
