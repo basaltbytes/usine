@@ -47,13 +47,7 @@ fn shapes(out: &mut String, contract: &Contract) -> Result<(), String> {
         write_shape(out, contract, shape)?;
     }
     for (group, fields) in &contract.ui.groups {
-        let name = group_interface(group);
-        if contract.shapes.iter().any(|shape| shape.name == name) {
-            return Err(format!(
-                "The group {group} needs another name: {name} is a shape"
-            ));
-        }
-        interface(out, &name, fields);
+        interface(out, &group_interface(group), fields);
         out.push('\n');
     }
     for shape in &contract.ui.shapes {
@@ -82,7 +76,7 @@ fn write_shape<F: Listed>(
 }
 
 /// The interface of the group `size` is `SizeProps`.
-fn group_interface(group: &str) -> String {
+pub(super) fn group_interface(group: &str) -> String {
     let mut letters = group.chars();
     let first = letters.next().map(|letter| letter.to_ascii_uppercase());
     let first = first.map(String::from).unwrap_or_default();

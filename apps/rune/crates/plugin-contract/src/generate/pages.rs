@@ -98,7 +98,7 @@ pub(super) fn ui(contract: &Contract) -> Result<String, String> {
     }
     page.block("## Shared properties");
     for (group, fields) in &contract.ui.groups {
-        page.group_heading(group)?;
+        page.group_heading(group);
         page.fields(fields);
     }
     page.block("## Types");
@@ -167,16 +167,10 @@ impl Page {
         self.0.push_str(&format!("\n{text}\n"));
     }
 
-    /// Starts the section of a group. Refuses a name that an ID or a link could not hold as it is.
-    fn group_heading(&mut self, group: &str) -> Result<(), String> {
-        if !group.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return Err(format!(
-                "The group {group} needs another name: it can have only the letters A to Z and digits"
-            ));
-        }
+    /// Starts the section of a group.
+    fn group_heading(&mut self, group: &str) {
         let (id, name) = (group_id(group), code(group));
         self.block(&format!("### <a id=\"{id}\"></a>{name} properties"));
-        Ok(())
     }
 
     fn doc(&mut self, text: Option<&str>) {

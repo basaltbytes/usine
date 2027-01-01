@@ -284,18 +284,24 @@ diff --git a/old.rs b/old.rs
 }
 
 /// Catches a long text that reaches the app whole, one that loses an end that fits because an emoji
-/// counts twice, a cut that nothing explains, and one that fills the log.
+/// counts twice, one that is a single character too long, a cut that nothing explains, and one that
+/// fills the log.
 #[test]
 fn a_text_over_the_limit_is_cut_and_the_log_says_so_once() {
     for node in ["text", "markdown", "code", "diff"] {
         let words = format!(
             "ui.{node} \"long\" in Card a has more than 200,000 characters. The rest doesn't show."
         );
-        for (rest, logged) in [("", vec![]), ("c", vec![words])] {
+        for (end, rest, logged) in [
+            ("😀Z", "", vec![]),
+            ("😀Z", "c", vec![words.clone()]),
+            // Here, no character counts twice.
+            ("bZ", "c", vec![words]),
+        ] {
             // Without `rest`, these are 200,000 characters.
             let slots = format!(
                 r#"let count = 0;
-const long = "a ".repeat(99_999) + "😀Z{rest}";
+const long = "a ".repeat(99_999) + "{end}{rest}";
 export default definePlugin({{ slots: {{ overview: {{ a: () => ui.col([
   ui.button(`Draw ${{count}}`, {{ key: "draw", onPress: () => {{ count += 1; }} }}),
   ui.{node}(long, {{ key: "long", maxH: 80 }}),
@@ -310,9 +316,9 @@ export default definePlugin({{ slots: {{ overview: {{ a: () => ui.col([
             assert!(shown.iter().any(|text| text == "Draw 3"), "{node}");
             let long = shown.iter().max_by_key(|text| text.len()).expect("a text");
             assert_eq!(
-                (long.chars().count(), long.ends_with(" 😀Z")),
+                (long.chars().count(), long.ends_with(&format!(" {end}"))),
                 (200_000, true),
-                "{node}"
+                "{node} {end}{rest}"
             );
             assert_eq!(log(&rt, "builds"), logged);
         }
@@ -320,7 +326,7 @@ export default definePlugin({{ slots: {{ overview: {{ a: () => ui.col([
 }
 
 /// Catches code without the colors of its language, a patch that takes the language of its first
-/// file for all, and a deleted file without colors.
+/// file for all, a deleted file without colors, and a renamed file with the language of its old name.
 #[test]
 fn code_and_each_file_of_a_diff_have_the_colors_of_their_language() {
     let patch = "diff --git a/notes.txt b/notes.txt
@@ -333,7 +339,13 @@ diff --git a/old.rs b/old.rs
 --- a/old.rs
 +++ /dev/null
 @@ -1 +0,0 @@
--let gone = 1;";
+-let gone = 1;
+diff --git a/old.txt b/new.rs
+--- a/old.txt
++++ b/new.rs
+@@ -1 +1 @@
+-let old = 2;
++let new = 2;";
     for (node, lines) in [
         (
             "ui.code('let a = 1;', { language: 'rust' })".to_owned(),
@@ -346,6 +358,7 @@ diff --git a/old.rs b/old.rs
                 ("-let old = 1;", false),
                 ("+let new = 1;", false),
                 ("-let gone = 1;", true),
+                ("+let new = 2;", true),
             ],
         ),
     ] {
@@ -438,7 +451,6 @@ fn the_scene_of_the_nodes_shows_each_one() {
         ("row", "Staging"),
         ("col", "Labels"),
         ("box", "Box"),
-        ("spacer", "Text with a bold part"),
         ("text", "Text"),
         ("rich", "Text with a bold part"),
         ("each", "Initial Catppuccin Mocha desktop tokens"),
@@ -461,12 +473,25 @@ fn the_scene_of_the_nodes_shows_each_one() {
     frame(&mut rt);
     assert_eq!(problem(&rt, "gallery"), None);
     assert_eq!(log(&rt, "gallery"), Vec::<String>::new());
-    let elements = rt.elements().into_iter();
-    let on_page = elements.filter(|e| e.path.contains("/plugin-page-content/"));
-    let shown: Vec<String> = on_page.flat_map(|e| [e.text, e.label]).flatten().collect();
+    let mut on_page = rt.elements();
+    on_page.retain(|e| e.path.contains("/plugin-page-content/"));
+    let rect = |text: &str| {
+        let mut elements = on_page.iter();
+        let found = elements.find(|e| e.text.as_deref() == Some(text));
+        found.unwrap_or_else(|| panic!("no {text}")).rect
+    };
+    let shown = on_page.iter().flat_map(|e| [&e.text, &e.label]).flatten();
+    let shown: Vec<&String> = shown.collect();
     let mut modules = contract::MODULES.iter();
     let ui = modules.find(|module| module.name == "@usine/desktop/ui");
     for node in ui.expect("the ui module").functions {
+        // It shows nothing of its own. Without it, only the gap of the row is between the two texts.
+        if *node == "spacer" {
+            let [left, _, width, _] = rect("Text");
+            let between = rect("Text with a bold part")[0] - (left + width);
+            assert!(between > 100.0, "{node}: {between}");
+            continue;
+        }
         let sample = samples.get(node);
         let sample = sample.unwrap_or_else(|| panic!("no sample of {node}"));
         let is_shown = shown
