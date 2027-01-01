@@ -5,7 +5,7 @@
 //! registered. A page supplies the commands of its controls while it renders: see [`page`].
 
 mod computers;
-pub(crate) use computers::DEFAULT_EFFORT;
+pub(crate) use computers::effort_target;
 mod desktop_plugins;
 mod destination;
 pub(crate) mod diff;

@@ -13,7 +13,7 @@ use usine_rune_core::conversations::computers::{
     Sentence, agent_label, runnable_agents, suggested_models,
 };
 
-use crate::commands::{CommandId, DEFAULT_EFFORT, ids};
+use crate::commands::{CommandCall, CommandId, effort_target, ids};
 use crate::state::{AppState, Composer, ControlHost, PlaceControl};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::Callout;
@@ -25,6 +25,8 @@ const VALUES_W: f32 = 480.0;
 const VALUES_MAX_H: f32 = 280.0;
 /// The ID of the entry for the text that the member types. The others have their position.
 const TYPED: &str = "typed";
+/// The ID of the choice that leaves the effort to the agent. No effort is blank.
+const UNSET: &str = "";
 
 struct Choice {
     id: String,
@@ -83,7 +85,7 @@ struct Control {
     host: ControlHost,
     kind: PlaceControl,
     name: &'static str,
-    /// Runs on the ID of a choice.
+    /// Runs on a choice: see [`Control::call`].
     command: CommandId,
     chosen: String,
     choices: Vec<Choice>,
@@ -130,6 +132,14 @@ impl Control {
         chosen.map_or(&self.chosen, |choice| &choice.label)
     }
 
+    /// Returns what chooses `value`, the ID of a choice or a typed text.
+    fn call(&self, value: &str) -> CommandCall {
+        self.command.clone().on(match self.kind {
+            PlaceControl::Effort => effort_target(Effort::new(value).as_ref()),
+            _ => value.to_owned(),
+        })
+    }
+
     fn placement(&self) -> Placement {
         match self.host {
             ControlHost::Settings => Placement::BottomEnd,
@@ -151,11 +161,15 @@ impl Control {
         let list = list.cloned().unwrap_or_default();
         let other = (typed.read)(&list.search().text);
         let query = list.search().text.trim().to_lowercase();
-        let matches = |choice: &&(usize, &Choice)| {
-            let names = [&choice.1.id, &choice.1.label];
-            names
-                .iter()
-                .any(|name| name.to_lowercase().contains(&query))
+        // The default effort answers only to the start of its label, so that `low` finds `Low` and
+        // not `Default (Low)`.
+        let matches = |(_, choice): &&(usize, &Choice)| {
+            let label = choice.label.to_lowercase();
+            if choice.id == UNSET {
+                label.starts_with(&query)
+            } else {
+                label.contains(&query) || choice.id.to_lowercase().contains(&query)
+            }
         };
         let choices: Vec<_> = self.choices.iter().enumerate().collect();
         let mut options: Vec<_> = choices
@@ -171,12 +185,13 @@ impl Control {
             options.push(ComboboxOption::new(TYPED, format!("Use \"{other}\"")));
         }
         let current = self.choices.iter().position(|c| c.id == self.chosen);
-        let ids: Vec<_> = self
+        let calls: Vec<_> = self
             .choices
             .iter()
-            .map(|choice| choice.id.clone())
+            .map(|choice| self.call(&choice.id))
             .collect();
-        let (host, kind, command) = (self.host, self.kind, self.command.clone());
+        let other = other.map(|other| self.call(&other));
+        let (host, kind) = (self.host, self.kind);
         let values = Combobox::new(self.key(), &list, &options, move |s: &mut AppState| {
             s.computers.value_list_mut(host, kind)
         })
@@ -188,9 +203,9 @@ impl Control {
         .width(VALUES_W)
         .max_height(VALUES_MAX_H)
         .on_choose(move |s, id, tx| {
-            let listed = id.parse().ok().and_then(|index: usize| ids.get(index));
-            if let Some(value) = listed.or(other.as_ref()) {
-                s.run_command(command.clone().on(value.clone()), tx);
+            let listed = id.parse().ok().and_then(|index: usize| calls.get(index));
+            if let Some(call) = listed.or(other.as_ref()) {
+                s.run_command(call.clone(), tx);
             }
         });
         if refused {
@@ -248,15 +263,14 @@ impl Control {
             return self.values(typed, state).mount(theme, overlays);
         }
         let menu = self.menu();
-        let (chosen, command) = (self.chosen, self.command);
-        let menu = self.choices.into_iter().fold(menu, |menu, choice| {
-            let call = command.clone().on(choice.id.clone());
-            let mut item = MenuItem::new(choice.label)
+        let menu = self.choices.iter().fold(menu, |menu, choice| {
+            let call = self.call(&choice.id);
+            let mut item = MenuItem::new(choice.label.clone())
                 .key(sanitize_key_segment(&choice.id))
-                .checked(choice.id == chosen)
+                .checked(choice.id == self.chosen)
                 .disabled(!choice.available);
             if !choice.detail.is_empty() {
-                item = item.description(choice.detail);
+                item = item.description(choice.detail.clone());
             }
             if let Some(chord) = state.chord(call.clone()) {
                 item = item.shortcut(chord.label());
@@ -318,8 +332,8 @@ fn brain_controls(
         PlaceControl::Effort,
         Sentence::Effort,
         set_effort,
-        brain.effort.as_ref().map_or(DEFAULT_EFFORT, Effort::as_str),
-        std::iter::once(Choice::new(DEFAULT_EFFORT, &default_label(efforts)))
+        brain.effort.as_ref().map_or(UNSET, Effort::as_str),
+        std::iter::once(Choice::new(UNSET, &default_label(efforts)))
             .chain(efforts.iter().map(Choice::from))
             .collect(),
     );

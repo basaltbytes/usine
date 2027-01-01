@@ -244,7 +244,20 @@ fn model_targets(s: &AppState, agents: &[HarnessReport], brain: Option<&BrainSpe
 }
 
 /// The target of an effort command that leaves the effort to the agent. The instance doesn't get it.
-pub(crate) const DEFAULT_EFFORT: &str = "default";
+const DEFAULT_EFFORT: &str = "default";
+/// Goes before an effort that would read as another target.
+const LITERAL_EFFORT: &str = "effort:";
+
+/// Returns the target of an effort command that sets `effort`, or that leaves it to the agent.
+pub(crate) fn effort_target(effort: Option<&Effort>) -> String {
+    match effort.map(Effort::as_str) {
+        None => DEFAULT_EFFORT.to_owned(),
+        Some(effort) if effort == DEFAULT_EFFORT || effort.starts_with(LITERAL_EFFORT) => {
+            format!("{LITERAL_EFFORT}{effort}")
+        }
+        Some(effort) => effort.to_owned(),
+    }
+}
 
 /// The default effort, and the ones that the catalog lists for the model of `brain`.
 fn effort_targets(s: &AppState, brain: Option<&BrainSpec>) -> Vec<Target> {
@@ -253,12 +266,14 @@ fn effort_targets(s: &AppState, brain: Option<&BrainSpec>) -> Vec<Target> {
     };
     let choices = s.model_catalog.effort_choices(&brain.harness, &brain.model);
     let default = Target {
-        id: DEFAULT_EFFORT.to_owned(),
+        id: effort_target(None),
         title: labeled(Sentence::Effort, &default_label(choices)),
     };
-    let listed = choices.iter().map(|choice| Target {
-        id: choice.id.clone(),
-        title: labeled(Sentence::Effort, &choice.label),
+    let listed = choices.iter().filter_map(|choice| {
+        Some(Target {
+            id: effort_target(Some(&Effort::new(&choice.id)?)),
+            title: labeled(Sentence::Effort, &choice.label),
+        })
     });
     std::iter::once(default).chain(listed).collect()
 }
@@ -268,7 +283,8 @@ fn effort_change(target: &str) -> Option<BrainChange> {
     if target == DEFAULT_EFFORT {
         return Some(BrainChange::Effort(None));
     }
-    Effort::new(target).map(|effort| BrainChange::Effort(Some(effort)))
+    let effort = target.strip_prefix(LITERAL_EFFORT).unwrap_or(target);
+    Effort::new(effort).map(|effort| BrainChange::Effort(Some(effort)))
 }
 
 const NEW_CONVERSATIONS: &str = "New conversations on this computer";
