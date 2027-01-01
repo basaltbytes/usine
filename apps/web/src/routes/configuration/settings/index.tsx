@@ -1,5 +1,5 @@
 import { ProviderConnections } from "~/components/providers/connections";
-import { useInstanceCan } from "~/lib/permissions";
+import { sessionQuery, useInstanceCan } from "~/lib/permissions";
 import { Upgrades } from "~/features/configuration/components/upgrades";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
@@ -25,6 +25,10 @@ const Settings = () => {
 };
 
 export const Route = createFileRoute("/configuration/settings/")({
-  loader: ({ context }) => context.queryClient.ensureQueryData(upgradeQuery()),
+  loader: async ({ context: { queryClient } }) => {
+    const { can } = await queryClient.ensureQueryData(sessionQuery());
+    // Only a member who may read the upgrade status loads it: a refused read fails the whole page.
+    if (can.upgradeStatus.allowed) await queryClient.ensureQueryData(upgradeQuery());
+  },
   component: Settings,
 });
