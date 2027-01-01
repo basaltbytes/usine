@@ -241,8 +241,9 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
       const directory = instanceFolder();
       yield* run(writeOldStore(directory));
       const fileSystem = yield* FileSystem.FileSystem;
-      const snapshot = `${directory}/${folder}`;
-      yield* fileSystem.makeDirectory(snapshot, { recursive: true });
+      yield* fileSystem.makeDirectory(`${directory}/${folder}`, { recursive: true });
+      // The upgrade helper writes the path without symbolic links, which macOS has in its temp folder.
+      const snapshot = yield* fileSystem.realPath(`${directory}/${folder}`);
       yield* run(backup(directory, `${snapshot}/runtime.sqlite`));
       if (folder.startsWith("archive")) {
         yield* fileSystem.makeDirectory(`${directory}/.usine/upgrade`);
@@ -255,8 +256,7 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
       yield* startAndStop(directory);
 
       const log = yield* fileSystem.readFileString(instanceFiles(directory).log);
-      const reused = yield* fileSystem.realPath(`${snapshot}/runtime.sqlite`);
-      assert.include(log, `The runtime store is already backed up to ${reused}\n`);
+      assert.include(log, `The runtime store is already backed up to ${snapshot}/runtime.sqlite\n`);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
