@@ -1,9 +1,4 @@
-import type {
-  ConnectivityWarningView,
-  DeskView,
-  RepositoryPollView,
-  WorkerView,
-} from "@usine/api/desk";
+import type { ConnectivityWarningView, RepositoryPollView, WorkerView } from "@usine/api/desk";
 import type { MachineView } from "@usine/api/workers";
 import { Match } from "effect";
 import type {
@@ -53,15 +48,6 @@ export const lastCheckedLabel = (
         `${repository} ${polledAt === null ? "not yet" : agoLabel(polledAt, now)}`,
     )
     .join(", ")}`;
-};
-
-/** Returns text such as `2 running, 7 stalled`, or `undefined` if both counts are zero. */
-export const deskCounts = (desk: DeskView): string | undefined => {
-  const parts = [
-    desk.running.length > 0 ? `${desk.running.length} running` : null,
-    desk.notMoving.length > 0 ? `${desk.notMoving.length} stalled` : null,
-  ].filter((part) => part !== null);
-  return parts.length === 0 ? undefined : parts.join(", ");
 };
 
 const MINUTE = 60_000;

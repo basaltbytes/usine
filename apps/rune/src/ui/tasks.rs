@@ -55,7 +55,7 @@ use model::{
 };
 pub use model::{
     TaskRow, TaskStatus, TaskTotals, collect_task_rows, compute_task_status, compute_totals,
-    row_place, task_counts, task_duration_ms,
+    row_place, task_duration_ms,
 };
 
 /// The tasks that the page of `project` lists under its filters.
@@ -146,17 +146,12 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         .deterministic_now_ms
         .unwrap_or_else(|| Utc::now().timestamp_millis());
     let totals = compute_totals(&filtered, now_ms);
-    let heading_counts = task_counts(&filtered);
 
     let header = page_header(
         state,
         text("Tasks"),
         None,
-        heading_counts.map(|counts| {
-            text(counts)
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted)
-        }),
+        None,
         Some(
             filter_field(
                 &filter,

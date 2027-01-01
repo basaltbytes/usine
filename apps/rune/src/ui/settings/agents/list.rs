@@ -20,19 +20,6 @@ const EFFORT_W: f32 = 92.0;
 // List View Components
 // ---------------------------------------------------------------------------
 
-fn agent_counts_subtitle(valid: usize, invalid: usize) -> String {
-    let base = if valid == 1 {
-        "1 agent".to_owned()
-    } else {
-        format!("{valid} agents")
-    };
-    if invalid > 0 {
-        format!("{base}, {invalid} not loaded")
-    } else {
-        base
-    }
-}
-
 fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -> El {
     let mut list = Callout::danger().title(if invalid.len() == 1 {
         "1 agent file failed to load".to_owned()
@@ -233,7 +220,6 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         .as_ref()
         .map_or(&[], |cfg| cfg.invalid_agents.as_slice());
 
-    let subtitle = agent_counts_subtitle(valid_agents.len(), invalid_agents.len());
     let new_btn = state.is_admin().then(|| {
         Button::new("New agent")
             .icon(&icons::PLUS)
@@ -246,18 +232,11 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .key("agents-new-button")
     });
 
-    let mut content =
-        col()
-            .key("agents-list-content")
-            .w_full()
-            .gap(16.0)
-            .child(settings_page_header(
-                state,
-                "Agents",
-                Some(&subtitle),
-                new_btn,
-                theme,
-            ));
+    let mut content = col()
+        .key("agents-list-content")
+        .w_full()
+        .gap(16.0)
+        .child(settings_page_header(state, "Agents", None, new_btn, theme));
 
     if !invalid_agents.is_empty() {
         content = content.child(invalid_agents_alert_card(invalid_agents, theme));

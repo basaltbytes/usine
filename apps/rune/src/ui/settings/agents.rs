@@ -444,7 +444,6 @@ mod tests {
         rt.settle_all();
 
         let texts = collect_texts(&rt);
-        assert!(texts.iter().any(|t| t.contains("1 agent, 1 not loaded")));
         assert!(texts.iter().any(|t| t.contains("Alpha CLI")));
         assert!(texts.iter().any(|t| t.contains("alpha-1")));
         assert!(texts.iter().any(|t| t.contains("Missing model field")));

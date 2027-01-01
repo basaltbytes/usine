@@ -29,7 +29,6 @@ type ConfigurationPageProps = {
   /** Whether the list is empty; its `ListEmpty` then holds the create button instead of the title row. */
   readonly empty?: boolean;
   readonly leading?: ReactNode;
-  readonly counts?: string;
   readonly marks?: ReactNode;
   readonly file?: string;
   readonly actions?: ReactNode;
@@ -54,7 +53,6 @@ export const ConfigurationPage = ({
   project,
   empty = false,
   leading,
-  counts,
   marks,
   file,
   actions,
@@ -64,12 +62,7 @@ export const ConfigurationPage = ({
 }: ConfigurationPageProps) => {
   const heading = (
     <div className="flex min-w-0 flex-col gap-1">
-      <PageHeading
-        title={title}
-        titleHidden={stickyHeader}
-        leading={leading}
-        counts={empty ? undefined : counts}
-      >
+      <PageHeading title={title} titleHidden={stickyHeader} leading={leading}>
         {marks}
       </PageHeading>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4">

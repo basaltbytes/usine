@@ -110,7 +110,6 @@ describe("Loops page", () => {
       </WithPause>
     ));
     const page = text(markup);
-    assert.include(page, "2 loops, 1 paused, 1 not loaded");
     assert.isBelow(page.indexOf("ghost"), page.indexOf("start-dev"));
     assert.include(page, 'Unknown agent "ghost": agents/ghost.md is missing or invalid');
     assert.include(page, "Not loaded");
@@ -265,7 +264,6 @@ describe("Agents page", () => {
   it("lists the roster with each brain and the Loops that name it", async () => {
     const markup = await render(() => <AgentsList configuration={configurationFixture()} />);
     const page = text(markup);
-    assert.include(page, "2 agents, 1 not loaded");
     assert.include(page, "Codex");
     // The brain names its harness by its mark, then its label.
     const name = markup.indexOf('data-slot="harness-name"');
@@ -311,7 +309,6 @@ describe("Agents page", () => {
 describe("Workers page", () => {
   it("lists each Worker with its slots in use and last preflight, then removed Workers", async () => {
     const page = text(await render(() => <WorkersList configuration={configurationFixture()} />));
-    assert.include(page, "6 workers");
     assert.include(page, "1 of 2");
     assert.include(page, "usine@eu-1");
     assert.include(page, "Failed");

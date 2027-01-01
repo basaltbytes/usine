@@ -175,19 +175,6 @@ export const preflightSummary = (worker: WorkerConfigurationView): PreflightSumm
   return { state: "unchecked", checkedAt: null };
 };
 
-/** Returns the count text for the Loops heading, for example `5 loops, 1 paused, 1 not loaded`. */
-export const loopCounts = (
-  loops: ReadonlyArray<{ readonly paused: boolean }>,
-  quarantined: number,
-): string => {
-  const paused = loops.filter(({ paused: isPaused }) => isPaused).length;
-  return [
-    plural(loops.length, "loop"),
-    ...(paused > 0 ? [`${paused} paused`] : []),
-    ...(quarantined > 0 ? [`${quarantined} not loaded`] : []),
-  ].join(", ");
-};
-
 export const upgradesTitle = "Server upgrades";
 export const upgradeNow = "Upgrade now";
 export const upgradeAfterAttempts = "Wait for running attempts";

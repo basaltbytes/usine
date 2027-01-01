@@ -443,26 +443,15 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         return settings_page(state, "plugins-create-scroll", panel, theme);
     }
 
-    let subtitle = state.plugins.as_ref().map(|v| match v.plugins.len() {
-        1 => "1 plugin".to_owned(),
-        n => format!("{n} plugins"),
-    });
     let add = state
         .is_admin()
         .then(|| add_plugin_button("plugins-add-button", theme));
 
-    let mut content =
-        col()
-            .key("plugins-list-content")
-            .w_full()
-            .gap(16.0)
-            .child(settings_page_header(
-                state,
-                "Plugins",
-                subtitle.as_deref(),
-                add,
-                theme,
-            ));
+    let mut content = col()
+        .key("plugins-list-content")
+        .w_full()
+        .gap(16.0)
+        .child(settings_page_header(state, "Plugins", None, add, theme));
     if let Some(view) = &state.plugins {
         let trust = view.trust.plain();
         if !trust.trim().is_empty() {

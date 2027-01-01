@@ -185,28 +185,6 @@ fn pause_resume_button(name: &str, paused: bool, can: Option<&LoopCan>, theme: &
         .build(&theme.kit)
 }
 
-fn loop_summary(state: &AppState, project_id: &str) -> String {
-    let config = state.configuration.as_ref();
-    let loops = config
-        .map(|c| project_loops(c, project_id))
-        .unwrap_or_default();
-    let count = loops.len();
-    let paused = loops.iter().filter(|lp| lp.paused).count();
-    let quarantined = config.map_or(0, |c| project_quarantined(c, project_id).len());
-    let mut summary = if count == 1 {
-        "1 loop".to_owned()
-    } else {
-        format!("{count} loops")
-    };
-    if paused > 0 {
-        summary.push_str(&format!(", {paused} paused"));
-    }
-    if quarantined > 0 {
-        summary.push_str(&format!(", {quarantined} not loaded"));
-    }
-    summary
-}
-
 fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     let mode_switch = SegmentedControl::new(
         "loops-view-switch",
@@ -289,12 +267,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             state,
             text("Loops"),
             None,
-            Some(
-                text(loop_summary(state, project_id))
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.text_muted)
-                    .truncate(),
-            ),
+            None,
             Some(right),
             theme,
         ))

@@ -12,7 +12,7 @@ import {
 } from "~/components/ui/table";
 import { ListEmpty } from "~/features/configuration/components/list-empty";
 import { ConfigurationPage } from "~/features/configuration/components/section";
-import { emptyListCopy, plural } from "~/features/configuration/strings";
+import { emptyListCopy } from "~/features/configuration/strings";
 import { pluginCopy } from "./strings";
 import { PluginPreflightState, PluginStatus } from "./status";
 import { PluginTrust } from "./trust";
@@ -51,11 +51,7 @@ type PluginsListProps = { readonly view: PluginsView };
 
 /** Renders the plugins that the server loaded, refused, or failed, under what trusting one means. */
 export const PluginsList = ({ view }: PluginsListProps) => (
-  <ConfigurationPage
-    title={pluginCopy.title}
-    empty={view.plugins.length === 0}
-    counts={plural(view.plugins.length, "plugin")}
-  >
+  <ConfigurationPage title={pluginCopy.title} empty={view.plugins.length === 0}>
     <PluginTrust trust={view.trust} />
     {view.plugins.length === 0 ? (
       <ListEmpty {...emptyListCopy.plugin} />
