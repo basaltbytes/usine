@@ -504,21 +504,21 @@ Something that waits for the operator.
 | `kind` | `NeedKind` | Yes | What kind of problem or decision it is. |
 | `title` | `string` | Yes | The heading that the app shows for it. |
 | `summary` | `string` | Yes | What happened, in a sentence. |
-| `projects` | `string[]` | Yes | The IDs of the projects that it affects. |
+| `projects` | `string[]` | Yes | The IDs of the affected projects. |
 | `runId` | `string \| null` | Yes | The ID of its run. `null` when it isn't about one run. |
 
 ### `Run`
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `id` | `string` | Yes | The ID of the run, as in the target of `run.open`. |
+| `id` | `string` | Yes | The run's ID, as in the target of `run.open`. |
 | `loop` | `string` | Yes | The name of the loop that opened the run. |
 | `agent` | `string` | Yes | The name of the agent that does the work. |
 | `repository` | `string` | Yes | The repository, as `owner/name`. |
 | `project` | `string \| null` | Yes | The ID of the project that has the repository. `null` when the app lists no such project. |
 | `state` | `RunState` | Yes | How far the run is, or how it ended. |
-| `startedAt` | `string` | Yes | When the run opened, as an ISO 8601 time. |
-| `endedAt` | `string \| null` | Yes | When the run closed, as an ISO 8601 time. `null` while it's open. |
+| `startedAt` | `string` | Yes | When it opened, as an ISO 8601 time. |
+| `endedAt` | `string \| null` | Yes | When it closed, as an ISO 8601 time. `null` while it's open. |
 | `item` | `Item \| null` | Yes | The issue or pull request that the run is for. `null` when the run has none. |
 
 ### `Stalled`
@@ -557,7 +557,7 @@ An item that doesn't move.
 | --- | --- | --- | --- |
 | `id` | `string` | Yes | The ID of the project. |
 | `name` | `string` | Yes | The name that the app shows. |
-| `repositories` | `string[]` | Yes | The repositories of the project, each as `owner/name`. |
+| `repositories` | `string[]` | Yes | Each as `owner/name`. |
 
 ### `Route`
 
@@ -577,8 +577,8 @@ An item that doesn't move.
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `used` | `number` | Yes | The number of units in use, as a whole number. |
-| `capacity` | `number` | Yes | The number of units that there are, as a whole number. |
+| `used` | `number` | Yes | How many units are in use, a whole number. |
+| `capacity` | `number` | Yes | How many units there are, a whole number. |
 
 ### `StatusItem`
 
@@ -586,7 +586,7 @@ What a status bar entry shows. `icon`, `dot`, and `meter` go before the text, an
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `text` | `string` | Yes | One line. The app cuts it after 60 characters. |
+| `text` | `string` | Yes | One line, cut after 60 characters. |
 | `detail` | `string` | No | Muted text after the item's own. |
 | `icon` | `Icon` | No | The icon before the text. |
 | `dot` | `boolean` | No | A dot in the color of `tone`. |
@@ -612,7 +612,7 @@ One row. It shows either `detail` or `count` at its end.
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `label` | `string` | Yes | The text, on one line. The app cuts what doesn't fit. |
+| `label` | `string` | Yes | One line. The app cuts what doesn't fit. |
 | `icon` | `Icon` | No | The icon before the text. |
 | `detail` | `string` | No | A short muted text. |
 | `count` | `number` | No | A whole number, which goes before `detail`. |

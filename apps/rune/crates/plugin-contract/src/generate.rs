@@ -60,7 +60,7 @@ struct Global {
 impl Global {
     fn name(&self) -> &str {
         let (_, rest) = self.declaration.split_once(' ').unwrap_or_default();
-        let end = rest.find(|c: char| !c.is_ascii_alphanumeric());
+        let end = rest.find(|c| !in_identifier(c));
         &rest[..end.unwrap_or(rest.len())]
     }
 }
@@ -279,7 +279,11 @@ impl Contract {
 /// Writes the files that follow from the contract in `folder`.
 pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
     for (name, text) in files(&Contract::read(folder)?)? {
-        std::fs::write(folder.join(name), text)?;
+        let file = folder.join(name);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(file, text)?;
     }
     Ok(())
 }
@@ -309,8 +313,12 @@ fn files(contract: &Contract) -> Result<Vec<(&'static str, String)>, String> {
 
 /// Whether `name` is a word of the TypeScript in `code`.
 fn mentions(code: &str, name: &str) -> bool {
-    code.split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|word| word == name)
+    code.split(|c| !in_identifier(c)).any(|word| word == name)
+}
+
+/// Whether `c` can be part of a name in TypeScript.
+fn in_identifier(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '$')
 }
 
 #[cfg(test)]
@@ -322,6 +330,7 @@ mod tests {
     use super::*;
 
     const FOLDER: &str = "apps/rune/crates/plugin-contract";
+    const PAGES: &str = "apps/docs/src/content/docs/reference/desktop-plugins";
 
     /// Writes the contract of the app into `root`, with `change` applied to each of its two files, and
     /// returns its folder.
@@ -329,8 +338,6 @@ mod tests {
         let own = Path::new(env!("CARGO_MANIFEST_DIR"));
         let folder = root.join(FOLDER);
         std::fs::create_dir_all(folder.join("src")).expect("the crate");
-        std::fs::create_dir_all(folder.join(pages::UI).parent().expect("a parent"))
-            .expect("the docs");
         for name in ["contract.json", "ui.json"] {
             let text = std::fs::read_to_string(own.join(name)).expect(name);
             let mut value: Value = serde_json::from_str(&text).expect("JSON");
@@ -338,6 +345,31 @@ mod tests {
             std::fs::write(folder.join(name), value.to_string()).expect(name);
         }
         folder
+    }
+
+    /// Adds `value` to the list `name` of `file`.
+    fn add(file: &mut Value, name: &str, value: Value) {
+        file[name].as_array_mut().expect(name).push(value);
+    }
+
+    /// The entry of the list `list` that has this name.
+    fn named<'a>(list: &'a mut Value, name: &str) -> &'a mut Value {
+        let mut entries = list.as_array_mut().expect("a list").iter_mut();
+        entries.find(|entry| entry["name"] == name).expect(name)
+    }
+
+    fn page(root: &Path, name: &str) -> String {
+        std::fs::read_to_string(root.join(PAGES).join(name)).expect(name)
+    }
+
+    /// What follows `heading` in `text`, up to the next heading of its level or above.
+    fn section<'a>(text: &'a str, heading: &str) -> &'a str {
+        let (_, rest) = text.split_once(&format!("\n{heading}\n")).expect(heading);
+        let rest = rest.split("\n## ").next().unwrap_or(rest);
+        match heading.starts_with("### ") {
+            true => rest.split("\n### ").next().unwrap_or(rest),
+            false => rest,
+        }
     }
 
     /// Catches a node that loses its properties without a word, because `ui.json` names a group that
@@ -367,9 +399,8 @@ mod tests {
         assert_eq!(stale(&folder).expect("the contract"), [""; 0]);
 
         // As Git checks the files out on Windows.
-        let page = folder.join(pages::FUNCTIONS);
-        let text = std::fs::read_to_string(&page).expect("the page");
-        std::fs::write(&page, text.replace('\n', "\r\n")).expect("the page");
+        let text = page(root.path(), "functions.md").replace('\n', "\r\n");
+        std::fs::write(root.path().join(PAGES).join("functions.md"), text).expect("the page");
         assert_eq!(stale(&folder).expect("the contract"), [""; 0]);
 
         copy(root.path(), |name, file| {
@@ -378,7 +409,12 @@ mod tests {
             }
         });
         let stale = stale(&folder).expect("the contract");
-        assert_eq!(stale, ["usine.d.ts", pages::FUNCTIONS]);
+        let functions = format!("../../../../{PAGES}/functions.md");
+        let same = |name: &str| folder.join(name).canonicalize().expect(name);
+        assert_eq!(
+            stale.into_iter().map(same).collect::<Vec<_>>(),
+            [same("usine.d.ts"), same(&functions)]
+        );
     }
 
     /// Catches an empty section or cell in the docs, for a function or a property that has no text.
@@ -393,14 +429,26 @@ mod tests {
             if name == "contract.json" {
                 remove(&mut file["modules"][0]["functions"][1]);
                 remove(&mut file["globals"][1]);
-                let manifest = file["manifest"].as_array_mut().expect("shapes");
-                remove(&mut manifest.last_mut().expect("the manifest")["fields"][0]);
+                add(
+                    file,
+                    "globals",
+                    json!({ "declaration": "function read_$value(): string;" }),
+                );
+                remove(named(
+                    &mut named(&mut file["shapes"], "Need")["fields"],
+                    "id",
+                ));
+                let manifest = named(&mut file["manifest"], "Manifest");
+                remove(named(&mut manifest["fields"], "$schema"));
             } else {
                 file["groups"]["size"][0]["doc"] = json!(" ");
+                let props = named(&mut file["shapes"], "BoxProps");
+                remove(named(&mut props["fields"], "pad"));
             }
         });
         let words = "Without a doc: commands.run of @usine/desktop, clearTimeout of globals, \
-                     w of the group size, $schema of Manifest";
+                     read_$value of globals, w of the group size, id of Need, $schema of Manifest, \
+                     pad of BoxProps";
         let error = write(&folder).expect_err("no doc");
         assert_eq!(error.to_string(), words);
         let error = stale(&folder).expect_err("no doc");
@@ -408,61 +456,188 @@ mod tests {
         assert!(!folder.join("usine.d.ts").exists());
     }
 
-    /// Catches a module, a function, a node, or a group that is in the contract and not in the docs.
+    /// Catches a part of the contract that the docs leave out, or that is there only in the section
+    /// of something else.
     #[test]
-    fn everything_in_the_contract_has_a_heading() {
+    fn everything_in_the_contract_has_its_place() {
         let root = tempfile::tempdir().expect("a folder");
-        let folder = copy(root.path(), |name, file| {
-            if name == "contract.json" {
-                let modules = file["modules"].as_array_mut().expect("modules");
-                modules.push(json!({
-                    "name": "@usine/desktop/new",
-                    "functions": [{ "name": "added", "signature": "(): void", "doc": "Is new." }],
-                }));
-            } else {
-                file["groups"]["added"] = json!([{ "name": "a", "type": "b", "doc": "Is new." }]);
-            }
-        });
+        let folder = copy(root.path(), |_, _| {});
         write(&folder).expect("the files");
-        let read = |name: &str| std::fs::read_to_string(folder.join(name)).expect(name);
-        let json = |name: &str| serde_json::from_str::<Value>(&read(name)).expect("JSON");
-        let functions = read(pages::FUNCTIONS);
-        let ui = read(pages::UI);
-        let has = |page: &str, heading: &str| {
-            assert!(page.contains(&format!("\n{heading}\n")), "{heading}");
+        let json = |name: &str| {
+            let text = std::fs::read_to_string(folder.join(name)).expect(name);
+            serde_json::from_str::<Value>(&text).expect("JSON")
+        };
+        let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+        let text = |value: &Value| value.as_str().expect("a text").to_owned();
+        let (contract, nodes) = (json("contract.json"), json("ui.json"));
+        let manifest = page(root.path(), "manifest.md");
+        let functions = page(root.path(), "functions.md");
+        let ui = page(root.path(), "ui.md");
+        let lists_fields = |section: &str, shape: &Value| {
+            for field in list(&shape["fields"]) {
+                let listed = match field["group"].as_str() {
+                    Some(group) => format!("[`{group}`](#"),
+                    None => format!("\n| `{}` |", text(&field["name"])),
+                };
+                assert!(section.contains(&listed), "{listed} of {}", shape["name"]);
+            }
         };
 
-        for module in json("contract.json")["modules"]
-            .as_array()
-            .expect("modules")
-        {
-            let name = module["name"].as_str().expect("a name");
-            has(&functions, &format!("## `{name}`"));
-            let (_, section) = functions
-                .split_once(&format!("\n## `{name}`\n"))
-                .expect(name);
-            let section = section.split("\n## ").next().expect("a section");
-            for function in module["functions"].as_array().expect("functions") {
-                let heading = format!("### `{}`", function["name"].as_str().expect("a name"));
-                has(section, &heading);
-                if name == "@usine/desktop/ui" {
-                    has(&ui, &heading);
+        for shape in list(&contract["manifest"]) {
+            let heading = format!("### `{}`", text(&shape["name"]));
+            lists_fields(section(section(&manifest, "## Fields"), &heading), &shape);
+        }
+        for (title, name) in [
+            ("## Icons", "icons"),
+            ("## Tones", "tones"),
+            ("## Colors", "colors"),
+            ("## Text styles", "textStyles"),
+            ("## Roles", "roles"),
+            ("## Slots", "slots"),
+        ] {
+            for entry in list(&contract[name]) {
+                let word = entry.as_str().or(entry["name"].as_str()).expect("a name");
+                let section = section(&manifest, title);
+                assert!(section.contains(&format!("`{word}`")), "{word} of {title}");
+            }
+        }
+
+        for module in list(&contract["modules"]) {
+            let name = text(&module["name"]);
+            let part = section(&functions, &format!("## `{name}`"));
+            for function in list(&module["functions"]) {
+                let heading = format!("### `{}`", text(&function["name"]));
+                section(part, &heading);
+                if name != "@usine/desktop/ui" {
+                    continue;
+                }
+                let node = section(section(&ui, "## Nodes"), &heading);
+                for shape in list(&nodes["shapes"]) {
+                    let props = format!(": {}", text(&shape["name"]));
+                    if props.ends_with("Props") && text(&function["signature"]).contains(&props) {
+                        lists_fields(node, &shape);
+                    }
                 }
             }
         }
-        let file = json("ui.json");
-        for group in file["groups"].as_object().expect("groups").keys() {
-            has(&ui, &format!("### `{group}` properties"));
+        for (group, fields) in nodes["groups"].as_object().expect("groups") {
+            let shared = section(&ui, "## Shared properties");
+            let shared = section(shared, &format!("### `{group}` properties"));
+            lists_fields(shared, &json!({ "name": group, "fields": fields }));
         }
-        for shape in file["shapes"].as_array().expect("shapes") {
-            for field in shape["fields"].as_array().into_iter().flatten() {
-                let listed = match field["group"].as_str() {
-                    Some(group) => format!("[`{group}`](#{group}-properties)"),
-                    None => format!("\n| `{}` |", field["name"].as_str().expect("a name")),
-                };
-                assert!(ui.contains(&listed), "{listed} of {}", shape["name"]);
+        for shape in list(&nodes["shapes"]) {
+            let name = text(&shape["name"]);
+            if !name.ends_with("Props") {
+                let types = section(&ui, "## Types");
+                lists_fields(section(types, &format!("### `{name}`")), &shape);
             }
         }
+    }
+
+    /// Catches a section whose text, types, or links aren't those of the contract, and a cell that
+    /// breaks its table.
+    #[test]
+    fn a_section_shows_what_the_contract_says() {
+        let root = tempfile::tempdir().expect("a folder");
+        let folder = copy(root.path(), |name, file| {
+            if name == "contract.json" {
+                add(
+                    &mut file["modules"][0],
+                    "functions",
+                    json!({ "name": "probe", "signature": "(): Outer", "doc": "Is called." }),
+                );
+                add(
+                    named(&mut file["modules"], "@usine/desktop/ui"),
+                    "functions",
+                    json!({ "name": "probe", "signature": "(props: ProbeProps): View", "doc": "Is drawn." }),
+                );
+                add(
+                    file,
+                    "globals",
+                    json!({ "declaration": "function read_$value(): string;", "doc": "Is global." }),
+                );
+                add(
+                    file,
+                    "shapes",
+                    json!({ "name": "Outer", "fields": [
+                        { "name": "inner", "type": "Inner[]", "doc": "First line.\nSecond line." },
+                    ] }),
+                );
+                add(
+                    file,
+                    "shapes",
+                    json!({ "name": "Inner", "doc": "Is inside.", "fields": [
+                        { "name": "choice", "type": "\"a\" | \"b\"", "optional": true, "doc": "One of two." },
+                    ] }),
+                );
+                add(file, "slots", json!({ "name": "open", "shape": "view" }));
+                add(
+                    file,
+                    "slots",
+                    json!({ "name": "shut", "closed": "not yet" }),
+                );
+            } else {
+                file["groups"]["probeGroup"] = json!([
+                    { "name": "shared", "type": "number", "optional": true, "doc": "Is shared." },
+                ]);
+                add(
+                    file,
+                    "shapes",
+                    json!({ "name": "ProbeProps", "fields": [
+                        { "group": "probeGroup" },
+                        { "name": "own", "type": "string", "doc": "Is its own." },
+                    ] }),
+                );
+            }
+        });
+        write(&folder).expect("the files");
+        let manifest = page(root.path(), "manifest.md");
+        let functions = page(root.path(), "functions.md");
+        let ui = page(root.path(), "ui.md");
+        let table = "| Name | Type | Required | Description |\n| --- | --- | --- | --- |";
+
+        let slots = section(&manifest, "## Slots");
+        assert!(slots.contains("\n| `open` | `view` |\n"), "{slots}");
+        assert!(
+            slots.contains("\n| `shut` | Not available yet |\n"),
+            "{slots}"
+        );
+
+        assert_eq!(
+            section(section(&functions, "## `@usine/desktop`"), "### `probe`"),
+            "\n```ts wrap\nprobe(): Outer\n```\n\nIs called.\n"
+        );
+        assert_eq!(
+            section(section(&functions, "## Globals"), "### `read_$value`"),
+            "\n```ts wrap\nfunction read_$value(): string;\n```\n\nIs global.\n"
+        );
+        let types = section(&functions, "## Types");
+        assert_eq!(
+            section(types, "### `Outer`"),
+            format!("\n{table}\n| `inner` | `Inner[]` | Yes | First line. Second line. |\n")
+        );
+        assert_eq!(
+            section(types, "### `Inner`"),
+            format!(
+                "\nIs inside.\n\n{table}\n| `choice` | `\"a\" \\| \"b\"` | No | One of two. |\n"
+            )
+        );
+
+        assert_eq!(
+            section(section(&ui, "## Nodes"), "### `probe`"),
+            format!(
+                "\n```ts wrap\nprobe(props: ProbeProps): View\n```\n\nIs drawn.\n\n{table}\n\
+                 | `own` | `string` | Yes | Is its own. |\n\n\
+                 Shared properties: [`probeGroup`](#probegroup-properties)\n"
+            )
+        );
+        assert_eq!(
+            section(
+                section(&ui, "## Shared properties"),
+                "### `probeGroup` properties"
+            ),
+            format!("\n{table}\n| `shared` | `number` | No | Is shared. |\n")
+        );
     }
 
     /// Catches a declaration in `ui.json` that the generated files leave out without a word.

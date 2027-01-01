@@ -166,14 +166,14 @@ declare module "@usine/desktop" {
     title: string;
     /** What happened, in a sentence. */
     summary: string;
-    /** The IDs of the projects that it affects. */
+    /** The IDs of the affected projects. */
     projects: string[];
     /** The ID of its run. `null` when it isn't about one run. */
     runId: string | null;
   }
 
   export interface Run {
-    /** The ID of the run, as in the target of `run.open`. */
+    /** The run's ID, as in the target of `run.open`. */
     id: string;
     /** The name of the loop that opened the run. */
     loop: string;
@@ -185,9 +185,9 @@ declare module "@usine/desktop" {
     project: string | null;
     /** How far the run is, or how it ended. */
     state: RunState;
-    /** When the run opened, as an ISO 8601 time. */
+    /** When it opened, as an ISO 8601 time. */
     startedAt: string;
-    /** When the run closed, as an ISO 8601 time. `null` while it's open. */
+    /** When it closed, as an ISO 8601 time. `null` while it's open. */
     endedAt: string | null;
     /** The issue or pull request that the run is for. `null` when the run has none. */
     item: Item | null;
@@ -234,7 +234,7 @@ declare module "@usine/desktop" {
     id: string;
     /** The name that the app shows. */
     name: string;
-    /** The repositories of the project, each as `owner/name`. */
+    /** Each as `owner/name`. */
     repositories: string[];
   }
 
@@ -253,15 +253,15 @@ declare module "@usine/desktop" {
   }
 
   export interface Meter {
-    /** The number of units in use, as a whole number. */
+    /** How many units are in use, a whole number. */
     used: number;
-    /** The number of units that there are, as a whole number. */
+    /** How many units there are, a whole number. */
     capacity: number;
   }
 
   /** What a status bar entry shows. `icon`, `dot`, and `meter` go before the text, and one item shows one of them. */
   export interface StatusItem {
-    /** One line. The app cuts it after 60 characters. */
+    /** One line, cut after 60 characters. */
     text: string;
     /** Muted text after the item's own. */
     detail?: string;
@@ -293,7 +293,7 @@ declare module "@usine/desktop" {
 
   /** One row. It shows either `detail` or `count` at its end. */
   export interface RowsItem {
-    /** The text, on one line. The app cuts what doesn't fit. */
+    /** One line. The app cuts what doesn't fit. */
     label: string;
     /** The icon before the text. */
     icon?: Icon;

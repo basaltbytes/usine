@@ -68,7 +68,7 @@ What `plugin.json` holds.
 | `$schema` | `text` | No | The JSON schema that an editor checks the file with. |
 | `id` | `id` | Yes | The name of the plugin's folder. |
 | `name` | `text` | Yes | What the app calls the plugin. |
-| `version` | `text` | Yes | The version of the plugin, which the app shows beside its name. |
+| `version` | `text` | Yes | The version that shows beside the name. |
 | `contract` | `text` | Yes | The version of the contract that the plugin is made for. |
 | `contributes` | `Contributes` | No | What the plugin adds to the app. |
 

@@ -28,7 +28,7 @@
     "version": {
       "type": "string",
       "minLength": 1,
-      "description": "The version of the plugin, which the app shows beside its name."
+      "description": "The version that shows beside the name."
     },
     "contract": {
       "type": "string",

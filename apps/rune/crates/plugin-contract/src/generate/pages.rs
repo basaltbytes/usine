@@ -100,7 +100,7 @@ pub(super) fn ui(contract: &Contract) -> Result<String, String> {
     }
     page.block("## Shared properties");
     for (group, fields) in &contract.ui.groups {
-        page.block(&format!("### {} properties", code(group)));
+        page.block(&format!("### {}", group_heading(group)));
         page.fields(fields);
     }
     page.block("## Types");
@@ -139,6 +139,17 @@ fn used_shapes(contract: &Contract) -> Vec<&str> {
 
 fn code(text: &str) -> String {
     format!("`{text}`")
+}
+
+fn group_heading(group: &str) -> String {
+    format!("{} properties", code(group))
+}
+
+/// The ID that the docs site gives to a heading.
+fn slug(heading: &str) -> String {
+    let kept = |c: &char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_');
+    let text: String = heading.to_lowercase().chars().filter(kept).collect();
+    text.replace(' ', "-")
 }
 
 /// What a shape lists: a field, or a group that stands for several.
@@ -195,9 +206,10 @@ impl Page {
         let columns: Vec<String> = columns.iter().map(|&column| column.to_owned()).collect();
         let mut lines = vec![line(&columns), line(&vec!["---".to_owned(); columns.len()])];
         lines.extend(rows.map(|cells| {
-            // Also in code, a bar would start the next cell.
-            let cells: Vec<String> = cells.iter().map(|cell| cell.replace('|', "\\|")).collect();
-            line(&cells)
+            // Also in code, a bar would start the next cell. A line break would end the row, and
+            // Markdown shows one inside a paragraph as a space.
+            let cell = |cell: &String| cell.replace('|', "\\|").replace(['\n', '\r'], " ");
+            line(&cells.iter().map(cell).collect::<Vec<_>>())
         }));
         self.block(&lines.join("\n"));
     }
@@ -259,7 +271,7 @@ impl Page {
             self.table(&["Name", "Type", "Required", "Description"], rows);
         }
         if !groups.is_empty() {
-            let link = |group: &str| format!("[{}](#{group}-properties)", code(group));
+            let link = |group| format!("[{}](#{})", code(group), slug(&group_heading(group)));
             let links: Vec<String> = groups.into_iter().map(link).collect();
             self.block(&format!("Shared properties: {}", links.join(", ")));
         }

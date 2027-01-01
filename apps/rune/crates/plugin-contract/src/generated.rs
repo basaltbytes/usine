@@ -605,7 +605,7 @@ pub struct Manifest {
     pub id: String,
     /// What the app calls the plugin.
     pub name: String,
-    /// The version of the plugin, which the app shows beside its name.
+    /// The version that shows beside the name.
     pub version: String,
     /// The version of the contract that the plugin is made for.
     pub contract: String,
