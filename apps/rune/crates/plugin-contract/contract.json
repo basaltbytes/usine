@@ -1,5 +1,5 @@
 {
-  "version": "0.4",
+  "version": "0.5",
   "modules": [
     {
       "name": "@usine/desktop",
@@ -12,7 +12,7 @@
         {
           "name": "commands.run",
           "signature": "(id: string, target?: string | null): Promise<RunResult>",
-          "doc": "Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry and the function that draws a card or an inspector section can't call this."
+          "doc": "Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry and the function that draws a card, an inspector section, or a page can't call this."
         },
         {
           "name": "data.overview",
@@ -52,7 +52,7 @@
         {
           "name": "format.relativeTime",
           "signature": "(time: string): string",
-          "doc": "An ISO 8601 time as an age, such as `5m ago`. A status bar entry, a sidebar section, a card, or an inspector section that shows one stays current."
+          "doc": "An ISO 8601 time as an age, such as `5m ago`. A status bar entry, a sidebar section, a card, an inspector section, or a page that shows one stays current."
         },
         {
           "name": "format.duration",
@@ -68,7 +68,7 @@
     },
     {
       "name": "@usine/desktop/ui",
-      "doc": "The parts of a card or an inspector section, for the function that draws it.",
+      "doc": "The parts of a card, an inspector section, or a page, for the function that draws it.",
       "functions": [
         {
           "name": "row",
@@ -108,7 +108,7 @@
         {
           "name": "virtualList",
           "signature": "(props: ListProps): View",
-          "doc": "A list of any length, which draws only the rows on screen."
+          "doc": "A list of any length, which draws only the rows on screen. A page that returns one keeps its header in place while the list scrolls, unless the list has `h` or `maxH`."
         },
         {
           "name": "icon",
@@ -128,7 +128,7 @@
         {
           "name": "heading",
           "signature": "(title: string, props?: HeadingProps | null, children?: readonly Child[]): View",
-          "doc": "A heading inside a card or an inspector section, with its children at the end of the line."
+          "doc": "A heading inside a card, an inspector section, or a page, with its children at the end of the line."
         },
         {
           "name": "callout",
@@ -143,7 +143,7 @@
         {
           "name": "button",
           "signature": "(label: string, props: ButtonProps): View",
-          "doc": "A button. The card or the section is drawn again right after a press."
+          "doc": "A button. The card, the section, or the page is drawn again right after a press."
         },
         {
           "name": "iconButton",
@@ -159,7 +159,7 @@
     },
     {
       "name": "@usine/desktop/init",
-      "doc": "For `init.js` only. A plugin declares its commands and entries in `plugin.json`.",
+      "doc": "For `init.js` only. A plugin declares its commands, entries, and pages in `plugin.json`.",
       "functions": [
         {
           "name": "addCommand",
@@ -170,6 +170,11 @@
           "name": "addEntry",
           "signature": "<S extends SlotName>(slot: S, entry: InitEntries[S]): Remove",
           "doc": "Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 entries in each place."
+        },
+        {
+          "name": "addPage",
+          "signature": "(page: InitPage): Remove",
+          "doc": "Adds a page to the app. The app puts `user.` before its ID, and `page.open:user.<id>` opens it. A script has at most 32 pages."
         },
         {
           "name": "bindKey",
@@ -550,6 +555,12 @@
           "type": "{ sidebar?: Record<string, () => Rows | null | undefined>; status_bar?: Record<string, () => StatusItem | null | undefined>; \"inspector.agent\"?: Record<string, (shown: ShownAgent) => View | null | undefined>; \"inspector.worker\"?: Record<string, (shown: ShownWorker) => View | null | undefined>; overview?: Record<string, () => View | null | undefined> }",
           "optional": true,
           "doc": "The function of each entry in `plugin.json`, under its slot and its ID."
+        },
+        {
+          "name": "pages",
+          "type": "Record<string, () => View | null | undefined>",
+          "optional": true,
+          "doc": "The function that draws each page in `plugin.json`, under the page's ID."
         }
       ]
     },
@@ -657,6 +668,19 @@
           "name": "draw",
           "type": "(shown: ShownWorker) => View | null | undefined",
           "doc": "Draws the section under its heading. Returns `null` to show nothing, not even the heading."
+        }
+      ]
+    },
+    {
+      "name": "InitPage",
+      "fields": [
+        { "name": "id", "type": "string", "doc": "Lowercase letters, digits, and hyphens." },
+        { "name": "title", "type": "string", "doc": "The heading of the page." },
+        { "name": "icon", "type": "Icon", "doc": "The icon in the palette and on the tab." },
+        {
+          "name": "draw",
+          "type": "() => View | null | undefined",
+          "doc": "Draws the page under its heading, while the page is on screen."
         }
       ]
     },
@@ -918,6 +942,22 @@
       ]
     },
     {
+      "name": "PageDeclaration",
+      "fields": [
+        {
+          "name": "id",
+          "type": "id",
+          "doc": "The page's name, which the app puts after the plugin's own. `page.open:<plugin>.<id>` opens the page."
+        },
+        { "name": "title", "type": "text", "doc": "The heading of the page." },
+        {
+          "name": "icon",
+          "type": "icon",
+          "doc": "The icon in the palette and on the tab. The names are those of `ui.icon`."
+        }
+      ]
+    },
+    {
       "name": "Contributes",
       "fields": [
         {
@@ -931,6 +971,12 @@
           "type": "SlotDeclarations",
           "optional": true,
           "doc": "What the plugin adds to each place of the window."
+        },
+        {
+          "name": "pages",
+          "type": "PageDeclaration[]",
+          "optional": true,
+          "doc": "The pages that the plugin adds to the app. At most 32."
         }
       ]
     },

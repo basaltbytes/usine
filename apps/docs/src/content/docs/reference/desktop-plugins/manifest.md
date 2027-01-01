@@ -7,7 +7,7 @@ This page is generated from `contract.json` and `ui.json` in `apps/rune/crates/p
 
 ## Contract version
 
-`0.4`
+`0.5`
 
 ## Fields
 
@@ -52,12 +52,21 @@ This page is generated from `contract.json` and `ui.json` in `apps/rune/crates/p
 | `title` | `text` | Yes | What the palette shows. |
 | `key` | `text` | No | A default key chord, such as `mod+shift+u`. |
 
+### `PageDeclaration`
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `id` | Yes | The page's name, which the app puts after the plugin's own. `page.open:<plugin>.<id>` opens the page. |
+| `title` | `text` | Yes | The heading of the page. |
+| `icon` | `icon` | Yes | The icon in the palette and on the tab. The names are those of `ui.icon`. |
+
 ### `Contributes`
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `commands` | `CommandDeclaration[]` | No | The commands that the plugin adds to the palette. |
 | `slots` | `SlotDeclarations` | No | What the plugin adds to each place of the window. |
+| `pages` | `PageDeclaration[]` | No | The pages that the plugin adds to the app. At most 32. |
 
 ### `Manifest`
 

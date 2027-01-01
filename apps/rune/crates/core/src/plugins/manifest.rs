@@ -40,6 +40,7 @@ const APP_AREAS: &[&str] = &[
     "menu-bar",
     "nav",
     "need",
+    "page",
     "palette",
     "plugin",
     "project",
@@ -66,7 +67,8 @@ const APP_AREAS: &[&str] = &[
 
 /// The most commands of a plugin.
 const MAX_ITEMS: usize = 100;
-/// The most entries of a plugin in one slot. The app asks each one what it shows within a frame.
+/// The most entries of a plugin in one slot, and the most pages. The app asks each entry what it shows
+/// within a frame.
 const MAX_ENTRIES: usize = 32;
 /// The longest name or version that the app shows whole.
 const MAX_NAME: usize = 60;
@@ -117,14 +119,17 @@ pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
     let slots = &contributes.slots;
     let entries = slots.status_bar.iter().map(|entry| &entry.id);
     let cards = slots.overview.iter().map(|card| &card.id);
-    for (slot, ids) in [
+    let pages = contributes.pages.iter().map(|page| &page.id);
+    let of_slots = [
         ("sidebar", ids_of(&slots.sidebar)),
         ("status_bar", entries.collect()),
         ("inspector.agent", ids_of(&slots.inspector_agent)),
         ("inspector.worker", ids_of(&slots.inspector_worker)),
         ("overview", cards.collect()),
-    ] {
-        let path = place("contributes.slots", slot);
+    ]
+    .map(|(slot, ids)| (place("contributes.slots", slot), ids));
+    let of_pages = ("contributes.pages".to_owned(), pages.collect());
+    for (path, ids) in of_slots.into_iter().chain([of_pages]) {
         if ids.len() > MAX_ENTRIES {
             return Err(format!("{path} has more than {MAX_ENTRIES} items"));
         }
@@ -174,6 +179,17 @@ fn check_object(
             Kind::Position => {
                 if value.as_u64().is_none_or(|at| at > u64::from(u16::MAX)) {
                     return Err(format!("{path} must be a whole number from 0 to 65535"));
+                }
+            }
+            Kind::Icon => {
+                let known = |name: &str| contract::ICONS.contains(&name);
+                match value.as_str() {
+                    Some(name) if known(name) => {}
+                    Some(name) => {
+                        let name = one_line(name, MAX_NAME);
+                        return Err(format!("{path}: there is no icon {name:?}"));
+                    }
+                    None => return Err(format!("{path} must be text")),
                 }
             }
             Kind::Object(declaration) => check_object(value, declaration, &path, unknown)?,
@@ -252,13 +268,14 @@ mod tests {
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.4",
+        "contract": "0.5",
         "contributes": {
             "commands": [{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }],
             "slots": {
                 "status_bar": [{ "id": "failed", "position": 35 }],
                 "overview": [{ "id": "runs", "title": "CI builds" }]
-            }
+            },
+            "pages": [{ "id": "history", "title": "Build history", "icon": "chart" }]
         }
     }"#;
 
@@ -292,6 +309,10 @@ mod tests {
         assert_eq!(
             problem(r#", "title": "CI builds""#, ""),
             "contributes.slots.overview[0].title is missing"
+        );
+        assert_eq!(
+            problem(r#""icon": "chart""#, r#""icon": "bug""#),
+            "contributes.pages[0].icon: there is no icon \"bug\""
         );
     }
 
@@ -366,6 +387,19 @@ mod tests {
         assert_eq!(
             cards(33).expect_err("too many"),
             "contributes.slots.overview has more than 32 items"
+        );
+
+        let pages = |count: usize| {
+            let page = |at| format!(r#"{{ "id": "p{at}", "title": "P", "icon": "chart" }}"#);
+            let pages: Vec<_> = (0..count).map(page).collect();
+            let one = r#"{ "id": "history", "title": "Build history", "icon": "chart" }"#;
+            assert!(BUILDS.contains(one));
+            check(&BUILDS.replace(one, &pages.join(",")), "builds")
+        };
+        assert!(pages(32).is_ok());
+        assert_eq!(
+            pages(33).expect_err("too many"),
+            "contributes.pages has more than 32 items"
         );
 
         let named = BUILDS.replace("Builds", &"Builds ".repeat(1_000));

@@ -89,7 +89,7 @@ An entry needs a declaration in `plugin.json` and a function with the same ID in
      "id": "ci-builds",
      "name": "CI builds",
      "version": "0.1.0",
-     "contract": "0.4",
+     "contract": "0.5",
      "contributes": {
        "commands": [{ "id": "greet", "title": "Say hello" }],
        "slots": {
@@ -191,7 +191,7 @@ These are the errors that you can meet first:
 | `init.js has no handler for the section to-check` | Add a function with this ID to `definePlugin`, in the same slot as in `plugin.json`. |
 | `plugin.json isn't JSON: …` | Correct the file at the line and column in the message. |
 | `contributes.commands[0].title is missing` | Add the field. The message names its place in `plugin.json`. |
-| `CI builds requires contract 0.3. This version of usine has 0.4.` | See [Contract version](#contract-version). |
+| `CI builds requires contract 0.4. This version of usine has 0.5.` | See [Contract version](#contract-version). |
 | `A plugin can't run run.retry` | Use a command that [plugins can run](#what-a-plugin-can-do). |
 
 [Fix a script that fails](/guides/customize-the-desktop-app/#fix-a-script-that-fails) describes every case, and the limits on time and memory.

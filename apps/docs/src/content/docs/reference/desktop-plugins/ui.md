@@ -1,11 +1,11 @@
 ---
 title: Desktop plugin nodes
-description: The nodes of @usine/desktop/ui that draw a card or an inspector section, and their properties.
+description: The nodes of @usine/desktop/ui that draw a card, an inspector section, or a page, and their properties.
 ---
 
 This page is generated from `contract.json` and `ui.json` in `apps/rune/crates/plugin-contract`.
 
-The parts of a card or an inspector section, for the function that draws it.
+The parts of a card, an inspector section, or a page, for the function that draws it.
 
 ## Nodes
 
@@ -227,13 +227,13 @@ Draws a node for each item, and keeps the nodes whose `version` is the same. Use
 virtualList(props: ListProps): View
 ```
 
-A list of any length, which draws only the rows on screen.
+A list of any length, which draws only the rows on screen. A page that returns one keeps its header in place while the list scrolls, unless the list has `h` or `maxH`.
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `count` | `number` | Yes | The number of rows. |
 | `estimatedRowHeight` | `number` | No | The height of a row before it was drawn. |
-| `renderRow` | `(index: number) => View \| null` | Yes | Draws one row, after the card or the section itself. Read data before the list, because `data` can't be read here. |
+| `renderRow` | `(index: number) => View \| null` | Yes | Draws one row, after the card, the section, or the page itself. Read data before the list, because `data` can't be read here. |
 | `rowKey` | `(index: number) => string \| number` | No | Tells a row from the others when they change places. |
 | `version` | `Version` | No | Draws the rows again when it changes. New data and code of the script that ran do so without it. |
 | `rowVersions` | `readonly Version[]` | No | The version of each row, so that only the rows that changed are drawn again. |
@@ -295,7 +295,7 @@ Shared properties: [`identity`](#group.identity), [`flex`](#group.flex), [`toolt
 heading(title: string, props?: HeadingProps | null, children?: readonly Child[]): View
 ```
 
-A heading inside a card or an inspector section, with its children at the end of the line.
+A heading inside a card, an inspector section, or a page, with its children at the end of the line.
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -334,7 +334,7 @@ Shared properties: [`identity`](#group.identity), [`flex`](#group.flex)
 button(label: string, props: ButtonProps): View
 ```
 
-A button. The card or the section is drawn again right after a press.
+A button. The card, the section, or the page is drawn again right after a press.
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -444,7 +444,7 @@ Shared properties: [`identity`](#group.identity), [`flex`](#group.flex), [`toolt
 
 ### `View`
 
-A node, which the functions of `@usine/desktop/ui` return while a card or an inspector section is drawn.
+A node, which the functions of `@usine/desktop/ui` return while a card, an inspector section, or a page is drawn.
 
 ```ts wrap
 type View = { readonly __view: never };

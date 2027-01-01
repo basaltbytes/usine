@@ -72,6 +72,8 @@ pub enum Kind {
     Id,
     /// Where an entry shows in its slot, as a `u16`.
     Position,
+    /// One of [`ICONS`].
+    Icon,
     Object(&'static Declaration),
     List(&'static Declaration),
 }
