@@ -1,3 +1,4 @@
+import { brainView } from "@usine/api/brain";
 import { AppPermissionError } from "@usine/github/github-app";
 import { EffectRefusedError } from "@usine/core/effect";
 import { EffectNotRetryable } from "@usine/engine/effects";
@@ -100,11 +101,13 @@ const detail = RunDetailView.make({
   sessionState: [],
   run: RunView.make({
     item: rawItemRef(ItemKey.make("issue:31")),
-    agentBrain: BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("test-model"),
-      options: { effort: Effort.make("high") },
-    }),
+    agentBrain: brainView(
+      BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("test-model"),
+        options: { effort: Effort.make("high") },
+      }),
+    ),
     id: runId,
     itemKey: ItemKey.make("issue:31"),
     loop,

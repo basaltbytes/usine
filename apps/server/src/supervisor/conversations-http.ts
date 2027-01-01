@@ -33,7 +33,7 @@ import {
   eventView,
   turnView,
 } from "@usine/orchestrator/operator/http";
-import { ACTIONS_PAGE, EVENTS_PAGE } from "@usine/api/conversation";
+import { ACTIONS_PAGE, conversationFieldsView, EVENTS_PAGE } from "@usine/api/conversation";
 import {
   AccessDenied as AccessDeniedError,
   ComputerNotFound as ComputerNotFoundError,
@@ -135,7 +135,7 @@ const conversationView = (
   { conversation, messages, turns }: ConversationRecord,
   requests: ReadonlyArray<Parameters<typeof requestView>[0]>,
 ) => ({
-  conversation,
+  conversation: conversationFieldsView(conversation),
   messages,
   turns: turns.map(turnView),
   requests: requests.map(requestView),

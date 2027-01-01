@@ -1,4 +1,5 @@
 // @module-tag timing
+import { brainView } from "@usine/api/brain";
 import { webSecurityHeaders } from "@usine/web";
 import { browserPage } from "./support/browser.ts";
 import { fileURLToPath } from "node:url";
@@ -268,11 +269,13 @@ const instance = Effect.gen(function* () {
 });
 const run = RunView.make({
   item: rawItemRef(ItemKey.make("issue:31")),
-  agentBrain: BrainSpec.make({
-    harness: Harness.make("codex"),
-    model: ModelId.make("test-model"),
-    options: { effort: Effort.make("high") },
-  }),
+  agentBrain: brainView(
+    BrainSpec.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make("test-model"),
+      options: { effort: Effort.make("high") },
+    }),
+  ),
   id: runId,
   itemKey: ItemKey.make("issue:31"),
   loop: loopName,

@@ -44,9 +44,26 @@ it("stores the effort of form JSON under options, and serves it beside the model
       });
       expect(served.body).not.toHaveProperty("value.options");
 
+      // Without an effort, the agent and its decisions have no options, and the text has no key.
+      const { effort: _effort, ...unset } = { ...agent, decision: { model: "gpt-6-astra" } };
+      const removed = yield* request("PUT", "/entities/agent/developer", {
+        expected: 2,
+        value: unset,
+      });
+      expect(removed.status).toBe(200);
+      expect(yield* storedValue("agent:developer")).toEqual(unset);
+      const without = yield* request("GET", "/entities/agent/developer");
+      expect(without).toMatchObject({
+        status: 200,
+        body: {
+          value: unset,
+          text: "---\nharness: codex\nmodel: gpt-6-sol\ndecision:\n  model: gpt-6-astra\n---\nWork.",
+        },
+      });
+
       const text =
         "---\nharness: codex\nmodel: gpt-6-sol\noptions: { effort: high, fast: true }\n---\n\nWork.\n";
-      const written = yield* request("PUT", "/entities/agent/developer", { expected: 2, text });
+      const written = yield* request("PUT", "/entities/agent/developer", { expected: 3, text });
       expect(written.status).toBe(200);
       const read = yield* request("GET", "/entities/agent/developer");
       const { value } = yield* Schema.decodeUnknownEffect(
@@ -54,12 +71,19 @@ it("stores the effort of form JSON under options, and serves it beside the model
       )(read.body);
       expect(value).toMatchObject({ effort: "high", options: { fast: true } });
       const edited = yield* request("PUT", "/entities/agent/developer", {
-        expected: 3,
+        expected: 4,
         value: { ...value, effort: "medium" },
       });
       expect(edited.status).toBe(200);
       const kept = yield* storedValue("agent:developer");
       expect(kept).toMatchObject({ options: { effort: "medium", fast: true } });
+      const { effort: _set, ...others } = value;
+      const cleared = yield* request("PUT", "/entities/agent/developer", {
+        expected: 5,
+        value: others,
+      });
+      expect(cleared.status).toBe(200);
+      expect(yield* storedValue("agent:developer")).toMatchObject({ options: { fast: true } });
 
       const settings = yield* request("GET", "/entities/settings/instance");
       const instance = yield* Schema.decodeUnknownEffect(
@@ -71,7 +95,7 @@ it("stores the effort of form JSON under options, and serves it beside the model
       )(settings.body);
       const supervisor = { harness: "claude", model: "claude-opus-5-6", effort: "persistent" };
       const supervised = yield* request("PUT", "/entities/settings/instance", {
-        expected: 4,
+        expected: 6,
         value: {
           ...instance.value,
           settings: { ...instance.value.settings, supervisor },
@@ -153,9 +177,8 @@ it("names the effort where the form has it, and refuses the earlier key in a tex
     }).pipe(Effect.scoped),
   ));
 
-// Catches a form whose missing effort is reported where it shows no problem, and a save that takes
-// options that aren't a map, or a misspelled key, without a word.
-it("refuses a brain without an effort, without a map of options, or with an unknown key", () =>
+// Catches a save that takes options that aren't a map, or a misspelled key, without a word.
+it("refuses a brain without a map of options or with an unknown key", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const { request } = yield* harness();
@@ -195,7 +218,6 @@ it("refuses a brain without an effort, without a map of options, or with an unkn
         },
       ];
       const refusals: ReadonlyArray<readonly [key: string, fields: Schema.JsonObject]> = [
-        ["effort", {}],
         ["options", { effort: "high", options: null }],
         ["options", { options: null }],
         ["effrot", { effort: "high", effrot: "low" }],
@@ -214,18 +236,7 @@ it("refuses a brain without an effort, without a map of options, or with an unkn
           });
         }
 
-      // A text keeps the path of the key that it lacks.
-      const text = "---\nharness: codex\nmodel: gpt-6-sol\n---\n\nWork.\n";
-      const written = yield* request("PUT", "/entities/agent/developer", { expected: 1, text });
-      expect(written).toMatchObject({
-        status: 422,
-        body: {
-          data: {
-            problems: expect.arrayContaining([expect.objectContaining({ path: ["options"] })]),
-          },
-        },
-      });
-      // So does a text that parses and that the save then refuses.
+      // A text that parses and that the save then refuses keeps the path of its own key.
       const blank = yield* request("PUT", "/entities/settings/instance", {
         expected: 1,
         text: 'version: 2\noperator: operator\nsettings:\n  supervisor: { harness: claude, model: claude-opus-5-6, options: { effort: "" } }\n',
