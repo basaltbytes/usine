@@ -7,7 +7,7 @@ import {
   type TurnEvent,
 } from "@usine/core/conversation";
 import { coreMessage } from "@usine/api/messages";
-import { sessionEventView, sessionView } from "@usine/api/session";
+import { sessionEventView } from "@usine/api/session";
 import { Option, Schema } from "effect";
 import { isGrantable } from "../operator/operations/permissions.ts";
 import type { GrantEntry, RequestEntry } from "./permissions/permissions.ts";
@@ -21,6 +21,7 @@ import {
   conversationFieldsView,
   placeView,
   type TurnEventView,
+  turnStateView,
   TurnView,
   PREVIEW_LENGTH,
   ConversationArchiveView,
@@ -51,16 +52,11 @@ const restartNotice = ({ restarted, state }: Turn) => {
  * Returns the state of `turn` as its readers see it. The folders of a session on a member's computer
  * stay private, since they can name the member's account there.
  */
-const stateView = ({ place, state }: Turn): (typeof TurnView.Type)["state"] => {
-  if (state._tag !== "Succeeded" && state._tag !== "Failed" && state._tag !== "Canceled")
-    return state;
-  const usage = Option.map(state.usage, (event) => ({
-    ...event,
-    session: sessionView(event.session),
-  }));
-  if (state._tag !== "Succeeded" || place._tag !== "Computer") return { ...state, usage };
+const stateView = (turn: Turn): (typeof TurnView.Type)["state"] => {
+  const state = turnStateView(turn.state);
+  if (state._tag !== "Succeeded" || turn.place._tag !== "Computer") return state;
   const { cwd: _cwd, home: _home, ...session } = state.session;
-  return { ...state, usage, session: { ...session, home: Option.none() } };
+  return { ...state, session: { ...session, home: Option.none() } };
 };
 
 /** Returns the API view of `turn`. */

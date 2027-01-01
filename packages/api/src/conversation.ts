@@ -28,6 +28,7 @@ import {
   TurnEvent,
   TurnId,
   TurnMember,
+  type TurnState,
   Waiting,
 } from "@usine/core/conversation";
 import {
@@ -42,9 +43,9 @@ import {
 } from "@usine/core/permission-request";
 import { Message as CatalogMessage } from "@usine/core/message";
 import { ProjectId } from "@usine/core/project";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { BrainView, brainView } from "./brain.ts";
-import { SessionEventView, SessionTokensView } from "./session.ts";
+import { SessionEventView, SessionTokensView, sessionView } from "./session.ts";
 
 /** Whether members can post to the supervisor, and why not. */
 export const ConversationStatusView = Schema.Struct({
@@ -140,6 +141,18 @@ const TurnStateView = Schema.Union([
   Schema.Struct({ ...Failed.fields, usage }),
   Schema.Struct({ ...Canceled.fields, usage }),
 ]);
+
+/** Returns the view of `state`. */
+export const turnStateView = (state: TurnState): typeof TurnStateView.Type =>
+  state._tag === "Succeeded" || state._tag === "Failed" || state._tag === "Canceled"
+    ? {
+        ...state,
+        usage: Option.map(state.usage, (event) => ({
+          ...event,
+          session: sessionView(event.session),
+        })),
+      }
+    : state;
 
 /** Where a turn runs, with the view of the brain that its member chose for their computer. */
 export const PlaceView = Schema.Union([

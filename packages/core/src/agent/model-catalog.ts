@@ -103,7 +103,8 @@ export const modelCatalog: ModelCatalog = /* @__PURE__ */ Result.getOrThrow(
 export type BrainDraft = {
   readonly harness: string;
   readonly model: string;
-  readonly effort: string | undefined;
+  /** The effort, or none for the default of the harness. */
+  readonly effort?: string | undefined;
 };
 
 const harnessModels = (catalog: ModelCatalog, harness: string) =>
