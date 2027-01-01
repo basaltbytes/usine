@@ -18,7 +18,7 @@ const brain = Effect.gen(function* () {
   return BrainSpec.make({
     harness: Harness.make("pi"),
     model: decodedValue1,
-    effort: Effort.make("low"),
+    options: { effort: Effort.make("low") },
   });
 });
 

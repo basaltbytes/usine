@@ -6,6 +6,12 @@ import {
   permits,
   requirePermission,
 } from "@usine/core/access";
+import {
+  brainForm,
+  brainFormPath,
+  keepStoredOptions,
+  storedBrains,
+} from "@usine/config/brain-form";
 import { ConfigFileError, InstancePath } from "@usine/config/file";
 import {
   changePermission,
@@ -167,6 +173,52 @@ const entitiesOf = (configuration: Configuration) =>
     onNone: () => [],
     onSome: storedEntities,
   });
+
+/**
+ * Returns form JSON that a client sent for `key` as the configuration stores it in place of
+ * `before`, with the options of a brain that the form leaves out.
+ */
+const storedValue = Effect.fnUntraced(function* (
+  key: ConfigurationEntityKey,
+  value: Schema.Json,
+  before: Option.Option<Schema.Json>,
+) {
+  if (!Schema.is(Schema.JsonObject)(value)) return qualifyLoopValue(key, value);
+  const kept = Option.flatMap(before, (stored) => keepStoredOptions(key.kind, value, stored));
+  if (Option.isSome(kept))
+    yield* Effect.logInfo("Kept the stored options that form JSON leaves out", {
+      entity: key.key,
+    });
+  return qualifyLoopValue(
+    key,
+    storedBrains(
+      key.kind,
+      Option.getOrElse(kept, () => value),
+    ),
+  );
+});
+
+/** Returns the refusal of a write of `form`, the form JSON of a `kind`, with the paths of `form`. */
+const formProblems = (
+  kind: ConfigurationEntityKind,
+  form: Schema.Json,
+  { problems }: ConfigurationInvalid,
+) => {
+  const [first, ...rest] = problems;
+  const shown = (problem: ConfigFileError) =>
+    problem.details === undefined
+      ? problem
+      : ConfigFileError.make({
+          ...problem,
+          // An error's message isn't among its own enumerable properties.
+          message: problem.message,
+          details: problem.details.map((detail) => ({
+            ...detail,
+            path: brainFormPath(kind, form, detail.path),
+          })),
+        });
+  return ConfigurationInvalid.make({ problems: [shown(first), ...rest.map(shown)] });
+};
 
 /** What an entity's state allows before any member's permission: no state refuses a write. */
 const entityStateCan = {
@@ -344,16 +396,14 @@ export class ConfigurationEditor extends Context.Service<
             message: `Loop ${key.identifier} is ambiguous. Use project/loop.`,
           }),
         );
-      const findEntity = (snapshot: Configuration, key: ConfigurationEntityKey) => {
-        const found = entitiesOf(snapshot).find((entity) => entity.key.key === key.key);
-        return found === undefined
-          ? Effect.fail(
-              ConfigurationNotFound.make({
-                message: `Configuration entity ${key.key} was not found.`,
-              }),
-            )
-          : Effect.succeed(found);
-      };
+      const entityOf = (snapshot: Configuration, key: ConfigurationEntityKey) =>
+        Option.fromUndefinedOr(entitiesOf(snapshot).find((entity) => entity.key.key === key.key));
+      const findEntity = (snapshot: Configuration, key: ConfigurationEntityKey) =>
+        Effect.fromOption(entityOf(snapshot, key), () =>
+          ConfigurationNotFound.make({
+            message: `Configuration entity ${key.key} was not found.`,
+          }),
+        );
 
       return ConfigurationEditor.of({
         head: Effect.map(store.read, ({ number }) => number),
@@ -480,6 +530,7 @@ export class ConfigurationEditor extends Context.Service<
 
           return ConfigurationEntityView.make({
             ...entity,
+            value: brainForm(key.kind, entity.value),
             text: yield* formatConfigurationEntity(entity),
             number: snapshot.number,
             can: entityStateCan,
@@ -491,7 +542,11 @@ export class ConfigurationEditor extends Context.Service<
           const key = yield* resolveKey(snapshot, requestedKey);
           yield* Effect.annotateCurrentSpan({ entity: key.key });
           yield* authorizeEntityWrite(key);
-          return yield* configurationDraft(key, input);
+          return yield* configurationDraft(
+            key,
+            input,
+            Option.map(entityOf(snapshot, key), ({ value }) => value),
+          );
         }),
         template: Effect.fn("ConfigurationEditor.template")(function* (request) {
           const key = yield* entityKey(request);
@@ -502,7 +557,11 @@ export class ConfigurationEditor extends Context.Service<
               .filter((entity) => entity.key.kind === "agent")
               .map((entity) => String(entity.key.identifier))
               .sort()[0] ?? "developer";
-          return yield* configurationDraft(key, entityTemplate(key.kind, key.identifier, agent));
+          return yield* configurationDraft(
+            key,
+            entityTemplate(key.kind, key.identifier, agent),
+            Option.none(),
+          );
         }),
         revisionDetail: Effect.fn("ConfigurationEditor.revisionDetail")(
           function* (number, project) {
@@ -561,16 +620,18 @@ export class ConfigurationEditor extends Context.Service<
           const key = yield* resolveKey(snapshot, requestedKey);
           yield* Effect.annotateCurrentSpan({ entity: key.key, expectedRevision: input.expected });
           yield* authorizeEntityWrite(key);
+          const before = Option.map(entityOf(snapshot, key), ({ value }) => value);
           const parsed =
             input.text !== undefined
               ? yield* parseConfigurationEntity(parser, key, input.text)
-              : ConfigurationEntity.make({ key, value: qualifyLoopValue(key, input.value) });
+              : ConfigurationEntity.make({
+                  key,
+                  value: yield* storedValue(key, input.value, before),
+                });
           const { entity, changes } = yield* repositoryEditorChanges(snapshot, parsed);
-          const entities = entitiesOf(snapshot);
-          const before = entities.find((entry) => entry.key.key === key.key);
           const change = {
             key,
-            before: Option.fromUndefinedOr(before?.value),
+            before,
             after: Option.some(entity.value),
           };
           return yield* save(snapshot, input, [
@@ -578,7 +639,13 @@ export class ConfigurationEditor extends Context.Service<
             ConfigurationChange.make(
               input.position === undefined ? change : { ...change, position: input.position },
             ),
-          ]);
+          ]).pipe(
+            Effect.catchTag("ConfigurationInvalid", (invalid) =>
+              Effect.fail(
+                input.text === undefined ? formProblems(key.kind, input.value, invalid) : invalid,
+              ),
+            ),
+          );
         }),
         remove: Effect.fn("ConfigurationEditor.remove")(function* (request, input) {
           const snapshot = yield* snapshotFor(input.expected);

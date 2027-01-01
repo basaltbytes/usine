@@ -844,7 +844,7 @@ workers:
       );
       const agent = yield* parser.parseAgentFile(
         InstancePath.make("agents/developer.md"),
-        "---\nharness: opencode\nmodel: gpt-test\neffort: high\n---\nImplement the issue.\n",
+        "---\nharness: opencode\nmodel: gpt-test\noptions: { effort: high }\n---\nImplement the issue.\n",
       );
       const instance = LoadedInstance.make({
         config: setup,

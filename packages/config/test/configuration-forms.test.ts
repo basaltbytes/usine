@@ -11,7 +11,7 @@ it.effect("round-trips an agent through the form codec and rejects unknown field
     });
     const value = yield* parseConfigurationForm(
       key,
-      "---\nharness: codex\nmodel: custom-model\neffort: high\n---\n# Persona\n",
+      "---\nharness: codex\nmodel: custom-model\noptions: { effort: high }\n---\n# Persona\n",
     );
     expect(value).toMatchObject({ model: "custom-model", persona: "# Persona\n" });
     const validation = yield* validateConfigurationForm(key, value);

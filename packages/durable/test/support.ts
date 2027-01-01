@@ -26,7 +26,7 @@ const agent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-4-6"),
-    effort: Effort.make("high"),
+    options: { effort: Effort.make("high") },
   }),
   persona: AgentPersona.make("Implement the issue carefully."),
 });
@@ -163,7 +163,7 @@ export const handlerSession = HandlerSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-haiku-4-5"),
-    effort: Effort.make("low"),
+    options: { effort: Effort.make("low") },
   }),
   route: "host-login",
   pool: BillingPool.make("claudePlan"),

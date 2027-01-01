@@ -25,7 +25,7 @@ type SupervisorFormProps = {
   readonly saved: () => void;
   /** Closes the form without saving, for a supervisor that is already set. */
   readonly cancel?: (() => void) | undefined;
-  /** Receives the harness choice's trigger. */
+  /** Receives the harness choice's trigger once the read of the model catalog ends. */
   readonly harnessRef?: Ref<HTMLButtonElement> | undefined;
 };
 

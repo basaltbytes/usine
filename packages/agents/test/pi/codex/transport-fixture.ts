@@ -30,7 +30,7 @@ export const request = ChildRequest.make({
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5.6-terra"),
-      effort: Effort.make("medium"),
+      options: { effort: Effort.make("medium") },
     }),
   }),
   cwd: WorkingDirectory.make("/workspace/repo"),

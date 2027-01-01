@@ -39,17 +39,17 @@ const repository = RepositoryName.make("basaltbytes/usine");
 const claude = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-opus-5-6"),
-  effort: Effort.make("high"),
+  options: { effort: Effort.make("high") },
 });
 const sonnet = BrainSpec.make({
   ...claude,
   model: ModelId.make("claude-sonnet-5-6"),
-  effort: Effort.make("medium"),
+  options: { effort: Effort.make("medium") },
 });
 const codex = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: Effort.make("high"),
+  options: { effort: Effort.make("high") },
 });
 
 const link = (kind: "issue" | "pr", number: number, title: string, state: BoardItemLink["state"]) =>

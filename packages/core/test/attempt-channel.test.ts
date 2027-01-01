@@ -32,7 +32,7 @@ const agent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-4-6"),
-    effort: Effort.make("high"),
+    options: { effort: Effort.make("high") },
   }),
   persona: AgentPersona.make("Implement the task and sign every GitHub comment."),
 });
@@ -184,7 +184,7 @@ describe("attempt channel", () => {
           brain: BrainSpec.make({
             harness: Harness.make("pi"),
             model: parentModel,
-            effort: Effort.make("high"),
+            options: { effort: Effort.make("high") },
           }),
         });
         const envelope = AttemptChannel.OutboundEnvelope.make({
@@ -369,7 +369,7 @@ describe("attempt channel", () => {
         brain: BrainSpec.make({
           harness: Harness.make("pi"),
           model: ModelId.make("openai-codex/gpt-5"),
-          effort: Effort.make("high"),
+          options: { effort: Effort.make("high") },
         }),
       });
       const child = ChildSession.make({
@@ -452,7 +452,7 @@ describe("attempt channel", () => {
           brain: BrainSpec.make({
             harness: Harness.make("pi"),
             model: parentModel,
-            effort: Effort.make("high"),
+            options: { effort: Effort.make("high") },
           }),
         }),
       }),

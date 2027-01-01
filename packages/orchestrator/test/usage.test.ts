@@ -42,7 +42,7 @@ const now = DateTime.makeUnsafe("2026-10-26T09:00:00.000Z");
 const runId = RunId.make("run");
 const attemptId = AttemptId.make("run/1");
 const brain = (harness: Harness, model: string) =>
-  BrainSpec.make({ harness, model: ModelId.make(model), effort: Effort.make("high") });
+  BrainSpec.make({ harness, model: ModelId.make(model), options: { effort: Effort.make("high") } });
 const child = (id: string, harness: Harness, model: string, apiKey = false) =>
   ChildSession.make({
     id: AgentSessionId.make(id),

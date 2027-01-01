@@ -192,7 +192,7 @@ relay.on('exit', code => { clearInterval(timer); process.exit(inputDropped ? 255
                 brain: BrainSpec.make({
                   harness: Harness.make("codex"),
                   model: ModelId.make("test-model"),
-                  effort: Effort.make("off"),
+                  options: { effort: Effort.make("off") },
                 }),
               }),
               prompt: "Finish this attempt.",

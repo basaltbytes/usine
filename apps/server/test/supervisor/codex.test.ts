@@ -20,7 +20,7 @@ import { authFixture } from "../auth/fixture.ts";
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
-  effort: Effort.make("medium"),
+  options: { effort: Effort.make("medium") },
 });
 
 const container = { runtime: "docker", name: "supervisor" };

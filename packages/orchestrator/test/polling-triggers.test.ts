@@ -1942,7 +1942,7 @@ describe("TestPolling", () => {
         });
         const directory = InstanceDirectory.make(currentDirectory);
         const agentFile = (model: string) =>
-          `---\nharness: codex\nmodel: ${model}\neffort: high\n---\nImplement the issue.\n`;
+          `---\nharness: codex\nmodel: ${model}\noptions: { effort: high }\n---\nImplement the issue.\n`;
         const loopFile = (permissions: string) =>
           `---\ntrigger:\n  on: github.issue\n  if: item.labels.nodes.exists(label, label.name == "ready")\napproval: required\nstep: implement\nagent: developer\n${permissions}---\nImplement issue {{ item.number }}.\n`;
         yield* writeInstanceFiles(directory, [

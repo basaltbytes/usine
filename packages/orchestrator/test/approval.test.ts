@@ -175,7 +175,7 @@ for (const scenario of [
       );
       const agent = yield* config.parseAgentFile(
         InstancePath.make("agents/developer.md"),
-        "---\nharness: codex\nmodel: gpt-5.6-sol\neffort: high\n---\nImplement.",
+        "---\nharness: codex\nmodel: gpt-5.6-sol\noptions: { effort: high }\n---\nImplement.",
       );
       const identity = "identity" in scenario ? scenario.identity : "app";
       const options = {

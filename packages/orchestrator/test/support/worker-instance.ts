@@ -50,7 +50,7 @@ export const instanceFiles = (workers: string) =>
       `---
 harness: codex
 model: gpt-5.6-sol
-effort: high
+options: { effort: high }
 ---
 Implement the issue.
 `,

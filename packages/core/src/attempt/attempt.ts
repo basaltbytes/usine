@@ -10,7 +10,7 @@ import {
   SchemaTransformation,
 } from "effect";
 import { Agent, AgentName } from "../agent/agent.ts";
-import { BrainSpec, Harness, ModelId } from "../agent/brain.ts";
+import { type BrainSpec, Harness, ModelId, StoredBrain } from "../agent/brain.ts";
 import { closedStruct } from "../closed-struct.ts";
 import { jsonKey } from "../json-key.ts";
 import { OperatorActor } from "../operator.ts";
@@ -221,7 +221,7 @@ export class Attempt extends Schema.Class<
   /** The 1-based position of this attempt in the step, including automatic retries. */
   number: AttemptNumber,
   /** The child-session brain settings recorded for this attempt. */
-  brain: BrainSpec,
+  brain: StoredBrain,
   /** The effective task text supplied when this attempt started. */
   task: AttemptTask,
   /** The agent selected for this attempt. */

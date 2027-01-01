@@ -133,7 +133,7 @@ const runForBoard = (id: string, state: "Waiting" | "Running" | "Failed" | "Succ
     agentBrain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("test-model"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
     id: RunId.make(id),
     itemKey,
@@ -643,7 +643,7 @@ describe("Task usage", () => {
         brain: BrainSpec.make({
           harness: Harness.make(harnesses[pool]),
           model: ModelId.make("model"),
-          effort: Effort.make("high"),
+          options: { effort: Effort.make("high") },
         }),
       }),
       pool: BillingPool.make(pool),

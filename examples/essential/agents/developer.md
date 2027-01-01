@@ -1,7 +1,8 @@
 ---
 harness: claude
 model: sonnet
-effort: medium
+options:
+  effort: medium
 ---
 
 Complete one repository task at a time. Follow the repository instructions and

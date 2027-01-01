@@ -105,7 +105,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({
       agent: spec.session.agent,
-      effort: spec.session.brain.effort,
+      effort: spec.session.brain.options.effort,
       harness: spec.session.brain.harness,
       model: spec.session.brain.model,
       ...parentFields(spec.session),

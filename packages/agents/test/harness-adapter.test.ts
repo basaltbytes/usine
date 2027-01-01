@@ -15,7 +15,7 @@ const agent = AgentName.make("developer");
 const brain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("model"),
-  effort: Effort.make("off"),
+  options: { effort: Effort.make("off") },
 });
 const parentId = AgentSessionId.make("parent-1");
 

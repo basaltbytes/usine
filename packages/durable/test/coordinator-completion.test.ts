@@ -89,7 +89,12 @@ const requestFor = (attemptId: string, decision = true, maxChildren = 3, harness
         ...agent,
         brain: BrainSpec.make({ ...agent.brain, harness: harness ?? agent.brain.harness }),
         decision: decision
-          ? Option.some(DecisionBrain.make({ model: DECISION_MODEL, effort: Effort.make("low") }))
+          ? Option.some(
+              DecisionBrain.make({
+                model: DECISION_MODEL,
+                options: { effort: Effort.make("low") },
+              }),
+            )
           : Option.none(),
       }),
     }),
@@ -234,7 +239,7 @@ describe("structured completion wake-up", () => {
       const brain = BrainSpec.make({
         harness: Harness.make("claude"),
         model: DECISION_MODEL,
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       });
       assert.deepStrictEqual(
         decision,
@@ -519,7 +524,7 @@ describe("structured completion wake-up", () => {
             decision: Option.some(
               DecisionBrain.make({
                 model: ModelId.make(decisionModel),
-                effort: Effort.make("low"),
+                options: { effort: Effort.make("low") },
               }),
             ),
           });

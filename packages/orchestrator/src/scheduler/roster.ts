@@ -25,15 +25,15 @@ export type WorkerRosters = ReadonlyMap<WorkerName, PreflightRoster>;
 
 /** Returns the roster of `agents`. */
 const rosterOf = (
-  agents: ReadonlyArray<Pick<AgentFile, "harness" | "model" | "effort" | "decision">>,
+  agents: ReadonlyArray<Pick<AgentFile, "harness" | "model" | "options" | "decision">>,
 ): PreflightRoster => ({
   brains: Arr.dedupe(
-    agents.map(({ harness, model, effort }) => BrainSpec.make({ harness, model, effort })),
+    agents.map(({ harness, model, options }) => BrainSpec.make({ harness, model, options })),
   ),
   decisions: Arr.dedupe(
     agents.flatMap(({ harness, decision }) =>
       Option.toArray(
-        Option.map(decision, ({ model, effort }) => BrainSpec.make({ harness, model, effort })),
+        Option.map(decision, ({ model, options }) => BrainSpec.make({ harness, model, options })),
       ),
     ),
   ),
@@ -41,7 +41,7 @@ const rosterOf = (
 
 type RosterAgent = Pick<
   AgentFile,
-  "name" | "harness" | "model" | "effort" | "decision" | "workers"
+  "name" | "harness" | "model" | "options" | "decision" | "workers"
 >;
 
 /** The parts of an instance that decide which Agents each of its Workers runs. */
@@ -94,8 +94,8 @@ export interface AddedRosters {
  */
 export const addedRosters = (running: RosterInstance, loaded: RosterInstance): AddedRosters => {
   const runningWorkers = new Set(running.config.workers.map(({ name }) => name));
-  const runningBrains = running.agents.map(({ harness, model, effort }) =>
-    BrainSpec.make({ harness, model, effort }),
+  const runningBrains = running.agents.map(({ harness, model, options }) =>
+    BrainSpec.make({ harness, model, options }),
   );
   const before = rostersOf(running);
   const rosters = rostersOf(loaded);
@@ -115,7 +115,7 @@ export const addedRosters = (running: RosterInstance, loaded: RosterInstance): A
         const agentBrain = BrainSpec.make({
           harness: agent.harness,
           model: agent.model,
-          effort: agent.effort,
+          options: agent.options,
         });
         if (
           eligibleWorkersForAgent(loaded.config.workers, agent, loops).some(

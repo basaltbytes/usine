@@ -48,7 +48,7 @@ it.live("applies committed agent brains and webhook settings live", () =>
       ],
       [
         "agents/developer.md",
-        "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement the issue.\n",
+        "---\nharness: codex\nmodel: gpt-6.1-sol\noptions: { effort: high }\n---\nImplement the issue.\n",
       ],
       [
         "projects/acme-project/loops/implement.md",
@@ -249,7 +249,7 @@ const revisionFixture = Effect.gen(function* () {
     ["usine.yaml", "version: 2\noperator: operator\nrepos: [{ name: acme/project }]\n"],
     [
       "agents/reviewer.md",
-      "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nReview the pull request.\n",
+      "---\nharness: codex\nmodel: gpt-6.1-sol\noptions: { effort: high }\n---\nReview the pull request.\n",
     ],
   ]);
   const services = yield* Layer.build(dependencies);

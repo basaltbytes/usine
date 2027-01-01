@@ -6,6 +6,7 @@ import {
   modelCatalog,
   suggestedModels,
   withEffort,
+  withHarness,
 } from "../src/agent/model-catalog.ts";
 import cases from "./fixtures/model-options.json" with { type: "json" };
 
@@ -113,5 +114,9 @@ describe("the shared cases of the effort and model controls", () => {
     const mode = effortSet || change.effort !== undefined ? "explicit" : "automatic";
     const changed = { ...brain, ...change };
     assert.deepStrictEqual(withEffort(catalog, changed, mode), { ...changed, effort });
+  });
+
+  it.each(cases.harnessChanges)("$name", ({ brain, harness, model }) => {
+    assert.deepStrictEqual(withHarness(catalog, brain, harness), { ...brain, harness, model });
   });
 });

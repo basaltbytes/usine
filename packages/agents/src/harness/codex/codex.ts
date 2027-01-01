@@ -182,7 +182,7 @@ const makeCodexSessions = Effect.gen(function* () {
     const prompt = startPrompt(start);
     yield* Effect.annotateCurrentSpan({
       agent: spec.session.agent,
-      effort: spec.session.brain.effort,
+      effort: spec.session.brain.options.effort,
       harness: spec.session.brain.harness,
       model: spec.session.brain.model,
       ...parentFields(spec.session),
@@ -257,7 +257,7 @@ const makeCodexSessions = Effect.gen(function* () {
       brain: BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make(thread.model),
-        effort: spec.session.brain.effort,
+        options: spec.session.brain.options,
       }),
       pool: Option.some(billing.pool),
       endpoint: billing.pool === apiKeys.id ? thread.endpoint : Option.none(),
@@ -306,7 +306,7 @@ const makeCodexSessions = Effect.gen(function* () {
       cwd: spec.cwd,
       approvalPolicy: "never",
       sandboxPolicy: turnSandbox(spec),
-      effort: spec.session.brain.effort,
+      effort: spec.session.brain.options.effort,
     };
     const { items, inFlight, ...fromThread } = yield* restoredState(
       session.id,

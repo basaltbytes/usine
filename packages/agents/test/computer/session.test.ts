@@ -31,7 +31,7 @@ const brainOf = (harness: string, model: string) =>
   BrainSpec.make({
     harness: Harness.make(harness),
     model: ModelId.make(model),
-    effort: Effort.make("medium"),
+    options: { effort: Effort.make("medium") },
   });
 
 const seat = SupervisorSeat.make({

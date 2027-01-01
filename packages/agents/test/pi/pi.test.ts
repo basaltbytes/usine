@@ -178,7 +178,7 @@ describe("Pi child backend", () => {
       brain: BrainSpec.make({
         harness: Harness.make("pi"),
         model: ModelId.make("openai/gpt-5.6-terra"),
-        effort: Effort.make("medium"),
+        options: { effort: Effort.make("medium") },
       }),
     }),
     cwd: WorkingDirectory.make("/workspace/usine"),

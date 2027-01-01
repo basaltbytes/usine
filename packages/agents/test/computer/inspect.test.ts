@@ -200,7 +200,7 @@ describe("the report of a member's computer", () => {
       const brain = BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-6-astra"),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       });
       const at = Effect.fn(function* (exitCode: number) {
         const target = yield* installed("codex", "codex-cli 0.177.1", "", exitCode);
@@ -252,7 +252,7 @@ describe("the report of a member's computer", () => {
         const brain = BrainSpec.make({
           harness: Harness.make("codex"),
           model: ModelId.make("gpt-6-astra"),
-          effort: Effort.make("low"),
+          options: { effort: Effort.make("low") },
         });
         const runtime = yield* codex;
         const newer = yield* installed("codex", "codex-cli 9.0.0");
@@ -284,7 +284,7 @@ describe("the report of a member's computer", () => {
       const brain = BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-6-astra"),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       });
       const runtime = yield* codex;
       const wrapped = yield* installed(

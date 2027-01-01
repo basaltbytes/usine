@@ -52,10 +52,9 @@ fn harness_selector(
             let mark = state.capabilities.harness(id)?.mark.as_ref()?;
             Some(brand_mark_el(mark, theme))
         })
-        .disabled(disabled)
-        .on_pick(move |s, id, _| {
-            form.pick(s, BrainField::Harness, &id);
-        })
+        // The catalog decides whether the model stays.
+        .disabled(disabled || state.model_catalog_pending)
+        .on_pick(move |s, id, _| form.pick_harness(s, id))
         .build(theme)
 }
 

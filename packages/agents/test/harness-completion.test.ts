@@ -94,7 +94,7 @@ const specFor = (role: RoleSpec, harness: Harness = claude.id) => {
   const brain = BrainSpec.make({
     harness,
     model: ModelId.make(`${harness}-model`),
-    effort: Effort.make("low"),
+    options: { effort: Effort.make("low") },
   });
   return SessionSpec.make({
     session: RoleSession.make({
@@ -268,7 +268,7 @@ describe("structured completions through the registry", () => {
         const brain = BrainSpec.make({
           harness: opencode.id,
           model: ModelId.make("anthropic/claude-test"),
-          effort: Effort.make("low"),
+          options: { effort: Effort.make("low") },
         });
         const admitted = admitBrain(
           listing,

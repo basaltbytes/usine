@@ -39,7 +39,7 @@ const claudeChild = (machine: string, attempt: string, child: number) =>
       brain: BrainSpec.make({
         harness: Harness.make("claude"),
         model: ModelId.make("claude-sonnet-4-6"),
-        effort: Effort.make("high"),
+        options: { effort: Effort.make("high") },
       }),
     }),
     cwd: WorkingDirectory.make(checkout(attempt)),

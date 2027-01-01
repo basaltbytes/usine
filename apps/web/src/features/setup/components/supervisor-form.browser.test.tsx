@@ -1,10 +1,10 @@
 // @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ModelCatalog } from "@usine/core/agent/model-catalog";
+import { type BrainDraft, type EffortMode, ModelCatalog } from "@usine/core/agent/model-catalog";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, assert, expect, it } from "vitest";
 import { page } from "vitest/browser";
 // oxlint-disable-next-line usine/web-import-direction -- Both apps read the cases of the package that owns the catalog.
 import cases from "../../../../../../packages/core/test/fixtures/model-options.json" with { type: "json" };
@@ -19,8 +19,7 @@ afterEach(() => unmount());
 
 const catalog = Schema.decodeUnknownSync(ModelCatalog)(cases.catalog);
 
-// The desktop app changes its fields as in the same cases, so both leave the same effort.
-it.each(cases.changes)("leaves $effort: $name", async ({ brain, change, effortSet, effort }) => {
+const mount = (initial: BrainDraft, initialEffort: EffortMode) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -36,19 +35,24 @@ it.each(cases.changes)("leaves $effort: $name", async ({ brain, change, effortSe
   flushSync(() =>
     root.render(
       <QueryClientProvider client={client}>
-        <SupervisorForm
-          initial={brain}
-          initialEffort={effortSet ? "explicit" : "automatic"}
-          saved={() => {}}
-        />
+        <SupervisorForm initial={initial} initialEffort={initialEffort} saved={() => {}} />
       </QueryClientProvider>,
     ),
   );
+};
+
+const chooseHarness = async (id: string) => {
+  const label = capabilitiesFixture().harnessDetails.find((harness) => harness.id === id)?.label;
+  assert(label !== undefined);
+  await page.getByRole("combobox", { name: "Harness" }).click();
+  await page.getByRole("option", { name: label, exact: true }).click();
+};
+
+// The desktop app changes its fields as in the same cases, so both leave the same effort.
+it.each(cases.changes)("leaves $effort: $name", async ({ brain, change, effortSet, effort }) => {
+  mount(brain, effortSet ? "explicit" : "automatic");
   const control = page.getByRole("combobox", { name: "Effort" });
-  if (change.harness !== undefined) {
-    await page.getByRole("combobox", { name: "Harness" }).click();
-    await page.getByRole("option", { name: "Pi", exact: true }).click();
-  }
+  if (change.harness !== undefined) await chooseHarness(change.harness);
   if (change.model !== undefined)
     await page.getByRole("combobox", { name: "Model" }).fill(change.model);
   if (change.effort !== undefined) {
@@ -58,4 +62,11 @@ it.each(cases.changes)("leaves $effort: $name", async ({ brain, change, effortSe
   const choices = cases.controls.flatMap(({ choices }) => choices);
   const label = choices.find(({ id }) => id === effort)?.label ?? effort;
   await expect.poll(() => control.element().textContent?.toLowerCase()).toBe(label.toLowerCase());
+});
+
+// Catches a supervisor that keeps the model of its previous harness, or that loses a typed one.
+it.each(cases.harnessChanges)("shows $model: $name", async ({ brain, harness, model }) => {
+  mount(brain, "automatic");
+  await chooseHarness(harness);
+  await expect.element(page.getByRole("combobox", { name: "Model" })).toHaveValue(model);
 });

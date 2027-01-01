@@ -591,7 +591,7 @@ it.live(
         name: "reviewer",
         harness: Harness.make("codex"),
         model: "test-model",
-        effort: "high",
+        options: { effort: "high" },
         persona: "Review this Item.",
       });
       const withLoop = (loop: LoopFile) =>

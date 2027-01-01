@@ -124,13 +124,13 @@ type SupervisorChoiceProps = {
 /** The configured supervisor with its status and its change action, or the fields that set it. */
 const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) => {
   const [editing, setEditing] = useState(false);
-  // The control that takes the focus when it mounts: the harness after Change, and Change after
-  // Cancel or a save.
+  // The control that takes the focus once it can: the harness after Change, and Change after Cancel
+  // or a save. The member can move to another field while the harness is disabled, and stays there.
   const pendingFocus = useRef<"harness" | "change" | null>(null);
-  const focusOnMount = (target: "harness" | "change") => (node: HTMLElement | null) => {
+  const focusWhenUsable = (target: "harness" | "change") => (node: HTMLElement | null) => {
     if (node === null || pendingFocus.current !== target) return;
     pendingFocus.current = null;
-    node.focus();
+    if (document.activeElement === document.body) node.focus();
   };
   const close = () => {
     pendingFocus.current = "change";
@@ -149,7 +149,7 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
         }}
         saved={close}
         cancel={close}
-        harnessRef={focusOnMount("harness")}
+        harnessRef={focusWhenUsable("harness")}
       />
     );
   return (
@@ -157,7 +157,7 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
       brain={configured}
       change={
         <IconAction
-          ref={focusOnMount("change")}
+          ref={focusWhenUsable("change")}
           label={supervisorCopy.change}
           onClick={() => {
             pendingFocus.current = "harness";

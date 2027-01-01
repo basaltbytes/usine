@@ -157,7 +157,7 @@ const makeInstance = (options: {
       name: AgentName.make("live-contract-agent"),
       harness: Harness.make("claude"),
       model: options.childModel,
-      effort: Effort.make("low"),
+      options: { effort: Effort.make("low") },
       persona: AgentPersona.make(
         "Act conservatively. Perform only the requested GitHub operation and report its result.",
       ),
@@ -229,7 +229,9 @@ const runtimeLayer = (
   const engine = localWorkerLayer(
     runtimeDirectory,
     instance.config,
-    instance.agents.map(({ harness, model, effort }) => BrainSpec.make({ harness, model, effort })),
+    instance.agents.map(({ harness, model, options }) =>
+      BrainSpec.make({ harness, model, options }),
+    ),
     {
       interruptGrace: "10 seconds",
     },

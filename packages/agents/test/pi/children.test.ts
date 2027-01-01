@@ -52,7 +52,7 @@ const request = (harness: Harness) =>
       brain: BrainSpec.make({
         harness,
         model: ModelId.make(`${harness}-model`),
-        effort: Effort.make("high"),
+        options: { effort: Effort.make("high") },
       }),
     }),
     cwd: WorkingDirectory.make("/workspace/repo"),
@@ -198,7 +198,7 @@ describe("harness runtime registration", () => {
       const brain = BrainSpec.make({
         harness,
         model: ModelId.make(`${harness}-model`),
-        effort: Effort.make("high"),
+        options: { effort: Effort.make("high") },
       });
       return SessionSpec.make({
         session: RoleSession.make({

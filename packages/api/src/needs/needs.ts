@@ -4,7 +4,7 @@ import { WorkflowRunId } from "@usine/core/ci";
 import { EffectFailureState, EffectMoment, EffectName } from "@usine/core/effect";
 import { ConfigFileError } from "@usine/core/configuration";
 import { UpgradeWait } from "@usine/core/upgrade";
-import { BrainSpec } from "@usine/core/agent/brain";
+import { BrainView } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import { AgentSessionId, BackgroundWork, PoolLogin } from "@usine/core/agent/session";
 import { SessionTarget } from "@usine/core/attempt/channel";
@@ -59,7 +59,7 @@ const agentAtWork = {
    * The harness, model, and effort of the run's newest attempt, or else of its saved agent. For a
    * used budget, those of the agent of `ask.loop`. Null if the agent no longer exists.
    */
-  brain: Schema.NullOr(BrainSpec).pipe(
+  brain: Schema.NullOr(BrainView).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
     Schema.withConstructorDefault(Effect.succeed(null)),
   ),

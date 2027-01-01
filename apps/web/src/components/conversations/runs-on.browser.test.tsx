@@ -290,7 +290,10 @@ it.each([
 it("keeps an effort that the catalog doesn't list when the agent changes", async () => {
   browser.server.computers = [computerView];
   const place = onLaptop(ada);
-  const brain = BrainSpec.make({ ...place.brain, effort: Effort.make("experimental") });
+  const brain = BrainSpec.make({
+    ...place.brain,
+    options: { effort: Effort.make("experimental") },
+  });
   continued(ComputerPlace.make({ ...place, brain }));
   await visit();
   const effort = page.getByRole("combobox", { name: "Effort" });

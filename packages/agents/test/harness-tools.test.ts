@@ -393,7 +393,7 @@ const spec = (harness: string, hostTools: boolean, nativeTools: NativeTools = "n
   const brain = BrainSpec.make({
     harness: Harness.make(harness),
     model: ModelId.make("probe"),
-    effort: Effort.make("low"),
+    options: { effort: Effort.make("low") },
   });
   return SessionSpec.make({
     session: RoleSession.make({

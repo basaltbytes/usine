@@ -71,7 +71,7 @@ export const laptopId = ComputerId.make("laptop");
 export const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
-  effort: Effort.make("medium"),
+  options: { effort: Effort.make("medium") },
 });
 export const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
 export const repository = RepositoryName.make("acme/demo");

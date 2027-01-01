@@ -30,7 +30,7 @@ export const brainOptions = (
   ClaudeQueryOptions,
   "cwd" | "effort" | "env" | "model" | "pathToClaudeCodeExecutable" | "settingSources" | "thinking"
 > => {
-  const effort = spec.session.brain.effort;
+  const effort = spec.session.brain.options.effort;
   const shared: Pick<
     ClaudeQueryOptions,
     "cwd" | "env" | "model" | "pathToClaudeCodeExecutable" | "settingSources"

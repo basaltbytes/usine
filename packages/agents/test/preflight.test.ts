@@ -89,7 +89,11 @@ const claudeVersion = Schema.decodeEffect(
 );
 
 const brain = (harness: BrainSpec["harness"]) =>
-  BrainSpec.make({ harness, model: ModelId.make("provider/model"), effort: Effort.make("low") });
+  BrainSpec.make({
+    harness,
+    model: ModelId.make("provider/model"),
+    options: { effort: Effort.make("low") },
+  });
 const coder = brain(Harness.make("codex"));
 const local = LocalProcess.make();
 const remote = RemoteShell.make({
@@ -577,6 +581,7 @@ describe("worker harness readiness", () => {
       assert.deepStrictEqual(available, HarnessReady.make({ harness: Harness.make("pi") }));
       assert.strictEqual(disposed, 1);
       assert.strictEqual(options?.model, piBrain.model);
+      assert.strictEqual(options?.thinkingLevel, "low");
       assert.deepStrictEqual(options?.storage, { _tag: "InMemory" });
       // The session's bash tool would run with the worker's environment, not this process's.
       assert.deepStrictEqual(options?.environment, Option.some(workerEnvironment));

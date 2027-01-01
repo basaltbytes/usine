@@ -324,7 +324,7 @@ describe("provider retry deadline", () => {
   const opus = BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("opus"),
-    effort: Effort.make("high"),
+    options: { effort: Effort.make("high") },
   });
   /** Attempt `number`, which the provider refused on `worker` with `brain`. */
   const refused = (

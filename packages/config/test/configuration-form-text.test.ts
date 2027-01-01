@@ -158,7 +158,7 @@ it.effect("keeps an agent's decision brain through value → text → value", ()
     const key = entityKey("agent", "developer");
     const value = yield* parseConfigurationForm(
       key,
-      "---\nharness: codex\nmodel: gpt-5.6-sol\neffort: high\ndecision:\n  model: gpt-5.6-terra\n  effort: low\n---\nImplement the issue.\n",
+      "---\nharness: codex\nmodel: gpt-5.6-sol\noptions: { effort: high }\ndecision:\n  model: gpt-5.6-terra\n  options: { effort: low }\n---\nImplement the issue.\n",
     );
     const reread6 = yield* parseConfigurationForm(key, formatConfigurationForm(key, value));
     expect(reread6).toEqual(value);

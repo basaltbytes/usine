@@ -2,7 +2,7 @@ import { CheckRunName } from "@usine/core/check-run";
 import { CiMissingLoopLabels, CiPolicy } from "@usine/core/ci";
 import { Agent, AgentName } from "@usine/core/agent";
 import { BaseBranchFailsRefund, CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
-import { BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { BrainSpec, ModelId, StoredBrain } from "@usine/core/agent/brain";
 import {
   Attempt,
   FailureResolution,
@@ -126,7 +126,7 @@ export const AttemptRow = Schema.Struct({
   worker: WorkerName,
   workerKind: Schema.NullOr(WorkerKind),
   number: AttemptNumber,
-  brain: BrainSpec,
+  brain: StoredBrain,
   task: AttemptTask,
   agent: AgentName,
   operatorIntervened: Schema.Boolean,

@@ -24,7 +24,7 @@ const child = (id: string) =>
     brain: BrainSpec.make({
       harness: Harness.make("pi"),
       model: ModelId.make("openai/model"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
   });
 const first = child("first");

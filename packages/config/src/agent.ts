@@ -1,6 +1,6 @@
 import { catalog } from "@usine/agents/harness";
 import { Agent, AgentPersona, AgentName, DecisionBrain } from "@usine/core/agent";
-import { BrainSpec, Effort, ModelId } from "@usine/core/agent/brain";
+import { BrainOptions, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { TargetWorkers } from "@usine/core/worker";
 import { type Brand, Effect, Schema } from "effect";
 import { InstancePath, ConfigFileError } from "./file.ts";
@@ -16,9 +16,9 @@ export class AgentFile extends Schema.Class<
   harness: catalog.harness,
   /** The child model identifier passed to the harness. */
   model: ModelId,
-  /** The reasoning effort requested for the child model. */
-  effort: Effort,
-  /** The model and effort of the agent's decision sessions, or `None` if it has none. */
+  /** The options requested for the child model. */
+  options: BrainOptions,
+  /** The model and options of the agent's decision sessions, or `None` if it has none. */
   decision: Schema.OptionFromOptionalKey(DecisionBrain).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
@@ -34,7 +34,7 @@ export class AgentFile extends Schema.Class<
     return Agent.make({
       name: this.name,
       persona: this.persona,
-      brain: BrainSpec.make({ harness: this.harness, model: this.model, effort: this.effort }),
+      brain: BrainSpec.make({ harness: this.harness, model: this.model, options: this.options }),
       decision: this.decision,
       workers: this.workers,
     });

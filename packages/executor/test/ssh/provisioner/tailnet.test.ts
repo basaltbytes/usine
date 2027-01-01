@@ -335,7 +335,7 @@ for (const [address, harness] of [
             brain: BrainSpec.make({
               harness: Harness.make(harness),
               model: ModelId.make(harness === "codex" ? "gpt-5.6-sol" : "claude-sonnet-4-6"),
-              effort: Effort.make("high"),
+              options: { effort: Effort.make("high") },
             }),
           });
           const attempt = CheckoutRequest.make({ ...request, agent });

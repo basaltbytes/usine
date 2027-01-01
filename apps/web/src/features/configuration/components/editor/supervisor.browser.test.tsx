@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ReadyOverview } from "@usine/api/overview";
-import { modelCatalog } from "@usine/core/agent/model-catalog";
+import { modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it, onTestFinished } from "vitest";
@@ -70,6 +70,9 @@ it.each([
   await page.getByRole("checkbox", { name: "Run a supervisor", exact: true }).click();
   await control("Supervisor harness").click();
   await page.getByRole("option", { name: "Codex", exact: true }).click();
+  await expect
+    .element(control("Supervisor model"))
+    .toHaveValue(suggestedModels(modelCatalog, "codex")[0]?.id);
   await control("Supervisor model").fill("gpt-6-astra");
   await expect.element(control("Supervisor effort")).toHaveTextContent("Low");
   if (chosen !== undefined) await enterEffort(control("Supervisor effort"), chosen);

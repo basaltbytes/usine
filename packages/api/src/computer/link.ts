@@ -1,4 +1,4 @@
-import { BrainSpec } from "@usine/core/agent/brain";
+import { BrainView } from "@usine/core/agent/brain";
 import {
   AgentSessionEvent,
   AgentSessionId,
@@ -172,7 +172,7 @@ const OpenSeat = Schema.TaggedStruct("OpenSeat", {
   ...turn,
   conversation: ConversationId,
   session: AgentSessionId,
-  brain: BrainSpec,
+  brain: BrainView,
   /** The session that the conversation saved on this computer, or null. */
   saved: Schema.OptionFromNullOr(HarnessSession),
   sources: Schema.Array(Schema.Struct({ repository: RepositoryName, revision: CommitSha })),

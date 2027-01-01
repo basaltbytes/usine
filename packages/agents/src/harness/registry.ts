@@ -1,4 +1,5 @@
-import { Harness } from "@usine/core/agent/brain";
+import { type BrainSpec, EFFORT_OPTION, Harness } from "@usine/core/agent/brain";
+import type { AgentSessionId } from "@usine/core/agent/session";
 import { type Brand, Context, Effect, Layer, Option, Schema } from "effect";
 import { HarnessCatalog } from "./harness.ts";
 import { admitPreflight, type HarnessRuntime } from "./runtime.ts";
@@ -24,10 +25,23 @@ export class UnknownHarnessError extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
+/** Logs the options of `brain` that its harness ignores: every one but the effort. */
+const logIgnoredOptions = (session: AgentSessionId, { harness, options }: BrainSpec) => {
+  const ignored = Object.keys(options).filter((id) => id !== EFFORT_OPTION);
+  return ignored.length === 0
+    ? Effect.void
+    : Effect.logInfo("Ignored brain options that the harness has no use for", {
+        sessionId: session,
+        harness,
+        options: ignored,
+      });
+};
+
 /**
  * A complete catalog of harness descriptors and their runtimes. Each registered runtime opens and
  * stops sessions and runs completions with only its own harness's host variables, and admits each
- * opened session, completion, and preflight brain with the catalog.
+ * opened session, completion, and preflight brain with the catalog. It logs the brain options that
+ * the harness ignores when a conversation or a completion starts.
  */
 export class Harnesses extends Context.Service<
   Harnesses,
@@ -61,10 +75,17 @@ export class Harnesses extends Context.Service<
         stop: (spec) => runtime.stop(scoped(spec)),
         open: (spec, start, continuation, tools) =>
           admitSession(catalog, spec, start, tools !== undefined).pipe(
+            // Each turn of a supervisor conversation, and a restart, reopens a saved session.
+            Effect.tap(() =>
+              start._tag === "StartPrompt"
+                ? logIgnoredOptions(spec.session.id, spec.session.brain)
+                : Effect.void,
+            ),
             Effect.andThen(() => runtime.open(scoped(spec), start, continuation, tools)),
           ),
         complete: (spec, prompt, output) =>
           admitCompletion(catalog, spec, output).pipe(
+            Effect.tap(() => logIgnoredOptions(spec.session.id, spec.session.brain)),
             Effect.andThen(() => runtime.complete(scoped(spec), prompt, output)),
           ),
         preflight: (brain, target) =>

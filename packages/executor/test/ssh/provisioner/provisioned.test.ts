@@ -76,7 +76,7 @@ const codexAgent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("gpt-5.6-sol"),
-    effort: Effort.make("high"),
+    options: { effort: Effort.make("high") },
   }),
   persona: AgentPersona.make("Review the change."),
 });
@@ -88,7 +88,7 @@ const openCodeAgent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("opencode"),
     model: ModelId.make("gpt-test"),
-    effort: Effort.make("low"),
+    options: { effort: Effort.make("low") },
   }),
 });
 
@@ -1041,7 +1041,7 @@ describe("Provisioned SSH Worker", () => {
               BrainSpec.make({
                 harness: Harness.make("pi"),
                 model: ModelId.make("anthropic/claude-sonnet-5"),
-                effort: Effort.make("high"),
+                options: { effort: Effort.make("high") },
               }),
             ],
             1,

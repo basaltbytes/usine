@@ -32,7 +32,7 @@ const session: TranscriptSession = {
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
   }),
   harnessSession: Option.none(),

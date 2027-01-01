@@ -256,7 +256,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         file: InstancePath.make(`agents/${file.name}.md`),
         harness: file.harness,
         model: file.model,
-        effort: file.effort,
+        effort: file.options.effort,
         persona: file.persona,
         loops: instance.loops.filter(({ agent }) => agent === file.name).map(({ name }) => name),
         workers: Option.getOrNull(file.workers),

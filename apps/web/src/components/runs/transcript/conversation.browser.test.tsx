@@ -993,7 +993,7 @@ it.each(resumeCases)(
       brain: BrainSpec.make({
         harness,
         model: ModelId.make("test-model"),
-        effort: Effort.make("high"),
+        options: { effort: Effort.make("high") },
       }),
       gatewayCredential: gateway === undefined ? Option.none() : Option.some(gateway.kind),
     });
@@ -1141,7 +1141,7 @@ it("shows that a Pi child has no saved harness session to resume", async () => {
     brain: BrainSpec.make({
       harness: Harness.make("pi"),
       model: ModelId.make("test-model"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
   });
   mount(
@@ -1168,7 +1168,7 @@ it("shows the exact child prompt on a phone without widening the conversation", 
     brain: BrainSpec.make({
       harness: Harness.make("pi"),
       model: ModelId.make("test-model"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
   });
   const prompt =
