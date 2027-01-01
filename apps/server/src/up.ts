@@ -336,6 +336,11 @@ const start = Effect.fnUntraced(function* (
     ),
   });
   const startup = Effect.gen(function* () {
+    const databaseContext = yield* Layer.build(database);
+    // Before the instance answers, so that `usine up --detach` reports a backup that fails.
+    yield* backupBeforeRuntime(directory, record.version).pipe(
+      Effect.provideContext(databaseContext),
+    );
     yield* listener.started;
     const { config } = yield* instances.get;
     const github = yield* prepared.success;
@@ -346,10 +351,6 @@ const start = Effect.fnUntraced(function* (
         Stream.runForEach(({ loops }) => reportPersonalLoops(loops)),
         Effect.forkScoped,
       );
-    const databaseContext = yield* Layer.build(database);
-    yield* backupBeforeRuntime(directory, record.version).pipe(
-      Effect.provideContext(databaseContext),
-    );
     const events = yield* Layer.build(
       SupervisorEvents.layer(({ member, credential }) =>
         auth.authentication.postingAccess(member.id, credential).pipe(

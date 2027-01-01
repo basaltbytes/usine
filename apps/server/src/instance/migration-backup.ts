@@ -57,6 +57,18 @@ type MigrationBackup = typeof MigrationBackup.Type;
 /** The content of `.usine/migration-backups.json`, oldest backup first. */
 const MigrationBackups = MigrationBackup.pipe(Schema.Array, Schema.fromJsonString);
 
+/**
+ * The content of `.usine/upgrade/restore-plan`: the absolute path of a `backup.*` folder and a line
+ * break, as the upgrade helper writes it.
+ */
+const RestorePlan = Schema.String.pipe(
+  Schema.check(
+    Schema.makeFilter((text) => /^\/(?:.*\/)?backup\.[^/\n]+\n$/u.test(text), {
+      expected: "the absolute path of a backup folder on one line",
+    }),
+  ),
+);
+
 /** Succeeds with `missing` if a file or folder doesn't exist, and logs every other failure. */
 const readable =
   <A>(path: string, missing: A) =>
@@ -89,7 +101,8 @@ const backupPaths = Effect.fn("MigrationBackup.backupPaths")(function* (files: I
   const planPath = path.join(files.upgrade, "restore-plan");
   // Names the helper's backup, also when USINE_UPGRADE_BACKUP_DIR puts it in another folder.
   const plan = yield* fileSystem.readFileString(planPath).pipe(
-    Effect.map((text) => [text.trim()]),
+    Effect.flatMap(Schema.decodeEffect(RestorePlan)),
+    Effect.map((text) => [text.slice(0, -1)]),
     readable<ReadonlyArray<string>>(planPath, []),
   );
   const helper = (yield* namesIn(files.upgrade)).filter((name) => name.startsWith("backup."));

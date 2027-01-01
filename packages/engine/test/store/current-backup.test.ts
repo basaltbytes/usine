@@ -79,6 +79,26 @@ describe("isCurrentBackup", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  // Catches the store itself taken for its backup, which the next migration then changes.
+  it.effect.each([
+    { link: "a hard link", path: "alias.sqlite" },
+    { link: "a symbolic link", path: "symbolic.sqlite" },
+    { link: "a path through a linked folder", path: "folder/runtime.sqlite" },
+  ])("refuses $link to the store", ({ path }) =>
+    Effect.gen(function* () {
+      const { directory, database } = yield* makeStore;
+      // The comparison ignores the WAL file of a copy, so only a complete main file is equal.
+      database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      const fileSystem = yield* FileSystem.FileSystem;
+      const store = `${directory}/.usine/runtime.sqlite`;
+      yield* fileSystem.link(store, `${directory}/alias.sqlite`);
+      yield* fileSystem.symlink(store, `${directory}/symbolic.sqlite`);
+      yield* fileSystem.symlink(`${directory}/.usine`, `${directory}/folder`);
+      const current = yield* isCurrentBackup(directory, `${directory}/${path}`);
+      assert.isFalse(current);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   // Catches a backup that can't be restored although its rows are readable.
   it.effect("refuses a copy with a damaged index", () =>
     Effect.gen(function* () {

@@ -336,21 +336,34 @@ export const pendingMigrations = Effect.fn("LocalSqlite.pendingMigrations")(func
   );
 }, Effect.scoped);
 
+/** Returns whether two files are certainly not the same one. Without inodes, they can be. */
+const areDistinctFiles = (a: FileSystem.File.Info, b: FileSystem.File.Info): boolean =>
+  Option.isSome(a.ino) && Option.isSome(b.ino) && (a.dev !== b.dev || a.ino.value !== b.ino.value);
+
 /**
  * Returns whether `candidate` is an undamaged copy of `.usine/runtime.sqlite` as it is now, including
- * the writes that are only in its WAL file. Only a regular file can be one. Writes no file.
+ * the writes that are only in its WAL file. Only a regular file can be one, and no link to the store,
+ * which the next migration changes too. Writes no file.
  */
 export const isCurrentBackup = Effect.fn("LocalSqlite.isCurrentBackup")(
   function* (instanceDirectory: InstanceDirectory, candidate: string) {
     yield* Effect.annotateCurrentSpan({ instanceDirectory, candidate });
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const type = yield* fileSystem.stat(candidate).pipe(
-      Effect.map((info) => info.type),
-      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed("Missing" as const)),
+    const found = yield* fileSystem.stat(candidate).pipe(
+      Effect.asSome,
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
     );
     // Opening a pipe would wait for its writer.
-    if (type !== "File") return false;
+    if (Option.isNone(found) || found.value.type !== "File") return false;
+    const store = yield* fileSystem.stat(runtimeStorePath(path, instanceDirectory));
+    if (!areDistinctFiles(found.value, store)) {
+      yield* Effect.logInfo("Not a backup: the file can be the runtime store itself", {
+        instanceDirectory,
+        candidate,
+      });
+      return false;
+    }
     const copy = yield* path.toFileUrl(candidate);
     const context = yield* Layer.build(existingSqliteLayer(instanceDirectory));
     return yield* isStoreCopy(copy).pipe(Effect.provideContext(context));

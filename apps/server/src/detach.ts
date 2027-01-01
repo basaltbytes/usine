@@ -209,10 +209,11 @@ type StartOutcome =
  * appended to `.usine/usine.log`. Waits until the new process holds the instance, records that it
  * answers, and has started: `GET /api/version` returns HTTP 200. `usine up` answers it once it has
  * applied migrations, loaded configuration, and written the admin token, and then either serves
- * setup mode and has logged the sign-in line, or begins worker checks and attempt recovery. Other
- * routes can return HTTP 503 until the runtime routes are installed. A usine version that writes
- * only `.usine/instance.pid` also counts. Fails with `DetachedStartError` if the process exits
- * first, or if it neither starts nor writes to the log for `timeout`.
+ * setup mode and has logged the sign-in line, or has written the backup that the runtime's migrations
+ * need and begins worker checks and attempt recovery. Other routes can return HTTP 503 until the
+ * runtime routes are installed. A usine version that writes only `.usine/instance.pid` also counts.
+ * Fails with `DetachedStartError` if the process exits first, or if it neither starts nor writes to
+ * the log for `timeout`.
  */
 export const startDetached = Effect.fn("Cli.startDetached")(function* (
   directory: InstanceDirectory,

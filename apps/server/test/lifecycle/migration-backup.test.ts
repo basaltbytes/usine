@@ -260,6 +260,55 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  // Catches a start that leaves no copy of the older store because it takes the store itself, or a
+  // folder that the upgrade helper didn't name, for the backup.
+  it.live.each([
+    {
+      other: "a hard link to the store",
+      prepare: Effect.fnUntraced(function* (directory: InstanceDirectory) {
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* fileSystem.makeDirectory(backupsFolder(directory));
+        const alias = `${backupsFolder(directory)}/runtime-manual.sqlite`;
+        yield* fileSystem.link(storePath(directory), alias);
+      }),
+    },
+    {
+      other: "a link to the folder of the store",
+      prepare: Effect.fnUntraced(function* (directory: InstanceDirectory) {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { folder, upgrade } = instanceFiles(directory);
+        yield* fileSystem.makeDirectory(upgrade);
+        yield* fileSystem.symlink(folder, `${upgrade}/backup.a1B2c3D4`);
+      }),
+    },
+    {
+      other: "a restore plan with a relative path",
+      prepare: Effect.fnUntraced(function* (directory: InstanceDirectory) {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { upgrade } = instanceFiles(directory);
+        yield* fileSystem.makeDirectory(upgrade);
+        yield* fileSystem.makeDirectory(`${directory}/backup.a1B2c3D4`);
+        yield* run(backup(directory, `${directory}/backup.a1B2c3D4/runtime.sqlite`));
+        yield* fileSystem.writeFileString(`${upgrade}/restore-plan`, "backup.a1B2c3D4\n");
+      }),
+    },
+  ])("writes a backup beside $other", ({ prepare }) =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      yield* run(writeOldStore(directory));
+      yield* prepare(directory);
+
+      yield* startAndStop(directory);
+
+      const written = (yield* run(backupsOf(directory))).filter((name) =>
+        name.endsWith("-unknown.sqlite"),
+      );
+      assert.lengthOf(written, 1);
+      const version = yield* run(storeVersion(`${backupsFolder(directory)}/${written[0] ?? ""}`));
+      assert.strictEqual(version, "old");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   // Catches backups that pile up, and the removal of a backup that the operator or an upgrade wrote.
   it.live("keeps its two newest backups and every backup of another command", () =>
     Effect.gen(function* () {
@@ -362,7 +411,8 @@ describe("usine up on a store of the same schema", { timeout: SCENARIO_TIMEOUT_M
   );
 
   // Catches a backup, or a refused start, for stores that setup mode never opened, and a first start
-  // of the runtime that migrates the store of an older version without a backup.
+  // of the runtime that migrates the store of an older version without a backup, or that reports a
+  // start before the backup fails.
   it.live("backs up a store in setup mode only before the runtime starts", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
@@ -373,13 +423,24 @@ describe("usine up on a store of the same schema", { timeout: SCENARIO_TIMEOUT_M
       yield* fileSystem.writeFileString(backupsFolder(directory), "");
 
       for (let restart = 0; restart < 2; restart++) yield* startAndStop(directory, setup);
+      const { log } = instanceFiles(directory);
+      const earlier = yield* fileSystem.readFileString(log);
+      const answering = "Instance started; GET /api/version answers";
+      assert.include(earlier, answering);
       const port = yield* freePort;
       const failed = yield* runCli(
         directory,
-        ["up", "--port", String(port), "--allow-volatile-instance"],
+        ["up", "--detach", "--port", String(port), "--allow-volatile-instance"],
         appEnvironment(),
       ).pipe(Effect.flip);
-      assert.include(failed.message, "could not back up the runtime store");
+      const folder = yield* fileSystem.realPath(directory);
+      assert.include(
+        failed.message,
+        `could not back up the runtime store to ${folder}/.usine/backups (AlreadyExists`,
+      );
+      // The parent process can miss an answer that the instance gives just before it ends.
+      const output = (yield* fileSystem.readFileString(log)).slice(earlier.length);
+      assert.notInclude(output, answering);
       for (const { table } of storeLedgers.inRuntime)
         assert.notInclude(ledgersIn(storePath(directory)), table);
 
