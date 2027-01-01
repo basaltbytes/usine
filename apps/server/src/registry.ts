@@ -15,7 +15,11 @@ export class PackageLookupError extends Schema.TaggedError<
 }) {}
 
 const Versions = Schema.fromJsonString(Schema.Union([Schema.String, Schema.Array(Schema.String)]));
-const Dependencies = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
+const Dependencies = Schema.Record(Schema.String, Schema.String);
+/** npm 12 prints an array of one object for one version, and earlier releases print the object. */
+const PublishedDependencies = Schema.fromJsonString(
+  Schema.Union([Dependencies, Schema.Array(Dependencies)]),
+);
 
 /** Runs `npm view <name>@<spec> <fields> --json` in `directory`, so its `.npmrc` applies. */
 const npmView = (directory: string, name: string, spec: string, ...fields: ReadonlyArray<string>) =>
@@ -72,18 +76,19 @@ export const dependenciesOf = Effect.fn("Registry.dependenciesOf")(function* (
 ) {
   const output = yield* npmView(directory, name, version, field);
   if (output === "") return {};
-  return yield* Schema.decodeEffect(Dependencies)(output).pipe(
+  const published = yield* Schema.decodeEffect(PublishedDependencies)(output).pipe(
     Effect.mapError((error) =>
       PackageLookupError.make({ packageName: name, spec: version, reason: error.message }),
     ),
   );
+  return Schema.is(Dependencies)(published) ? published : (published[0] ?? {});
 });
 
 /** What a published version declares about the packages that it needs. */
 const PublishedManifest = Schema.Struct({
   version: Schema.String,
-  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  peerDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  dependencies: Schema.optionalKey(Dependencies),
+  peerDependencies: Schema.optionalKey(Dependencies),
 });
 
 /** npm prints an object for one version, or an array, which depends on the npm release. */

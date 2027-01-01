@@ -35,14 +35,19 @@ const SCENARIO_TIMEOUT_MS = 60_000;
 
 // Answers `npm view <name>@<version> version` with the version it is asked for, and
 // `npm view ... dependencies` with none, except for `@usine/server`, whose release depends on the
-// `@usine/plugin` of its own version. Records `npm install`.
+// `@usine/plugin` of its own version. With a fake-npm-12 file, prints it in an array, as npm 12 does.
+// Records `npm install`.
 const FAKE_NPM = `#!/bin/sh
 if [ "$1" = view ]; then
   case "$3" in
     version) echo "\\"\${2##*@}\\"" ;;
     dependencies)
       case "$2" in
-        @usine/server@*) echo "{\\"@usine/plugin\\": \\"\${2##*@}\\"}" ;;
+        @usine/server@*)
+          dependencies="{\\"@usine/plugin\\": \\"\${2##*@}\\"}"
+          [ -e fake-npm-12 ] && dependencies="[$dependencies]"
+          echo "$dependencies"
+          ;;
         *) echo '{}' ;;
       esac
       ;;
@@ -381,25 +386,28 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
     }),
   );
 
-  it.live("moves the packages of the server, and leaves the version of a plugin package", () =>
-    Effect.gen(function* () {
-      const manifest = {
-        name: "factory",
-        dependencies: {
-          "@usine/server": "1.4.0",
-          "@usine/plugin": "1.4.0",
-          "@usine/plugin-sentry": "0.3.0",
-        },
-      };
-      const directory = instance(manifest, {});
+  for (const npm of ["npm 11", "npm 12"]) {
+    it.live(`moves the packages of the server with ${npm}, and no plugin package`, () =>
+      Effect.gen(function* () {
+        const manifest = {
+          name: "factory",
+          dependencies: {
+            "@usine/server": "1.4.0",
+            "@usine/plugin": "1.4.0",
+            "@usine/plugin-sentry": "0.3.0",
+          },
+        };
+        const directory = instance(manifest, {});
+        if (npm === "npm 12") writeFileSync(join(directory, "fake-npm-12"), "");
 
-      yield* upgrade(directory, upgradeTo("2.0.0")).pipe(Effect.provide(registrySources));
+        yield* upgrade(directory, upgradeTo("2.0.0")).pipe(Effect.provide(registrySources));
 
-      const text = readFileSync(join(directory, "package.json"), "utf8");
-      assert.include(text, '"@usine/plugin":"2.0.0"');
-      assert.include(text, '"@usine/plugin-sentry":"0.3.0"');
-    }),
-  );
+        const text = readFileSync(join(directory, "package.json"), "utf8");
+        assert.include(text, '"@usine/plugin":"2.0.0"');
+        assert.include(text, '"@usine/plugin-sentry":"0.3.0"');
+      }),
+    );
+  }
 
   it.live("reads the range of a declared plugin that isn't installed from the registry", () =>
     Effect.gen(function* () {
