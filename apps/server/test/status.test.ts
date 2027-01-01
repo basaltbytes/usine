@@ -127,7 +127,7 @@ const fakeOperatorApi = (
     return (yield* Schema.decodeUnknownEffect(PortAddress)(server.address())).port;
   });
 
-const recordFor = (port: Port) =>
+const recordFor = (port: Port, script = "/opt/usine/apps/server/dist/main.js") =>
   InstanceRecord.make({
     pid: ProcessId.make(process.pid),
     version: "1.2.3",
@@ -135,7 +135,7 @@ const recordFor = (port: Port) =>
     launch: InstanceLaunch.make({
       node: process.execPath,
       nodeOptions: [],
-      script: "/opt/usine/apps/server/dist/main.js",
+      script,
       port,
       logLevel: "Info",
       allowVolatileInstance: false,
@@ -410,6 +410,20 @@ describe("usine status", () => {
       );
       assert.deepStrictEqual(sent, [undefined]);
     }),
+  );
+
+  it.live("says to back up before the restart that runs a newly installed version", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const port = yield* fakeOperatorApi([]);
+      yield* holdInstance(directory, recordFor(port, process.argv[1]));
+      const report = yield* status(directory);
+      const installed = report.lines.find((entry) => entry.startsWith("  installed "));
+      assert.match(
+        installed ?? "",
+        /@usine\/server \S+\. To run it, run usine backup <file>, then usine restart\.$/u,
+      );
+    }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
   it.live("reports a stopped instance and the stale files of one that crashed", () =>

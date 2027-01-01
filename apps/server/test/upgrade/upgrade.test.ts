@@ -13,6 +13,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
   // The synchronous fixture filesystem has no Effect FileSystem equivalent.
   // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -43,6 +44,7 @@ import { configCommand } from "../../src/configuration/cli.ts";
 import { parseConfigCommand } from "../../src/configuration/command.ts";
 import { status } from "../../src/status.ts";
 import { startDetached } from "../../src/detach.ts";
+import { failureMessage } from "../../src/failure-message.ts";
 import { requestSystemUpgrade } from "../../src/upgrade/client.ts";
 import { InstanceRecord, ProcessId, InstanceLaunch } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
@@ -344,6 +346,65 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       assert.isFalse(refused.packaged);
       yield* stop(directory, options).pipe(Effect.provide(services));
     }),
+  );
+
+  it.live(
+    "gives the npm commands when the running engine is a global install behind a symlink",
+    () =>
+      Effect.gen(function* () {
+        const directory = InstanceDirectory.make(
+          mkdtempSync(join(sqliteTempDirectory(), "usine-upgrade-")),
+        );
+        const prefix = mkdtempSync(join(tmpdir(), "usine-global-"));
+        folders.push(directory, prefix);
+        const engine = join(prefix, "lib", "node_modules", "@usine", "server");
+        mkdirSync(join(engine, "dist"), { recursive: true });
+        mkdirSync(join(prefix, "bin"));
+        writeFileSync(join(engine, "package.json"), '{ "type": "module" }\n');
+        writeFileSync(
+          join(engine, "dist", "main.js"),
+          `import ${jsonKey(pathToFileURL(FIXTURE).href)};\n`,
+        );
+        const script = join(prefix, "bin", "usine");
+        symlinkSync(join(engine, "dist", "main.js"), script);
+        const launch = InstanceLaunch.make({
+          node: process.execPath,
+          nodeOptions: ["--experimental-strip-types", "--no-warnings"],
+          script,
+          port: yield* freePort,
+          logLevel: "Info",
+          allowVolatileInstance: false,
+        });
+        const { pid } = yield* startDetached(directory, launch, Duration.seconds(30));
+        pids.add(pid);
+
+        const refused = yield* upgrade(directory, implicit).pipe(Effect.flip);
+
+        assert(refused._tag === "EngineOutsideInstanceError");
+        assert.strictEqual(refused.script, script);
+        assert.include(
+          failureMessage(refused),
+          "run usine backup <file>, then npm install --global @usine/server@<version>, then usine restart.",
+        );
+        yield* stop(directory, options);
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.live("says how to upgrade a global install when a stopped instance has no package.json", () =>
+    Effect.gen(function* () {
+      const directory = InstanceDirectory.make(
+        mkdtempSync(join(sqliteTempDirectory(), "usine-upgrade-")),
+      );
+      folders.push(directory);
+
+      const refused = yield* upgrade(directory, implicit).pipe(Effect.flip);
+
+      assert(refused._tag === "EnginePinError");
+      assert.include(
+        failureMessage(refused),
+        "To upgrade a global install, run npm install --global @usine/server@<version>.",
+      );
+    }).pipe(Effect.provide(services)),
   );
 
   it.live(
