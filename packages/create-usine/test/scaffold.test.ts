@@ -3,7 +3,9 @@ import { jsonKey } from "@usine/core/json-key";
 import { FetchHttpClient } from "effect/http";
 import { webRequest } from "../../../tooling/test/http.mts";
 import { freePort } from "../../../tooling/test/port.mts";
-import { NodeFileSystem } from "@effect/platform-node";
+import { InstanceDirectory } from "@usine/core/instance";
+import { ReleaseVersion } from "@usine/core/upgrade";
+import { NodeFileSystem, NodeServices } from "@effect/platform-node";
 // Test registration reads the installed release before fixtures run.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { readFileSync } from "node:fs";
@@ -24,7 +26,10 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Effect, Schema, Deferred, Config, Option, FileSystem, Layer } from "effect";
+import { ChildProcessSpawner } from "effect/process";
 import { assert, it } from "@effect/vitest";
+import { parse as parseYaml } from "yaml";
+import { scaffold } from "../src/scaffold.ts";
 
 // Scaffold assertions synchronously read package manifest fields.
 // @effect-diagnostics-next-line schemaSync:off
@@ -196,9 +201,43 @@ it.live(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-it.live.each(["npm", "pnpm"])(
-  "completes a real %s install of a dependency with an install script, isolated from an enclosing workspace",
-  (installer) =>
+it.live("keeps a pnpm-workspace.yaml that appears after the empty-folder check", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "create-usine-" });
+    const directory = InstanceDirectory.make(join(root, "factory"));
+    const settings = join(directory, "pnpm-workspace.yaml");
+    const error = yield* scaffold(
+      directory,
+      ReleaseVersion.make(release.version),
+      "pnpm",
+      "empty",
+    ).pipe(
+      Effect.provideService(FileSystem.FileSystem, {
+        ...fs,
+        makeDirectory: (path, options) =>
+          fs
+            .makeDirectory(path, options)
+            .pipe(Effect.andThen(fs.writeFileString(settings, "packages: [keep]\n"))),
+      }),
+      Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.die("started the installer")),
+      ),
+      Effect.flip,
+    );
+    assert.include(error.message, "AlreadyExists");
+    const kept = yield* fs.readFileString(settings);
+    assert.equal(kept, "packages: [keep]\n");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live.each([
+  ["npm", "empty"],
+  ["pnpm", "essential"],
+] as const)(
+  "completes a real %s install of a dependency with an install script for the %s template, isolated from an enclosing workspace",
+  ([installer, template]) =>
     Effect.gen(function* () {
       const actual13 = yield* Config.option(Config.String("PATH"));
       const environmentPATH2 = Option.getOrUndefined(actual13);
@@ -293,7 +332,7 @@ it.live.each(["npm", "pnpm"])(
       );
       const folder = join(f.root, "instances/factory");
       const { stdout } = yield* Effect.promise(() =>
-        exec(process.execPath, [cli, folder], {
+        exec(process.execPath, [cli, folder, "--template", template], {
           cwd: f.root,
           env: {
             ...f.env,
@@ -315,12 +354,6 @@ it.live.each(["npm", "pnpm"])(
         fileSystem.readFileString(join(folder, "node_modules/@usine/server/package.json")),
       );
       assert.deepEqual(parseJson(actual5), manifest);
-      if (installer === "pnpm") {
-        const settings = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-          fileSystem.readFileString(join(folder, "pnpm-workspace.yaml")),
-        );
-        assert.include(settings, "allowBuilds:\n  protobufjs: false\n");
-      }
       const actual6 = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
         fileSystem.readDirectory(f.root),
       );
@@ -335,6 +368,7 @@ it.live.each(["npm", "pnpm"])(
 
 it.live.each([
   ["npm", "INSTALL_FAILURE", "Installation exited with status 42"],
+  ["pnpm", "INSTALL_FAILURE", "Installation exited with status 42"],
   ["pnpm", "NO_LOCKFILE", "Installation did not write pnpm-lock.yaml"],
 ] as const)("reports %s %s without claiming setup succeeded", ([installer, variable, message]) =>
   Effect.gen(function* () {
@@ -516,5 +550,15 @@ it.live("accepts -t essential with pnpm and --template empty explicitly", () =>
     assert.notInclude(emptyOut, "YOUR_ORG/YOUR_REPO");
     const hasEmptyUsineYaml = yield* fs.exists(join(emptyFolder, "usine.yaml"));
     assert.isFalse(hasEmptyUsineYaml);
+
+    // The pnpm that runs these tests accepts a file without `packages`. pnpm 10.4 and earlier don't.
+    for (const folder of [f.folder, emptyFolder]) {
+      const settings = yield* fs.readFileString(join(folder, "pnpm-workspace.yaml"));
+      assert.deepEqual(
+        parseYaml(settings),
+        { packages: ["."], allowBuilds: { protobufjs: false } },
+        folder,
+      );
+    }
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
