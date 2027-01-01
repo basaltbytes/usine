@@ -15,6 +15,8 @@ If your instance uses a gateway, upgrade the gateway first; see [Upgrade the gat
 
 ## Procedure
 
+In a folder that installs the server itself, such as one from `create-usine`, run each `usine <command>` on this page as `npm run usine -- <command>` or `pnpm usine <command>`.
+
 1. Choose the npm channel for the instance.
    - For an instance-local pin, run `usine config edit settings instance` in the instance folder. Set `upgrade_channel` under `settings` to `latest` (the default) or `next`.
    - For a managed server, open **Instance > Settings** to select the channel (**Stable** for `latest`, or **Pre-release** for `next`) and mode (`propose`, `automatic`, or `off`). Proposed upgrades appear there, and automatic upgrades install as soon as a check finds one.
@@ -64,6 +66,33 @@ The server and the upgrade helper that run now perform the upgrade, so the first
 
 An instance that runs 0.10.0 keeps its projects, loops, agents, and run history. Before you start, read [Install the first release with the handover](#install-the-first-release-with-the-handover): 0.10.0 performs this upgrade, with its own rules.
 
+If you installed the instance folder with pnpm 12, upgrade it with these steps:
+
+1. Allow the build scripts of the dependencies. Without this step, the upgrade stops with `ERR_PNPM_IGNORED_BUILDS`, restores the earlier pin, and leaves the instance stopped.
+
+   ```sh
+   pnpm approve-builds --all
+   ```
+
+2. Upgrade the instance:
+
+   ```sh
+   pnpm usine upgrade
+   ```
+
+3. Stop the instance and start it again. The upgrade code of 0.10.0 starts the old version again from pnpm's store, even though it reports success.
+
+   ```sh
+   pnpm usine stop
+   pnpm usine up --detach
+   ```
+
+4. Check that the instance runs the new version:
+
+   ```sh
+   pnpm usine status
+   ```
+
 After the upgrade, do the following where it applies:
 
 - **Codex CLI**: on a local worker, or on an SSH worker without a container runtime, you have nothing to do: usine accepts `0.164.0` or later, which includes the `0.172.0` that 0.10.0 uses. If you set your own `container.image`, rebuild it with `0.177.1` after the upgrade, then select **Run preflight** on the worker. An image must have `0.177.1` or `0.164.0`: with `0.172.0`, the worker takes no attempts while an agent that uses Codex can run on it. For Cloudflare workers, [redeploy the Worker](/guides/cloudflare-sandboxes/#check-the-result) for the same reason.
@@ -92,7 +121,7 @@ After the upgrade, do the following where it applies:
 
 The first start also replaces some [reasoning efforts](/reference/configuration/agents/#reasoning-effort) in agents, their `decision` settings, and `settings.supervisor` with the value that 0.10.0 sent to the harness: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode. You have nothing to do, and the change is in the configuration history.
 
-To go back to 0.10.0 after the upgrade, stop the instance, install `@usine/server@0.10.0`, and [restore the database backup](/guides/restore-instance-state/) from before the upgrade. On the upgraded database, 0.10.0 stops at startup with a message that begins with `Configuration store error: could not upgrade stored values`. The backup is in `.usine/upgrade/` for a [managed upgrade](#managed-upgrade-backups) and in `.usine/backups/` for an instance-local pin. For a global installation without a service manager, it's the file that you wrote with `usine backup`. 0.10.0 accepts only Codex `0.172.0` or `0.164.0` on every worker: install `0.172.0` again wherever you changed the version, including your own `container.image` and the Cloudflare Worker's image.
+To go back to 0.10.0 after the upgrade, stop the instance, [restore the database backup](/guides/restore-instance-state/) from before the upgrade, and install `@usine/server@0.10.0`. Start the instance only after you install 0.10.0, because the new version upgrades the restored database again. Don't use `usine upgrade 0.10.0` to go back: it keeps the upgraded database, on which 0.10.0 doesn't start. There, 0.10.0 stops with a message that begins with `Configuration store error: could not upgrade stored values`, or with `Configuration store error: could not read configuration` after a configuration import on the new version. The backup is in `.usine/upgrade/` for a [managed upgrade](#managed-upgrade-backups) and in `.usine/backups/` for an instance-local pin. For a global installation without a service manager, it's the file that you wrote with `usine backup`. 0.10.0 accepts only Codex `0.172.0` or `0.164.0` on every worker: install `0.172.0` again wherever you changed the version, including your own `container.image` and the Cloudflare Worker's image.
 
 ## Check the result
 

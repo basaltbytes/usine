@@ -49,7 +49,7 @@ If you scaffolded a pinned folder with `create-usine`, run local commands throug
 | `usine create-issue` | Create a GitHub issue in a configured project repository. |
 | `usine rerun-workflow` | Rerun a GitHub Actions workflow (`--failed` for failed jobs only). |
 | `usine mcp` | Start the stdio MCP bridge to a local or `--origin` instance. |
-| `usine backup` | Write a backup archive of `.usine/` state to a file. |
+| `usine backup` | Back up the runtime database to one file, without credentials. |
 | `usine export-run` | Export a run's transcript and evidence to JSON. |
 | `usine replace-github-app` | Clear saved GitHub App credentials and re-enter setup mode. |
 
