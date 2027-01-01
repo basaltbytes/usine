@@ -4,6 +4,8 @@ import {
   brainForm,
   brainFormPath,
   effortToOptions,
+  keepStoredOptions,
+  markRemovedOptions,
   OPTIONS_MAP_MESSAGE,
   RETIRED_EFFORT_MESSAGE,
   retiredEffort,
@@ -50,6 +52,36 @@ it("keeps the options that a form doesn't show, in either order of the keys", ()
   expect(storedBrains("agent", { ...agent, options: { fast: true }, effort: "high" })).toEqual(
     stored,
   );
+});
+
+// Catches a form without `options` that removes them, or that brings back ones that it replaces.
+it("keeps the stored options of a brain only for a form that leaves them out", () => {
+  const decision = { model: "gpt-6-astra", effort: "low" };
+  const form = { ...agent, effort: "high", decision };
+  const stored = {
+    ...agent,
+    options: { effort: "low", fast: true },
+    decision: { model: "gpt-6-astra", options: { effort: "low", tier: "flex" } },
+  };
+  expect(keepStoredOptions("agent", form, stored)).toEqual(
+    Option.some({
+      ...form,
+      options: { fast: true },
+      decision: { ...decision, options: { tier: "flex" } },
+    }),
+  );
+  expect(markRemovedOptions("agent", form, stored)).toEqual({
+    ...form,
+    options: {},
+    decision: { ...decision, options: {} },
+  });
+  // A brain that the form removes stays removed, and sent options replace the stored ones.
+  const replaced = { ...agent, effort: "high", options: { fast: false } };
+  expect(keepStoredOptions("agent", replaced, stored)).toEqual(Option.none());
+  expect(markRemovedOptions("agent", replaced, stored)).toBe(replaced);
+  const plain = { ...agent, options: { effort: "low" } };
+  expect(keepStoredOptions("agent", form, plain)).toEqual(Option.none());
+  expect(markRemovedOptions("agent", form, plain)).toBe(form);
 });
 
 // A plugin's settings can have the same keys, and a half-edited form can miss any of them.

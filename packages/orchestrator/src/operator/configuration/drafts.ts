@@ -1,6 +1,12 @@
 import { ConfigurationDraftView, type ConfigurationDraft } from "@usine/api/configuration";
 import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/config/configuration";
-import { brainForm, brainFormPath, storedBrains } from "@usine/config/brain-form";
+import {
+  brainForm,
+  brainFormPath,
+  keepStoredOptions,
+  markRemovedOptions,
+  storedBrains,
+} from "@usine/config/brain-form";
 import type { ConfigFileError } from "@usine/config/file";
 import {
   checkConfigurationDraft,
@@ -10,7 +16,7 @@ import {
 } from "@usine/config/folder-codec";
 import { writeYaml } from "@usine/config/yaml/writer";
 import { defaultEffort, modelCatalog } from "@usine/core/agent/model-catalog";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 const hasForm = Schema.is(ConfigurationFormKind);
 
@@ -22,10 +28,13 @@ const problemsOf = (error: ConfigFileError) =>
  * with the problems that its schema finds, before CEL and reference checks. A value that its
  * schema refuses still gets its text, so that a half-edited form can switch to text. Form JSON and
  * the problems of a draft sent as form JSON have the `effort` of a brain where the forms show it.
+ * `stored` is the value that the draft replaces, whose options the text of a form keeps, or `None`
+ * for a new entity.
  */
 export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(function* (
   key: ConfigurationEntityKey,
   draft: ConfigurationDraft,
+  stored: Option.Option<Schema.Json>,
 ) {
   const form = hasForm(key.kind);
   if (draft.text !== undefined) {
@@ -35,14 +44,23 @@ export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(fun
       entity: key.key,
       problems: problems.length,
     });
+    const shown = (value: Schema.JsonObject) =>
+      Option.match(stored, {
+        onNone: () => brainForm(key.kind, value),
+        onSome: (before) => markRemovedOptions(key.kind, brainForm(key.kind, value), before),
+      });
     return ConfigurationDraftView.make({
       key,
-      value: parsed._tag === "Success" && form ? brainForm(key.kind, parsed.success) : null,
+      value: parsed._tag === "Success" && form ? shown(parsed.success) : null,
       text: draft.text,
       problems,
     });
   }
-  const value = storedBrains(key.kind, draft.value);
+  const kept = Option.flatMap(stored, (before) => keepStoredOptions(key.kind, draft.value, before));
+  const value = storedBrains(
+    key.kind,
+    Option.getOrElse(kept, () => draft.value),
+  );
   const checked = yield* Effect.result(checkConfigurationDraft(key, value));
   const problems =
     checked._tag === "Success"
@@ -53,6 +71,7 @@ export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(fun
         }));
   yield* Effect.logDebug("Read a configuration draft's value", {
     entity: key.key,
+    keptOptions: Option.isSome(kept),
     problems: problems.length,
   });
   return ConfigurationDraftView.make({

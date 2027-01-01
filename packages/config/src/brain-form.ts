@@ -51,13 +51,16 @@ const changeAt = (
   );
 
 /**
- * Returns the JSON `value` of an entity of `kind` with `change` applied to each of its brains, or
- * `None` if `change` returns `None` for all of them.
+ * Returns the JSON `value` of an entity of `kind` with `change` applied to each of its brains, with
+ * the path of the brain, or `None` if `change` returns `None` for all of them.
  */
 const changeBrains = (
   kind: ConfigurationEntityKind,
   value: Schema.Json,
-  change: (brain: Schema.JsonObject) => Option.Option<Schema.JsonObject>,
+  change: (
+    brain: Schema.JsonObject,
+    path: ReadonlyArray<string>,
+  ) => Option.Option<Schema.JsonObject>,
 ): Option.Option<Schema.JsonObject> =>
   brainPaths(kind).reduce<Option.Option<Schema.JsonObject>>(
     (changed, path) =>
@@ -65,7 +68,7 @@ const changeBrains = (
         changeAt(
           Option.getOrElse(changed, () => value),
           path,
-          change,
+          (brain) => change(brain, path),
         ),
         () => changed,
       ),
@@ -138,6 +141,53 @@ export const storedBrains = (
   kind: ConfigurationEntityKind,
   value: Schema.JsonObject,
 ): Schema.JsonObject => Option.getOrElse(effortToOptions(kind, value), () => value);
+
+/**
+ * Returns `form`, the form JSON of an entity of `kind`, with `options` at each brain that lacks the
+ * key and whose brain in `stored` has options other than the effort, which `options` gets. Returns
+ * `None` if there is no such brain.
+ */
+const withMissingOptions = (
+  kind: ConfigurationEntityKind,
+  form: Schema.Json,
+  stored: Schema.Json,
+  options: (others: Schema.JsonObject) => Schema.JsonObject,
+): Option.Option<Schema.JsonObject> =>
+  changeBrains(kind, form, (brain, path) => {
+    if (Object.hasOwn(brain, OPTIONS)) return Option.none();
+    return objectAt(stored, path).pipe(
+      Option.flatMap(optionsOf),
+      Option.map(({ [EFFORT_OPTION]: _effort, ...others }) => others),
+      Option.filter((others) => Object.keys(others).length > 0),
+      Option.map((others) => ({ ...brain, [OPTIONS]: options(others) })),
+    );
+  });
+
+/**
+ * Returns `form`, the form JSON that replaces the `stored` value of an entity of `kind`, with the
+ * stored options of each brain that it sends without `options`, or `None` if it leaves none out. A
+ * form that shows only the effort can send a brain without them. `options: {}` removes them.
+ */
+export const keepStoredOptions = (
+  kind: ConfigurationEntityKind,
+  form: Schema.JsonObject,
+  stored: Schema.Json,
+): Option.Option<Schema.JsonObject> => withMissingOptions(kind, form, stored, (others) => others);
+
+/**
+ * Returns `form`, the form JSON of a text that replaces the `stored` value of an entity of `kind`,
+ * with `options: {}` at each brain whose stored options the text removes, so that a save of the
+ * form removes them too.
+ */
+export const markRemovedOptions = <Form extends Schema.Json>(
+  kind: ConfigurationEntityKind,
+  form: Form,
+  stored: Schema.Json,
+): Form | Schema.JsonObject =>
+  Option.getOrElse(
+    withMissingOptions(kind, form, stored, () => ({})),
+    (): Form | Schema.JsonObject => form,
+  );
 
 /**
  * Returns the `path` of a problem in the stored value of `form`, the form JSON of an entity of

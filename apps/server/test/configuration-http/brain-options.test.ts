@@ -242,3 +242,74 @@ it("refuses a brain without an effort, without a map of options, or with an unkn
       });
     }).pipe(Effect.scoped),
   ));
+
+// Catches a change of the supervisor's effort that deletes the options that the settings form
+// doesn't show, in a save or in the text of the form, and a removal that comes back.
+it("keeps the supervisor's other options when the settings form sends only its effort", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request } = yield* harness(undefined, undefined, "sqlite");
+      const path = "/entities/settings/instance";
+      const Settings = Schema.StructWithRest(Schema.Struct({ settings: Schema.JsonObject }), [
+        Schema.Record(Schema.String, Schema.Json),
+      ]);
+      const read = Effect.fnUntraced(function* () {
+        const { body } = yield* request("GET", path);
+        return yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ value: Settings, text: Schema.String }),
+        )(body);
+      });
+      const supervisor = { harness: "claude", model: "claude-opus-5-6" };
+      const others = { fast: true, tier: "flex" };
+      const initial = yield* read();
+      const withSupervisor = (brain: Schema.JsonObject) => ({
+        ...initial.value,
+        settings: { ...initial.value.settings, supervisor: brain },
+      });
+      const first = yield* request("PUT", path, {
+        expected: 1,
+        value: withSupervisor({ ...supervisor, effort: "high", options: others }),
+      });
+      expect(first.status).toBe(200);
+      const stored = yield* read();
+      expect(stored.value.settings.supervisor).toEqual({
+        ...supervisor,
+        effort: "high",
+        options: others,
+      });
+
+      // The settings form replaces the supervisor with its harness, model, and effort.
+      const edited = withSupervisor({ ...supervisor, effort: "persistent" });
+      const draft = yield* request("POST", `${path}/draft`, { value: edited });
+      expect(draft).toMatchObject({
+        status: 200,
+        body: { text: expect.stringMatching(/effort: persistent\n\s+fast: true\n\s+tier: flex\n/) },
+      });
+      const saved = yield* request("PUT", path, { expected: 2, value: edited });
+      expect(saved.status).toBe(200);
+      const reloaded = yield* read();
+      expect(reloaded.value.settings.supervisor).toEqual({
+        ...supervisor,
+        effort: "persistent",
+        options: others,
+      });
+
+      // A text without the options removes them, also after a switch to the form.
+      const text = reloaded.text.replace(/\n\s+fast: true\n\s+tier: flex/, "");
+      expect(text).not.toBe(reloaded.text);
+      const switched = yield* request("POST", `${path}/draft`, { text });
+      const { value } = yield* Schema.decodeUnknownEffect(Schema.Struct({ value: Settings }))(
+        switched.body,
+      );
+      const removed = { ...supervisor, effort: "persistent" };
+      const fromForm = yield* request("PUT", path, { expected: 3, value });
+      expect(fromForm.status).toBe(200);
+      expect((yield* read()).value.settings.supervisor).toEqual(removed);
+
+      const restored = yield* request("PUT", path, { expected: 4, text: reloaded.text });
+      expect(restored.status).toBe(200);
+      const fromText = yield* request("PUT", path, { expected: 5, text });
+      expect(fromText.status).toBe(200);
+      expect((yield* read()).value.settings.supervisor).toEqual(removed);
+    }).pipe(Effect.scoped),
+  ));
