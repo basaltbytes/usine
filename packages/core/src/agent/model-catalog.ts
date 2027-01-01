@@ -156,3 +156,24 @@ export const withEffort = (
   mode: EffortMode,
 ): BrainDraft =>
   mode === "automatic" ? { ...brain, effort: defaultEffort(catalog, brain) } : brain;
+
+/**
+ * Returns `brain` with `harness`. Its model becomes the first one that `catalog` lists for `harness`,
+ * or an empty text if there is none, unless the member typed a model that `catalog` doesn't list for
+ * the previous harness.
+ */
+export const withHarness = (
+  catalog: ModelCatalog,
+  brain: BrainDraft,
+  harness: string,
+): BrainDraft => {
+  if (harness === brain.harness) return brain;
+  const model = brain.model.trim();
+  const replaced =
+    model === "" || suggestedModels(catalog, brain.harness).some(({ id }) => id === model);
+  return {
+    ...brain,
+    harness,
+    model: replaced ? (suggestedModels(catalog, harness)[0]?.id ?? "") : brain.model,
+  };
+};

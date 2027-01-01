@@ -60,6 +60,18 @@ impl ModelCatalog {
         self.0.get(harness).map_or(&[], |entry| &entry.models)
     }
 
+    /// Returns the model that replaces `model` when the harness changes from `previous` to `next`:
+    /// the first one of `next`, or an empty text if it has none. Returns `None` if `model` stays,
+    /// because the operator typed one that `previous` doesn't list.
+    pub fn replacement_model(&self, previous: &str, next: &str, model: &str) -> Option<&str> {
+        let model = model.trim();
+        let mut listed = self.models(previous).iter();
+        if previous == next || !model.is_empty() && !listed.any(|entry| entry.id == model) {
+            return None;
+        }
+        Some(self.models(next).first().map_or("", |first| &first.id))
+    }
+
     /// Returns the efforts to suggest for `model`: its own, or those of `harness` if it's unlisted.
     pub fn effort_choices(&self, harness: &str, model: &str) -> &[ModelOptionChoice] {
         let Some(entry) = self.0.get(harness) else {

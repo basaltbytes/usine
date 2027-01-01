@@ -591,10 +591,9 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                 harness_opts,
                 selected_harness.as_str(),
             )
-            .disabled(disabled)
-            .on_pick(|s, next, _| {
-                supervisor_brain().pick(s, BrainField::Harness, &next);
-            })
+            // The catalog decides whether the model stays.
+            .disabled(disabled || state.model_catalog_pending)
+            .on_pick(|s, next, _| supervisor_brain().pick_harness(s, next))
             .build(theme)
         };
 
