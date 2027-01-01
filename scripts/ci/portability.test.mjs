@@ -57,7 +57,7 @@ test("pull requests and main pushes run Git-tagged tests on Debian Bookworm", ()
   const job = workflow.jobs["git-oldest"];
   assert.equal(job.if, "github.event_name == 'pull_request' || github.event_name == 'push'");
   assert.equal(job["runs-on"], "ubuntu-latest");
-  assert.equal(job.container, "node:22-bookworm");
+  assert.equal(job.container.image, "node:22-bookworm");
   const commands = job.steps.map((step) => step.run).join("\n");
   for (const tool of ["gh", "jq", "zstd"])
     assert.match(

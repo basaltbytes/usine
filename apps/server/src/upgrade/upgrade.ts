@@ -22,13 +22,14 @@ import {
   SERVER_PACKAGE,
   bumpPins,
   compareVersions,
+  installedEntryPoint,
   installedInInstance,
   parseManifest,
   readManifest,
   realPathOrSelf,
   serverPin,
 } from "../instance/manifest.ts";
-import { type InstanceRecord, instanceFiles } from "../instance/record.ts";
+import { InstanceLaunch, type InstanceRecord, instanceFiles } from "../instance/record.ts";
 import { probeInstance } from "../instance/state.ts";
 import { ServiceUnit, supervisingService } from "../instance/service.ts";
 import { CONTRACT_PACKAGE } from "../plugins/loader.ts";
@@ -76,13 +77,14 @@ export class UpgradeFileError extends Schema.TaggedError<
 
 /**
  * `usine upgrade` failed after it changed the pin. `install` restored the pin, `start` left the
- * instance stopped, and `listen` left a new process that doesn't answer.
+ * instance stopped, `listen` left a new process that doesn't answer, and `version` left a process
+ * that runs another version than `target`.
  */
 export class UpgradeFailedError extends Schema.TaggedError<
   UpgradeFailedError,
   Brand.Brand<"@usine/server/upgrade/upgrade/UpgradeFailedError">
 >("@usine/server/UpgradeFailedError")("UpgradeFailedError", {
-  stage: Schema.Literals(["install", "start", "listen"]),
+  stage: Schema.Literals(["install", "start", "listen", "version"]),
   reason: Schema.String,
   previous: Schema.String,
   target: Schema.String,
@@ -259,7 +261,7 @@ const runningLine = (record: InstanceRecord, from: string) =>
  * Refuses when a plugin doesn't accept the release's `@usine/plugin`. Writes the `overrides` entries of the plugins that an adapter serves, also when
  * the pin is already at the release. Stops the instance, backs up the stores to
  * `.usine/backups/`, installs with the instance's package manager, commits the pin change, and starts the
- * instance again if it was running.
+ * instance again if it was running. Fails if the instance then runs another version.
  */
 export const upgrade = Effect.fn("Cli.upgrade")(function* (
   directory: InstanceDirectory,
@@ -497,9 +499,15 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
     );
     return;
   }
+  // pnpm can start the engine from a store path that names its version, which an install leaves in
+  // place, so the recorded script can still be the previous engine.
+  const launch = InstanceLaunch.make({
+    ...running.value.launch,
+    script: installedEntryPoint(directory),
+  });
   const started = yield* startAgain(
     directory,
-    running.value.launch,
+    launch,
     unit,
     running.value.pid,
     startTimeout(command.options),
@@ -534,5 +542,25 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
         ),
     }),
   );
+  const { version, script } = started;
+  if (Option.isNone(version)) {
+    yield* Effect.logWarning("Could not check the version of the started engine", {
+      pid: started.pid,
+      script,
+      target,
+    });
+  } else if (version.value !== target) {
+    yield* Effect.logWarning("The started engine isn't the upgrade's target", {
+      version: version.value,
+      target,
+      script,
+    });
+    return yield* failure(
+      "version",
+      `the instance runs ${version.value} from ${script}`,
+      commit,
+      "",
+    );
+  }
   yield* Console.log(startedMessage(started));
 });

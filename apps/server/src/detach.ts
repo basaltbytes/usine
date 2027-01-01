@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import type { InstanceDirectory } from "@usine/core/instance";
+import { ReleaseVersion } from "@usine/core/upgrade";
 import {
   type Brand,
   Console,
@@ -19,8 +20,14 @@ import {
 } from "effect";
 import { DEFAULT_START_TIMEOUT_SECONDS, Port, type UpCommand } from "./cli.ts";
 import { InstanceInUseError } from "./instance/lock.ts";
-import { type InstanceLaunch, ProcessId, currentLaunch, instanceFiles } from "./instance/record.ts";
-import { hasStarted } from "./instance/operator-api.ts";
+import {
+  type InstanceLaunch,
+  type InstanceRecord,
+  ProcessId,
+  currentLaunch,
+  instanceFiles,
+} from "./instance/record.ts";
+import { type StartAnswer, readStartAnswer } from "./instance/operator-api.ts";
 import { probeInstance } from "./instance/state.ts";
 import { configuredLaunchdService } from "./instance/launchd.ts";
 import {
@@ -131,11 +138,30 @@ export class StartedInstance extends Schema.Class<
   pid: ProcessId,
   host: Host.pipe(Schema.withConstructorDefault(Effect.succeed(DEFAULT_HOST))),
   port: Port,
+  /**
+   * The `@usine/server` version that the process answered, or else the one in its record. `None` if
+   * neither is a release version.
+   */
+  version: Schema.Option(ReleaseVersion),
+  /** The entry point in the process's record, or the one that was launched if it has no record. */
+  script: Schema.NonEmptyString,
   /** The service that started the process, whose manager captures its output. */
   unit: Schema.Option(ServiceUnit).pipe(
     Schema.withConstructorDefault(Effect.succeed(Option.none<ServiceUnit>())),
   ),
 }) {}
+
+/**
+ * Returns the release version that a started process answered, or else the one in its record. A
+ * version that isn't a release, from either source, counts as absent.
+ */
+const startedVersion = (
+  answer: StartAnswer,
+  record: Option.Option<InstanceRecord>,
+): Option.Option<ReleaseVersion> =>
+  Option.orElse(answer.version, () =>
+    Option.flatMap(record, ({ version }) => Schema.decodeOption(ReleaseVersion)(version)),
+  );
 
 type StartOutcome =
   | { readonly _tag: "Listening"; readonly started: StartedInstance }
@@ -209,19 +235,23 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
   // new process has held the instance lock for a while.
   const listening = Effect.gen(function* () {
     while (true) {
-      if (yield* hasStarted(launch)) {
+      const answer = yield* readStartAnswer(launch);
+      if (Option.isSome(answer)) {
         const state = yield* probeInstance(directory);
+        const record =
+          state._tag === "Running" ? Option.some(state.record) : Option.none<InstanceRecord>();
         const holder =
-          state._tag === "Running"
-            ? Option.some(state.record.pid)
-            : state._tag === "Unrecorded"
-              ? state.pid
-              : Option.none();
+          state._tag === "Unrecorded" ? state.pid : Option.map(record, (held) => held.pid);
         if (Option.isSome(pid) && Option.contains(holder, pid.value)) {
           const started = StartedInstance.make({
             pid: pid.value,
             host: launch.host,
             port: launch.port,
+            version: startedVersion(answer.value, record),
+            script: Option.match(record, {
+              onNone: () => launch.script,
+              onSome: (held) => held.launch.script,
+            }),
           });
           return { _tag: "Listening", started } satisfies StartOutcome;
         }
@@ -376,17 +406,19 @@ export const startUnit = Effect.fn("Cli.startUnit")(function* (
   const listening = Effect.gen(function* () {
     while (true) {
       const state = yield* probeInstance(directory);
-      if (
-        state._tag === "Running" &&
-        state.record.pid !== previous &&
-        (yield* hasStarted(state.record.launch))
-      ) {
-        return StartedInstance.make({
-          pid: state.record.pid,
-          port: state.record.launch.port,
-          host: state.record.launch.host,
-          unit: Option.some(unit),
-        });
+      if (state._tag === "Running" && state.record.pid !== previous) {
+        const { pid, launch } = state.record;
+        const answer = yield* readStartAnswer(launch);
+        if (Option.isSome(answer)) {
+          return StartedInstance.make({
+            pid,
+            port: launch.port,
+            host: launch.host,
+            version: startedVersion(answer.value, Option.some(state.record)),
+            script: launch.script,
+            unit: Option.some(unit),
+          });
+        }
       }
       const { active, sub } = yield* serviceState(unit);
       last = `${active} (${sub})`;

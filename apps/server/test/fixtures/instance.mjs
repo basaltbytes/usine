@@ -13,8 +13,11 @@
 // does. If
 // `fixture-unit` contains a systemd service name, it records that a service by that name runs it.
 // If `fixture-older` exists, it answers HTTP 404 for the views and leaves no count, as a release from
-// before them does.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// before them does. If `fixture-unrecorded` exists, it holds the instance with only
+// `.usine/instance.pid`, without a record. It reports the version in `USINE_FIXTURE_VERSION`, which an entry point that
+// imports it can set. If `fixture-version-answer` exists, GET /api/version answers its
+// content instead, while the record keeps the version.
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
@@ -30,6 +33,7 @@ import { withGracefulShutdown } from "../../src/shutdown.ts";
 import { takeStopRequests } from "../../src/input-requests.ts";
 
 const directory = process.cwd();
+const version = process.env.USINE_FIXTURE_VERSION ?? "0.0.0-fixture";
 const fixtureFile = (name) => join(directory, name);
 const runs = () =>
   existsSync(fixtureFile("fixture-runs.json"))
@@ -100,7 +104,11 @@ const listen = (port, started, answered) =>
         }
         if (request.url === "/api/version") {
           response.writeHead(200, { "content-type": "application/json" });
-          response.end(JSON.stringify("0.0.0-fixture"));
+          response.end(
+            existsSync(fixtureFile("fixture-version-answer"))
+              ? readFileSync(fixtureFile("fixture-version-answer"), "utf8")
+              : JSON.stringify(version),
+          );
           return;
         }
         if (request.headers.authorization !== `Bearer ${"l".repeat(43)}`) {
@@ -140,7 +148,7 @@ Effect.gen(function* () {
   const { port } = command;
   const record = InstanceRecord.make({
     pid: ProcessId.make(process.pid),
-    version: "0.0.0-fixture",
+    version,
     startedAt: yield* DateTime.now,
     launch: yield* currentLaunch(command),
     systemdUnit: systemdUnit(),
@@ -151,6 +159,8 @@ Effect.gen(function* () {
       : Option.none(),
   });
   yield* holdInstance(directory, record);
+  if (existsSync(fixtureFile("fixture-unrecorded")))
+    rmSync(join(directory, ".usine/instance.json"));
   yield* takeStopRequests;
   if (!existsSync(fixtureFile("fixture-older")))
     yield* leaveUnfinished(directory, record.pid).pipe(Effect.provideService(RunReader, reader));
