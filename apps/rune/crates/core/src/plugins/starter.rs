@@ -20,7 +20,7 @@ pub enum Reveal {
     PluginsFolder,
 }
 
-const TYPES_FILE: &str = "usine.d.ts";
+pub(super) const TYPES_FILE: &str = "usine.d.ts";
 
 const INIT: &str = r#"// usine runs this file after it starts, and again when you save it.
 //
@@ -48,7 +48,8 @@ const INIT: &str = r#"// usine runs this file after it starts, and again when yo
 // bindKey("mod+u", "user.failed");
 "#;
 
-/// Has an editor complete and check the scripts with the types of [`TYPES_FILE`].
+/// Has an editor complete and check the scripts with the types of [`TYPES_FILE`]. A plugin can have
+/// that file too, which would declare the modules twice.
 const PROJECT: &str = r#"{
   "compilerOptions": {
     "checkJs": true,
@@ -60,7 +61,8 @@ const PROJECT: &str = r#"{
     "target": "ES2023",
     "types": []
   },
-  "include": ["usine.d.ts", "init.*", "lib", "plugins"]
+  "include": ["usine.d.ts", "init.*", "lib", "plugins"],
+  "exclude": ["node_modules", "plugins/*/usine.d.ts"]
 }
 "#;
 

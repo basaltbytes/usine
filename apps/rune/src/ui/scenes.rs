@@ -461,6 +461,8 @@ static SCENES: &[SceneEntry] = &[
         plugins::dialog_detail_used_key,
     ),
     ("desktop-plugins-empty", plugins::dialog_empty),
+    ("new-desktop-plugin", plugins::new_plugin),
+    ("new-desktop-plugin-exists", plugins::new_plugin_exists),
     ("account-menu-plugins", plugins::account_menu),
 ];
 

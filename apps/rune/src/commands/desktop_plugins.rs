@@ -32,6 +32,10 @@ pub(super) fn commands() -> Vec<Command> {
             }),
             "Reload plugins",
         ),
+        Command::new(ids::DESKTOP_PLUGINS_NEW, NEW_PLUGIN, |s, _| {
+            desktop_plugins::create::open(s);
+        })
+        .when(no_surface_over_page),
         Command::on_target(ids::DESKTOP_PLUGINS_TOGGLE, |s, id, _| s.toggle_script(id)).unlisted(),
         reveals(
             ids::DESKTOP_PLUGINS_REVEAL,
@@ -41,6 +45,8 @@ pub(super) fn commands() -> Vec<Command> {
         reveals(ids::INIT_REVEAL, REVEAL_INIT, Reveal::Init),
     ]
 }
+
+pub(crate) const NEW_PLUGIN: &str = "New desktop plugin…";
 
 pub(crate) const REVEAL_PLUGINS: &str = if cfg!(target_os = "macos") {
     "Reveal plugins folder in Finder"

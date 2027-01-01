@@ -1,16 +1,18 @@
 //! The **Desktop plugins** dialog: `init.js` and the plugins, whether each runs, and what each
 //! adds.
 
+pub(crate) mod create;
+
 use rune::{Cursor, El, Key, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
 
-use crate::commands::{CommandCall, REVEAL_PLUGINS, ids};
+use crate::commands::{CommandCall, NEW_PLUGIN, REVEAL_PLUGINS, ids};
 use crate::plugins::{AddedCommand, HostedScript, LogLevel, Status};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Switch, compact_empty_state, keycaps, panel_card, struck_keycaps, surface_card,
-    tone_pill,
+    Callout, Switch, compact_empty_state, dialog_footer, keycaps, panel_card, struck_keycaps,
+    surface_card, tone_pill,
 };
 use crate::ui::shell;
 
@@ -40,14 +42,18 @@ fn show_list(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
-/// Closes the dialog. The next time it opens on the list.
+/// Closes the dialog, and the one that creates a plugin. The next time it opens on the list.
 pub(crate) fn close(state: &mut AppState) {
+    state.desktop_plugins.new_plugin = None;
     state.desktop_plugins.dialog_open = false;
     state.desktop_plugins.detail = None;
 }
 
 pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     let host = &state.desktop_plugins;
+    if let Some(form) = &host.new_plugin {
+        create::mount(form, theme, overlays);
+    }
     if !host.dialog_open {
         return;
     }
@@ -56,14 +62,29 @@ pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>
         Some(script) => details(state, script, theme),
         None => list(state, theme),
     };
-    Dialog::new(DIALOG, "Desktop plugins")
+    let mut dialog = Dialog::new(DIALOG, "Desktop plugins")
         .open(true)
         .fit()
         .body_padded(true)
         .body_scrollable(true)
         .on_close(close)
-        .child(body)
-        .mount(theme, overlays);
+        .child(body);
+    if detail.is_none() {
+        dialog = dialog.footer(dialog_footer(vec![new_plugin_button(theme)]));
+    }
+    dialog.mount(theme, overlays);
+}
+
+fn new_plugin_button(theme: &UsineTheme) -> El {
+    Button::new(NEW_PLUGIN)
+        .icon(&icons::PLUS)
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
+            s.run_command(ids::DESKTOP_PLUGINS_NEW, tx);
+        })
+        .build(&theme.kit)
+        .key("desktop-plugins-new")
 }
 
 fn row_key(id: &str) -> String {

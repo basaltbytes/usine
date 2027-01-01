@@ -72,6 +72,7 @@ ids! {
     UPDATES_OPEN_INSTANCE_UPGRADE = "updates.open-instance-upgrade";
     DESKTOP_PLUGINS_OPEN = "desktop-plugins.open";
     DESKTOP_PLUGINS_RELOAD = "desktop-plugins.reload";
+    DESKTOP_PLUGINS_NEW = "desktop-plugins.new";
     DESKTOP_PLUGINS_TOGGLE = "desktop-plugins.toggle";
     DESKTOP_PLUGINS_REVEAL = "desktop-plugins.reveal";
     INIT_REVEAL = "init.reveal";

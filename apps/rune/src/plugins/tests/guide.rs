@@ -1,68 +1,63 @@
-//! The examples of the guide "Customize the desktop app".
-
-use std::collections::BTreeMap;
+//! The examples of the guides "Customize the desktop app" and "Write a desktop plugin".
 
 use super::display::{Shown, in_details};
 use super::*;
 
-const GUIDE: &str =
+const CUSTOMIZE: &str =
     include_str!("../../../../docs/src/content/docs/guides/customize-the-desktop-app.md");
+const WRITE: &str =
+    include_str!("../../../../docs/src/content/docs/guides/write-a-desktop-plugin.md");
 
-/// The code blocks of the guide under the path in their titles. Blocks with one title continue one
-/// file, as a reader who follows the steps has it.
-fn examples() -> BTreeMap<String, String> {
-    let mut files = BTreeMap::<String, String>::new();
-    let mut open: Option<String> = None;
-    for line in GUIDE.lines() {
+/// The code blocks of `guide`, each with the file in its title.
+fn blocks(guide: &str) -> Vec<(String, String)> {
+    let mut blocks = Vec::<(String, String)>::new();
+    let mut open = false;
+    for line in guide.lines() {
         // The blocks within a step are indented, which means nothing in JavaScript and JSON.
         let line = line.trim();
-        match (line.strip_prefix("```"), &open) {
-            (Some(_), Some(_)) => open = None,
-            (Some(info), None) => {
+        match (line.strip_prefix("```"), open) {
+            (Some(_), true) => open = false,
+            (Some(info), false) => {
                 let title = info.split_once("title=\"").map(|(_, title)| title);
                 let title = title.and_then(|title| title.strip_suffix('"'));
                 let title = title.unwrap_or_else(|| panic!("a block without a title: {info}"));
-                open = Some(title.to_owned());
+                blocks.push((title.to_owned(), String::new()));
+                open = true;
             }
-            (None, Some(path)) => {
-                let file = files.entry(path.clone()).or_default();
-                file.push_str(line);
-                file.push('\n');
+            (None, true) => {
+                let (_, text) = blocks.last_mut().expect("the open block");
+                text.push_str(line);
+                text.push('\n');
             }
-            (None, None) => {}
+            (None, false) => {}
         }
     }
-    files
+    blocks
 }
 
-/// `init.js` and the plugin of the guide.
-fn scripts() -> Vec<ScriptFiles> {
-    let mut files = examples();
-    let init = files.remove("init.js").expect("init.js");
-    let manifest = files.remove("plugins/builds/plugin.json");
-    let manifest = serde_json::from_str(&manifest.expect("plugin.json")).expect("JSON");
-    let code = files.remove("plugins/builds/init.js").expect("the code");
-    assert!(files.is_empty(), "nothing runs {:?}", files.keys());
-
-    vec![
-        user_script(&init),
-        plugin_from(PluginSource::LaunchOption, "builds", &manifest, &code),
-    ]
+/// `init.js` of the guide. Its blocks continue one file, as a reader who follows the steps has it.
+fn init() -> Vec<ScriptFiles> {
+    let blocks = blocks(CUSTOMIZE);
+    assert!(blocks.iter().all(|(file, _)| file == "init.js"));
+    let code: String = blocks.into_iter().map(|(_, text)| text).collect();
+    vec![user_script(&code)]
 }
 
-/// Catches an example that doesn't run as the guide has it, one that takes the key or the title of
-/// another one, a second shortcut that does nothing, and a clock that stands still.
+/// Catches an example that doesn't run as the guide has it, a second shortcut that does nothing, and
+/// a clock that stands still.
 #[test]
 fn the_examples_of_the_guide_run_together() {
-    let (mut rt, _sent) = mount(scripts(), &[]);
+    let (mut rt, _sent) = mount(init(), &[]);
     let desk = desk(&rt, 2);
     apply(&mut rt, BackendEvent::DeskLoaded(desk));
-    for id in ["user", "builds"] {
-        assert_eq!(status(&rt, id), Status::On, "{:?}", problem(&rt, id));
-        assert_eq!(log(&rt, id), Vec::<String>::new(), "{id}");
-    }
+    assert_eq!(
+        status(&rt, "user"),
+        Status::On,
+        "{:?}",
+        problem(&rt, "user")
+    );
+    assert_eq!(log(&rt, "user"), Vec::<String>::new());
     assert_eq!(entry(&rt, "user.failed").as_deref(), Some("2 failed"));
-    assert_eq!(entry(&rt, "builds.running").as_deref(), Some("Builds"));
 
     let shown = rt.elements().into_iter().filter_map(|e| {
         let on_page = e.path.contains("/overview-content/");
@@ -85,32 +80,16 @@ fn the_examples_of_the_guide_run_together() {
     });
     assert!(changes, "the clock stays at {before}");
 
-    let examples = [
-        ("user", "user.failed", "status-user.failed"),
-        ("builds", "builds.open", "status-builds.running"),
-    ];
-    for (id, command, item) in examples {
-        assert_eq!(in_details(&mut rt, id, command), Shown::Key, "{command}");
-        rt.state.route = Route::Workers;
-        frame(&mut rt);
-        rt.click(item);
-        frame(&mut rt);
-        assert_eq!(page(&rt), "nav.overview", "{command}");
-    }
+    assert_eq!(in_details(&mut rt, "user", "user.failed"), Shown::Key);
+    rt.state.route = Route::Workers;
+    frame(&mut rt);
+    rt.click("status-user.failed");
+    frame(&mut rt);
+    assert_eq!(page(&rt), "nav.overview", "the entry");
     rt.state.route = Route::Workers;
     frame(&mut rt);
     press(&mut rt, 'u');
     assert_eq!(page(&rt), "nav.overview", "the second shortcut");
-
-    rt.state.palette_open = true;
-    rt.state.palette_query = TextEdit::new("Show");
-    frame(&mut rt);
-    let titles = examples.map(|(_, command, _)| {
-        let row = format!("/palette-item-{command}/");
-        let mut inside = rt.elements().into_iter().filter(|e| e.path.contains(&row));
-        inside.find_map(|e| e.text).expect("a row in the palette")
-    });
-    assert_ne!(titles[0], titles[1]);
 }
 
 /// Catches an example of an inspector section that draws nothing or throws.
@@ -131,7 +110,7 @@ fn the_sections_of_the_guide_show_in_both_inspectors() {
         ),
     ];
     for (scene, open, section, last) in pages {
-        let (mut rt, _sent) = mount_in(scene, scripts(), &[]);
+        let (mut rt, _sent) = mount_in(scene, init(), &[]);
         rt.update(|state, tx| {
             state.run_command(open, tx);
         });
@@ -144,4 +123,61 @@ fn the_sections_of_the_guide_show_in_both_inspectors() {
         let texts: Vec<String> = inside.filter_map(|e| e.text).collect();
         assert_eq!(texts.last().map(String::as_str), Some(last), "{texts:?}");
     }
+}
+
+/// Catches a step of the guide whose files don't run together, or show something else than it says.
+#[test]
+fn each_step_of_the_guide_changes_the_new_plugin() {
+    let steps = blocks(WRITE);
+    let files: Vec<&str> = steps.iter().map(|(file, _)| file.as_str()).collect();
+    assert_eq!(files, ["init.js", "plugin.json", "init.js"]);
+    let [(_, card), (_, manifest), (_, sections)] = &steps[..] else {
+        panic!("three steps");
+    };
+    let created = include_str!("../../../../../examples/desktop-plugins/hello/plugin.json");
+    let created = created.replace("\"hello\"", "\"ci-builds\"");
+    let created = created.replace("\"Hello\"", "\"CI builds\"");
+    let plugin = |manifest: &str, code: &str| {
+        let manifest = serde_json::from_str(manifest).expect("JSON");
+        plugin_from(PluginSource::LaunchOption, "ci-builds", &manifest, code)
+    };
+    let inside = |rt: &Runtime<AppState>, part: &str| -> Vec<String> {
+        let inside = rt.elements().into_iter().filter(|e| e.path.contains(part));
+        inside.filter_map(|e| e.text).collect()
+    };
+
+    let (mut rt, _sent) = mount_in("agent-detail", vec![plugin(&created, card)], &[]);
+    let desk = desk(&rt, 2);
+    apply(&mut rt, BackendEvent::DeskLoaded(desk));
+    rt.state.route = Route::Overview;
+    frame(&mut rt);
+    let shown = inside(&rt, "/plugin-card-ci-builds.card/");
+    assert_eq!(
+        shown,
+        ["CI builds", "Recent runs", "2 failed", "Open tasks"]
+    );
+
+    save(&mut rt, plugin(manifest, card));
+    let words = "Couldn't reload CI builds: init.js has no handler for the section to-check";
+    assert!(rt.state.has_error_toast(words));
+    assert!(!inside(&rt, "/plugin-card-ci-builds.card/").is_empty());
+
+    save(&mut rt, plugin(manifest, sections));
+    assert_eq!(status(&rt, "ci-builds"), Status::On);
+    let sidebar = inside(&rt, "/section-ci-builds.to-check/");
+    assert_eq!(sidebar.first().map(String::as_str), Some("To check"));
+    assert_eq!(sidebar.len(), 3, "{sidebar:?}");
+    rt.update(|state, tx| {
+        state.run_command(ids::AGENT_OPEN.on("coding-agent"), tx);
+    });
+    frame(&mut rt);
+    frame(&mut rt);
+    let section = inside(&rt, "/plugin-agent-section-ci-builds.agent-runs/");
+    assert_eq!(section.last().map(String::as_str), Some("Failed"));
+    assert_eq!(
+        log(&rt, "ci-builds").len(),
+        1,
+        "{:?}",
+        log(&rt, "ci-builds")
+    );
 }

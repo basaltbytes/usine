@@ -1,0 +1,14 @@
+{
+  "$schema": "./usine.schema.json",
+  "id": "hello",
+  "name": "Hello",
+  "version": "0.1.0",
+  "contract": "0.4",
+  "contributes": {
+    "commands": [{ "id": "greet", "title": "Say hello" }],
+    "slots": {
+      "overview": [{ "id": "card", "title": "Hello", "position": 5 }],
+      "status_bar": [{ "id": "item" }]
+    }
+  }
+}

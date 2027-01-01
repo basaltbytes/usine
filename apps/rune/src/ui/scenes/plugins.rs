@@ -1,11 +1,15 @@
 //! Scenes of the desktop app's scripts. The host runs them as it does the user's own.
 
+use rune::TextEdit;
 use serde_json::json;
-use usine_rune_core::plugins::{Place, PluginFiles, PluginSource, RawScript, ScriptFiles};
+use usine_rune_core::plugins::{
+    NotCreated, Place, PluginFiles, PluginSource, RawScript, ScriptFiles,
+};
 
 use super::desktop::SCENE_NOW_MS;
 use super::{full, sample_run_summary, seed_ready_base, sidebar};
 use crate::state::{AppState, Route};
+use crate::ui::desktop_plugins::create::{Form, Step};
 
 /// An entry between **running** and **needs you**.
 const INIT: &str = r#"
@@ -425,6 +429,21 @@ pub(crate) fn dialog_detail_error(state: &mut AppState) {
 pub(crate) fn dialog_empty(state: &mut AppState) {
     seed(state, Vec::new(), &[]);
     state.desktop_plugins.dialog_open = true;
+}
+
+/// The dialog with a name, as the user has typed it.
+pub(crate) fn new_plugin(state: &mut AppState) {
+    seed(state, Vec::new(), &[]);
+    let name = TextEdit::new("CI builds");
+    let step = Step::Asks;
+    state.desktop_plugins.new_plugin = Some(Form { name, step });
+}
+
+pub(crate) fn new_plugin_exists(state: &mut AppState) {
+    new_plugin(state);
+    if let Some(form) = &mut state.desktop_plugins.new_plugin {
+        form.step = Step::Refused("ci-builds".to_owned(), NotCreated::Exists);
+    }
 }
 
 pub(crate) fn account_menu(state: &mut AppState) {

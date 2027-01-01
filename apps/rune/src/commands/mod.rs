@@ -24,7 +24,7 @@ mod tabs;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use desktop_plugins::REVEAL_PLUGINS;
+pub(crate) use desktop_plugins::{NEW_PLUGIN, REVEAL_PLUGINS};
 pub(crate) use dispatch::{OpensPage, Press, before_fields, dispatch, leave_page_focus};
 pub(crate) use first_party::no_surface_over_page;
 pub use id::{CommandCall, CommandId, InvalidCommandId};

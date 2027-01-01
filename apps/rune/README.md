@@ -26,7 +26,7 @@ The board loads more cards when a lane has 400 pixels or less left to scroll. Us
 
 ## Desktop plugins
 
-[Customize the desktop app](../docs/src/content/docs/guides/customize-the-desktop-app.md) with `init.js` and plugin folders. Inspect the dialog with `--scene desktop-plugins`, `desktop-plugins-detail`, `desktop-plugins-detail-error`, `desktop-plugins-detail-used-key`, or `desktop-plugins-empty`, and the entries of scripts with `status-bar-script`, `status-bar-script-hover`, `status-bar-script-error`, `status-bar-script-many`, `sidebar-plugin-section`, `sidebar-plugin-section-folded`, `agent-plugin-section`, `agent-plugin-section-error`, or `worker-plugin-section`. Inspect the entries of the app that scroll with `status-bar-long-instance`.
+[Customize the desktop app](../docs/src/content/docs/guides/customize-the-desktop-app.md) with `init.js`, or [write a desktop plugin](../docs/src/content/docs/guides/write-a-desktop-plugin.md). **New desktop plugin…** copies the example in `examples/desktop-plugins/hello`. Inspect the dialog with `--scene desktop-plugins`, `desktop-plugins-detail`, `desktop-plugins-detail-error`, `desktop-plugins-detail-used-key`, or `desktop-plugins-empty`, the dialog that creates a plugin with `new-desktop-plugin` or `new-desktop-plugin-exists`, and the entries of scripts with `status-bar-script`, `status-bar-script-hover`, `status-bar-script-error`, `status-bar-script-many`, `sidebar-plugin-section`, `sidebar-plugin-section-folded`, `agent-plugin-section`, `agent-plugin-section-error`, or `worker-plugin-section`. Inspect the entries of the app that scroll with `status-bar-long-instance`.
 
 ## Task and run navigation
 

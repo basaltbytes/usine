@@ -18,6 +18,7 @@ export const guideGroups = [
       { slug: "guides/open-the-web-ui" },
       { slug: "guides/use-the-desktop-app" },
       { slug: "guides/customize-the-desktop-app" },
+      { slug: "guides/write-a-desktop-plugin" },
       { slug: "guides/upgrade-an-instance" },
       { slug: "guides/install-a-plugin" },
       { slug: "guides/back-up-instance-state" },
