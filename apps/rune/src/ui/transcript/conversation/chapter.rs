@@ -252,8 +252,9 @@ pub(super) fn chapter_header_el(
         // Brain spec with dynamic harness label
         let h_label = harness_label_for(state, &attempt.brain.harness);
         let brain_summary = format!(
-            "{} on {h_label} · {} ({})",
-            attempt.agent, attempt.brain.model, attempt.brain.effort
+            "{} on {h_label} · {}",
+            attempt.agent,
+            attempt.brain.model_and_options()
         );
         meta = meta.child(
             text(brain_summary)

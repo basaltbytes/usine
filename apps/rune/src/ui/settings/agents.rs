@@ -16,7 +16,7 @@ use form::{persona_document, persona_preview_toggle};
 use rune::{El, col, row, text};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
-use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationCapabilitiesView, Effort};
+use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationCapabilitiesView};
 
 pub(crate) use inspector::{entries as inspector_entries, loop_project_target};
 pub use list::list_view;
@@ -107,12 +107,10 @@ fn configured_models(state: &AppState, harness: &str) -> Vec<String> {
 fn ensure_agent_object<'a>(state: &'a mut AppState, name: &str) -> &'a mut Map<String, Value> {
     if !state.entity_editor.form_value.is_object() {
         let h = default_harness_id(&state.capabilities);
-        let eff = state.model_catalog.default_effort(&h, "");
         state.entity_editor.form_value = json!({
             "name": name,
             "harness": h,
             "model": "",
-            "effort": eff.as_str(),
             "persona": STARTER_PERSONA,
         });
     }
@@ -135,7 +133,6 @@ pub(crate) fn build_agent_json(
     caps: &ConfigurationCapabilitiesView,
 ) -> Value {
     let default_h = default_harness_id(caps);
-    let default_e = Effort::default();
 
     let harness = form
         .get("harness")
@@ -154,8 +151,8 @@ pub(crate) fn build_agent_json(
         .get("effort")
         .and_then(Value::as_str)
         .map(str::trim)
-        .unwrap_or(default_e.as_str())
-        .to_owned();
+        .filter(|effort| !effort.is_empty())
+        .map(Value::from);
     let persona = form
         .get("persona")
         .and_then(Value::as_str)
@@ -166,7 +163,10 @@ pub(crate) fn build_agent_json(
     out.insert("name".to_owned(), Value::String(name.trim().to_owned()));
     out.insert("harness".to_owned(), Value::String(harness));
     out.insert("model".to_owned(), Value::String(model));
-    out.insert("effort".to_owned(), Value::String(effort));
+    match effort {
+        Some(effort) => out.insert("effort".to_owned(), effort),
+        None => out.remove("effort"),
+    };
     if out.get("decision").is_some_and(Value::is_null) {
         out.remove("decision");
     }
@@ -291,10 +291,10 @@ mod tests {
     use serde_json::json;
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
-        AgentConfigSummary, BrandMark, ConfigFileError, ConfigurationCapabilitiesView,
-        ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView,
-        HarnessPresentationView, InvalidAgentView, MarkDarkVariant, MarkDrawing, MarkFill,
-        MarkPath,
+        AgentConfigSummary, BrainOptionView, BrandMark, ConfigFileError,
+        ConfigurationCapabilitiesView, ConfigurationEntityKey, ConfigurationEntityView,
+        ConfigurationView, HarnessPresentationView, InvalidAgentView, MarkDarkVariant, MarkDrawing,
+        MarkFill, MarkPath,
     };
     use usine_rune_core::commands::AppCommand;
 
@@ -410,7 +410,7 @@ mod tests {
                 file: "agents/builder.md".to_owned(),
                 harness: "harness-alpha".to_owned(),
                 model: "alpha-1".to_owned(),
-                effort: "high".to_owned(),
+                options: vec![BrainOptionView::effort("high", "High")],
                 persona: "Build things.".to_owned(),
                 loops: vec!["core/implement".to_owned()],
                 workers: None,
@@ -456,7 +456,6 @@ mod tests {
     fn agent_detail_toggles_persona_preview_and_picks_dynamic_model_suggestion() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-detail-test"), Some(tx));
-        state.model_catalog_pending = false;
         state.route = Route::AgentDetail {
             agent: "builder".to_owned(),
         };
@@ -468,7 +467,7 @@ mod tests {
                     file: "agents/builder.md".to_owned(),
                     harness: "harness-alpha".to_owned(),
                     model: "alpha-1".to_owned(),
-                    effort: "medium".to_owned(),
+                    options: vec![BrainOptionView::effort("medium", "Medium")],
                     persona: "# Builder\nWrite tests.".to_owned(),
                     loops: vec!["core/work".to_owned()],
                     workers: None,
@@ -479,7 +478,7 @@ mod tests {
                     file: "agents/specialist.md".to_owned(),
                     harness: "harness-alpha".to_owned(),
                     model: "alpha-2".to_owned(),
-                    effort: "high".to_owned(),
+                    options: vec![BrainOptionView::effort("high", "High")],
                     persona: "Specialized.".to_owned(),
                     loops: Vec::new(),
                     workers: None,
@@ -595,10 +594,11 @@ mod tests {
         rt.update(|s, _| {
             let agents = &mut s.configuration.as_mut().expect("configuration").agents;
             for agent in agents {
-                agent.effort = if saved["name"] == json!(agent.name) {
-                    saved["effort"].as_str().expect("effort").to_owned()
+                let effort = saved["effort"].as_str().expect("effort");
+                agent.options = if saved["name"] == json!(agent.name) {
+                    vec![BrainOptionView::effort(effort, effort)]
                 } else {
-                    "medium".to_owned()
+                    Vec::new()
                 };
             }
         });
@@ -612,25 +612,7 @@ mod tests {
             .filter_map(|el| el.text.as_deref())
             .collect();
         assert!(texts.contains(&"persistent"), "{texts:?}");
-        assert!(!texts.contains(&"medium"), "{texts:?}");
-    }
-
-    /// The server rejects a blank effort, so the form must not replace it with the default one.
-    #[test]
-    fn a_blank_effort_is_sent_blank_and_a_padded_one_is_trimmed() {
-        assert_eq!(save_with_effort("   ")["effort"], json!(""));
-        assert_eq!(save_with_effort("  off  ")["effort"], json!("off"));
-    }
-
-    #[test]
-    fn without_a_catalog_the_effort_is_a_text_field_alone() {
-        use crate::ui::tests::build_scene_runtime;
-
-        let (mut rt, _rx) = build_scene_runtime("agent-detail");
-        rt.update(|s, _| s.model_catalog = Default::default());
-        rt.frame(0.1);
-        assert!(rt.find("agent-effort-coding-agent").is_none());
-        assert!(rt.find("agent-effort-input-coding-agent").is_some());
+        assert!(!texts.contains(&"High"), "{texts:?}");
     }
 
     #[test]
@@ -668,7 +650,7 @@ mod tests {
 
         let value = json!({
             "name": "builder", "harness": "harness-beta", "model": "server-model",
-            "effort": "high", "persona": "Server instructions"
+            "persona": "Server instructions"
         });
         rt.update(|s, tx| {
             s.apply_backend_event(
@@ -700,33 +682,9 @@ mod tests {
                 _ => None,
             })
         };
-        // The app doesn't know the default effort of a model before it has the catalog.
-        assert_eq!(create(&mut rt), None);
-
-        // Nobody set the effort of the new agent, so it's the default one of the model.
-        let effort = json!({ "id": "effort", "label": "Effort", "kind": "select", "choices": [
-            { "id": "low", "label": "Low", "default": true },
-        ] });
-        let model = json!({ "id": "beta-1", "label": "Beta 1", "options": [effort] });
-        let catalog = json!({ "harness-beta": { "options": [], "models": [model] } });
-        let catalog = serde_json::from_value(catalog).expect("a catalog");
-        rt.update(|s, tx| s.apply_backend_event(BackendEvent::ModelCatalogLoaded(catalog), tx));
-        rt.frame(1.0 / 60.0);
-        rt.click("agent-model-sug-builder-0");
-        assert_eq!(rt.state.entity_editor.form_value["model"], "beta-1");
-        assert_eq!(rt.state.entity_editor.form_value["effort"], "low");
-        rt.frame(1.0 / 60.0);
-        assert_eq!(create(&mut rt).expect("a new agent")["effort"], "low");
-    }
-
-    /// Catches a form that changes the effort of a stored agent along with its model.
-    #[test]
-    fn a_stored_agent_keeps_its_effort_when_its_model_changes() {
-        let (mut rt, _rx) = crate::ui::tests::build_scene_runtime("agent-detail-efforts");
-        rt.click("agent-model-sug-coding-agent-6");
-        let agent = &rt.state.entity_editor.form_value;
-        assert_eq!(agent["model"], "gpt-6-sol");
-        assert_eq!(agent["effort"], "persistent");
+        let created = create(&mut rt).expect("a new agent");
+        assert_eq!(created["harness"], "harness-beta");
+        assert_eq!(created.get("effort"), None);
     }
 
     /// Catches a late reply that renames, unlocks, or refuses the agent that is being created.
@@ -739,7 +697,6 @@ mod tests {
 
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-probe-test"), Some(tx));
-        state.model_catalog_pending = false;
         state.route = Route::Agents;
         state.capabilities = sample_capabilities();
         state.configuration = Some(ConfigurationView::default());
@@ -923,7 +880,7 @@ mod tests {
         assert!(has(&shown(Some("gpu"), false), "gpu"));
         let redacted = shown(None, true);
         assert!(!has(&redacted, "Any worker that the loop allows"));
-        assert!(has(&redacted, "Reasoning effort"));
+        assert!(has(&redacted, "Effort"));
     }
 
     #[test]
@@ -941,7 +898,7 @@ mod tests {
                 file: "agents/builder.md".to_owned(),
                 harness: "harness-alpha".to_owned(),
                 model: "alpha-1".to_owned(),
-                effort: "medium".to_owned(),
+                options: vec![BrainOptionView::effort("medium", "Medium")],
                 persona: "Work.".to_owned(),
                 loops: Vec::new(),
                 workers: None,

@@ -4,8 +4,8 @@ use rune::TextEdit;
 use rune_kit::ComboboxEvent;
 use serde_json::json;
 use usine_rune_core::api::types::{
-    BrainSpec, ComputerView, ConversationStatusView, Effort, FactoryOverview, HarnessReport,
-    OfferedModel, Place, RanOn,
+    AgentBrain, BrainOptionView, ComputerView, ConversationStatusView, FactoryOverview,
+    HarnessReport, OfferedModel, Place, RanOn,
 };
 use usine_rune_core::commands::{AgentCheck, LinkState, ThisComputer};
 use usine_rune_core::config::ComputerSettings;
@@ -264,10 +264,10 @@ fn on_laptop() -> Place {
         computer: LAPTOP.to_owned(),
         name: "MacBook Pro".to_owned(),
         member: MEMBER,
-        brain: BrainSpec {
+        brain: AgentBrain {
             harness: "claude".to_owned(),
             model: "claude-opus-5-6".to_owned(),
-            effort: Effort::new("high").unwrap_or_default(),
+            options: vec![BrainOptionView::effort("high", "High")],
         },
     }
 }

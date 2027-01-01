@@ -57,7 +57,7 @@ pub(super) fn render_virtual_item(
             if let Some(attempt) = &chapter.attempt {
                 let brain = &attempt.brain;
                 (&attempt.worker, &attempt.agent).hash(&mut hasher);
-                (&brain.harness, &brain.model, &brain.effort).hash(&mut hasher);
+                (&brain.harness, brain.model_and_options()).hash(&mut hasher);
                 attempt.start.as_ref().map(|s| s.label()).hash(&mut hasher);
                 attempt.reattached_at.hash(&mut hasher);
                 attempt.reattached_line.hash(&mut hasher);

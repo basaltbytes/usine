@@ -1,7 +1,9 @@
 //! The inspector of an agent's page: how the agent runs, and what uses it.
 
 use rune::{Cursor, El, Tx, col, icon, row, text};
-use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationView, Message};
+use usine_rune_core::api::types::{
+    AgentConfigSummary, BrainOptionView, ConfigurationView, Message,
+};
 
 use super::form::execution_section;
 use super::{harness_badge_el, stored_field};
@@ -11,7 +13,7 @@ use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, INSPECTOR_PILL_MAX_W};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::brain::effort_pill;
+use crate::ui::settings::brain::option_pill;
 use crate::ui::settings::editor::{
     EntityEditorConfig, can_replace_open, entity_entries, fact_row, shows_source,
 };
@@ -101,7 +103,15 @@ fn execution_facts(
 ) -> InspectorSection {
     let harness = stored_field(state, summary, |a| &a.harness, "harness");
     let model = stored_field(state, summary, |a| &a.model, "model").to_owned();
-    let effort = stored_field(state, summary, |a| &a.effort, "effort");
+    let options = summary.map_or_else(
+        || {
+            let effort = state.entity_editor.form_value.get("effort");
+            let effort = effort.and_then(serde_json::Value::as_str);
+            let option = effort.map(|effort| BrainOptionView::effort(effort, effort));
+            option.into_iter().collect()
+        },
+        |agent| agent.options.clone(),
+    );
     let workers = summary
         .and_then(|agent| agent.workers.as_deref())
         .filter(|list| !list.is_empty())
@@ -146,11 +156,10 @@ fn execution_facts(
                 .help(model),
             theme,
         ))
-        .child(fact_row(
-            "Reasoning effort",
-            effort_pill(effort, INSPECTOR_PILL_MAX_W, theme),
-            theme,
-        ))
+        .children(options.iter().map(|option| {
+            let value = option_pill(&option.value_label, INSPECTOR_PILL_MAX_W, theme);
+            fact_row(&option.label, value, theme)
+        }))
         .children(shows_workers.then(|| {
             fact_row(
                 "Workers",

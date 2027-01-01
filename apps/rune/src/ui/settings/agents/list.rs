@@ -5,7 +5,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, data_table, empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::brain::effort_pill;
+use crate::ui::settings::brain::option_pill;
 use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, settings_page, settings_page_header,
     status_pill,
@@ -175,9 +175,12 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                             .min_w(0.0),
                     )
                     .children(model_warning_mark(agent, theme)),
-                row()
-                    .center_y()
-                    .child(effort_pill(&agent.effort, EFFORT_W, theme)),
+                row().gap(4.0).center_y().children(
+                    agent
+                        .options
+                        .iter()
+                        .map(|option| option_pill(&option.value_label, EFFORT_W, theme)),
+                ),
                 row().child(
                     text(loops_text)
                         .font(theme.body_sm())

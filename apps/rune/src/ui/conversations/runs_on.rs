@@ -6,15 +6,17 @@ use rune_kit::{
     Button, ButtonVariant, Combobox, ComboboxOption, ComboboxState, ControlSize, Menu, MenuItem,
     Placement,
 };
-use usine_rune_core::api::types::{BrainSpec, Effort, HarnessReport, ModelOptionChoice};
+use usine_rune_core::api::types::{
+    BrainSpec, Effort, HarnessReport, ModelOptionChoice, default_label,
+};
 use usine_rune_core::conversations::computers::{
     Sentence, agent_label, runnable_agents, suggested_models,
 };
 
-use crate::commands::{CommandId, ids};
+use crate::commands::{CommandId, DEFAULT_EFFORT, ids};
 use crate::state::{AppState, Composer, ControlHost, PlaceControl};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{Callout, Pill};
+use crate::ui::components::Callout;
 use crate::ui::markdown::sanitize_key_segment;
 
 const VALUE_MAX_W: f32 = 168.0;
@@ -30,8 +32,6 @@ struct Choice {
     /// The second line of the choice.
     detail: String,
     available: bool,
-    /// Whether this is the value that the harness uses without one.
-    default: bool,
 }
 
 impl Choice {
@@ -41,7 +41,6 @@ impl Choice {
             label: label.to_owned(),
             detail: String::new(),
             available: true,
-            default: false,
         }
     }
 }
@@ -50,7 +49,6 @@ impl From<&ModelOptionChoice> for Choice {
     fn from(choice: &ModelOptionChoice) -> Self {
         Self {
             detail: choice.description.clone().unwrap_or_default(),
-            default: choice.default,
             ..Self::new(&choice.id, &choice.label)
         }
     }
@@ -173,18 +171,12 @@ impl Control {
             options.push(ComboboxOption::new(TYPED, format!("Use \"{other}\"")));
         }
         let current = self.choices.iter().position(|c| c.id == self.chosen);
-        let default = self.choices.iter().position(|choice| choice.default);
-        let default = default.map(|index| index.to_string());
         let ids: Vec<_> = self
             .choices
             .iter()
             .map(|choice| choice.id.clone())
             .collect();
         let (host, kind, command) = (self.host, self.kind, self.command.clone());
-        let tag = Pill::new("Default")
-            .tone(state.theme.colors.text_secondary)
-            .compact()
-            .build(&state.theme);
         let values = Combobox::new(self.key(), &list, &options, move |s: &mut AppState| {
             s.computers.value_list_mut(host, kind)
         })
@@ -192,9 +184,6 @@ impl Control {
         .search_placeholder(typed.placeholder)
         .external_filter(true)
         .current(current.map(|index| index.to_string()).as_deref())
-        .option_trailing(move |option, _| {
-            (Some(&option.id) == default.as_ref()).then(|| tag.clone())
-        })
         .placement(self.placement())
         .width(VALUES_W)
         .max_height(VALUES_MAX_H)
@@ -329,8 +318,10 @@ fn brain_controls(
         PlaceControl::Effort,
         Sentence::Effort,
         set_effort,
-        brain.effort.as_str(),
-        efforts.iter().map(Choice::from).collect(),
+        brain.effort.as_ref().map_or(DEFAULT_EFFORT, Effort::as_str),
+        std::iter::once(Choice::new(DEFAULT_EFFORT, &default_label(efforts)))
+            .chain(efforts.iter().map(Choice::from))
+            .collect(),
     );
     vec![
         agent,
@@ -354,7 +345,6 @@ fn composer_controls(state: &AppState, host: ControlHost, composer: &Composer) -
             label: option.label,
             detail: option.detail.line,
             available: option.detail.available,
-            default: false,
         })
         .collect();
     if places.is_empty() {

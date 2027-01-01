@@ -1,14 +1,14 @@
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentConfigSummary, BrandMark, ConfigFileError, ConfigLaneSourceView, ConfigLaneView,
-    ConfigProblem, ConfigProjectView, ConfigurationCapabilitiesView, ConfigurationView,
-    ContainerLimitsView, ContainerView, DeclaredLabelView, GatewayView, HarnessPreflightView,
-    HarnessPresentationView, InstanceSettingsView, InvalidAgentView, LabelStateView, LoopFileView,
-    MachineView, MarkDarkVariant, MarkDrawing, MarkFill, MarkPath, MemberView, PermissionScope,
-    PreflightCheckView, ProvisioningPauseView, RemovedWorkerView, RepositoryConfigView,
-    RepositoryLaneConfigView, RepositoryLaneSourceView, ResumeCommandView, RoleBindingView,
-    SupervisorSettingsView, TracingSettingsView, WorkerConfigurationView, WorkerSlots,
-    WorkersResponse,
+    AgentConfigSummary, BrainOptionView, BrandMark, ConfigFileError, ConfigLaneSourceView,
+    ConfigLaneView, ConfigProblem, ConfigProjectView, ConfigurationCapabilitiesView,
+    ConfigurationView, ContainerLimitsView, ContainerView, DeclaredLabelView, GatewayView,
+    HarnessPreflightView, HarnessPresentationView, InstanceSettingsView, InvalidAgentView,
+    LabelStateView, LoopFileView, MachineView, MarkDarkVariant, MarkDrawing, MarkFill, MarkPath,
+    MemberView, PermissionScope, PreflightCheckView, ProvisioningPauseView, RemovedWorkerView,
+    RepositoryConfigView, RepositoryLaneConfigView, RepositoryLaneSourceView, ResumeCommandView,
+    RoleBindingView, SupervisorSettingsView, TracingSettingsView, WorkerConfigurationView,
+    WorkerSlots, WorkersResponse,
 };
 
 fn demo_star(color: &str) -> MarkDrawing {
@@ -490,7 +490,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 file: "agents/coding-agent.md".to_owned(),
                 harness: "primary-harness".to_owned(),
                 model: "primary-model-v2".to_owned(),
-                effort: "high".to_owned(),
+                options: vec![BrainOptionView::effort("high", "High")],
                 persona: "Implement changes cleanly, verify every invariant, and keep diffs focused."
                     .to_owned(),
                 loops: vec!["core/implement".to_owned()],
@@ -502,7 +502,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 file: "agents/reviewer-agent.md".to_owned(),
                 harness: "primary-harness".to_owned(),
                 model: "primary-model-v2".to_owned(),
-                effort: "medium".to_owned(),
+                options: vec![BrainOptionView::effort("medium", "Medium")],
                 persona: "Review pull requests for concurrency bugs, regressions, and API drift."
                     .to_owned(),
                 loops: vec!["core/review".to_owned()],
@@ -514,7 +514,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 file: "agents/triage-agent.md".to_owned(),
                 harness: "fast-harness".to_owned(),
                 model: "fast-model-v1".to_owned(),
-                effort: "low".to_owned(),
+                options: Vec::new(),
                 persona: "Summarize incoming issues, detect duplicates, and attach severity labels."
                     .to_owned(),
                 loops: vec!["core/triage".to_owned()],
@@ -599,7 +599,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
             supervisor: Some(SupervisorSettingsView {
                 harness: "primary-harness".to_owned(),
                 model: "primary-model-v2".to_owned(),
-                effort: "medium".to_owned(),
+                options: vec![BrainOptionView::effort("medium", "Medium")],
                 own_tools: Some("read-only".to_owned()),
                 unavailable: None,
             }),

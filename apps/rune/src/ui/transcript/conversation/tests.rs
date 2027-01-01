@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use rune::{Cx, El, Env, Runtime, col};
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptGitHubChangesView, AttemptView, GitHubChangeView, LabelView, RunCan,
-    RunDetailView, RunDurationView, RunGitHubChangesView, RunStateView, RunUsageView, RunView,
-    TranscriptEventView,
+    AgentBrain, AttemptGitHubChangesView, AttemptView, BrainOptionView, GitHubChangeView,
+    LabelView, RunCan, RunDetailView, RunDurationView, RunGitHubChangesView, RunStateView,
+    RunUsageView, RunView, TranscriptEventView,
 };
 use usine_rune_core::commands::BackendEvent;
 use usine_rune_core::transcript::{ChapterRow, build_chapters};
@@ -22,7 +22,7 @@ fn sample_detail() -> RunDetailView {
     let brain = AgentBrain {
         harness: "demo-harness".to_owned(),
         model: "model-alpha".to_owned(),
-        effort: "medium".to_owned(),
+        options: vec![BrainOptionView::effort("medium", "Medium")],
     };
     RunDetailView {
         run: RunView {

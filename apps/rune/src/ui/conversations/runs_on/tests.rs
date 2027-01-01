@@ -1,6 +1,8 @@
 use rune::{Key, KeyEvent, Runtime, rune_json};
 use serde_json::{Value, json};
-use usine_rune_core::api::types::{BrainSpec, Effort, ModelCatalog, Place, PlaceChoice};
+use usine_rune_core::api::types::{
+    BrainOptionView, BrainSpec, Effort, ModelCatalog, Place, PlaceChoice,
+};
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, ReadError,
 };
@@ -54,11 +56,12 @@ fn notice(rt: &Runtime<AppState>) -> rune_json::Value {
     name(rt, "conv-place-notice")
 }
 
+/// A brain with `effort`, or without one for a blank text.
 fn brain(harness: &str, model: &str, effort: &str) -> BrainSpec {
     BrainSpec {
         harness: harness.to_owned(),
         model: model.to_owned(),
-        effort: Effort::new(effort).expect("an effort"),
+        effort: Effort::new(effort),
     }
 }
 
@@ -71,8 +74,7 @@ fn enter(rt: &mut Runtime<AppState>, control: &str, text: &str) {
     frame(rt);
 }
 
-/// Returns what the open list of `control` offers: the name of each entry, its description, and
-/// whether it has the **Default** tag.
+/// Returns what the open list of `control` offers: the name of each entry and its description.
 fn offered(rt: &Runtime<AppState>, control: &str) -> Vec<Value> {
     let elements = rt.elements();
     let entries = (0..).map_while(|index| {
@@ -122,8 +124,8 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     click(&mut rt, "codex");
     assert_eq!(name(&rt, "conv-model"), "Model: GPT-6 Astra");
     click(&mut rt, "conv-effort");
-    assert_eq!(name(&rt, "conv-effort-option-0"), "Low");
-    click(&mut rt, "conv-effort-option-3");
+    assert_eq!(name(&rt, "conv-effort-option-0"), "Default (Low)");
+    click(&mut rt, "conv-effort-option-4");
     assert_eq!(name(&rt, "conv-effort"), "Effort: Extra high");
     send(&mut rt, "What needs me?");
     let place = sent(&mut rx).into_iter().find_map(|command| match command {
@@ -147,7 +149,7 @@ fn a_reply_keeps_an_effort_that_the_catalog_does_not_list() {
         let Place::Computer { brain, .. } = &mut conversation.conversation.place else {
             panic!("a conversation on a computer");
         };
-        brain.effort = Effort::new("ultra").expect("an effort");
+        brain.options = vec![BrainOptionView::effort("ultra", "ultra")];
     });
     while rx.try_recv().is_ok() {}
     assert_eq!(name(&rt, "conv-effort"), "Effort: ultra");
@@ -164,17 +166,16 @@ fn a_reply_keeps_an_effort_that_the_catalog_does_not_list() {
 }
 
 /// Catches a composer that refuses an effort that the catalog doesn't list, one that suggests the
-/// efforts of another model, and an effort that doesn't follow the model until the member sets it,
-/// or that follows it after that.
+/// efforts of another model, and a change of the model that sets an effort or replaces a set one.
 #[test]
-fn the_effort_follows_the_model_until_the_member_sets_it() {
+fn the_effort_changes_only_when_the_member_changes_it() {
     let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
         let models = [("gpt-6.3-astra", "Astra"), ("gpt-6-sol", "Sol")];
         on_remote(state, true, vec![report("codex", &models)]);
     });
-    assert_eq!(name(&rt, "conv-effort"), "Effort: Low");
+    assert_eq!(name(&rt, "conv-effort"), "Effort: Default (Low)");
     enter(&mut rt, "conv-model", "gpt-6-sol");
-    assert_eq!(name(&rt, "conv-effort"), "Effort: Medium");
+    assert_eq!(name(&rt, "conv-effort"), "Effort: Default (Medium)");
 
     // Only the other model lists "persistent", so this is an entry for the typed text.
     enter(&mut rt, "conv-effort", "persistent");
@@ -281,9 +282,8 @@ const REPORTED: (&str, &str) = ("reported", "Reported");
 
 /// Shows a new conversation here with `brain`, and with every agent of the shared cases. The
 /// catalog arrives last, as from an instance that answers late.
-fn with_brain(cases: &Value, brain: &Value, effort_set: bool) -> (Runtime<AppState>, Sent) {
-    let [harness, model, effort] =
-        ["harness", "model", "effort"].map(|field| text(&brain[field]).to_owned());
+fn with_brain(cases: &Value, brain: &Value) -> (Runtime<AppState>, Sent) {
+    let [harness, model] = ["harness", "model"].map(|field| text(&brain[field]).to_owned());
     let catalog = cases["catalog"].as_object().expect("a catalog");
     let mut agents: Vec<&str> = catalog.keys().map(String::as_str).collect();
     if !agents.contains(&harness.as_str()) {
@@ -295,7 +295,7 @@ fn with_brain(cases: &Value, brain: &Value, effort_set: bool) -> (Runtime<AppSta
         let settings = &mut state.computers.this.settings;
         settings.agent = Some(harness.clone());
         settings.model = Some(model);
-        settings.effort = Effort::new(&effort).filter(|_| effort_set);
+        settings.effort = brain["effort"].as_str().and_then(Effort::new);
         state.model_catalog = ModelCatalog::default();
     });
     load_catalog(&mut rt, &cases["catalog"]);
@@ -316,8 +316,8 @@ fn load_catalog(rt: &mut Runtime<AppState>, catalog: &Value) {
 }
 
 /// Catches a list of the composer that offers something else than the web app for the same catalog,
-/// without what an effort is for or which one is the default, and one that sends another effort than
-/// the picked one.
+/// without what an effort is for, and one that sends another effort than the picked one or the one
+/// that `Default` removes.
 #[test]
 fn the_composer_offers_what_the_web_app_offers() {
     let cases: Value = serde_json::from_str(CASES).expect("the shared cases");
@@ -325,7 +325,7 @@ fn the_composer_offers_what_the_web_app_offers() {
     assert!(!controls.is_empty());
     for case in controls {
         let title = &case["name"];
-        let (mut rt, mut rx) = with_brain(&cases, &case["brain"], true);
+        let (mut rt, mut rx) = with_brain(&cases, &case["brain"]);
         let shown = format!("Effort: {}", case["shown"].as_str().expect("a text"));
         assert_eq!(name(&rt, "conv-effort"), shown.as_str(), "{title}");
 
@@ -349,24 +349,31 @@ fn the_composer_offers_what_the_web_app_offers() {
         let expected = choices.iter().map(|choice| {
             let texts = [&choice["label"], &choice["description"]].into_iter();
             let texts = texts.filter(|text| !text.is_null()).cloned();
-            let tag = (choice["default"] == true).then(|| json!("Default"));
-            Value::Array(texts.chain(tag).collect())
+            Value::Array(texts.collect())
         });
         click(&mut rt, "conv-effort");
+        let expected = std::iter::once(json!([case["default"]])).chain(expected);
         let expected: Vec<_> = expected.collect();
         assert_eq!(offered(&rt, "conv-effort"), expected, "{title}");
-        let Some(last) = choices.last() else {
-            continue;
-        };
-        click(
-            &mut rt,
-            &format!("conv-effort-option-{}", choices.len() - 1),
-        );
-        send(&mut rt, "What needs me?");
-        let place = created(&mut rx).flatten().expect("a place");
         let [harness, model] = ["harness", "model"].map(|field| text(&case["brain"][field]));
-        let expected = brain(harness, model, text(&last["id"]));
-        assert_eq!(place.brain(), Some(&expected), "{title}");
+        let mut sends = |rt: &mut Runtime<AppState>, effort: &str| {
+            send(rt, "What needs me?");
+            let place = created(&mut rx).flatten().expect("a place");
+            assert_eq!(
+                place.brain(),
+                Some(&brain(harness, model, effort)),
+                "{title}"
+            );
+            rt.state.conversation_ui.creating_pending = None;
+            frame(rt);
+            click(rt, "conv-effort");
+        };
+        if let Some(last) = choices.last() {
+            click(&mut rt, &format!("conv-effort-option-{}", choices.len()));
+            sends(&mut rt, text(&last["id"]));
+        }
+        click(&mut rt, "conv-effort-option-0");
+        sends(&mut rt, "");
     }
 }
 
@@ -378,10 +385,15 @@ fn a_change_in_the_composer_leaves_the_effort_that_the_web_app_leaves() {
     assert!(!changes.is_empty());
     for case in changes {
         let title = &case["name"];
-        let (mut rt, mut rx) = with_brain(&cases, &case["brain"], case["effortSet"] == true);
+        let (mut rt, mut rx) = with_brain(&cases, &case["brain"]);
         let [mut harness, mut model] =
             ["harness", "model"].map(|field| text(&case["brain"][field]));
         for (field, value) in case["change"].as_object().expect("a change") {
+            if value.is_null() {
+                click(&mut rt, "conv-effort");
+                click(&mut rt, "conv-effort-option-0");
+                continue;
+            }
             let value = text(value);
             if field == "harness" {
                 click(&mut rt, "conv-agent");
@@ -397,29 +409,51 @@ fn a_change_in_the_composer_leaves_the_effort_that_the_web_app_leaves() {
         }
         send(&mut rt, "What needs me?");
         let place = created(&mut rx).flatten().expect("a place");
-        let expected = brain(harness, model, text(&case["effort"]));
+        let expected = brain(harness, model, case["effort"].as_str().unwrap_or_default());
         assert_eq!(place.brain(), Some(&expected), "{title}");
     }
 }
 
-/// Catches a message with the effort of a model without a catalog, although the catalog arrived
-/// after the member chose the model, and an effort that the member set and the catalog replaces.
+/// Catches a catalog that arrives after the member chose the model and that sets an effort, or that
+/// replaces the one that they set.
 #[test]
-fn a_late_catalog_changes_only_an_effort_that_nobody_set() {
+fn a_late_catalog_changes_no_effort() {
     let cases: Value = serde_json::from_str(CASES).expect("the shared cases");
-    for (typed, sends) in [(None, "xhigh"), (Some("off"), "off")] {
-        let (mut rt, mut rx) = with_brain(&cases, &cases["changes"][0]["brain"], false);
+    let brain_json = json!({ "harness": "codex", "model": "gpt-quick" });
+    for typed in ["", "off"] {
+        let (mut rt, mut rx) = with_brain(&cases, &brain_json);
         rt.state.model_catalog = ModelCatalog::default();
         enter(&mut rt, "conv-model", "gpt-deep");
-        assert_eq!(name(&rt, "conv-effort"), "Effort: medium");
-        if let Some(typed) = typed {
+        assert_eq!(name(&rt, "conv-effort"), "Effort: Default");
+        if !typed.is_empty() {
             enter(&mut rt, "conv-effort", typed);
         }
         load_catalog(&mut rt, &cases["catalog"]);
         send(&mut rt, "What needs me?");
         let place = created(&mut rx).flatten().expect("a place");
-        assert_eq!(place.brain(), Some(&brain("codex", "gpt-deep", sends)));
+        assert_eq!(place.brain(), Some(&brain("codex", "gpt-deep", typed)));
     }
+}
+
+/// Catches a command of the palette that can't go back to the default effort.
+#[test]
+fn a_command_removes_a_set_effort() {
+    let (mut rt, mut rx) = mounted("conversations-usage-limit");
+    assert_eq!(name(&rt, "conv-effort"), "Effort: High");
+    rt.key(shortcut('k'));
+    frame(&mut rt);
+    rt.paste("Effort: Default");
+    frame(&mut rt);
+    click(&mut rt, "palette-item-page-conversation.set-effort:default");
+    rt.state.composer_input.text = "Go on".to_owned();
+    frame(&mut rt);
+    click(&mut rt, "conv-send-btn");
+    let place = sent(&mut rx).into_iter().find_map(|command| match command {
+        AppCommand::SendConversationMessage { place, .. } => place,
+        _ => None,
+    });
+    let expected = brain("claude", "claude-opus-5-6", "");
+    assert_eq!(place.as_ref().and_then(PlaceChoice::brain), Some(&expected));
 }
 
 /// Catches a new conversation that ignores the switch or its defaults, and one that moves to this
@@ -565,7 +599,7 @@ fn a_failed_turn_runs_again_where_it_ran_or_on_the_instance() {
     };
     assert_eq!((turn.as_str(), computer.as_str()), ("turn-2", "laptop"));
     assert_eq!(body, &json!("Which worker runs #142 now?"));
-    assert_eq!(brain.effort.as_str(), "high");
+    assert_eq!(brain.effort, Effort::new("high"));
 
     let failed = BackendEvent::TurnActionFinished {
         conversation_id: rt.state.conversations[0].conversation.id.clone(),
