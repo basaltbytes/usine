@@ -5,7 +5,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import { PluginName } from "@usine/core/plugin";
 import { MarcbachmannCelLayer, makeExpressionEngine } from "@usine/expression/marcbachmann-cel";
 import { SecretId } from "@usine/plugin/host";
-import { Context, DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { Context, DateTime, Effect, FileSystem, Layer, Logger, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { replay } from "../src/configuration/commit.ts";
@@ -511,8 +511,26 @@ const legacyStore = Effect.gen(function* () {
 it.live("moves a stored poll_interval and webhooks to the github entry once", () =>
   Effect.gen(function* () {
     const { openWith } = yield* legacyStore;
-    const open = openWith(testParserLayer);
+    const logged: Array<unknown> = [];
+    const open = openWith(testParserLayer).pipe(
+      Effect.withLogger(
+        Logger.make<unknown, void>(({ message }) => {
+          logged.push(message);
+        }),
+      ),
+    );
     const reopened = yield* open;
+    // The github entry only gains the keys, so the log has no line for it.
+    const changedKeys = () => logged.filter((line) => /stored keys/u.test(String(line)));
+    const moved = [
+      "Moved stored keys",
+      {
+        revision: 2,
+        entity: "settings:instance",
+        moved: ["settings.poll_interval", "webhooks"],
+      },
+    ];
+    expect(changedKeys()).toEqual([moved]);
     const loaded = yield* reopened.read;
     expect(loaded.number).toBe(2);
     assert(Option.isSome(loaded.instance));
@@ -539,6 +557,7 @@ it.live("moves a stored poll_interval and webhooks to the github entry once", ()
 
     // A second start finds nothing to move.
     const restarted = yield* open;
+    expect(changedKeys()).toEqual([moved]);
     const again = yield* restarted.read;
     expect(again.number).toBe(2);
 

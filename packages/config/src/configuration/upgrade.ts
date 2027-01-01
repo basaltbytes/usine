@@ -28,8 +28,10 @@ import {
 export interface StoredUpgrade {
   /** The change from the stored value to the upgraded value. */
   readonly change: ConfigurationChange;
-  /** The keys removed from an agent, a loop, or the settings. */
+  /** The keys that usine ignores, removed from an agent, a loop, or the settings. */
   readonly removed: ReadonlyArray<string>;
+  /** The keys moved from the settings to the `github` plugin's entry. */
+  readonly moved: ReadonlyArray<string>;
 }
 
 /** The stored entities that validation reads and the loops it quarantines instead. */
@@ -233,6 +235,7 @@ export const removedKeyUpgrades = (
             after: Option.some(value),
           }),
           removed: keys,
+          moved: [],
         },
       ],
     }),
@@ -266,7 +269,8 @@ export const removedKeyUpgrades = (
         before: Option.some(settings.value),
         after: Option.some(moved.value.settings),
       }),
-      removed: [...(current?.removed ?? []), ...moved.value.removed],
+      removed: current?.removed ?? [],
+      moved: moved.value.moved,
     },
     {
       change: ConfigurationChange.make({
@@ -275,6 +279,7 @@ export const removedKeyUpgrades = (
         after: Option.some(entry),
       }),
       removed: [],
+      moved: [],
     },
   ];
 };
@@ -321,20 +326,18 @@ const movedGitHubSettings = (value: Schema.Json) =>
         }),
       },
       entry: movedEntryFields(interval, webhooks, endpoint),
-      removed: MOVED_KEYS.filter((key) =>
+      moved: MOVED_KEYS.filter((key) =>
         key === "webhooks" ? Option.isSome(webhooks) : Option.isSome(interval),
       ),
     });
   });
 
-const movedKeys: ReadonlySet<string> = new Set(MOVED_KEYS);
-
 /**
  * Whether `upgrade` moves `settings.poll_interval` or `webhooks` to the `github` plugin's entry.
  * The parser refuses both keys in their old places, so a store keeps no such value.
  */
-export const movesGitHubSettings = ({ change, removed }: StoredUpgrade): boolean =>
-  change.key.key === githubEntryKey.key || removed.some((key) => movedKeys.has(key));
+export const movesGitHubSettings = ({ change, moved }: StoredUpgrade): boolean =>
+  change.key.key === githubEntryKey.key || moved.length > 0;
 
 const githubEntryKey = ConfigurationEntityKey.make({
   kind: "plugin",
@@ -413,18 +416,14 @@ export const withMovedGitHubSettings = (
 
 /** Returns the message of the revision that records `upgrades`. */
 export const upgradeMessage = (upgrades: ReadonlyArray<StoredUpgrade>): string => {
-  const removedKeys = new Set(upgrades.flatMap(({ removed }) => removed));
-  const movedKeys = new Set<string>(MOVED_KEYS);
+  const movedKeys = new Set(upgrades.flatMap(({ moved }) => moved));
   const removed = [
-    ...(upgrades.some(
-      ({ change, removed: keys }) =>
-        change.key.kind !== "loop" && keys.some((key) => !movedKeys.has(key)),
-    )
+    ...(upgrades.some(({ change, removed: keys }) => change.key.kind !== "loop" && keys.length > 0)
       ? ["coordinator", "parent_model", "parent_effort"]
       : []),
     ...(upgrades.some(({ change }) => change.key.kind === "loop") ? ["empty outcome_labels"] : []),
   ];
-  const moved = MOVED_KEYS.filter((key) => removedKeys.has(key));
+  const moved = MOVED_KEYS.filter((key) => movedKeys.has(key));
   const listed =
     removed.length <= 2
       ? removed.join(" and ")
