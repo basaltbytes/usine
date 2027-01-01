@@ -6,6 +6,7 @@ use usine_rune_core::commands::{FileComparison, ReadError};
 
 use super::*;
 use crate::state::PendingConnectionSwitch;
+use crate::ui::scenes::plugins;
 
 const CARD: &str = "board-card-acme/core#151";
 
@@ -170,6 +171,55 @@ fn the_app_settings_have_a_tab_of_their_own_that_comes_back() {
         start(&mut rt, "one", saved.clone());
         assert_eq!(rt.state.route, Route::AppSettings, "{tabs_on}");
         assert!(rt.find("app-settings-theme").is_some(), "{tabs_on}");
+    }
+}
+
+/// Catches a second tab for the page of a plugin, two pages with the same ID that share one tab
+/// because their plugins are left out of its key, and a tab that is gone after a restart.
+#[test]
+fn each_page_of_a_plugin_has_one_tab_that_comes_back() {
+    let code = r#"import { definePlugin } from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
+export default definePlugin({ pages: { a: () => ui.text("Ready") , b: () => null } });"#;
+    let scripts = ["builds", "deploys"].map(|id| {
+        let pages = ["a", "b"].map(|page| {
+            let title = format!("{id} {page}");
+            json!({"id": page, "title": title, "icon": "history"})
+        });
+        plugins::plugin(id, id, json!({"pages": pages}), code)
+    });
+    let files = plugins::all(scripts.to_vec(), &[]);
+    let (mut rt, mut rx) = open("board", 860.0, |state| {
+        state.take_plugin_files(files.clone());
+    });
+    start(&mut rt, "one", WorkspaceMemory::default());
+    for page in ["builds.a", "builds.b", "deploys.a", "builds.a"] {
+        run(&mut rt, &format!("tab.open:page.open:{page}"));
+    }
+    let opened = pages(&rt.state);
+    assert_eq!(opened.len(), 4, "{opened:?}");
+    let titles = |state: &AppState| -> Vec<String> {
+        let tabs = state.workspace.tabs().iter().skip(1);
+        tabs.map(|tab| state.tab_title(tab.id)).collect()
+    };
+    let expected = ["builds a", "builds b", "deploys a"];
+    assert_eq!(titles(&rt.state), expected);
+
+    let saved = saves(&mut rx).pop().expect("a save");
+    for tabs_on in [true, false] {
+        let (mut rt, _rx) = mount_scene("overview", (1360.0, 860.0), |state| {
+            if tabs_on {
+                state.show_tabs();
+            }
+            state.take_plugin_files(files.clone());
+        });
+        start(&mut rt, "one", saved.clone());
+        assert_eq!(rt.state.route, opened[1], "{tabs_on}");
+        assert!(on_screen(&rt, "Ready"), "{tabs_on}");
+        if tabs_on {
+            assert_eq!(pages(&rt.state), opened);
+            assert_eq!(titles(&rt.state), expected);
+        }
     }
 }
 

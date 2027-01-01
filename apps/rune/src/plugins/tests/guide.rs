@@ -37,9 +37,9 @@ fn blocks(guide: &str) -> Vec<(String, String)> {
 
 /// `init.js` of the guide. Its blocks continue one file, as a reader who follows the steps has it.
 fn init() -> Vec<ScriptFiles> {
-    let blocks = blocks(CUSTOMIZE);
-    assert!(blocks.iter().all(|(file, _)| file == "init.js"));
-    let code: String = blocks.into_iter().map(|(_, text)| text).collect();
+    let blocks = blocks(CUSTOMIZE).into_iter();
+    let code = blocks.filter(|(file, _)| file == "init.js");
+    let code: String = code.map(|(_, text)| text).collect();
     vec![user_script(&code)]
 }
 
@@ -121,6 +121,35 @@ fn the_sections_of_the_guide_show_in_both_inspectors() {
             .into_iter()
             .filter(|e| e.path.contains(section));
         let texts: Vec<String> = inside.filter_map(|e| e.text).collect();
+        assert_eq!(texts.last().map(String::as_str), Some(last), "{texts:?}");
+    }
+}
+
+/// Catches an example of a page that draws nothing or throws, and a manifest that the app refuses.
+#[test]
+fn the_page_of_the_guide_opens_from_init_js_and_from_a_plugin() {
+    let blocks = blocks(CUSTOMIZE).into_iter();
+    let manifests = blocks.filter(|(file, _)| file == "plugin.json");
+    let [(_, manifest)] = &manifests.collect::<Vec<_>>()[..] else {
+        panic!("one plugin.json");
+    };
+    let manifest = serde_json::from_str(manifest).expect("JSON");
+    let code = r#"import { definePlugin } from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
+export default definePlugin({ pages: { runs: () => ui.text("No runs") } });"#;
+    let declared = plugin_from(PluginSource::Installed, "ci-builds", &manifest, code);
+    let scripts = init().into_iter().chain([declared]).collect();
+    let (mut rt, _sent) = mount(scripts, &[]);
+    for (target, last) in [("user.runs", "Succeeded"), ("ci-builds.runs", "No runs")] {
+        rt.update(|state, tx| {
+            state.run_command(ids::PAGE_OPEN.on(target), tx);
+        });
+        frame(&mut rt);
+        frame(&mut rt);
+        let inside = rt.elements().into_iter();
+        let inside = inside.filter(|e| !e.exiting && e.path.contains("/plugin-page"));
+        let texts: Vec<String> = inside.filter_map(|e| e.text).collect();
+        assert_eq!(texts[0], "All recent runs", "{target}");
         assert_eq!(texts.last().map(String::as_str), Some(last), "{texts:?}");
     }
 }
