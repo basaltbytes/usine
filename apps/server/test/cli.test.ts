@@ -3,6 +3,7 @@ import { freePort } from "./support/port.ts";
 import { Host } from "../src/deployment.ts";
 import { failureMessage } from "../src/failure-message.ts";
 import { createServer } from "node:net";
+import { fileURLToPath } from "node:url";
 import { NodeServices } from "@effect/platform-node";
 import { ComputerName } from "@usine/core/computer";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -16,6 +17,7 @@ import {
   Layer,
   Option,
   Schema,
+  Stream,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
@@ -37,6 +39,8 @@ import { InstanceLaunch, InstanceRecord, ProcessId } from "../src/instance/recor
 import { listenForStartup } from "../src/listener.ts";
 import { replaceGitHubApp } from "../src/replace-github-app.ts";
 import { ReplaceAppError } from "../src/setup/replace-app.ts";
+
+const CLI = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
 const noEnvironment = {
   host: Option.none<string>(),
@@ -388,6 +392,61 @@ describe("usine CLI", () => {
       Effect.scoped,
       Effect.provide([NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromUnknown({}))]),
     ),
+  );
+
+  it.effect("names an unknown option first, and says that --force was removed", () =>
+    Effect.gen(function* () {
+      const lines = (args: ReadonlyArray<string>) =>
+        parseCli(args, noEnvironment).pipe(
+          Effect.flip,
+          Effect.map((error) => failureMessage(error).split("\n")),
+        );
+      for (const command of ["stop", "restart", "upgrade"]) {
+        const [first, second, ...rest] = yield* lines([command, "--force"]);
+        assert.strictEqual(first, "Unknown option --force");
+        assert.strictEqual(second, "The --force option was removed. Use --wait or no option.");
+        assert.include(rest.join("\n"), CLI_USAGE);
+      }
+      for (const command of ["up", "stop"]) {
+        const [first, ...rest] = yield* lines([command, "--nope"]);
+        assert.strictEqual(first, "Unknown option --nope");
+        assert.notInclude(rest.join("\n"), "was removed");
+        assert.include(rest.join("\n"), CLI_USAGE);
+      }
+    }),
+  );
+
+  it.live("checks the Node.js version before it loads a module that needs node:sqlite", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      // Gives the process an old version, and fails the load of the program as that version does.
+      const preload = `${directory}/old-node.mjs`;
+      yield* fs.writeFileString(
+        preload,
+        `import { registerHooks } from "node:module";
+Object.defineProperty(process.versions, "node", { value: "22.12.0" });
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === "node:sqlite") throw new Error("No such built-in module: node:sqlite");
+    return next(specifier, context);
+  },
+});
+`,
+      );
+      const child = yield* spawner.spawn(
+        ChildProcess.make(process.execPath, ["--import", preload, CLI, "stop"], {
+          cwd: directory,
+        }),
+      );
+      const [output, exitCode] = yield* Effect.all(
+        [child.all.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
+        { concurrency: "unbounded" },
+      );
+      assert.strictEqual(output, "usine needs Node.js 22.22 or later; this is 22.12.0.\n");
+      assert.strictEqual(exitCode, 1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("rejects a lifecycle timeout of zero seconds", () =>

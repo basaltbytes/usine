@@ -3,7 +3,7 @@ title: CLI
 description: Commands, arguments, environment variables, lifecycle behavior, and exit statuses.
 ---
 
-The `@usine/server` package provides the `usine` CLI. Run commands from the instance folder, where `.usine/runtime.sqlite` stores configuration and run history. Every command reads `.env` before resolving its environment. Run `usine --help` for usage or `usine --version` for the installed release. `usine sign-in` and `usine provider` send the installed API fingerprint in the `X-Usine-Api-Version` header. They work across releases with the same fingerprint. An incompatible instance responds with `api.version_mismatch`. `usine status`, `usine stop`, `usine restart`, `usine upgrade`, and `usine mcp` send no version, so the running instance of any release answers them, as across an upgrade. Against an instance older than the CLI's release, which has no views, `usine restart` and `usine upgrade` run without checking its running attempts and gateway variables, and say so. See [Paths and versions](/reference/operator-api/#paths-and-versions).
+The `@usine/server` package provides the `usine` CLI. Run commands from the instance folder, where `.usine/runtime.sqlite` stores configuration and run history. Every command reads `.env` before resolving its environment. Run `usine --help` for usage or `usine --version` for the installed release. Every command needs Node.js 22.22 or later, and exits with status 1 on an older version. `usine sign-in` and `usine provider` send the installed API fingerprint in the `X-Usine-Api-Version` header. They work across releases with the same fingerprint. An incompatible instance responds with `api.version_mismatch`. `usine status`, `usine stop`, `usine restart`, `usine upgrade`, and `usine mcp` send no version, so the running instance of any release answers them, as across an upgrade. Against an instance older than the CLI's release, which has no views, `usine restart` and `usine upgrade` run without checking its running attempts and gateway variables, and say so. See [Paths and versions](/reference/operator-api/#paths-and-versions).
 
 ## usine up
 
@@ -251,7 +251,7 @@ Prints the issued bearer token once. See [Create a device token](/guides/create-
 usine sign-in-link
 ```
 
-When the instance has no UI URL, the command prints the bare token. Paste it into the browser authorization page. Requires a regular `.usine/admin-token` file owned by the current user with mode `0600`. With a [personal identity](/guides/use-your-github-login/), the link is the only way to sign in, and it signs in as the GitHub account of the token. See [Access](/reference/access/).
+When the instance has no UI URL, the command prints the bare token. Paste it into the browser authorization page. Requires a regular `.usine/admin-token` file owned by the current user with mode `0600`. In a folder where usine never started, the command prints `usine is not running here. Start it with usine up.` With a [personal identity](/guides/use-your-github-login/), the link is the only way to sign in, and it signs in as the GitHub account of the token. See [Access](/reference/access/).
 
 ## usine create-issue
 

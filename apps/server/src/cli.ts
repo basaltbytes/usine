@@ -366,6 +366,12 @@ export type CliCommand = typeof CliCommand.Type;
 
 const usageError = (message = CLI_USAGE) => CliUsageError.make({ message });
 
+/** Returns the error for an argument that a command doesn't take, with `hint` after its name. */
+const unknownArgument = (arg: string, hint = "") =>
+  usageError(arg.startsWith("-") ? `Unknown option ${arg}\n${hint}\n${CLI_USAGE}` : CLI_USAGE);
+
+const REMOVED_FORCE = "The --force option was removed. Use --wait or no option.\n";
+
 const decodePort = (
   source: "--port" | "USINE_PORT",
   value: string,
@@ -489,7 +495,7 @@ const upCommand = (
       } else if (arg === "--detach") {
         detach = true;
       } else {
-        return yield* usageError();
+        return yield* unknownArgument(arg ?? "");
       }
     }
     const resolvedPort = yield* Option.match(port, {
@@ -611,7 +617,7 @@ const lifecycleArguments = (
       } else if (arg !== "" && !arg.startsWith("-")) {
         operands.push(arg);
       } else {
-        return yield* usageError();
+        return yield* unknownArgument(arg, arg === "--force" ? REMOVED_FORCE : "");
       }
     }
     const seconds = yield* Effect.transposeOption(
