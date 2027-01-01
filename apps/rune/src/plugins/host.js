@@ -281,7 +281,7 @@ return (host) => {
         id,
         title,
         position: position ?? null,
-        [handler]: (shown) => entry[handler](shown),
+        [handler]: (...args) => entry[handler](...args),
       };
       if (handler === "draw") {
         lastCard += 1;
@@ -334,7 +334,7 @@ return (host) => {
         if (typeof handler !== "function") {
           throw new Error(`${file} has no handler for the ${kind} ${id}`);
         }
-        add(id, (shown) => handlers[id](shown));
+        add(id, (...args) => handlers[id](...args));
       }
       for (const id of Object.keys(handlers)) {
         if (!ids.includes(id)) engine.console.warn(`The ${kind} ${id} isn't in plugin.json`);
@@ -401,12 +401,13 @@ return (host) => {
     run: (id, title) => attempt(id, title, () => commands.get(id)?.run()),
     show: (slot, id) => slots[slot].added.get(id)?.show(),
     // `draws` changes with each draw, and `data` with one that has other data. `shown` is what the
-    // page on screen shows, and `null` on Overview. The engine comes first with a value that the
-    // contract doesn't have.
+    // page on screen shows, and `null` on Overview, whose cards get no argument. The engine comes
+    // first with a value that the contract doesn't have.
     draw: (_engine, slot, id, title, number, draws, data, shown) =>
-      ui.draw({ id, title, number, draws, data }, () =>
-        slots[slot].added.get(id)?.draw(shown ?? undefined),
-      ),
+      ui.draw({ id, title, number, draws, data }, () => {
+        const card = slots[slot].added.get(id);
+        return shown === null ? card?.draw() : card?.draw(shown);
+      }),
     // One listener at a time, because each can change what the next one reads.
     notify(view, id) {
       const fn = listeners[view].get(id);

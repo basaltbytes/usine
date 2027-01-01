@@ -308,9 +308,9 @@ impl AppState {
         Some(vec![InspectorSection::new(body).title(&card.title)])
     }
 
-    /// `None` leaves the card out, also while the page on screen has another slot.
+    /// `None` leaves the card out. Each page draws only the cards of its own slot.
     fn shown_card(&self, id: &str, card: &AddedCard, key: &str) -> Option<Shown> {
-        let page = Page::on_screen(self).filter(|page| page.slot() == card.slot)?;
+        let page = Page::on_screen(self)?;
         let script = self.desktop_plugins.get(id)?;
         let theme = &self.theme;
         let shown = match &script.state {

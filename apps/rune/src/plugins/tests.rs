@@ -600,8 +600,11 @@ fn every_slot_has_a_row_in_the_contract() {
     let views = contract::SLOTS
         .iter()
         .filter(|(_, slot_use)| *slot_use == SlotUse::Shape("view"));
-    let views: Vec<&str> = views.map(|(name, _)| *name).collect();
-    assert_eq!(views, CardSlot::ALL.map(CardSlot::name));
+    let mut views: Vec<&str> = views.map(|(name, _)| *name).collect();
+    let mut drawn = CardSlot::ALL.map(CardSlot::name);
+    views.sort_unstable();
+    drawn.sort_unstable();
+    assert_eq!(views, drawn);
     for (name, slot_use) in contract::SLOTS {
         match slot_use {
             // The app draws no other shape.

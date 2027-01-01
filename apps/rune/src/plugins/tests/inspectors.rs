@@ -3,6 +3,7 @@
 use rune::ElementInfo;
 
 use super::cards::lists::turn_wheel_over;
+use super::sections::section;
 use super::versions::{compile, mount_held_in};
 use super::*;
 use crate::commands::CommandCall;
@@ -221,13 +222,14 @@ b: () => ui.text("Beside"),"#,
 }
 
 /// Catches a scroll that moves the list of another section, because the lists without a key have the
-/// same one in each section.
+/// same one in each section. Each list is inside a column, because the app gives the outermost node
+/// of a section a key of its own.
 #[test]
 fn two_sections_with_lists_scroll_their_own() {
-    let handlers = r#"a: () => ui.virtualList({ count: 200, h: 96, estimatedRowHeight: 24, scrollToIndex: 50,
-  renderRow: (at) => ui.box({ h: 24 }, [ui.text(`A ${at}`)]) }),
-b: () => ui.virtualList({ count: 200, h: 96, estimatedRowHeight: 24, scrollToIndex: 120,
-  renderRow: (at) => ui.box({ h: 24 }, [ui.text(`B ${at}`)]) }),"#;
+    let handlers = r#"a: () => ui.col([ui.virtualList({ count: 200, h: 96, estimatedRowHeight: 24, scrollToIndex: 50,
+  renderRow: (at) => ui.box({ h: 24 }, [ui.text(`A ${at}`)]) })]),
+b: () => ui.col([ui.virtualList({ count: 200, h: 96, estimatedRowHeight: 24, scrollToIndex: 120,
+  renderRow: (at) => ui.box({ h: 24 }, [ui.text(`B ${at}`)]) })]),"#;
     let visible = |on: Inspector, rt: &Runtime<AppState>, id: &str| -> Vec<String> {
         let inside = on.inside(rt, id);
         let list = inside.iter().map(|e| e.rect).find(|rect| rect[3] == 96.0);
@@ -307,6 +309,122 @@ fn a_section_shows_nothing_until_its_script_is_ready() {
     frame(&mut rt);
     frame(&mut rt);
     assert_eq!(AGENT.texts(&rt, "builds.a"), ["Ready"]);
+}
+
+/// Catches a plugin that starts for a section that the user hides, and one that doesn't start once
+/// the user shows it.
+#[test]
+fn a_plugin_waits_while_the_layout_hides_its_section() {
+    for on in [AGENT, WORKER] {
+        let ((mut rt, _sent), held) = mount_held_in(on.scene, Vec::new());
+        configure(&mut rt, json!({}), json!({ on.slot: ["history"] }));
+        let script = on.draws(&["a"], r#"a: () => ui.text("Ready")"#);
+        let loaded = BackendEvent::PluginFilesLoaded(all(vec![script], &[]));
+        apply(&mut rt, loaded);
+        frame(&mut rt);
+        assert!(held.borrow().is_empty(), "{} starts hidden", on.slot);
+
+        let layout = json!({ on.slot: ["history", "builds.a"] });
+        configure(&mut rt, json!({}), layout);
+        compile(&held);
+        frame(&mut rt);
+        frame(&mut rt);
+        assert_eq!(on.texts(&rt, "builds.a"), ["Ready"]);
+    }
+}
+
+/// Catches an inspector without a limit of its own, which takes too many sections or counts those
+/// of another slot.
+#[test]
+fn a_script_has_at_most_32_sections_in_each_inspector() {
+    let init = r#"import { addEntry } from "@usine/desktop/init";
+import * as ui from "@usine/desktop/ui";
+for (const slot of ["inspector.agent", "inspector.worker"]) {
+  for (let at = 0; at < 33; at += 1) {
+    addEntry(slot, { id: `s${at}`, title: `Section ${at}`, draw: () => ui.text("Body") });
+  }
+}"#;
+    let expected: Vec<String> = (0..32).map(|at| format!("Section {at}")).collect();
+    for on in [AGENT, WORKER] {
+        let (rt, _sent) = on.mount(vec![user_script(init)]);
+        let sections = headings(&rt).into_iter().map(|(text, _)| text);
+        let sections = sections.filter(|text| text.starts_with("Section "));
+        assert_eq!(sections.collect::<Vec<_>>(), expected);
+        assert_eq!(
+            log(&rt, "user"),
+            [
+                "Left out: a script has at most 32 sections in the inspector of an agent",
+                "Left out: a script has at most 32 sections in the inspector of a worker",
+            ]
+        );
+    }
+}
+
+/// Catches a plugin that starts although it has no function for a section in its manifest.
+#[test]
+fn a_declared_section_needs_a_handler() {
+    for on in [AGENT, WORKER] {
+        let (rt, _sent) = on.mount(vec![on.draws(&["a"], "")]);
+        let words = format!("init.js has no handler for the {} section a", on.kind);
+        assert_eq!(problem(&rt, "builds").as_deref(), Some(words.as_str()));
+    }
+}
+
+/// Catches a handler outside the inspectors that gets an argument, even `undefined`, which breaks
+/// one such as `(...args) => new Date(...args)`.
+#[test]
+fn only_the_sections_of_an_inspector_get_an_argument() {
+    let handlers = r#"import * as ui from "@usine/desktop/ui";
+const given = (...args) => `${args.length} given`;
+const draw = (...args) => ui.text(given(...args));
+const row = (...args) => ({ items: [{ label: given(...args) }] });
+const item = (...args) => ({ text: given(...args) });
+const run = (...args) => console.log(given(...args));"#;
+    let init = r#"import { addCommand, addEntry } from "@usine/desktop/init";
+addEntry("overview", { id: "a", title: "A", draw });
+addEntry("inspector.agent", { id: "a", title: "A", draw });
+addEntry("sidebar", { id: "a", title: "A", show: row });
+addEntry("status_bar", { id: "a", show: item });
+addCommand({ id: "run", title: "Run", run });"#;
+    let code = r#"import { definePlugin } from "@usine/desktop";
+export default definePlugin({ commands: { run }, slots: {
+  overview: { a: draw }, "inspector.agent": { a: draw }, sidebar: { a: row }, status_bar: { a: item },
+} });"#;
+    let titled = json!([{ "id": "a", "title": "A" }]);
+    let contributes = json!({
+        "commands": [{ "id": "run", "title": "Run" }],
+        "slots": {
+            "overview": titled,
+            "inspector.agent": titled,
+            "sidebar": titled,
+            "status_bar": [{ "id": "a" }],
+        },
+    });
+    let scripts = vec![
+        user_script(&format!("{handlers}\n{init}")),
+        plugin(
+            "builds",
+            "Builds",
+            contributes,
+            &format!("{handlers}\n{code}"),
+        ),
+    ];
+    let (mut rt, _sent) = AGENT.mount(scripts);
+    for script in ["user", "builds"] {
+        run(&mut rt, ids::NAV_OVERVIEW.into());
+        let id = format!("{script}.a");
+        let place = format!("/plugin-card-{id}/");
+        let card = shown(&rt).filter(|e| e.path.contains(&place));
+        let card: Vec<String> = card.filter_map(|e| e.text).collect();
+        assert_eq!(card, ["A", "0 given"], "{script}");
+        assert_eq!(section(&rt, &id), ["A", "0 given"], "{script}");
+        assert_eq!(entry(&rt, &id).as_deref(), Some("0 given"), "{script}");
+        run(&mut rt, CommandCall::from(format!("{script}.run").as_str()));
+        assert_eq!(log(&rt, script), ["0 given"]);
+
+        AGENT.open(&mut rt, AGENT.ids[0]);
+        assert_eq!(AGENT.texts(&rt, &id), ["1 given"], "{script}");
+    }
 }
 
 /// Catches a section of `init.js` that ignores the layout of the user or stays once it is removed,
