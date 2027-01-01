@@ -280,12 +280,21 @@ export const sqliteConfigurationLayer = Layer.effect(
         changes,
       });
       yield* recordUpgrade(revision);
-      for (const { change, removed } of applied)
-        yield* Effect.logInfo("Removed stored keys that usine ignores", {
-          revision: revision.number,
-          entity: change.key.key,
-          removed,
-        });
+      for (const { change, removed, moved: movedKeys } of applied) {
+        const entity = change.key.key;
+        if (movedKeys.length > 0)
+          yield* Effect.logInfo("Moved stored keys", {
+            revision: revision.number,
+            entity,
+            moved: movedKeys,
+          });
+        if (removed.length > 0)
+          yield* Effect.logInfo("Removed stored keys that usine ignores", {
+            revision: revision.number,
+            entity,
+            removed,
+          });
+      }
       for (const { label, projects } of Option.match(labels, {
         onNone: () => [],
         onSome: (upgrade) => upgrade.moved,

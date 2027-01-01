@@ -123,7 +123,8 @@ export const runConfigCommand = Effect.fn("Cli.config")(
             Console.log(
               [
                 revision.number,
-                Option.getOrElse(revision.actor, () => "(operator not configured)"),
+                // Only the automatic upgrades at startup record no actor.
+                Option.getOrElse(revision.actor, () => "usine"),
                 DateTime.formatIso(revision.time),
                 Option.getOrElse(revision.message, () => ""),
               ].join("\t"),

@@ -191,6 +191,10 @@
       "types": "./dist/json-key.d.ts",
       "default": "./dist/json-key.js"
     },
+    "./node-version": {
+      "types": "./dist/node-version.d.ts",
+      "default": "./dist/node-version.js"
+    },
     "./checks": {
       "types": "./dist/checks.d.ts",
       "default": "./dist/checks.js"

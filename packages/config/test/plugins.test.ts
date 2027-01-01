@@ -5,7 +5,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import { PluginName } from "@usine/core/plugin";
 import { MarcbachmannCelLayer, makeExpressionEngine } from "@usine/expression/marcbachmann-cel";
 import { SecretId } from "@usine/plugin/host";
-import { Context, DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { Context, DateTime, Effect, FileSystem, Layer, Logger, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { replay } from "../src/configuration/commit.ts";
@@ -79,12 +79,12 @@ const pluginKey = (name: string) =>
   ConfigurationEntityKey.make({ kind: "plugin", identifier: ConfigurationEntityId.make(name) });
 
 /** The entities of an instance whose `usine.yaml` is `lines`, without agents or loops. */
-const instanceEntities = (lines: ReadonlyArray<string>) =>
+const instanceEntities = (lines: ReadonlyArray<string>, agents: LoadedInstance["agents"] = []) =>
   Effect.map(parse(lines), (config) =>
     configurationEntities(
       LoadedInstance.make({
         config,
-        agents: [],
+        agents,
         loops: [],
         warnings: [],
         invalidAgents: [],
@@ -437,10 +437,21 @@ describe("plugin entries", () => {
 const StoredEntity = ConfigurationEntity.pipe(Schema.toCodecJson, Schema.fromJsonString);
 const StoredRevision = ConfigurationRevision.pipe(Schema.toCodecJson, Schema.fromJsonString);
 
-/** Returns a settings value as an earlier version stored it, with `poll_interval` and `webhooks`. */
-const withOldKeys = (value: Schema.Json): Schema.Json => {
+/**
+ * Returns a value as an earlier version stored it: settings with `poll_interval` and `webhooks`,
+ * and an agent with the coordinator and parent keys that usine now ignores.
+ */
+const withOldKeys = (kind: ConfigurationEntityKey["kind"], value: Schema.Json): Schema.Json => {
   const object = Schema.decodeUnknownOption(Schema.JsonObject);
   const fields = Option.getOrElse(object(value), (): Schema.JsonObject => ({}));
+  if (kind === "agent")
+    return {
+      ...fields,
+      coordinator: "session",
+      parentModel: { _tag: "None" },
+      parentEffort: { _tag: "None" },
+    };
+  if (kind !== "settings") return value;
   const settings = Option.getOrElse(object(fields.settings), (): Schema.JsonObject => ({}));
   return {
     ...fields,
@@ -457,9 +468,9 @@ const parserWith = (catalog: KnownPlugins) =>
   );
 
 /**
- * Writes a store into a new temporary folder and rewrites its settings and revision 1 as an
- * earlier version wrote them, with `poll_interval` and `webhooks`. Returns how to open the store
- * with a parser layer.
+ * Writes a store into a new temporary folder and rewrites its settings, its agent, and revision 1
+ * as an earlier version wrote them (see `withOldKeys`). Returns how to open the store with a
+ * parser layer.
  */
 const legacyStore = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -471,7 +482,11 @@ const legacyStore = Effect.gen(function* () {
       (services) => Context.get(services, ConfigurationStore),
     );
   const store = yield* openWith(testParserLayer);
-  const entities = yield* instanceEntities([]);
+  const developer = yield* parser.parseAgentFile(
+    InstancePath.make("agents/developer.md"),
+    "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement the issue.\n",
+  );
+  const entities = yield* instanceEntities([], [developer]);
   yield* store.commit({
     expected: zero,
     changes: configurationDiff([], entities),
@@ -480,15 +495,17 @@ const legacyStore = Effect.gen(function* () {
 
   const sqlServices = yield* Layer.build(sqlite);
   const sql = Context.get(sqlServices, SqlClient.SqlClient);
-  const [row] = yield* sql<{
+  const rows = yield* sql<{
+    readonly key: string;
     readonly value: string;
-  }>`SELECT value FROM usine_configuration_entities WHERE key = 'settings:instance'`;
-  assert(row !== undefined);
-  const settings = yield* Schema.decodeEffect(StoredEntity)(row.value);
-  const legacy = yield* Schema.encodeEffect(StoredEntity)(
-    ConfigurationEntity.make({ key: settings.key, value: withOldKeys(settings.value) }),
-  );
-  yield* sql`UPDATE usine_configuration_entities SET value = ${legacy} WHERE key = 'settings:instance'`;
+  }>`SELECT key, value FROM usine_configuration_entities`;
+  for (const row of rows) {
+    const { key, value } = yield* Schema.decodeEffect(StoredEntity)(row.value);
+    const legacy = yield* Schema.encodeEffect(StoredEntity)(
+      ConfigurationEntity.make({ key, value: withOldKeys(key.kind, value) }),
+    );
+    yield* sql`UPDATE usine_configuration_entities SET value = ${legacy} WHERE key = ${row.key}`;
+  }
   const [first] = yield* sql<{
     readonly value: string;
   }>`SELECT value FROM usine_configuration_revisions WHERE number = 1`;
@@ -498,9 +515,10 @@ const legacyStore = Effect.gen(function* () {
     ConfigurationRevision.make({
       ...revision,
       changes: revision.changes.map((change) =>
-        change.key.kind === "settings"
-          ? ConfigurationChange.make({ ...change, after: Option.map(change.after, withOldKeys) })
-          : change,
+        ConfigurationChange.make({
+          ...change,
+          after: Option.map(change.after, (value) => withOldKeys(change.key.kind, value)),
+        }),
       ),
     }),
   );
@@ -508,11 +526,39 @@ const legacyStore = Effect.gen(function* () {
   return { openWith };
 });
 
-it.live("moves a stored poll_interval and webhooks to the github entry once", () =>
+it.live("moves stored GitHub keys to the github entry and removes ignored keys once", () =>
   Effect.gen(function* () {
     const { openWith } = yield* legacyStore;
-    const open = openWith(testParserLayer);
+    const logged: Array<unknown> = [];
+    const open = openWith(testParserLayer).pipe(
+      Effect.withLogger(
+        Logger.make<unknown, void>(({ message }) => {
+          logged.push(message);
+        }),
+      ),
+    );
     const reopened = yield* open;
+    // The github entry only gains the keys, so the log has no line for it.
+    const changedKeys = () => logged.filter((line) => /stored keys/u.test(String(line)));
+    const upgraded = [
+      [
+        "Removed stored keys that usine ignores",
+        {
+          revision: 2,
+          entity: "agent:developer",
+          removed: ["coordinator", "parentModel", "parentEffort"],
+        },
+      ],
+      [
+        "Moved stored keys",
+        {
+          revision: 2,
+          entity: "settings:instance",
+          moved: ["settings.poll_interval", "webhooks"],
+        },
+      ],
+    ];
+    expect(changedKeys()).toEqual(upgraded);
     const loaded = yield* reopened.read;
     expect(loaded.number).toBe(2);
     assert(Option.isSome(loaded.instance));
@@ -528,17 +574,19 @@ it.live("moves a stored poll_interval and webhooks to the github entry once", ()
     const upgrade = yield* reopened.revision(ConfigurationRevisionNumber.make(2));
     assert(Option.isSome(upgrade));
     expect(upgrade.value.changes.map(({ key }) => key.key).sort()).toEqual([
+      "agent:developer",
       "plugin:github",
       "settings:instance",
     ]);
     expect(upgrade.value.message).toEqual(
       Option.some(
-        "Moved settings.poll_interval and webhooks to the github plugin's entry, and copied the interval to settings.ci_poll_interval",
+        "Removed coordinator, parent_model, and parent_effort, which usine ignores. Moved settings.poll_interval and webhooks to the github plugin's entry, and copied the interval to settings.ci_poll_interval",
       ),
     );
 
     // A second start finds nothing to move.
     const restarted = yield* open;
+    expect(changedKeys()).toEqual(upgraded);
     const again = yield* restarted.read;
     expect(again.number).toBe(2);
 
@@ -591,10 +639,16 @@ it.live("moves the GitHub keys of a store that is invalid after the move for ano
     expect(messages).not.toContain("moved");
     const upgrade = yield* store.revision(ConfigurationRevisionNumber.make(2));
     assert(Option.isSome(upgrade));
+    // Only the move is written: the agent keeps its ignored keys until the configuration is valid.
     expect(upgrade.value.changes.map(({ key }) => key.key).sort()).toEqual([
       "plugin:github",
       "settings:instance",
     ]);
+    expect(upgrade.value.message).toEqual(
+      Option.some(
+        "Moved settings.poll_interval and webhooks to the github plugin's entry, and copied the interval to settings.ci_poll_interval",
+      ),
+    );
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 

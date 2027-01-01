@@ -1,8 +1,12 @@
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { Effect, FileSystem, Option, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { assert, it } from "@effect/vitest";
+import { signIn } from "../../src/auth/cli.ts";
 import { readAdminToken, writeAdminToken } from "../../src/auth/local.ts";
+import { SignInCommand } from "../../src/cli.ts";
+import { ServerOrigin } from "../../src/deployment.ts";
 import { failureMessage } from "../../src/failure-message.ts";
 
 it.live("reads an owned admin token and rejects a different or unknown owner", () =>
@@ -29,4 +33,25 @@ it.live("reads an owned admin token and rejects a different or unknown owner", (
       assert.include(message, "0600");
     }
   }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
+);
+
+it.live("says that usine isn't running when sign-in-link finds no token and no instance", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const folder = yield* fs.makeTempDirectoryScoped({ prefix: "usine-admin-missing-" });
+    const directory = InstanceDirectory.make(folder);
+    const link = SignInCommand.make({
+      action: "link",
+      origin: ServerOrigin.make("http://127.0.0.1:7331"),
+      local: true,
+    });
+    const error = yield* signIn(directory, link).pipe(Effect.flip);
+    assert.equal(failureMessage(error), "usine is not running here. Start it with usine up.");
+    // `usine stop` and `usine restart` also read the token, while a process holds the lock.
+    const shared = yield* readAdminToken(directory).pipe(Effect.flip);
+    assert.include(failureMessage(shared), "Could not inspect the local admin token");
+  }).pipe(
+    Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer]),
+    Effect.scoped,
+  ),
 );

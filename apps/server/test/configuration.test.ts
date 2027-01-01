@@ -55,6 +55,25 @@ const openDatabase = (directory: string) =>
 const revisionCount = (database: DatabaseSync) =>
   database.prepare("SELECT count(*) AS count FROM usine_configuration_revisions").get()?.count;
 
+it.effect("names usine as the author of an automatic upgrade in config log", () =>
+  Effect.gen(function* () {
+    const directory = yield* directoryFixture;
+    yield* output(directory, ["log"]);
+    yield* Effect.scoped(
+      Effect.map(openDatabase(directory), (database) =>
+        database.exec(
+          "UPDATE usine_configuration_entities SET value = json_set(value, '$.value.coordinator', 'session') WHERE key = 'agent:developer'",
+        ),
+      ),
+    );
+    const lines = yield* output(directory, ["log"]);
+    expect(lines.map((line) => line.split("\t").slice(0, 2)).sort()).toEqual([
+      ["1", "local admin"],
+      ["2", "usine"],
+    ]);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
 it.effect("imports the instance folder as the first revision on config log", () =>
   Effect.gen(function* () {
     const directory = yield* directoryFixture;

@@ -12,15 +12,22 @@ import { ApiVersionHeader } from "@usine/api/versions";
 import { readAdminToken } from "./local.ts";
 
 /**
- * `usine sign-in` failed: the instance record is unreadable, the instance refused a request with
- * the API error `code`, GitHub asks to slow down, the instance can't be reached, or the device
- * sign-in expired.
+ * `usine sign-in` failed: the instance record is unreadable, no instance runs in the folder, the
+ * instance refused a request with the API error `code`, GitHub asks to slow down, the instance
+ * can't be reached, or the device sign-in expired.
  */
 export class SignInError extends Schema.TaggedError<
   SignInError,
   Brand.Brand<"@usine/server/auth/cli/SignInError">
 >("@usine/server/SignInError")("SignInError", {
-  reason: Schema.Literals(["record_unreadable", "refused", "slow_down", "unreachable", "expired"]),
+  reason: Schema.Literals([
+    "record_unreadable",
+    "not_running",
+    "refused",
+    "slow_down",
+    "unreachable",
+    "expired",
+  ]),
   /** The code of the instance's refusal, or `None` for another reason or an older instance. */
   code: Schema.Option(Schema.String),
   /** What to tell the operator. */
@@ -117,7 +124,23 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
       );
   };
   if (command.action === "link") {
-    const token = yield* readAdminToken(directory);
+    const token = yield* readAdminToken(directory).pipe(
+      Effect.catchIf(
+        ({ problem }) => problem === "missing" && Option.isNone(record),
+        () =>
+          Effect.logDebug("No admin token and no instance record in the folder", {
+            directory,
+          }).pipe(
+            Effect.andThen(
+              SignInError.make({
+                reason: "not_running",
+                code: Option.none(),
+                message: "usine is not running here. Start it with usine up.",
+              }),
+            ),
+          ),
+      ),
+    );
     const { url } = yield* request(
       AuthApi.endpoints.link.path,
       {},

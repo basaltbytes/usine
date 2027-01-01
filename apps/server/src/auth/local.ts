@@ -4,15 +4,22 @@ import { SecureRandom } from "effect/crypto";
 import { randomSecret } from "./crypto.ts";
 
 /**
- * The local admin token at `path` can't be used: it can't be inspected or read, it isn't a regular
- * file owned by `owner` with mode 0600, or its content isn't a token. Or `usine up` couldn't write
- * it.
+ * The local admin token at `path` can't be used: it doesn't exist, it can't be inspected or read,
+ * it isn't a regular file owned by `owner` with mode 0600, or its content isn't a token. Or
+ * `usine up` couldn't write it.
  */
 export class AdminTokenError extends Schema.TaggedError<
   AdminTokenError,
   Brand.Brand<"@usine/server/auth/local/AdminTokenError">
 >("@usine/server/AdminTokenError")("AdminTokenError", {
-  problem: Schema.Literals(["uninspectable", "unsafe", "unreadable", "invalid", "unwritable"]),
+  problem: Schema.Literals([
+    "missing",
+    "uninspectable",
+    "unsafe",
+    "unreadable",
+    "invalid",
+    "unwritable",
+  ]),
   path: Schema.String,
   /** The uid of the current user, which must own the file; `null` where the platform has none. */
   owner: Schema.NullOr(Schema.Int),
@@ -22,7 +29,7 @@ export class AdminTokenError extends Schema.TaggedError<
     if (this.problem === "unwritable")
       return `Could not write the local admin token: ${this.path}.`;
     const what = Match.value(this.problem).pipe(
-      Match.when("uninspectable", () => "Could not inspect the local admin token"),
+      Match.whenOr("missing", "uninspectable", () => "Could not inspect the local admin token"),
       Match.when("unsafe", () => "Unsafe local admin token"),
       Match.when("unreadable", () => "Could not read the local admin token"),
       Match.orElse(() => "Invalid local admin token; restart usine up"),
@@ -42,7 +49,13 @@ export const readAdminToken = Effect.fn("Authentication.readAdminToken")(functio
   const failure = (problem: AdminTokenError["problem"]) =>
     AdminTokenError.make({ problem, path, owner: owner ?? null });
   yield* Effect.annotateCurrentSpan({ path });
-  const info = yield* fs.lstat(path).pipe(Effect.mapError(() => failure("uninspectable")));
+  const info = yield* fs
+    .lstat(path)
+    .pipe(
+      Effect.mapError(({ reason }) =>
+        failure(reason._tag === "NotFound" ? "missing" : "uninspectable"),
+      ),
+    );
   if (
     info.type !== "File" ||
     (info.mode & 0o7777) !== 0o600 ||

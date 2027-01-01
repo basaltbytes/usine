@@ -49,7 +49,7 @@ const retryable = shouldAutoRetry({
 
 ## Exports
 
-`@usine/core` exposes 61 platform-free subpath exports grouped by domain.
+`@usine/core` exposes 62 platform-free subpath exports grouped by domain.
 
 | Subpaths | Description |
 | --- | --- |
@@ -62,7 +62,7 @@ const retryable = shouldAutoRetry({
 | `./instance`, `./project`, `./repository`, `./item`, `./label`, `./pull-request`, `./files`, `./worker`, `./computer`, `./configuration`, `./plugin` | Core identities and schemas for instances, projects, repositories, items, labels, pull requests, files, workers, computers, configuration, and plugins. |
 | `./activity`, `./attention`, `./changes`, `./conversation`, `./permission-request`, `./cycle-budget`, `./factory-event`, `./retry`, `./upgrade`, `./cursor` | Activity log entries, attention keys, change bus, conversations, permission requests, cycle budgets, factory events, retry utilities, upgrade versions, and cursors. |
 | `./access`, `./operator`, `./github-identity`, `./credential/request` | Access permissions, operator actor identities, GitHub identity types, and origin-checked credential requests. |
-| `./message`, `./can`, `./display`, `./checks`, `./json-key` | ICU message formatting, capability flags (`Can`), display helpers, shared schema checks, and canonical JSON keys. |
+| `./message`, `./can`, `./display`, `./checks`, `./json-key`, `./node-version` | ICU message formatting, capability flags (`Can`), display helpers, shared schema checks, canonical JSON keys, and the minimum Node.js version check. |
 
 ## Documentation
 
