@@ -112,7 +112,7 @@ The terminal prints `usine is running in setup mode at http://127.0.0.1:7331` al
 Setup opens on **Connect GitHub**, which asks how usine acts on GitHub:
 
 1. Keep **Use my GitHub login** selected. It shows the account of your `gh` login. usine then polls, changes labels, and runs attempts with that account's token, so agents can reach every repository you can, and their commits, comments, and pull requests show your name.
-2. Select **Continue as** followed by your login. Setup checks that your account can push to the repository in `usine.yaml`, signs you in as the instance admin, and moves on to the next step. If it can't use the repository, setup lists it with the reason, such as a misspelled name or read-only access, and saves nothing; fix the cause and select **Continue as** again.
+2. Select **Continue as** followed by your login. Setup checks that your account can push to the repository in `usine.yaml`, signs you in as the instance admin, and moves on to the next step. If it can't use the repository, setup lists it with the reason, such as a misspelled name or read-only access, and saves nothing; fix the cause and select **Continue as** again. If the name is wrong, correct it everywhere it appears in `usine.yaml`, then run `usine config import .` (or `npm run usine -- config import .`) from `~/usine-instance` in another terminal before you select **Continue as** again.
 
 If `gh` isn't signed in, the option says so: run `gh auth login`, then select **Check again**. When `gh` lacks the `workflow` scope, setup warns that GitHub refuses pushes that change `.github/workflows`; `gh auth refresh --scopes workflow` adds it.
 
