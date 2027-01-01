@@ -219,7 +219,7 @@ const mountUpgrades = (view: UpgradeView, { access = adminAccess, age = 0 } = {}
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
   client.setQueryData(upgradeQuery().queryKey, view, { updatedAt: Date.now() - age });
   flushSync(() =>
     root.render(
@@ -262,10 +262,13 @@ it("checks for an upgrade and shows the release it found, or why the check faile
 const answer = (view: UpgradeView) =>
   new Response(json(view), { headers: { "content-type": "application/json" } });
 
-/** Answers the first status read with `first`, later ones with `later`, and the check with `checked`. */
+/**
+ * Answers the first status read with `first`, later ones with `later` or a failure if it is null,
+ * and the check with `checked`.
+ */
 const interceptUpgrade = (
   first: Promise<Response>,
-  later: UpgradeView,
+  later: UpgradeView | null,
   checked: Promise<Response>,
 ) => {
   let reads = 0;
@@ -273,7 +276,10 @@ const interceptUpgrade = (
     if (path === "/api/upgrade/check") return checked;
     if (path !== "/api/upgrade") return undefined;
     reads += 1;
-    return reads === 1 ? first : Promise.resolve(answer(later));
+    if (reads === 1) return first;
+    return Promise.resolve(
+      later === null ? Response.json({ message: "Down" }, { status: 503 }) : answer(later),
+    );
   });
   onTestFinished(() => fetch.mockRestore());
   return fetch;
@@ -300,9 +306,14 @@ it("waits for a check to end before another, and keeps its result over an older 
   await expect.element(status).toHaveTextContent(`Version ${available.available} is available.`);
 });
 
-it.each(["check", "status read"] as const)(
-  "shows an upgrade that another admin requests during a check when the %s answers first",
-  async (first) => {
+it.each([
+  { first: "check", later: "succeeds" },
+  { first: "status read", later: "succeeds" },
+  { first: "check", later: "fails" },
+  { first: "status read", later: "fails" },
+] as const)(
+  "shows an upgrade that another admin requests during a check when the $first answers first and the next read $later",
+  async ({ first, later }) => {
     const waiting = UpgradeView.make({
       ...available,
       phase: "waiting",
@@ -310,7 +321,11 @@ it.each(["check", "status read"] as const)(
     });
     const read = heldResponse();
     const checked = heldResponse();
-    const fetch = interceptUpgrade(read.promise, waiting, checked.promise);
+    const fetch = interceptUpgrade(
+      read.promise,
+      later === "succeeds" ? waiting : null,
+      checked.promise,
+    );
     const client = mountUpgrades(available);
     const cancel = page.getByRole("button", { name: "Cancel pending upgrade", exact: true });
     await checkButton.click();
@@ -329,12 +344,37 @@ it.each(["check", "status read"] as const)(
       await expect.element(cancel).toBeVisible();
     }
     // The server answered the check before the other admin's request.
-    checked.resolve(answer(available));
-    await expect.element(checkButton).toBeEnabled();
+    const idle = answer(available);
+    checked.resolve(idle);
+    await expect.poll(() => idle.bodyUsed).toBe(true);
     read.resolve(answer(waiting));
     await noticed;
+    await expect.element(checkButton).toBeEnabled();
+    expect(page.getByRole("alert").elements()).toHaveLength(later === "succeeds" ? 0 : 1);
     await expect.element(cancel).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Upgrade now" })).not.toBeInTheDocument();
+  },
+);
+
+it.each([
+  { name: "no release", view: current },
+  { name: "a release", view: available },
+])(
+  "marks an earlier status with $name as out of date when the read after a check fails",
+  async ({ view }) => {
+    const failed = Response.json({ message: "Down" }, { status: 503 });
+    interceptUpgrade(Promise.resolve(failed), null, Promise.resolve(answer(available)));
+    const client = mountUpgrades(view);
+    await checkButton.click();
+    const alert = page.getByRole("alert");
+    await expect.element(alert).toMatchTextContent("so it can be out of date.");
+    await expect.element(checkButton).toBeEnabled();
+    await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+    for (const button of page.getByRole("button", { name: /^(Upgrade now|Wait for)/u }).all())
+      await expect.element(button).toBeDisabled();
+    client.setQueryData(upgradeQuery().queryKey, available);
+    await expect.element(alert).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Upgrade now" })).toBeEnabled();
   },
 );
 

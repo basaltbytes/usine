@@ -195,6 +195,9 @@ export const upgradeChanges = "View changes";
 export const upgradeUnsupported =
   "App upgrades require a global npm install managed by systemd. Use usine status and usine upgrade for this instance.";
 export const upgradeCurrent = "No newer version is available.";
+/** Replaces the upgrade status when the last read of it failed with `reason`. */
+export const upgradeStale = (reason: string) =>
+  `The upgrade status could not be read again, so it can be out of date. ${reason}`;
 export const upgradeOff = "Upgrade checks are off.";
 export const upgradeRolledBack = (previous: string, target: string, reason: string) =>
   `Upgrade to ${target} failed. Restored ${previous}. ${reason}`;

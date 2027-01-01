@@ -19,14 +19,17 @@ import { deskQuery } from "~/lib/desk/queries";
 import { runDetailKeys } from "~/lib/runs/queries";
 import {
   infiniteQueryOptions,
+  type MutationState,
   queryOptions,
   useMutation,
+  useMutationState,
   useIsMutating,
   useQueryClient,
 } from "@tanstack/react-query";
 import type { LoopName } from "@usine/core/loop";
 import type { ProjectId } from "@usine/core/project";
 import { api } from "~/lib/api";
+import { refreshQueries } from "~/lib/changes";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery } from "~/lib/overview";
 import { entityKey } from "~/features/configuration/lib/entities";
@@ -53,6 +56,38 @@ export const upgradeQuery = () =>
     staleTime: 30_000,
     retry: 3,
   });
+
+const upgradeCheckKey = ["upgrade-check"] as const;
+
+/**
+ * Returns the state of the latest check for an upgrade, and a function to send one. The state comes
+ * from the mutation cache, so it stays when Settings switches to its form and mounts the upgrades
+ * again. A check is pending until the status is read again after it.
+ */
+export const useUpgradeCheck = () => {
+  const queryClient = useQueryClient();
+  const queryKey = upgradeQuery().queryKey;
+  const { mutate } = useMutation({
+    mutationKey: upgradeCheckKey,
+    mutationFn: () => api((client) => client.checkUpgrade()),
+    // A read that started before the check can't have its result.
+    onMutate: () => queryClient.cancelQueries({ queryKey }),
+    // The answer can be older than a change that arrived during the check, such as another admin's
+    // upgrade request. A read that starts now returns both.
+    onSuccess: () => refreshQueries(queryClient, { queryKey }),
+    // Replaces the read that `onMutate` canceled, without delaying the error.
+    onError: () => void refreshQueries(queryClient, { queryKey }),
+  });
+  const latest = useMutationState<MutationState<unknown>>({
+    filters: { mutationKey: upgradeCheckKey, exact: true },
+    select: ({ state }) => state,
+  }).at(-1);
+  return {
+    isPending: latest?.status === "pending",
+    error: latest?.error ?? null,
+    send: () => mutate(),
+  };
+};
 
 const configurationEditorKeys = ["configuration-editor"] as const;
 

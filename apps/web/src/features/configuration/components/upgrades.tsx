@@ -5,7 +5,7 @@ import { UpgradeRequest } from "@usine/api/upgrade";
 import { refusal } from "@usine/core/can";
 import { Option } from "effect";
 import { CommandButton } from "~/components/command-palette/button";
-import { upgradeQuery } from "~/features/configuration/queries";
+import { upgradeQuery, useUpgradeCheck } from "~/features/configuration/queries";
 import {
   upgradeCancel,
   upgradeCheck,
@@ -19,6 +19,7 @@ import {
   upgradeUnsupported,
   upgradeCurrent,
   upgradeOff,
+  upgradeStale,
   upgradeRolledBack,
 } from "~/features/configuration/strings";
 import { api, rejectionMessage } from "~/lib/api";
@@ -28,7 +29,8 @@ const releaseRef = (version: string) =>
   /-next\.\d+\.g([0-9a-f]{7,40})$/u.exec(version)?.[1] ?? `@usine/server@${version}`;
 
 export const Upgrades = () => {
-  const { data } = useSuspenseQuery(upgradeQuery());
+  // After a failed read, `data` is the status of an earlier one.
+  const { data, isError: stale, error: readError } = useSuspenseQuery(upgradeQuery());
   const queries = useQueryClient();
   const request = useMutation({
     mutationFn: (timing: UpgradeTiming) =>
@@ -43,12 +45,7 @@ export const Upgrades = () => {
     mutationFn: () => api((client) => client.cancelUpgrade()),
     onSuccess: () => queries.invalidateQueries(),
   });
-  const check = useMutation({
-    mutationFn: () => api((client) => client.checkUpgrade()),
-    // The status can change while the check runs, such as when another admin requests the upgrade, so
-    // the answer can be older than the status on the page. A read that starts now returns both results.
-    onSuccess: () => queries.invalidateQueries(upgradeQuery()),
-  });
+  const check = useUpgradeCheck();
   const checkRefusal = refusal(useInstanceCan().checkUpgrade);
   const busy = data.phase === "waiting" || data.phase === "installing";
   const compare =
@@ -68,7 +65,7 @@ export const Upgrades = () => {
           size="sm"
           disabled={check.isPending || checkRefusal !== undefined}
           aria-describedby={checkRefusal === undefined ? undefined : "upgrades-check-reason"}
-          onClick={() => check.mutate()}
+          onClick={check.send}
         >
           <ArrowsClockwiseIcon aria-hidden="true" />
           {upgradeCheck.label}
@@ -91,15 +88,17 @@ export const Upgrades = () => {
         <p className="text-muted-foreground">{upgradeUnsupported}</p>
       ) : (
         <>
-          <p role="status">
-            {busy
-              ? data.message
-              : data.mode === "off"
-                ? upgradeOff
-                : data.available === null
-                  ? upgradeCurrent
-                  : upgradeAvailable(data.available)}
-          </p>
+          {(busy || !stale) && (
+            <p role="status">
+              {busy
+                ? data.message
+                : data.mode === "off"
+                  ? upgradeOff
+                  : data.available === null
+                    ? upgradeCurrent
+                    : upgradeAvailable(data.available)}
+            </p>
+          )}
           {data.target !== null && <p>{upgradeTarget(data.target)}</p>}
           {data.phase === "waiting" && (
             <CommandButton
@@ -127,7 +126,8 @@ export const Upgrades = () => {
               <div className="flex flex-wrap gap-2">
                 <CommandButton
                   command={upgradeNow}
-                  disabled={request.isPending}
+                  disabled={request.isPending || stale}
+                  aria-describedby={stale ? "upgrades-stale" : undefined}
                   onClick={() => request.mutate("now")}
                 >
                   {upgradeNow}
@@ -135,7 +135,8 @@ export const Upgrades = () => {
                 <CommandButton
                   command={upgradeAfterAttempts}
                   variant="outline"
-                  disabled={request.isPending}
+                  disabled={request.isPending || stale}
+                  aria-describedby={stale ? "upgrades-stale" : undefined}
                   onClick={() => request.mutate("idle")}
                 >
                   {upgradeAfterAttempts}
@@ -163,7 +164,12 @@ export const Upgrades = () => {
           {data.message}
         </p>
       )}
-      {check.isError && (
+      {stale && (
+        <p id="upgrades-stale" role="alert" className="text-destructive">
+          {upgradeStale(rejectionMessage(readError))}
+        </p>
+      )}
+      {check.error !== null && (
         <p role="alert" className="text-destructive">
           {rejectionMessage(check.error)}
         </p>

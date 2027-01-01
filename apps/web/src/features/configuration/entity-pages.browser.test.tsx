@@ -184,6 +184,38 @@ it("replaces a loaded GitHub identity with Check when a later read fails", async
   await expect.element(shown).toBeVisible();
 });
 
+it("keeps a check for an upgrade and its refusal when the form of Settings replaces the read view", async () => {
+  const entity = heldResponse();
+  const checked = heldResponse();
+  const entityPath = "/api/configuration/entities/settings/instance";
+  const send = globalThis.fetch.bind(globalThis);
+  const fetch = interceptFetch((path) => {
+    if (path === entityPath) return entity.promise;
+    return path === "/api/upgrade/check" ? checked.promise : undefined;
+  });
+  onTestFinished(() => fetch.mockRestore());
+  await mount("/configuration/settings");
+  const check = button("Check for upgrades");
+  await check.click();
+  await expect.element(check).toBeDisabled();
+  expect(button("Save").elements()).toHaveLength(0);
+  entity.resolve(await send(entityPath));
+  await expect.element(button("Save")).toBeVisible();
+  await expect.element(check).toBeDisabled();
+  checked.resolve(
+    Response.json(
+      {
+        code: "usine.upgrade_refused",
+        data: { detail: "npm is down." },
+        message: 'usine refused the upgrade request: "npm is down."',
+      },
+      { status: 409 },
+    ),
+  );
+  await expect.element(page.getByRole("alert").filter({ hasText: "npm is down." })).toBeVisible();
+  await expect.element(check).toBeEnabled();
+});
+
 it("checks for a server upgrade from the command palette", async () => {
   let available: string | null = null;
   const fetch = interceptFetch((path, method) => {
