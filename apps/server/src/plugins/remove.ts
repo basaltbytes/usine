@@ -14,13 +14,20 @@ export class PluginNotRemovedError extends Schema.TaggedError<
   Brand.Brand<"@usine/server/plugins/remove/PluginNotRemovedError">
 >("@usine/server/PluginNotRemovedError")("PluginNotRemovedError", { message: Schema.String }) {}
 
-const StoredLoop = Schema.Struct({ trigger: Schema.Struct({ on: Schema.String }) });
+const StoredTrigger = Schema.Struct({ trigger: Schema.Struct({ on: Schema.String }) });
 
-/** Returns the loops of `instance`, quarantined ones included, on a stream of the plugin `name`. */
-const listeningLoops = (instance: LoadedInstance, name: PluginName): ReadonlyArray<string> =>
+/**
+ * Returns the loops or supervisor rules of `instance`, quarantined ones included, on a stream of the
+ * plugin `name`.
+ */
+const listening = (
+  instance: LoadedInstance,
+  name: PluginName,
+  kind: "loop" | "rule",
+): ReadonlyArray<string> =>
   storedEntities(instance).flatMap(({ key, value }) =>
-    key.kind === "loop" &&
-    Option.exists(Schema.decodeUnknownOption(StoredLoop)(value), ({ trigger }) =>
+    key.kind === kind &&
+    Option.exists(Schema.decodeUnknownOption(StoredTrigger)(value), ({ trigger }) =>
       trigger.on.startsWith(`${name}.`),
     )
       ? [key.identifier]
@@ -30,9 +37,9 @@ const listeningLoops = (instance: LoadedInstance, name: PluginName): ReadonlyArr
 /**
  * Removes the entry of the plugin `name` and its package from the `plugins` folder. Returns the
  * package that the instance's own `package.json` still lists, which stays, or `None`. Refuses,
- * and changes nothing, while a loop listens to one of the plugin's streams, or when npm also
- * installs the missing package of another plugin that refuses its entry. A running server keeps the
- * plugin until its next start.
+ * and changes nothing, while a loop or a supervisor rule, paused or not, listens to one of the
+ * plugin's streams, or when npm also installs the missing package of another plugin that refuses
+ * its entry. A running server keeps the plugin until its next start.
  */
 export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
   directory: InstanceDirectory,
@@ -49,11 +56,16 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
   }
   const installed = named.find(({ place }) => place === "plugins");
   const check = (instance: LoadedInstance, declared: boolean) => {
-    const loops = listeningLoops(instance, name);
-    if (loops.length > 0) {
+    const loops = listening(instance, name, "loop");
+    const rules = listening(instance, name, "rule");
+    if (loops.length + rules.length > 0) {
+      const listeners = [
+        ...(loops.length === 0 ? [] : [`Loops on ${name}: ${loops.join(", ")}.`]),
+        ...(rules.length === 0 ? [] : [`Supervisor rules on ${name}: ${rules.join(", ")}.`]),
+      ];
       return Effect.fail(
         PluginNotRemovedError.make({
-          message: `Loops on ${name}: ${loops.join(", ")}. Remove them or change their triggers first.`,
+          message: `${listeners.join(" ")} Remove them or change their triggers first.`,
         }),
       );
     }

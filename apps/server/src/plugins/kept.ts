@@ -27,8 +27,8 @@ const refusalOf = (
  * those whose package was missing or had another version. Call it once npm has run.
  *
  * Returns a check of the entries `declared`, to run while no other command changes the plugins. It
- * returns why the change can't be published: a kept plugin would refuse its entry, and then no
- * command could read the configuration. An entry that the current install also refuses doesn't
+ * returns why the change can't be published: a kept plugin would refuse its entry, and then the
+ * next start would run without it. An entry that the current install also refuses doesn't
  * count, so that a change can't block the one that fixes it. The entry of a plugin that doesn't
  * load isn't checked.
  */
