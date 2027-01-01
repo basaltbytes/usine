@@ -122,14 +122,15 @@ return (host, { check, callable, attempt, warn }) => {
 
   const SCROLLS = ["h", "maxH", "grow"];
   // A page that returns a list keeps its header in place: the app then scrolls the list, in the room
-  // that is left. So the list itself doesn't scroll, unless the script gave it a height.
+  // that is left. So the list itself has no height and doesn't scroll.
   const placed = (root) => {
     const list = card.lists.find(({ node }) => node === root);
-    if (!list || list.fields.h !== undefined || list.fields.maxH !== undefined) return root;
+    if (!list) return root;
     host.fillsPage();
     if (!list.fields.scrollY) return root;
-    const { grow: _, ...fields } = list.fields;
-    return engine.virtualList({ ...fields, scrollY: false });
+    const fields = { ...list.fields, scrollY: false };
+    for (const name of SCROLLS) delete fields[name];
+    return engine.virtualList(fields);
   };
   const notAsync = (name, result) => {
     if (result instanceof Promise) throw new TypeError(`${name} can't be async`);

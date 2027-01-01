@@ -257,7 +257,7 @@ A page has the full width of the window beside the sidebar. The app draws the ti
 
 To open the page from a keyboard shortcut, an item of the sidebar, or a button, run the command `page.open:user.runs`. An item of the sidebar with this command is highlighted while the page is on screen.
 
-If the function returns a `virtualList`, the title stays in place and the list scrolls below it. Otherwise, the whole page scrolls.
+If the function returns a `virtualList`, the title stays in place and the list scrolls in the room below it, so `h`, `maxH`, and `grow` of this list have no effect. Otherwise, the whole page scrolls.
 
 The app calls the function only while the page is on screen, and again for the same reasons as a card.
 
