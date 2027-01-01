@@ -7,8 +7,8 @@ use usine_rune_core::api::types::{
     LabelStateView, LoopFileView, MachineView, MarkDarkVariant, MarkDrawing, MarkFill, MarkPath,
     MemberView, PermissionScope, PreflightCheckView, ProvisioningPauseView, RemovedWorkerView,
     RepositoryConfigView, RepositoryLaneConfigView, RepositoryLaneSourceView, ResumeCommandView,
-    RoleBindingView, SupervisorSettingsView, TracingSettingsView, WorkerConfigurationView,
-    WorkerSlots, WorkersResponse,
+    RoleBindingView, SupervisorRuleView, SupervisorSettingsView, TracingSettingsView,
+    WorkerConfigurationView, WorkerSlots, WorkersResponse,
 };
 
 fn demo_star(color: &str) -> MarkDrawing {
@@ -362,7 +362,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
             ],
             release_branches: vec!["main".to_owned(), "release/*".to_owned()],
         }],
-        rules: Vec::new(),
+        rules: supervisor_rules(),
         supervisor_event_turns_today: 0,
         bindings: vec![
             RoleBindingView {
@@ -613,4 +613,31 @@ pub(super) fn demo_configuration() -> ConfigurationView {
             }),
         }),
     }
+}
+
+/// An active rule, and a paused one that isn't loaded because its plugin isn't.
+fn supervisor_rules() -> Vec<SupervisorRuleView> {
+    vec![
+        SupervisorRuleView {
+            name: "review-failures".to_owned(),
+            scope: PermissionScope::Instance,
+            stream: "usine.need".to_owned(),
+            paused: false,
+            active: true,
+            quarantine: None,
+        },
+        SupervisorRuleView {
+            name: "answer-pings".to_owned(),
+            scope: PermissionScope::Instance,
+            stream: "echo.ping".to_owned(),
+            paused: true,
+            active: false,
+            quarantine: Some(ConfigFileError {
+                file: "rule:answer-pings".to_owned(),
+                stage: "schema".to_owned(),
+                message: "The plugin of echo.ping isn't loaded.".to_owned(),
+                ..Default::default()
+            }),
+        },
+    ]
 }

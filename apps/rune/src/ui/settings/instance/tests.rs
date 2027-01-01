@@ -733,7 +733,11 @@ fn rules_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     config.rules = serde_json::from_value(json!([
         {"name": "review", "scope": {"_tag": "Instance"}, "stream": "github.pr", "paused": false, "active": true},
         {"name": "triage", "scope": {"_tag": "Project", "project": "core"}, "stream": "github.issue", "paused": true, "active": false},
-        {"name": "failures", "scope": {"_tag": "Instance"}, "stream": "usine.need", "paused": false, "active": false}
+        {"name": "failures", "scope": {"_tag": "Instance"}, "stream": "usine.need", "paused": false, "active": false},
+        {"name": "pings", "scope": {"_tag": "Instance"}, "stream": "echo.ping", "paused": false, "active": false,
+         "quarantine": {"_tag": "ConfigFileError", "file": "rule:pings", "stage": "schema", "message": "The plugin of echo.ping isn't loaded."}},
+        {"name": "paused-pings", "scope": {"_tag": "Instance"}, "stream": "echo.ping", "paused": true, "active": false,
+         "quarantine": {"_tag": "ConfigFileError", "file": "rule:paused-pings", "stage": "schema", "message": "The plugin of echo.ping isn't loaded."}}
     ])).unwrap();
     state.server.phase = ServerPhase::Ready;
     let mut rt = Runtime::new(
@@ -773,6 +777,22 @@ fn rule_actions_cannot_replace_unsaved_instance_settings() {
     assert_eq!(
         replacement.value.unwrap()["settings"]["supervisor_persona"],
         "Check the failing tests first."
+    );
+}
+
+// Catches a rule that starts no turn shown as paused, which the admin would try to resume.
+#[test]
+fn a_rule_that_is_not_loaded_shows_it_in_place_of_its_state() {
+    let (rt, _rx) = rules_runtime();
+    let shown = |state: &str| {
+        rt.elements()
+            .iter()
+            .filter(|el| el.text.as_deref() == Some(state))
+            .count()
+    };
+    assert_eq!(
+        ["Not loaded", "Active", "Paused", "Inactive"].map(shown),
+        [2, 1, 1, 1]
     );
 }
 

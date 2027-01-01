@@ -51,7 +51,9 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
             PermissionScope::Instance => "Instance",
             PermissionScope::Project { project } => project,
         };
-        let (status, tone) = if rule.paused {
+        let (status, tone) = if rule.quarantine.is_some() {
+            ("Not loaded", theme.colors.run_failed)
+        } else if rule.paused {
             ("Paused", theme.colors.text_muted)
         } else if rule.active {
             ("Active", theme.colors.run_succeeded)
