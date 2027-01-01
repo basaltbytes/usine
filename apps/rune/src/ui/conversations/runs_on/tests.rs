@@ -92,6 +92,19 @@ fn send(rt: &mut Runtime<AppState>, words: &str) {
     click(rt, "conv-new-send");
 }
 
+/// Catches controls that are higher or lower than the button to attach files beside them.
+#[test]
+fn the_controls_and_the_button_to_attach_files_share_a_center_line() {
+    let (rt, _) = mounted("conversations-effort");
+    let center = |key| {
+        let [_, top, _, height] = rt.presented(key).expect(key).0;
+        top + height / 2.0
+    };
+    for control in ["conv-runs-on", "conv-agent", "conv-model", "conv-effort"] {
+        assert_eq!(center(control), center("attach-files"), "{control}");
+    }
+}
+
 /// Catches a choice that the message doesn't carry, a model of the agent before, and a place that
 /// can't run being chosen.
 #[test]

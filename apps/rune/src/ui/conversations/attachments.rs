@@ -77,7 +77,8 @@ pub(crate) fn with_files(
             .flex_wrap()
             .items_start()
             .child(chips.grow(1.0).shrink().min_w(120.0))
-            .child(controls),
+            // As high as the button to attach files, so that both start on one center line.
+            .child(controls.py(2.0)),
     };
     let mut body = col().w_full().gap(4.0).child(input).child(bar);
     if let Some(error) = &draft.error {
