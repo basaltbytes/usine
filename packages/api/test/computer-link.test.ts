@@ -62,6 +62,17 @@ describe("a frame of a computer link", () => {
     }),
   );
 
+  // Catches a turn of a member who left the effort unset, which the computer refuses.
+  it.effect("opens a turn whose brain has no effort", () =>
+    Effect.gen(function* () {
+      const opened = yield* decodeInstanceFrame(
+        '{"_tag":"OpenSeat","turn":"turn-1","conversation":"conversation-1","session":"session-1","brain":{"harness":"codex","model":"gpt-6-astra"},"saved":null,"sources":[],"attachments":[]}',
+      );
+      assert(opened._tag === "OpenSeat");
+      assert.deepStrictEqual(opened.brain.options, {});
+    }),
+  );
+
   it.effect("is refused with a field that this version doesn't know, at any depth", () =>
     Effect.gen(function* () {
       const ping = yield* decodeComputerFrame('{"_tag":"Ping"}');
