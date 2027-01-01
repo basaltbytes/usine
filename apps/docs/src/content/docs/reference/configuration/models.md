@@ -72,7 +72,7 @@ The catalog has one entry for each harness ID. This example has one model and le
 
 | Field | Description |
 | --- | --- |
-| `id` | The name of the option, unique in its model. The option with the ID `effort` has the values to suggest for an agent's `effort`. |
+| `id` | The name of the option, unique in its model. The option with the ID `effort` has the values to suggest for an agent's `options.effort`. |
 | `label` | The name to show. |
 | `kind` | `select` for an option with suggested values, or `boolean` for one that is on or off. |
 | `role` | `reasoning` for an option that sets how much the model reasons. Other options don't have the field. |

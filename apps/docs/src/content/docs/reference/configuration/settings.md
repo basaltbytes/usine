@@ -19,7 +19,7 @@ Fields in this table belong to `settings`.
 | `max_background_wait_minutes` | integer ≥ 1 | unlimited | Maximum minutes an answered child waits for background work before returning its last answer, and an idle Claude Code child waits for the turn of an unread message before it fails. See [Background work](#background-work). |
 | `max_reattach_minutes` | integer ≥ 1 | unlimited | Maximum minutes usine tries to reattach an attempt after a restart before the attempt fails. See [Reattachment after a restart](#reattachment-after-a-restart). |
 | `allow_usage_credits` | boolean | `false` | Whether Claude Code children continue on usage credits after the Claude subscription plan hits its limit. Ignored by other harnesses. See [Usage credits](#usage-credits). |
-| `supervisor` | object | unset | Brain spec (`harness`, `model`, `effort`) for the supervisor. See [Supervisor](#supervisor). |
+| `supervisor` | object | unset | Brain spec (`harness`, `model`, `options`) for the supervisor. See [Supervisor](#supervisor). |
 | `supervisor_event_turns_per_day` | integer ≥ 1 | unlimited | Maximum [event turns](/guides/ask-the-supervisor/#start-turns-from-events) the instance queues per UTC day. Instance Settings shows today’s count. |
 | `supervisor_persona` | nonblank string | unset | Markdown instructions for every supervisor turn. See [Standing instructions](#standing-instructions). |
 | `supervisor_image_pull_timeout_minutes` | integer ≥ 1 | unlimited | Timeout in minutes for each supervisor sandbox image pull (requires restart). |
@@ -81,7 +81,7 @@ The supervisor observes and operates the factory for a member and inspects repos
 | --- | --- | --- | --- |
 | `harness` | `antigravity`, `claude`, `codex`, or `pi` | required | Harness that runs supervisor turns. |
 | `model` | string | required | Model ID for the selected harness. |
-| `effort` | effort | required | Reasoning effort for supervisor turns, as text that usine passes to the harness. See [Reasoning effort](/reference/configuration/agents/#reasoning-effort). |
+| `options` | map of option ID to text, `true`, or `false` | required, with `effort` | Options for the harness and the model, as in an agent. `options.effort` is the reasoning effort of supervisor turns. See [Options](/reference/configuration/agents/#options). |
 
 ```yaml
 version: 2
@@ -89,7 +89,8 @@ settings:
   supervisor:
     harness: claude
     model: claude-sonnet-5-6
-    effort: medium
+    options:
+      effort: medium
   supervisor_persona: |-
     Review the oldest pull requests first.
     Ask the owner before merging a release.
