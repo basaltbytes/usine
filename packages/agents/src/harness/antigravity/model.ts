@@ -183,7 +183,12 @@ export const configureAntigravitySession = Effect.fn("AntigravityRuntime.configu
         }
       }
       const thoughtOption = findOption(configOptions, "thought_level");
-      if (effort !== undefined && Option.isSome(thoughtOption)) {
+      if (effort === undefined && Option.isSome(thoughtOption)) {
+        yield* Effect.logInfo("The brain sets no effort; keeping the session's thinking level", {
+          harnessSessionId: session.sessionId,
+          thoughtLevel: thoughtOption.value.currentValue,
+        });
+      } else if (effort !== undefined && Option.isSome(thoughtOption)) {
         const supportedLevels = (thoughtOption.value.options ?? []).map(({ value }) => value);
         const level = selectThoughtLevel(effort, supportedLevels);
         if (Option.isSome(level) && thoughtOption.value.currentValue !== level.value) {

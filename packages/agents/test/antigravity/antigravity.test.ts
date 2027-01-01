@@ -510,69 +510,72 @@ describe("Antigravity harness", () => {
     ),
   );
 
-  it.effect("runs structured completions via headless agy --output-format json --json-schema", () =>
-    Effect.gen(function* () {
-      let captured: AntigravityPrintRequest | undefined;
-      const fakeServer = Layer.succeed(AntigravityAcpServer, {
-        stop: () => Effect.void,
-        open: () => Effect.die("not used"),
-        runPrint: (req) =>
-          Effect.sync((): AntigravityPrintResult => {
-            captured = req;
-            return {
-              exitCode: 0,
-              stdout:
-                '{"structured_output":{"verdict":"approved","score":9},"usage":{"input_tokens":500,"output_tokens":40,"cached_tokens":0,"total_tokens":540}}',
-              stderr: "",
-            };
-          }),
-      });
-      const runtime = yield* antigravityRuntime.pipe(
-        Effect.provide([fakeServer, noLoginLock, NodeServices.layer]),
-      );
-      const role = RoleSpec.make({
-        name: RoleName.make("structured-probe"),
-        placement: RolePlacements.make({ placements: ["local"], reason: "local" }),
-        credential: Option.none(),
-        nativeTools: "read",
-        hostTools: false,
-        persistence: "ephemeral",
-        interventions: false,
-        output: "structured",
-      });
-      const brain = neonBrain("medium");
-      const admitted = admitBrain(
-        catalog,
-        role,
-        brain,
-        AdmissionContext.make({ placement: "local", credential: "host-login" }),
-      );
-      assert(Result.isSuccess(admitted));
-      const spec = SessionSpec.make({
-        session: RoleSession.make({
-          id: AgentSessionId.make("comp-1"),
-          role: role.name,
-          agent: AgentName.make("reviewer"),
+  // Catches a completion of a brain without an effort that asks Antigravity for one.
+  it.effect.each(["medium", null])(
+    "runs a structured completion in print mode at the effort %s",
+    (effort) =>
+      Effect.gen(function* () {
+        let captured: AntigravityPrintRequest | undefined;
+        const fakeServer = Layer.succeed(AntigravityAcpServer, {
+          stop: () => Effect.void,
+          open: () => Effect.die("not used"),
+          runPrint: (req) =>
+            Effect.sync((): AntigravityPrintResult => {
+              captured = req;
+              return {
+                exitCode: 0,
+                stdout:
+                  '{"structured_output":{"verdict":"approved","score":9},"usage":{"input_tokens":500,"output_tokens":40,"cached_tokens":0,"total_tokens":540}}',
+                stderr: "",
+              };
+            }),
+        });
+        const runtime = yield* antigravityRuntime.pipe(
+          Effect.provide([fakeServer, noLoginLock, NodeServices.layer]),
+        );
+        const role = RoleSpec.make({
+          name: RoleName.make("structured-probe"),
+          placement: RolePlacements.make({ placements: ["local"], reason: "local" }),
+          credential: Option.none(),
+          nativeTools: "read",
+          hostTools: false,
+          persistence: "ephemeral",
+          interventions: false,
+          output: "structured",
+        });
+        const brain = neonBrain(effort);
+        const admitted = admitBrain(
+          catalog,
+          role,
           brain,
-        }),
-        admitted: admitted.success,
-        host: LocalProcess.make({}),
-        worker: WorkerName.make("local"),
-        machine: Option.none(),
-        cwd: WorkingDirectory.make("/tmp/ws"),
-        environment: {},
-      });
-      const Output = Schema.Struct({ verdict: Schema.String, score: Schema.Int });
-      const completion = yield* runtime.complete(spec, "Grade this diff", Output);
-      assert.deepStrictEqual(completion.value, { verdict: "approved", score: 9 });
-      assert.strictEqual(completion.usage.totalTokens, TokenCount.make(540));
-      assert.deepStrictEqual(completion.usage.session.pool, Option.some(antigravityPlan.id));
-      assert(captured !== undefined);
-      assert.strictEqual(captured.model, ModelId.make("gemini-4-neon"));
-      assert.strictEqual(captured.effort, Effort.make("medium"));
-      assert.strictEqual(captured.modelProvider, "default");
-      assert.deepStrictEqual(captured.environment, LOGIN_DEFAULTS);
-    }),
+          AdmissionContext.make({ placement: "local", credential: "host-login" }),
+        );
+        assert(Result.isSuccess(admitted));
+        const spec = SessionSpec.make({
+          session: RoleSession.make({
+            id: AgentSessionId.make("comp-1"),
+            role: role.name,
+            agent: AgentName.make("reviewer"),
+            brain,
+          }),
+          admitted: admitted.success,
+          host: LocalProcess.make({}),
+          worker: WorkerName.make("local"),
+          machine: Option.none(),
+          cwd: WorkingDirectory.make("/tmp/ws"),
+          environment: {},
+        });
+        const Output = Schema.Struct({ verdict: Schema.String, score: Schema.Int });
+        const completion = yield* runtime.complete(spec, "Grade this diff", Output);
+        assert.deepStrictEqual(completion.value, { verdict: "approved", score: 9 });
+        assert.strictEqual(completion.usage.totalTokens, TokenCount.make(540));
+        assert.deepStrictEqual(completion.usage.session.pool, Option.some(antigravityPlan.id));
+        assert(captured !== undefined);
+        assert.strictEqual(captured.model, ModelId.make("gemini-4-neon"));
+        assert.strictEqual(captured.effort, effort ?? undefined);
+        assert.strictEqual(captured.modelProvider, "default");
+        assert.deepStrictEqual(captured.environment, LOGIN_DEFAULTS);
+      }),
   );
 
   it.effect(

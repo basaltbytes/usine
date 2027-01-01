@@ -45,7 +45,7 @@ import { catalog } from "../../src/harness/catalog.ts";
 import { SessionSpec } from "../../src/harness/contract.ts";
 import { RolePlacements, RoleSpec } from "../../src/harness/role.ts";
 import { HostLoginLock, SessionOperationError, WorkingDirectory } from "../../src/runtime.ts";
-import { collectLogs } from "../logs.ts";
+import { collectLogs, fieldsOf } from "../logs.ts";
 import {
   acpReply,
   agyCli,
@@ -150,11 +150,12 @@ describe("Antigravity file-backed host login", () => {
   );
 
   // `sampleSession` is on the thought level `high`. Catches a launch that configures the session with
-  // another effort than that of its brain, or that changes the level for a brain without one.
+  // another effort than that of its brain, or that changes the level for a brain without one and
+  // doesn't log which level the session keeps.
   it.effect.each([
-    ["medium", [{ sessionId: "conv-123", configId: "thought_level", value: "medium" }]],
-    [null, []],
-  ] as const)("sets the thought level of a session for the effort %s", ([effort, expected]) =>
+    ["medium", [{ sessionId: "conv-123", configId: "thought_level", value: "medium" }], []],
+    [null, [], [{ harnessSessionId: "conv-123", thoughtLevel: "high" }]],
+  ] as const)("sets the thought level of a session for the effort %s", ([effort, expected, kept]) =>
     Effect.scoped(
       Effect.gen(function* () {
         const levels: Array<Schema.Json> = [];
@@ -172,8 +173,11 @@ describe("Antigravity file-backed host login", () => {
         const runtime = yield* antigravityRuntime.pipe(
           Effect.provide([server, noLoginLock, NodeServices.layer]),
         );
-        yield* openSession(runtime, makeAntigravitySpec({ effort }));
+        const { records, layer } = collectLogs(["Info"]);
+        yield* openSession(runtime, makeAntigravitySpec({ effort })).pipe(Effect.provide(layer));
         assert.deepStrictEqual(levels, [...expected]);
+        const event = "The brain sets no effort; keeping the session's thinking level";
+        assert.deepStrictEqual(fieldsOf(records, event), [...kept]);
       }),
     ),
   );
