@@ -11,6 +11,10 @@ Issues and specs are GitHub issues. Use the `gh` CLI, which infers the repo from
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: `gh issue close <number> --comment "..."`
 
+## UI copy in issues
+
+When an issue adds or changes user-facing text (labels, field hints, empty states, errors, CLI output), follow the `software-copy` skill for any proposed strings and separate them from engineering rationale. Keep field hints to one short sentence, omit hints that repeat the label or unit, and avoid personifying software or files.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_

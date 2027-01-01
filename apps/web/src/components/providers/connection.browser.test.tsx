@@ -104,9 +104,9 @@ it.each(cases)(
       await expect
         .poll(() => Array.from(document.querySelectorAll("dd"), (cell) => cell.textContent))
         .toEqual(expectedTimes);
-      expect(document.body.textContent?.includes("Replace the login before it expires.")).toBe(
-        manualReplacement,
-      );
+      expect(
+        document.body.textContent?.includes("Does not auto-refresh. Replace login before expiry."),
+      ).toBe(manualReplacement);
       await userEvent.keyboard("{Escape}");
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
     } finally {

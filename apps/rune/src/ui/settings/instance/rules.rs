@@ -121,7 +121,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
     let hint = if busy {
         "Save or discard your settings changes before opening a rule."
     } else {
-        "New rules start paused. Clear Paused and save to start a rule with your current access."
+        "New rules start paused. Turn off Paused and save to enable."
     };
     Some(settings_card(
         "Supervisor rules",

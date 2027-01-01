@@ -1,12 +1,6 @@
 {
   "version": 1,
   "skills": {
-    "anti-slop-writing": {
-      "source": "basaltbytes/skills",
-      "sourceType": "github",
-      "skillPath": "skills/anti-slop-writing/SKILL.md",
-      "computedHash": "ac287af9395c82554f8418fa03ac223f1de6d039c225120f645021a719d85876"
-    },
     "ask-matt": {
       "source": "mattpocock/skills",
       "sourceType": "github",
@@ -42,6 +36,12 @@
       "sourceType": "github",
       "skillPath": "skills/coding-guidelines/SKILL.md",
       "computedHash": "62b0ba5432e787931ee19fed3cac8998d44e5edabc4e47ff3de43052127e84f7"
+    },
+    "content-copy": {
+      "source": "basaltbytes/skills",
+      "sourceType": "github",
+      "skillPath": "skills/content-copy/SKILL.md",
+      "computedHash": "89afcbbc331e98544b5668f95e478c9cf4c9d51ad979b4c34df2efec409b085f"
     },
     "deslop": {
       "source": "cursor/plugins",
@@ -126,6 +126,12 @@
       "sourceType": "github",
       "skillPath": "plugins/show-me/skills/show-me/SKILL.md",
       "computedHash": "de32a72f802801f08a84641b467f2c6306d35a58ce5e59ea607ac3a993a18c91"
+    },
+    "software-copy": {
+      "source": "basaltbytes/skills",
+      "sourceType": "github",
+      "skillPath": "skills/software-copy/SKILL.md",
+      "computedHash": "fa398688b1e9f17501c7b39806d684d321f9100ae16b047d90552b7202683b7c"
     },
     "tdd": {
       "source": "mattpocock/skills",

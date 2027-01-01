@@ -26,33 +26,33 @@ const NoData = Schema.Struct({});
 export const pluginTrust = entry(
   "plugin.trust",
   NoData,
-  "Plugin code runs in the server process with the same authority as usine: it can read every environment variable and file of the instance and reach any host. Install a plugin only when you trust its author as much as usine.",
+  "Plugins run in the server process with full access to instance files, environment variables, and network. Only install trusted plugins.",
 );
 
 /** What an agent needs to run one of a plugin's operations, which the view shows above them. */
 export const pluginAgentOperations = entry(
   "plugin.agent_operations",
   NoData,
-  "An agent can run one of these only when its token lists it.",
+  "Agents can only call operations explicitly listed on their token.",
 );
 
 /** Why a plugin that the server didn't load has no preflight to run. */
 export const pluginNotLoaded = entry(
   "plugin.preflight_not_loaded",
   Schema.Struct({ plugin: Schema.String }),
-  "The {plugin} plugin isn't loaded, so it has no preflight to run.",
+  "Plugin {plugin} is not loaded.",
 );
 
 /** The default sentence of an optional host service that has none of its own. */
 const usesService = entry(
   "plugin.uses_service",
   Schema.Struct({ service: Schema.String }),
-  "Uses this instance's {service} service.",
+  "Uses the {service} service.",
 );
 
 /** The sentence of each optional host service that the server lends, by name. */
 const serviceSentences: ReadonlyMap<string, MessageEntry<object>> = new Map([
-  ["github", entry("plugin.uses_github", NoData, "Uses this instance's GitHub identity.")],
+  ["github", entry("plugin.uses_github", NoData, "Uses the instance GitHub identity.")],
 ]);
 
 /**
@@ -60,17 +60,9 @@ const serviceSentences: ReadonlyMap<string, MessageEntry<object>> = new Map([
  * lists the kind in `factoryEvents`. A new kind doesn't type-check until it has its sentence.
  */
 const factoryEventSentences = {
-  "run.closed": entry(
-    "plugin.run_closed",
-    NoData,
-    "Receives the end of every run of this instance.",
-  ),
-  "need.opened": entry("plugin.need_opened", NoData, "Receives every need of this instance."),
-  "need.closed": entry(
-    "plugin.need_closed",
-    NoData,
-    "Receives a notification when any need of this instance closes.",
-  ),
+  "run.closed": entry("plugin.run_closed", NoData, "Notified when runs close."),
+  "need.opened": entry("plugin.need_opened", NoData, "Notified when attention items open."),
+  "need.closed": entry("plugin.need_closed", NoData, "Notified when attention items close."),
 } satisfies { readonly [K in FactoryEventKind]: MessageEntry<object> };
 
 /** Builds the sentence of `entry`, whose data is `data`. A core entry that doesn't render dies. */

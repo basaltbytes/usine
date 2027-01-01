@@ -29,7 +29,7 @@ export const workerKindLabel = {
 export const preflightFindingsLabel = "Preflight findings";
 
 export const provisionedHarnessCheckDescription =
-  "Harness checks run on the first machine, then on the next machine created after the configured interval since the last successful check.";
+  "Runs on the first machine, then after the configured check interval.";
 
 export const approvalLabel = (approval: LoopApproval): string =>
   approval === "none" ? "Not required" : approval === "required" ? "Required" : "Conditional";
@@ -193,11 +193,11 @@ export const upgradeNow = "Upgrade now";
 export const upgradeAfterAttempts = "Wait for running attempts";
 export const upgradeChanges = "View changes";
 export const upgradeUnsupported =
-  "App upgrades require a global npm install managed by systemd or launchd. Use usine status and usine upgrade for this instance.";
+  "Requires a global npm install managed by systemd or launchd. Upgrade via CLI with usine upgrade.";
 export const upgradeCurrent = "No newer version is available.";
 /** Replaces the upgrade status when the last read of it failed with `reason`. */
 export const upgradeStale = (reason: string) =>
-  `The upgrade status could not be read again, so it can be out of date. ${reason}`;
+  `Could not refresh upgrade status; displayed status may be out of date. ${reason}`;
 export const upgradeOff = "Upgrade checks are off.";
 export const upgradeRolledBack = (previous: string, target: string, reason: string) =>
   `Upgrade to ${target} failed. Restored ${previous}. ${reason}`;
@@ -228,43 +228,39 @@ const entityNoun = {
 export const emptyListCopy = {
   loop: {
     title: "No loops",
-    description:
-      "A loop starts an agent run for each item in a project that matches a trigger. New loops start paused.",
+    description: "Loops start agent runs for matching project items. New loops start paused.",
   },
   agent: {
     title: "No agents",
-    description: "An agent sets the instructions, harness, model, and effort for runs.",
+    description: "Agents define the harness, model, effort, and instructions for runs.",
   },
   worker: {
     title: "No workers",
-    description: "A worker is a machine that runs attempts, such as this machine or an SSH host.",
+    description: "Workers run attempts locally, over SSH, or in Cloudflare sandboxes.",
   },
   project: {
     title: "No projects",
-    description: "A project groups repositories under one board, with the loops that run on them.",
+    description: "Projects group repositories under one board and set of loops.",
   },
   repository: {
     title: "No repositories",
-    description:
-      "usine polls each registered repository for the issues and pull requests on boards.",
+    description: "Registered repositories are polled for issues and pull requests.",
   },
   label: {
     title: "No labels",
-    description: "usine creates each declared label in the repositories of its project.",
+    description: "Declared labels are synced to project repositories.",
   },
   rule: {
     title: "No supervisor rules",
-    description: "A rule starts a supervisor turn when an event matches its condition.",
+    description: "Rules start supervisor turns on matching events.",
   },
   binding: {
     title: "No role bindings",
-    description:
-      "A role binding grants a member admin access to the instance, or a viewer, operator, or maintainer role on one project.",
+    description: "Role bindings assign instance admin or project roles to members.",
   },
   plugin: {
     title: "No plugins",
-    description:
-      "A plugin contributes streams and operations to the instance. The plugins that ship with usine always load.",
+    description: "Plugins add streams and operations. Bundled plugins load automatically.",
   },
 } satisfies Record<
   Exclude<ConfigurationEntityKind, "settings">,
@@ -276,8 +272,7 @@ export const repositoryCount = (count: number): string =>
 
 export const unassignedCopy = {
   title: "Repositories without a project",
-  description:
-    "Register a repository here, then add it to a project in the project's Settings. Loops run only on the repositories of a project.",
+  description: "Register a repository here, then assign it in a project's Settings.",
 };
 
 /** What each step of a configuration save does, as a slow save shows it. */
@@ -310,15 +305,13 @@ export const editorCopy = {
   name: "Name",
   source: "Configuration text",
   draft: "Unsaved draft",
-  unreadable: "This text doesn't load in the form. Fix it here, or save it as text.",
+  unreadable: "Cannot load in the form. Fix the syntax here or save as text.",
   reload: "Reload text",
-  deletedConflict:
-    "This entity was deleted. Reload text to start a new version; your draft remains available below.",
+  deletedConflict: "Deleted on the server. Reload to start fresh; your draft is below.",
   conflict:
-    "The configuration changed since this editor opened. Review the newer revision before saving. Reloading keeps your unsaved draft below for copying.",
-  paused: "New loops start paused. Review the loop before resuming it.",
-  quarantined:
-    "This loop opens no runs until you save a text that loads. Saving keeps its paused or running state.",
+    "Changed on the server since you opened this editor. Reload for the latest version; your draft is kept below.",
+  paused: "New loops start paused.",
+  quarantined: "Not loaded. Fix and save to restore its previous state.",
   emptyHistory: "No revisions",
   more: "Older revisions",
   loading: "Loading…",
@@ -331,8 +324,7 @@ export const editorCopy = {
     names.length === 0
       ? "No loops or projects reference this entity."
       : `Referenced by: ${names.join(", ")}.`,
-  revertWarning:
-    "Revert restores every entity in this revision. Later changes can prevent a revert.",
+  revertWarning: "Restores all entities from this revision unless a later change conflicts.",
   alreadyExists: "This name already exists. Open the entity to edit it.",
   create: (kind: ConfigurationEntityKind) => `New ${entityNoun[kind]}`,
   revision: (number: number) => `Revision ${number}`,
@@ -340,26 +332,22 @@ export const editorCopy = {
 
 export const supervisorCopy = {
   notConfigured: "Not configured",
-  unsetEffect: "The instance runs no supervisor. Set settings.supervisor to start one.",
-  effect:
-    "The harness, model, and effort of the supervisor, which observes and operates the factory with the operator tools that a member's token allows, and reads the instance's source.",
+  unsetEffect: "Not configured.",
+  effect: "Supervisor harness, model, and effort.",
   toolsKey: "Supervisor tools",
   readTools: "Read and search",
-  readToolsEffect:
-    "The harness lists only its tools that read and search files, in the supervisor's read-only container.",
-  ownTools: "All of the harness's own tools",
-  hostTools: "All of the harness's tools",
-  hostToolsEffect:
-    "Supervisor turns have the harness's tools, like local runs. Only instance admins can ask the supervisor.",
+  readToolsEffect: "Read and search tools only, inside a read-only container.",
+  ownTools: "All built-in harness tools",
+  hostTools: "All harness tools",
+  hostToolsEffect: "Full harness tools on the host. Instance admins only.",
   placementKey: {
     host: "Supervisor host",
     container: "Supervisor container",
   } satisfies Record<SupervisorPlacementKind, string>,
   available: "Available",
   availableEffect: {
-    host: "Supervisor sessions run on the orchestrator host with the harness's own login, like local runs.",
-    container:
-      "Supervisor sessions run in a read-only container on the orchestrator host, with no network but the model route.",
+    host: "Runs on the orchestrator host.",
+    container: "Runs in a read-only container with model-only network access.",
   } satisfies Record<SupervisorPlacementKind, string>,
   unavailable: "Unavailable",
 };
@@ -374,8 +362,7 @@ export const agentCopy = {
 export const noModelTasksLine = (window: StatisticsWindow): string =>
   `No merged task with an attempt by this agent ${windowPhrase(window)}`;
 
-export const preflightTiming =
-  "At startup, on demand, and when a revision changes worker slots or adds a worker or agent brain";
+export const preflightTiming = "Startup, on demand, and worker or agent changes";
 
 export const workerTargetsCopy = {
   label: "Workers",
@@ -391,18 +378,17 @@ export const formCopy = {
   form: "Edit as form",
   choose: chooseLabel,
   name: "Name",
-  identity: "The name identifies this entity. Choose a name when creating it.",
+  identity: "Set when creating this entity.",
   harness: "Harness",
   effort: "Effort",
   model: "Model",
   persona: "Persona",
-  modelHint: "Choose a suggestion, or enter any model ID that the harness accepts.",
+  modelHint: "Choose a suggestion or enter any model ID supported by this harness.",
   preview: "Preview persona",
   hidePreview: "Hide preview",
   loading: "Loading choices…",
-  secret: "Enter an environment variable name. The value lives in .env.",
-  restartWorker:
-    "For an existing worker, changes other than the slot count and Paused require a restart. Those apply live.",
+  secret: "Environment variable name (value set in .env).",
+  restartWorker: "Slot count and Paused apply immediately. Other changes require a restart.",
   restartSettings: "Changes to tracing require a restart.",
   derived: "Derived at preflight when unset",
   lastPreflight: "Last preflight",
@@ -421,7 +407,7 @@ export const formCopy = {
   moveUp: "Move up",
   moveDown: "Move down",
   reorder: "Reorder lane",
-  orderHint: "Drag a lane handle, or focus it and use Space, Arrow Up or Arrow Down, then Space.",
+  orderHint: "Drag handles or use Space and Arrow keys to reorder.",
   gateway: "Gateway",
   provisioner: "Machine provider",
   existing: "Existing machine",
@@ -435,32 +421,30 @@ export const formCopy = {
 
 /** What each `settings.web_pages` value shows, for the Settings page. */
 export const webPagesEffect = {
-  all: "The web UI shows every page.",
+  all: "All pages.",
   essential:
-    "The web UI shows only Overview without statistics, each project's board and Tasks list, task pages, and run pages. Run usine config edit settings instance to show every page again.",
+    "Overview, boards, tasks, and runs only. Run usine config edit settings instance to restore all pages.",
 } as const;
 
 export const settingsExtraCopy = {
-  usageCredits:
-    "Allow usage credits: Claude Code children keep working after the plan's usage limit",
+  usageCredits: "Allow usage credits (continue on metered credits after plan limit)",
   supervisor: "Run a supervisor",
   supervisorPersona: "Supervisor persona",
   supervisorPersonaHint:
-    "Standing instructions in Markdown for every conversation on this instance. Changes apply on the next turn. Leave blank to clear the persona.",
+    "Markdown instructions for supervisor conversations. Applies on the next turn.",
   tracing: "Export traces",
   otlp: "OTLP URL",
-  otlpHint: "Collector endpoint that receives every span as OTLP/HTTP protobuf.",
+  otlpHint: "OTLP/HTTP protobuf collector endpoint.",
   service: "Service name",
-  serviceHint: "The service.name resource attribute of every exported span.",
-  githubPlugin:
-    "How often GitHub is polled and where webhook hints come from are settings of the GitHub plugin. Change them in Instance > Plugins > github.",
+  serviceHint: "Value for the service.name span attribute.",
+  githubPlugin: "GitHub polling and webhooks are in Instance > Plugins > github.",
 };
 
 export const workerFormCopy = {
   kind: "Worker kind",
   slots: "Concurrent attempts",
-  slotsHint: "Maximum attempts running on this worker at once.",
-  paused: "Paused: take no new attempts; running attempts finish",
+  slotsHint: "Max concurrent attempts on this worker.",
+  paused: "Paused (do not start new attempts)",
   root: "Working directory",
   destination: "SSH destination",
   identity: "SSH identity file",
@@ -483,14 +467,11 @@ export const workerFormCopy = {
   sshKey: "SSH key name",
   sshUser: "SSH user",
   size: "Machine size",
-  boxdSizeHint:
-    "The snapshot's size as <vcpu>x<GiB>, such as 2x8 or 1x32. Preflight fails when the snapshot has another size. Leave empty to accept the snapshot's size.",
+  boxdSizeHint: "Format: <vcpu>x<GiB> (e.g. 2x8). Blank uses snapshot size.",
   endpoint: "Endpoint",
-  endpointHint:
-    "The account endpoint of a self-hosted or bring-your-own-cloud boxd cluster, such as https://boxd.example.com:9443. Leave empty for the hosted service.",
+  endpointHint: "Self-hosted cluster URL (e.g. https://boxd.example.com:9443). Blank for hosted.",
   region: "Region",
-  regionHint:
-    "A region enabled for your boxd org, as listed by boxd manage regions. fra and nyc are the hosted regions. Leave empty to create machines where the endpoint runs them.",
+  regionHint: "Hosted regions: fra, nyc. Blank uses the endpoint default.",
   isolated: "Isolated",
   managedSignIns: "Use boxd-managed sign-ins (requires non-isolated private machines)",
   egress: "Egress allowlist (comma-separated, empty for unrestricted)",
@@ -522,20 +503,17 @@ export const loopFormCopy = {
   item: "Item access",
   itemModes: { exclusive: "Exclusive", shared: "Shared" },
   itemHint:
-    "Exclusive runs alone because the loop can change the branch. Shared runs alongside other shared loops and leaves the branch unchanged.",
+    "Exclusive runs alone (can modify the branch). Shared runs alongside other shared loops (read-only branch).",
   check: "Check run",
-  checkHint:
-    "The GitHub check run that usine posts on the pull request's head for each run, such as usine/walkthrough. Blank posts none.",
+  checkHint: "GitHub check run name (e.g. usine/walkthrough). Blank disables check runs.",
   priority: "Priority",
-  priorityHint:
-    "An integer or CEL expression returning int. Higher values go first; blank means 0.",
+  priorityHint: "Integer or CEL expression returning int. Higher runs first; blank is 0.",
   evaluatedPriority: (value: number) => `Priority ${value}`,
   stream: "Stream",
   condition: "Condition (CEL)",
   triggerLabels: "Labels: at least one",
   triggerWithout: "Without: none of",
-  triggerLabelsHint:
-    "Labels compare ignoring case. With a label chosen, the condition is optional and can hold the checks that aren't labels.",
+  triggerLabelsHint: "Case-insensitive. Condition is optional when a label is selected.",
   noDeclaredLabels: "No labels declared. Declare them in the Flow view to choose them here.",
   prompt: "Prompt (Markdown)",
   repositories: "Repositories",
@@ -546,8 +524,7 @@ export const loopFormCopy = {
   approvalRequired: "Always required",
   approvalConditional: "When a condition is true",
   approvalCondition: "Approval condition (CEL)",
-  approvalHint:
-    "A true condition or an evaluation error requires approval. False allows the run to start.",
+  approvalHint: "True or evaluation error requires approval. False starts immediately.",
   step: "Step name",
   agent: "Agent",
   cycles: "Cycle limit",
@@ -575,17 +552,15 @@ export const loopFormCopy = {
   confirm: "Resume loop",
   resume: "Resume",
   cancel: "Cancel",
-  resumeHint:
-    "Resuming allows this loop to open runs for matching items and starts the runs it held.",
-  pauseHint:
-    "Pausing stops this loop from opening runs and holds its runs that have no running attempt. Running attempts finish.",
-  paused: "New loops start paused. Resume the loop after reviewing its preview.",
+  resumeHint: "Starts runs for matching items and resumes paused runs.",
+  pauseHint: "Stops new runs and pauses queued runs. Running attempts finish.",
+  paused: "New loops start paused.",
 };
 
 export const projectCopy = {
   noRepositories: "No repositories",
   addRepository:
-    "To add a repository, choose it under Add a repository in the form, then save. A repository that usine doesn't have yet is registered first, in Instance > Settings.",
+    "Select a repository above and save. Register new repositories in Instance > Settings.",
   invalidId: "Use lowercase letters, numbers, and hyphens for the project ID",
   title: "Projects",
   chooseProject: "Choose a project",
@@ -598,7 +573,7 @@ export const projectCopy = {
   repositories: "Repositories",
   choose: "Add a repository",
   unassigned: "No unassigned repositories",
-  lanesHint: "Lane labels apply to every repository in the project.",
+  lanesHint: "Applies to all repositories in this project.",
   up: "Move repository up",
   down: "Move repository down",
   remove: "Remove repository",
@@ -608,8 +583,7 @@ export const projectCopy = {
 export const hintStatusCopy = {
   lastHint: "Last hint received",
   never: "None since startup",
-  hintEffect:
-    "The last self-write or webhook hint that the GitHub plugin received since startup. Polling runs independently.",
+  hintEffect: "Last webhook or write hint since startup.",
 };
 
 /** The title, on the Settings page, of the rows that report state instead of a stored value. */
@@ -634,8 +608,7 @@ export const preflightCommand = (worker: string) => `Run preflight on ${worker}`
 
 export const grantCopy = {
   title: "Standing grants",
-  description:
-    "A standing grant runs a supervisor call of its operation in its project without a permission request, while the member who allowed it has the access.",
+  description: "Pre-approved supervisor operations for this project.",
   operation: "Operation",
   project: "Project",
   grantedBy: "Allowed by",
@@ -643,18 +616,16 @@ export const grantCopy = {
   lastUsed: "Last used",
   never: "Never",
   inactive: "Inactive",
-  inactiveHint: (member: string) => `${member} lacks the access that this operation needs`,
+  inactiveHint: (member: string) => `${member} no longer has permission for this operation`,
   revoke: "Revoke",
   confirmRevoke: "Confirm revocation",
   keep: "Keep grant",
   empty: {
     title: "No standing grants",
-    description:
-      "Allow always on a permission request in a conversation to let supervisor calls of that operation in that project run without a request.",
+    description: "Select Allow always on a permission request in a conversation to add one.",
   },
   calls: "Allowed calls",
-  callsDescription:
-    "Calls that supervisor turns ran after a member allowed them or a standing grant covered them, latest first.",
+  callsDescription: "Approved supervisor operations, newest first.",
   call: "Call",
   allowed: "Allowed",
   outcome: "Outcome",
@@ -682,7 +653,7 @@ export const bindingCopy = {
   members: "Open Members",
   loadingMembers: "Loading members…",
   retryMembers: "Retry loading members",
-  instanceHint: "Instance scope grants admin access. Project scope grants access to one project.",
+  instanceHint: "Instance grants admin access; project limits access to one project.",
 };
 
 export const workerAttemptsCopy = {
@@ -753,7 +724,7 @@ const loopList = (loops: ReadonlyArray<string>) =>
 
 export const leaveCopy = {
   title: "Discard unsaved changes?",
-  description: "Leaving this page drops the changes that you haven't saved.",
+  description: "Unsaved changes will be lost.",
   stay: "Keep editing",
   discard: "Discard",
 };
@@ -763,8 +734,7 @@ export const flowCopy = {
   canvas: "Label changes of the project's loops",
   noLoops: {
     title: "No loops in this project",
-    description:
-      "A loop starts an agent run for each item in the project that matches its trigger. New loops start paused.",
+    description: "Loops start agent runs for matching project items. New loops start paused.",
   },
   noLane: "No lane",
   notes: { unused: "No loop uses this label", "by-hand": "Added by hand" },
@@ -820,8 +790,7 @@ export const flowCopy = {
   label: {
     newLabel: "New label",
     defaultName: "new-label",
-    undeclared:
-      "Loops use this label, but it isn't declared, so usine doesn't create it in the project's repositories.",
+    undeclared: "Used by loops, not declared. Usine will not create it in project repositories.",
     name: "Name",
     renames: "Loops that use this label are updated with the new name.",
     customColor: "Custom color",
@@ -840,11 +809,9 @@ export const flowCopy = {
     remove: "Delete label",
     removeTitle: (name: string) => `Delete the declaration of ${name}?`,
     removeNew: "It isn't saved yet.",
-    removeUnused: "No loop uses it. GitHub keeps the label on the items that have it.",
+    removeUnused: "Not used by any loop. Existing labels on GitHub are not removed.",
     removeUsed: (loops: ReadonlyArray<string>) =>
-      loops.length === 1
-        ? `${loopList(loops)} still uses it. The loop keeps the label, and it shows here as not declared. GitHub keeps the label.`
-        : `${loopList(loops)} still use it. The loops keep the label, and it shows here as not declared. GitHub keeps the label.`,
+      `Still used by ${loopList(loops)}. It will show as undeclared here; existing labels on GitHub are not removed.`,
     problems: {
       blank: "Enter a name.",
       long: "GitHub allows at most 50 characters.",
@@ -853,8 +820,8 @@ export const flowCopy = {
       description: "GitHub allows at most 100 characters.",
     },
     notSaved: (name: string) => `Label ${name} not saved.`,
-    lanesNotSaved: "The lanes not saved.",
-    conflict: "The configuration changed since this page read it. Reload drops this change.",
+    lanesNotSaved: "Lanes not saved.",
+    conflict: "Configuration changed on the server. Reloading discards this change.",
     reloadLabel: "Reload label",
     reloadLanes: "Reload lanes",
   },
@@ -892,9 +859,8 @@ export const flowCopy = {
     promptOf: (loop: string) => `Prompt of ${loop}`,
     groups: { start: "start", outcomes: "outcomes", ci: "ci", stops: "stops" },
     noCi: "This loop doesn't wait for CI. Turn it on in Settings to change labels when CI passes.",
-    noOutcome:
-      "No outcome yet. An outcome is an end of the run that the agent names in its report.",
-    noOutcomes: "An issue loop that waits for CI ends when CI passes, so it has no outcomes.",
+    noOutcome: "No outcomes yet. Agents report an outcome name when a run finishes.",
+    noOutcomes: "Issue loops that wait for CI end when CI passes and have no outcomes.",
     noChange: "No label changes",
     timeline: "Label changes during a run",
     editRow: (title: string, phrase: string) => `${title}: edit the label changes ${phrase}`,
@@ -934,8 +900,7 @@ export const flowCopy = {
     },
     permissionNames: { write: "Write", read: "Read" },
     check: "Check run",
-    checkHint:
-      "The GitHub check run that usine posts on the pull request's head for each run, such as usine/walkthrough. Blank posts none.",
+    checkHint: "GitHub check run name (e.g. usine/walkthrough). Blank disables check runs.",
     noCheck: "None",
     priority: "Priority",
     priorityHint: "Integer or CEL expression. Runs with a higher priority start first. Default: 0.",
@@ -953,12 +918,11 @@ export const flowCopy = {
       when: "Describe when the agent picks this outcome.",
     },
   },
-  conflict:
-    "The configuration changed since this page read the loop. Review the newer revision: Reload loop shows it and drops your changes to this loop.",
+  conflict: "Changed on the server. Reload to view the latest version and discard your changes.",
   reload: "Reload loop",
   schedules: {
     title: "Schedule loops",
-    description: "They start on a clock and change no labels.",
+    description: "Run on a schedule and do not change labels.",
   },
   quarantined: { title: "Not loaded", consequence: "No runs until the file loads." },
   zoomIn: "Zoom in",

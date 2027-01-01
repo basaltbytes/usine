@@ -247,7 +247,7 @@ pub(super) fn ssh_provisioner_fields_section(
                     "provisioner.region",
                     "Region (optional)",
                     "e.g. fra or nyc",
-                    Some("Leave blank to create machines where the endpoint runs them."),
+                    Some("Blank uses the endpoint default."),
                     false,
                     false,
                     theme,
@@ -259,7 +259,7 @@ pub(super) fn ssh_provisioner_fields_section(
                     "provisioner.size",
                     "Expected size (optional)",
                     "e.g. 2x8",
-                    Some("Format <vcpu>x<GiB>. Leave blank to accept the snapshot's size."),
+                    Some("Format: <vcpu>x<GiB>. Blank uses snapshot size."),
                     false,
                     false,
                     theme,
@@ -271,7 +271,7 @@ pub(super) fn ssh_provisioner_fields_section(
                     "provisioner.endpoint",
                     "Cluster endpoint (optional)",
                     "https://boxd.example.com:9443",
-                    Some("Leave blank for the hosted service."),
+                    Some("Blank for hosted service."),
                     false,
                     false,
                     theme,
@@ -279,7 +279,9 @@ pub(super) fn ssh_provisioner_fields_section(
                 .child(field_row(
                     "Isolated",
                     None,
-                    Switch::new("Isolated", isolated).disabled(busy).on_toggle(move |s: &mut AppState| {
+                    Switch::new("Isolated", isolated)
+                        .disabled(busy)
+                        .on_toggle(move |s: &mut AppState| {
                             let cur =
                                 get_path(&s.entity_editor.form_value, &["provisioner", "isolated"])
                                     .and_then(Value::as_bool)
@@ -291,12 +293,14 @@ pub(super) fn ssh_provisioner_fields_section(
                                 Some(Value::Bool(!cur)),
                             );
                             s.entity_editor.changed();
-                        }).build(theme).key(format!("worker-boxd-isolated-{safe_w}")),
+                        })
+                        .build(theme)
+                        .key(format!("worker-boxd-isolated-{safe_w}")),
                     theme,
                 ))
                 .child(field_block(
                     "Egress allowlist (optional)",
-                    Some("Comma-separated hostnames or public CIDRs; leave empty for unrestricted egress."),
+                    Some("Comma-separated hostnames or CIDRs. Blank allows all."),
                     field_problem(state, "provisioner.egress"),
                     egress_input,
                     theme,

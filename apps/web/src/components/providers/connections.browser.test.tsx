@@ -156,9 +156,7 @@ it.each([{ width: 390, height: 844, device: "phone" }])(
       await expect.element(page.getByLabelText("Code from Claude")).toBeVisible();
       await commands.configurationEditorScreenshot(`960-authorizing-${device}`);
       await page.getByRole("button", { name: "Cancel sign-in" }).click();
-      await expect
-        .element(page.getByText("Sign-in cancelled. You can connect again."))
-        .toBeVisible();
+      await expect.element(page.getByText("Sign-in cancelled.")).toBeVisible();
       // The API key form opens from Claude's key icon.
       expect(page.getByLabelText("API key", { exact: true }).elements()).toHaveLength(0);
       await page.getByRole("button", { name: "Use an API key", exact: true }).first().click();

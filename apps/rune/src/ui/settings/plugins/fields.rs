@@ -136,7 +136,7 @@ pub(super) fn append(
         let path = format!("secrets.{}", secret.id);
         let id = format!("plugin-secret-{}", sanitize_key_segment(&secret.id));
         let hint = format!(
-            "{} Enter the environment variable name. Keep the secret value on the server.",
+            "{} Environment variable name (value set on the server).",
             secret.description
         );
         let label = format!(

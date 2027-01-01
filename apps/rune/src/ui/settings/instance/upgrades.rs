@@ -163,7 +163,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
 
         if !view.supported {
             content = content.child(
-                text("App upgrades require a global npm install managed by systemd or launchd. Use usine status and usine upgrade for this instance.")
+                text("Requires a global npm install managed by systemd or launchd. Upgrade via CLI with usine upgrade.")
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text_muted)
                     .wrap(),

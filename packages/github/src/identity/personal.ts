@@ -419,7 +419,7 @@ export const personalIdentityLayer = (options: {
           return yield* unreachable(
             repository,
             "not-found",
-            `${login} can't read ${repository}: GitHub returned 404. Check the name, and that ${login} has access to it. If ${owner} uses SAML single sign-on, ${wording.authorizeSso(owner)}. If the name is wrong, correct it in usine.yaml, then run usine config import . (or npm run usine -- config import .) in the instance folder.`,
+            `GitHub returned 404 for ${repository} as ${login}. Check access (for SAML SSO, ${wording.authorizeSso(owner)}), or fix the name in usine.yaml and run usine config import . (or npm run usine -- config import .).`,
           );
         if (response.status === 403) {
           const now = yield* Clock.currentTimeMillis;

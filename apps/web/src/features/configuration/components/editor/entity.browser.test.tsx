@@ -911,7 +911,7 @@ it("shows derived container limits and the refusal of an environment variable na
   await secret.fill("GATEWAY_TOKEN");
   await expect
     .element(
-      page.getByText("Enter an environment variable name. The value lives in .env.", {
+      page.getByText("Environment variable name (value set in .env).", {
         exact: true,
       }),
     )

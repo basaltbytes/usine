@@ -6,10 +6,10 @@ export const preparingAttemptImage = "Preparing the attempt image";
 
 export const workerPausedLabel = "Paused";
 /** States what a paused Worker does, for a status line. */
-export const workerPausedLine = "Paused: takes no new attempts";
+export const workerPausedLine = "Paused";
 /** Explains a paused Worker and how to resume it. */
 export const workerPausedDetail =
-  "This worker takes no new attempts while paused. Running attempts finish. Clear Paused in Instance > Workers to resume it.";
+  "Paused. Running attempts finish; no new attempts start. Uncheck Paused in Instance > Workers to resume.";
 
 export const providerLabel = {
   hetzner: "Hetzner",

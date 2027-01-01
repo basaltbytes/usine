@@ -169,7 +169,7 @@ pub(super) fn identity_and_repos_card(
         .child(field_divider(theme))
         .child(field_block(
             "Display name",
-            Some("Shown in the sidebar, board header, and navigation breadcrumbs."),
+            None,
             field_problem(state, "name"),
             name_input,
             theme,
@@ -392,7 +392,7 @@ pub(super) fn identity_and_repos_card(
 
     body = body.child(field_block(
         "Repositories",
-        Some("Each registered repository can belong to at most one project."),
+        Some("Each repository belongs to at most one project."),
         field_problem(state, "repositories"),
         repos_col,
         theme,
@@ -585,7 +585,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
 
     settings_card(
         "Project repositories",
-        Some("Configure selector tags, merge methods, and managed GitHub labels per repository."),
+        None,
         Some(
             row()
                 .gap(8.0)

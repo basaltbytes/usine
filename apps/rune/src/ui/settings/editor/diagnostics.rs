@@ -146,7 +146,7 @@ pub fn render_write_error_banner(
                             ),
                     )
                     .child(
-                        text("Another configuration change landed before this create completed. Refresh the head revision to confirm the name is still available, then click Create again.")
+                        text("Another configuration change was saved first. Refresh to check name availability, then click Create again.")
                             .font(theme.kit.ty.small)
                             .color(theme.colors.text_secondary)
                             .wrap(),

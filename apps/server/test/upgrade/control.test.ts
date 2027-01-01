@@ -663,7 +663,7 @@ it.live(
         );
         const waiting = yield* upgrades.status;
         expect(waiting.target).toBe(target);
-        expect(waiting.message).toContain("No other attempt starts until then");
+        expect(waiting.message).toContain("No new attempts will start.");
         yield* upgrades.cancel;
         yield* Ref.set(mode, "automatic");
         const resumedState = yield* Ref.get(resumed);
@@ -714,7 +714,7 @@ it.live("starts no attempt after a request, says what it does to each, and allow
         ["run-2", "waits"],
       ]);
       expect(status.effect?.now).toBe(
-        "1 attempt stops its current command and resumes. The restart waits at most 5 minutes for 1 attempt that starts or finishes.",
+        "1 running attempt will pause and resume after restart. Restart waits up to 5 minutes for 1 starting or finishing attempt.",
       );
       const now = UpgradeRequest.make({ version: Option.some(target) });
       yield* upgrades.request(now);
@@ -756,20 +756,20 @@ const statusDuring = Effect.fn("test.statusDuring")(function* (
 it.live.each([
   [
     ["running", "running", "running", "running", "running", "running", "running"],
-    "7 attempts stop their current command and resume.",
-    "The upgrade waits until 7 attempts finish, which can take hours, and no other attempt starts until then.",
+    "7 running attempts will pause and resume after restart.",
+    "Waits for 7 running attempts to finish before upgrading. No new attempts will start.",
   ],
   [
     ["running"],
-    "1 attempt stops its current command and resumes.",
-    "The upgrade waits until 1 attempt finishes, which can take hours, and no other attempt starts until then.",
+    "1 running attempt will pause and resume after restart.",
+    "Waits for 1 running attempt to finish before upgrading. No new attempts will start.",
   ],
   [
     ["finishing", "reattaching"],
-    "The restart waits at most 5 minutes for 2 attempts that start or finish.",
-    "The upgrade waits until 2 attempts finish, which can take hours, and no other attempt starts until then.",
+    "Restart waits up to 5 minutes for 2 starting or finishing attempts.",
+    "Waits for 2 running attempts to finish before upgrading. No new attempts will start.",
   ],
-  [[], "No attempt is running.", "No attempt is running, so the upgrade starts at once."],
+  [[], "No running attempts.", "Starts immediately (no running attempts)."],
 ] as const)("the status says what an upgrade does to attempts that are %s", ([phases, now, idle]) =>
   Effect.gen(function* () {
     const { effect } = yield* statusDuring(phases);
@@ -781,18 +781,10 @@ it.live("the status says why a restart resumes or waits for an attempt in each p
   Effect.gen(function* () {
     const { attempts } = yield* statusDuring(["preparing", "reattaching", "running", "finishing"]);
     expect(attempts.map(({ run, effect, reason }) => [run, effect, reason])).toEqual([
-      ["run-0", "waits", "It prepares its checkout, and the restart waits until its agent runs."],
-      [
-        "run-1",
-        "waits",
-        "It resumes after an earlier restart, and this restart waits until it has resumed.",
-      ],
-      [
-        "run-2",
-        "resumes",
-        "Its agent runs, so its command in progress stops and it resumes after the restart.",
-      ],
-      ["run-3", "waits", "It stores its results, and the restart waits until they are stored."],
+      ["run-0", "waits", "Preparing checkout. Restart waits until the agent starts."],
+      ["run-1", "waits", "Reconnecting after an earlier restart. Restart waits until connected."],
+      ["run-2", "resumes", "Current command will stop and resume after restart."],
+      ["run-3", "waits", "Saving results. Restart waits until saved."],
     ]);
   }).pipe(Effect.scoped),
 );

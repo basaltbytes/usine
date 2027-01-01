@@ -51,7 +51,7 @@ it("offers only granted scopes and displays the new secret once", async () => {
     await page.getByRole("checkbox", { name: "Read · alpha" }).click();
     await page.getByRole("button", { name: "Create token" }).click();
     await expect
-      .element(page.getByLabelText("Copy this token now. You cannot read it again."))
+      .element(page.getByLabelText("Copy this token now. It will not be shown again."))
       .toHaveValue("one-time-secret");
     expect(requests).toEqual([
       {
@@ -170,7 +170,7 @@ it("sends the loaded plugins' operations that a member picks, and keeps an unloa
     await expect.poll(() => requests).toHaveLength(1);
     // The name that no loaded plugin declares stays listed, and checked.
     await expect
-      .element(page.getByRole("checkbox", { name: "tool.removed · no loaded plugin declares it" }))
+      .element(page.getByRole("checkbox", { name: "tool.removed · unloaded" }))
       .toBeChecked();
     await page.getByRole("button", { name: "Save scopes" }).click();
     await expect.poll(() => requests).toHaveLength(2);

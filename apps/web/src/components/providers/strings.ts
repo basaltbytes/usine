@@ -2,7 +2,7 @@ import type { ProviderTarget } from "@usine/api/providers";
 import type { SubscriptionLogin } from "@usine/core/agent/provider";
 
 export const providersTitle = "Provider connections";
-export const providersHelp = "Connect the plans or API keys that your harnesses use.";
+export const providersHelp = "Connect subscriptions or API keys for your harnesses.";
 /** The name of each subscription login. */
 const loginNames = { claude: "Claude", chatgpt: "ChatGPT" } as const satisfies Record<
   SubscriptionLogin,
@@ -25,7 +25,7 @@ export const opening = "Open sign-in page";
 export const codeLabel = "Code from Claude";
 export const submitCode = "Complete sign-in";
 export const pending = "Waiting for authorization…";
-export const cancelled = "Sign-in cancelled. You can connect again.";
+export const cancelled = "Sign-in cancelled.";
 export const connected = "Connected";
 export const disconnected = "Not connected";
 export const expires = "Expires";
@@ -33,8 +33,7 @@ export const lastRefresh = "Last refresh";
 export const unknownTime = "Not reported";
 export const tokenExpiryUnknown = "Not included with token";
 export const noRefresh = "Not applicable";
-export const tokenReplacementHelp =
-  "This subscription token cannot refresh automatically. Replace the login before it expires.";
+export const tokenReplacementHelp = "Does not auto-refresh. Replace login before expiry.";
 export const keyKind = "API key";
 export const subscriptionKind = "Subscription";
 export const working = "Saving…";

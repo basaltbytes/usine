@@ -32,10 +32,8 @@ it("shows a failed read of the plugins' operations, and reads them again on Try 
     );
     await expect
       .element(page.getByRole("alert"))
-      .toMatchTextContent(/^The plugins' operations couldn't be read\./u);
-    await expect
-      .element(page.getByText("No loaded plugin declares an operation."))
-      .not.toBeInTheDocument();
+      .toMatchTextContent(/^Could not load plugin operations\./u);
+    await expect.element(page.getByText("No plugin operations available.")).not.toBeInTheDocument();
     // Without the operations, nothing says whether a plugin declares a listed name.
     await expect
       .element(page.getByRole("checkbox", { name: "tool.removed", exact: true }))
@@ -46,7 +44,7 @@ it("shows a failed read of the plugins' operations, and reads them again on Try 
       .toBeVisible();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     await expect
-      .element(page.getByRole("checkbox", { name: "tool.removed · no loaded plugin declares it" }))
+      .element(page.getByRole("checkbox", { name: "tool.removed · unloaded" }))
       .toBeChecked();
     expect(reads).toBe(2);
   } finally {

@@ -235,7 +235,7 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
         .child(field_divider(theme))
         .child(field_block(
             "Tags (comma-separated)",
-            Some("Loop selectors can target this repository by matching any declared tag."),
+            Some("Used by loop selectors to match this repository."),
             field_problem(state, "tags"),
             tags_control,
             theme,
@@ -243,7 +243,7 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
         .child(field_divider(theme))
         .child(field_block(
             "Merge method",
-            Some("Default prefers squash if GitHub allows it, otherwise merge, then rebase."),
+            Some("Default: squash, then merge, then rebase."),
             field_problem(state, "merge_method"),
             merge_pills,
             theme,

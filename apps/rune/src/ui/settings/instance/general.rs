@@ -126,90 +126,114 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .w_full()
                 .gap(12.0)
                 .flex_wrap()
-                .child(col().grow(1.0).shrink().min_w(240.0).child(
-                    settings_text_field(
-                        state,
-                        "settings.ci_poll_interval",
-                        &["settings", "ci_poll_interval"],
-                        "CI poll interval (seconds)",
-                        "60",
-                        None,
-                        disabled,
-                        theme,
-                    ),
-                ))
-                .child(col().grow(1.0).shrink().min_w(240.0).child(
-                    settings_text_field(
-                        state,
-                        "settings.max_children",
-                        &["settings", "max_children"],
-                        "Max children",
-                        "4",
-                        None,
-                        disabled,
-                        theme,
-                    ),
-                )),
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(240.0)
+                        .child(settings_text_field(
+                            state,
+                            "settings.ci_poll_interval",
+                            &["settings", "ci_poll_interval"],
+                            "CI poll interval (seconds)",
+                            "60",
+                            None,
+                            disabled,
+                            theme,
+                        )),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(240.0)
+                        .child(settings_text_field(
+                            state,
+                            "settings.max_children",
+                            &["settings", "max_children"],
+                            "Max children",
+                            "4",
+                            None,
+                            disabled,
+                            theme,
+                        )),
+                ),
         )
         .child(
             row()
                 .w_full()
                 .gap(12.0)
                 .flex_wrap()
-                .child(col().grow(1.0).shrink().min_w(240.0).child(
-                    settings_text_field(
-                        state,
-                        "settings.max_attempt_minutes",
-                        &["settings", "max_attempt_minutes"],
-                        "Max attempt minutes",
-                        "No limit",
-                        None,
-                        disabled,
-                        theme,
-                    ),
-                ))
-                .child(col().grow(1.0).shrink().min_w(240.0).child(
-                    settings_text_field(
-                        state,
-                        "settings.max_attempt_tokens",
-                        &["settings", "max_attempt_tokens"],
-                        "Max attempt tokens",
-                        "No limit",
-                        None,
-                        disabled,
-                        theme,
-                    ),
-                )),
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(240.0)
+                        .child(settings_text_field(
+                            state,
+                            "settings.max_attempt_minutes",
+                            &["settings", "max_attempt_minutes"],
+                            "Max attempt minutes",
+                            "No limit",
+                            None,
+                            disabled,
+                            theme,
+                        )),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(240.0)
+                        .child(settings_text_field(
+                            state,
+                            "settings.max_attempt_tokens",
+                            &["settings", "max_attempt_tokens"],
+                            "Max attempt tokens",
+                            "No limit",
+                            None,
+                            disabled,
+                            theme,
+                        )),
+                ),
         )
         .child(
             row()
                 .w_full()
                 .gap(12.0)
                 .flex_wrap()
-                .child(col().grow(1.0).shrink().min_w(240.0).child(
-                    settings_text_field(
-                        state,
-                        "settings.max_background_wait_minutes",
-                        &["settings", "max_background_wait_minutes"],
-                        "Max background wait (minutes)",
-                        "No limit",
-                        Some("Minutes"),
-                        disabled,
-                        theme,
-                    ),
-                ))
-                .child(col().grow(1.0).shrink().min_w(240.0).child(
-                    settings_text_field(
-                        state,
-                        "settings.max_reattach_minutes",
-                        &["settings", "max_reattach_minutes"],
-                        "Reconnect limit after a restart (minutes)",
-                        "No limit",
-                        Some("Minutes"),
-                        disabled,
-                        theme,
-                    ),
-                )),
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(240.0)
+                        .child(settings_text_field(
+                            state,
+                            "settings.max_background_wait_minutes",
+                            &["settings", "max_background_wait_minutes"],
+                            "Max background wait (minutes)",
+                            "No limit",
+                            None,
+                            disabled,
+                            theme,
+                        )),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(240.0)
+                        .child(settings_text_field(
+                            state,
+                            "settings.max_reattach_minutes",
+                            &["settings", "max_reattach_minutes"],
+                            "Reconnect limit after a restart (minutes)",
+                            "No limit",
+                            None,
+                            disabled,
+                            theme,
+                        )),
+                ),
         )
         .child(settings_text_field(
             state,
@@ -217,15 +241,17 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
             &["settings", "output_retention_days"],
             "Output retention (days)",
             "Keep all",
-            Some("Days"),
+            None,
             disabled,
             theme,
         ))
         .child(field_divider(theme))
         .child(field_row(
             "Allow usage credits",
-            Some("Continue running attempts on metered usage credits after a subscription plan hits its limit."),
-            Switch::new("Allow usage credits", allow_credits).disabled(disabled).on_toggle(move |s: &mut AppState| {
+            Some("Continue on metered credits after a plan hits its limit."),
+            Switch::new("Allow usage credits", allow_credits)
+                .disabled(disabled)
+                .on_toggle(move |s: &mut AppState| {
                     let root = ensure_root_object(s);
                     let settings = ensure_nested_object(root, "settings");
                     if allow_credits {
@@ -234,7 +260,9 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                         settings.insert("allow_usage_credits".to_owned(), Value::Bool(true));
                     }
                     s.entity_editor.changed();
-                }).build(theme).key("instance-allow-usage-credits"),
+                })
+                .build(theme)
+                .key("instance-allow-usage-credits"),
             theme,
         ))
         .child(field_divider(theme))
@@ -244,7 +272,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
             &["operator"],
             "Operator login",
             "Optional GitHub login",
-            Some("Recorded on UI approvals and messages, and authorized to answer asks on GitHub."),
+            Some("GitHub username for UI approvals, messages, and GitHub replies."),
             disabled,
             theme,
         ));
@@ -395,7 +423,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .min_w(0.0)
                 .child(icon(&icons::INFO, 13.0).color(theme.colors.text_muted))
                 .child(
-                    text("Source polling and webhook delivery settings are configured under Plugins.")
+                    text("Polling and webhooks are configured under Plugins.")
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text_muted)
                         .wrap(),
@@ -492,7 +520,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
             .center_y()
             .child(icon(&icons::INFO, 13.0).color(theme.colors.text_muted))
             .child(
-                text("Changes to OpenTelemetry tracing require a server restart.")
+                text("Tracing changes require a server restart.")
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text_muted)
                     .wrap(),
@@ -526,9 +554,7 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
 
     let mut supervisor_body = col().w_full().gap(12.0).child(field_row(
         "Enable supervisor",
-        Some(
-            "Run an interactive supervisor that observes runs and answers operator conversations.",
-        ),
+        None,
         Switch::new("Enable supervisor", supervisor_enabled)
             .disabled(disabled)
             .on_toggle(move |s: &mut AppState| {
@@ -570,12 +596,10 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
             .and_then(|s| s.supervisor_placement.as_deref());
 
         let harness_hint = match placement {
-            Some("host") => Some(
-                "Runs on this host with the harness's own login and tools. Only instance admins can ask it.",
-            ),
-            Some("container") => Some(
-                "Runs in a read-only container on the orchestrator using the instance's credentials.",
-            ),
+            Some("host") => {
+                Some("Runs on this host with full harness tools. Instance admins only.")
+            }
+            Some("container") => Some("Runs in a read-only container using instance credentials."),
             _ => None,
         };
 
@@ -635,18 +659,16 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
         {
             let description = match placement {
                 Some("host") => format!(
-                    "Supervisor runs on the host with this harness's own tools (admin-only): {own_tools_reason}"
+                    "Runs on the host with full harness tools (admins only): {own_tools_reason}"
                 ),
                 Some("container") => format!(
-                    "This harness keeps its own tools; the read-only container limits what they reach: {own_tools_reason}"
+                    "Built-in harness tools stay enabled inside the read-only container: {own_tools_reason}"
                 ),
-                _ => format!(
-                    "This harness keeps its own tools alongside supervisor placement: {own_tools_reason}"
-                ),
+                _ => format!("Built-in harness tools remain enabled: {own_tools_reason}"),
             };
             supervisor_body = supervisor_body.child(
                 Callout::warning()
-                    .title("Harness keeps its own tools")
+                    .title("Built-in harness tools enabled")
                     .description(description)
                     .build(&theme.kit)
                     .key("instance-supervisor-own-tools-warning"),

@@ -4,7 +4,7 @@ Native Rust + Rune desktop client for `usine`.
 
 Load the `rune` skill (`.agents/skills/rune/SKILL.md`) before writing, reviewing, or debugging Rune views, state, `Live` bindings, `virtual_rows` lists, themes, performance, or headless tests in this workspace.
 
-Before you add a control to a view, find its component in the table in [Controls](README.md#controls). The scene `controls` shows their states and sizes.
+Before you add a control to a view, find its component in the table in [Controls](README.md#controls). The scene `controls` shows their states and sizes. For UI labels, field hints, empty states, and errors, follow the `software-copy` skill and omit hints that repeat the label or unit.
 
 ## Workspace layout
 
@@ -69,8 +69,8 @@ rm -rf "$SMOKE_DIR"
 
 - A script never gets a reference to `AppState`. It reads the copies in `snapshots.rs`, and what it asks for waits in a queue until it has returned.
 - The host starts, stops, and starts again a whole `Accepted` version: the code with its manifest. Tests build their scripts with `RawScript::check`, as the reader does.
-- `trial.rs` compiles each script in another process of the app first, because the parser ends its process on code that nests too deeply. A script reaches the parser only through `Compiler`, which does this for every script outside a scene.
-- `imports.rs` finds the files that a script reaches. Only those get compiled, and only a change of those or of `plugin.json` starts the script again. The trial returns them, because the search needs the parser.
+- `trial.rs` compiles each script in another process of the app first, because the parser exits on deeply nested code. Compile scripts only through `Compiler`, which runs the trial for every script outside a scene.
+- `imports.rs` finds files imported by a script. Only those files are compiled, and only changes to those files or `plugin.json` restart the script. The trial returns them because discovery requires the parser.
 - A save or a reload of a plugin that nothing needs yet only compiles it (`Cause::Checked`).
 - `ui.js` wraps the engine's nodes and lets only the properties of `ui.json` through. A node that looks like a control of the app goes in `nodes/` and builds the app's own component.
 - `Engine::card` draws a card while the view renders, and keeps it until its script runs or what it read changes. The page asks `AppState::script_card`, never the engine. A section of an inspector is a card in another slot: `script_inspector_section` draws it, and `Page` in `pages.rs` is part of what it read.

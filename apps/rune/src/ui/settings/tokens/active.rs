@@ -111,15 +111,13 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         true,
         theme,
     ) {
-        editor = editor
-            .child(field_divider(theme))
-            .child(field_block(
-                "Plugin operations",
-                Some("Operations of loaded plugins that this token may call. Unchanged selections are preserved."),
-                None,
-                plugin_ops_el,
-                theme,
-            ));
+        editor = editor.child(field_divider(theme)).child(field_block(
+            "Plugin operations",
+            Some("Allowed plugin operations. Unchanged selections are kept."),
+            None,
+            plugin_ops_el,
+            theme,
+        ));
     }
 
     if let Some(err) = &ui.update_error {
@@ -289,7 +287,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
     ));
 
     let scopes_row = if token.kind == "session" {
-        text("Access follows your role bindings")
+        text("Uses your role bindings")
             .font(theme.kit.ty.small)
             .color(theme.colors.text_secondary)
     } else if token.scopes.is_empty() {
@@ -404,7 +402,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
                 ))
                 .child(
                     text(format!(
-                        "{}. These IDs match no operation; edit scopes to replace them.",
+                        "{}. Unknown operation IDs. Edit scopes to remove or replace them.",
                         unknown.join(", ")
                     ))
                     .font(theme.kit.ty.small)
@@ -444,9 +442,9 @@ pub(super) fn active_tokens_card(state: &AppState, theme: &UsineTheme) -> El {
             box_col = box_col.child(
                 Callout::warning()
                     .role("alert")
-                    .title("Token management unavailable for this credential")
+                    .title("Admin access required")
                     .description(format!(
-                        "Your current device token does not hold administrator access to manage instance tokens ({err}). Sign in via browser or use an admin token."
+                        "This credential cannot manage tokens ({err}). Sign in with an admin account or token."
                     ))
                     .build(&theme.kit)
                     .key("tokens-forbidden-error"),
