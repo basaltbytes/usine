@@ -82,6 +82,11 @@ pub struct UpgradeView {
 }
 
 impl UpgradeView {
+    /// Whether an upgrade waits for the running attempts or installs.
+    pub fn is_under_way(&self) -> bool {
+        matches!(self.phase.as_str(), "waiting" | "installing")
+    }
+
     /// How many runs a stop of the server waits for, while each finishes a short step.
     pub fn runs_in_short_step(&self) -> Option<usize> {
         let attempts = self.attempts.as_ref()?;

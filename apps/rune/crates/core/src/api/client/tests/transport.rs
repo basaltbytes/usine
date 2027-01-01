@@ -133,3 +133,52 @@ async fn opening_the_change_stream_ends_when_no_answer_comes() {
     let opened = tokio::time::timeout(Duration::from_secs(60), opening).await;
     assert!(opened.expect("no answer in a minute").unwrap().is_err());
 }
+
+/// Catches an upgrade request that ends at the limit of the other requests, while the server still
+/// checks the release.
+#[tokio::test]
+async fn an_upgrade_request_waits_for_an_answer_after_40_seconds() {
+    #[derive(Debug)]
+    enum Request {
+        Check,
+        Start,
+        StartFromGate,
+    }
+    for request in [Request::Check, Request::Start, Request::StartFromGate] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let client = UsineClient::new(&origin, "token").unwrap();
+        let name = format!("{request:?}");
+        let answered = tokio::spawn(async move {
+            let now = crate::api::types::UpgradeRequest {
+                timing: "now".to_owned(),
+                version: None,
+            };
+            match request {
+                Request::Check => client.check_upgrade().await.map(drop),
+                Request::Start => client.start_upgrade(&now).await.map(drop),
+                Request::StartFromGate => client.upgrade_to_available().await,
+            }
+        });
+        let (mut socket, _) = listener.accept().await.unwrap();
+        read_http_request(&mut socket).await.unwrap();
+
+        tokio::time::pause();
+        tokio::time::sleep(Duration::from_secs(40)).await;
+        // The answer goes through the network, which a paused clock doesn't wait for.
+        tokio::time::resume();
+        let body = json!({
+            "ok": true, "running": "1.0", "channel": "latest", "mode": "manual",
+            "supported": true, "phase": "idle",
+        })
+        .to_string();
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        // The write fails if the client gave up, which the result of the request shows.
+        let _ = socket.write_all(answer.as_bytes()).await.ok();
+        let result = answered.await.unwrap();
+        assert!(result.is_ok(), "{name}: {result:?}");
+    }
+}

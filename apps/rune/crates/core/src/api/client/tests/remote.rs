@@ -70,6 +70,7 @@ async fn project_blob_reads_plain_text_percent_encodes_repo_and_validates_sha() 
                     "text/plain; charset=utf-8".to_owned(),
                 )],
                 body: "export const changed = true;\n// not JSON!\n".to_owned(),
+                cut: false,
             }
         } else if req.method == "GET" && req.target == p2 {
             MockResponse {
@@ -79,6 +80,7 @@ async fn project_blob_reads_plain_text_percent_encodes_repo_and_validates_sha() 
                     "text/plain; charset=utf-8".to_owned(),
                 )],
                 body: "sha256-blob\n".to_owned(),
+                cut: false,
             }
         } else if req.method == "GET" && req.target == p404 {
             MockResponse::json(
@@ -161,6 +163,7 @@ async fn walkthrough_review_reads_null_and_populated_and_saves_strict_json() {
                     status: 200,
                     headers: vec![("content-type".to_owned(), "application/json".to_owned())],
                     body: "null".to_owned(),
+                    cut: false,
                 },
                 ("GET", "/api/runs/run-review/outputs/walkthrough/review") => {
                     let stored = saved_body_clone.lock().expect("lock").clone();
@@ -168,6 +171,7 @@ async fn walkthrough_review_reads_null_and_populated_and_saves_strict_json() {
                         status: 200,
                         headers: vec![("content-type".to_owned(), "application/json".to_owned())],
                         body: stored.unwrap_or_else(|| "null".to_owned()),
+                        cut: false,
                     }
                 }
                 ("PUT", "/api/runs/run-review/outputs/walkthrough/review") => {
@@ -946,6 +950,7 @@ async fn versions_operations_and_plugins_endpoints_match_wire_contract() {
                 status: 200,
                 headers: vec![("content-type".to_owned(), "application/json".to_owned())],
                 body: "null".to_owned(),
+                cut: false,
             },
             ("GET", "/api/views/configuration") => MockResponse::json(
                 200,
@@ -1259,6 +1264,7 @@ async fn sends_api_version_header_decodes_426_and_never_follows_redirects() {
             status: 302,
             headers: vec![("location".to_owned(), redirect_target.clone())],
             body: String::new(),
+            cut: false,
         },
         _ => MockResponse::json(
             404,
