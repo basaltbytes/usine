@@ -1,5 +1,5 @@
 use super::*;
-use crate::api::types::Message;
+use crate::api::types::{Message, UpgradeView};
 
 impl RefreshPlan {
     fn conversation(view: &ActiveView, id: &str) -> Self {
@@ -35,6 +35,26 @@ impl FetchCtx {
             error: result.as_ref().err().map(ToString::to_string),
         });
         self.finish_action("Run the message again", result);
+    }
+
+    /// Reads the upgrade after a request about it ended with `err` and without an answer. Returns
+    /// it if it waits or installs, because the failure of the request then says nothing about it.
+    async fn upgrade_in_doubt(&self, err: &ApiError) -> Option<UpgradeView> {
+        if !err.leaves_request_in_doubt() {
+            return None;
+        }
+        match self.client.upgrade().await {
+            Ok(view) => {
+                let under_way = view.is_under_way();
+                info!(error = %err, phase = %view.phase, under_way, "Read the upgrade after a request without an answer");
+                under_way.then_some(view)
+            }
+            Err(read) => {
+                self.observe_api_error(&read);
+                warn!(error = %err, read_error = %read, "Could not read the upgrade after a request without an answer");
+                None
+            }
+        }
     }
 
     pub(super) async fn execute_admin_mutation(
@@ -514,22 +534,32 @@ impl FetchCtx {
             }
             AppCommand::CheckUpgrade => {
                 let _ = self.ensure_member_session().await;
-                let result = self.client.check_upgrade().await.map_err(|err| {
-                    self.observe_api_error(&err);
-                    warn!(error = %err, "Failed to check for server upgrades");
-                    err.to_string()
-                });
+                let result = match self.client.check_upgrade().await {
+                    Ok(view) => Ok(view),
+                    Err(err) => self.upgrade_in_doubt(&err).await.ok_or_else(|| {
+                        self.observe_api_error(&err);
+                        warn!(error = %err, "Failed to check for server upgrades");
+                        err.to_string()
+                    }),
+                };
                 self.emit(BackendEvent::UpgradeLoaded(result));
             }
             AppCommand::StartUpgrade { timing, version } => {
                 let _ = self.ensure_member_session().await;
-                let res = self
+                let mut res = self
                     .client
                     .start_upgrade(&UpgradeRequest { timing, version })
-                    .await;
+                    .await
+                    .map(|_| ());
+                if let Err(err) = &res
+                    && let Some(view) = self.upgrade_in_doubt(err).await
+                {
+                    self.emit(BackendEvent::UpgradeLoaded(Ok(view)));
+                    res = Ok(());
+                }
                 let error = res.as_ref().err().map(ToString::to_string);
                 self.emit(BackendEvent::UpgradeStarted { error });
-                self.finish_action("Start upgrade", res.map(|_| ()));
+                self.finish_action("Start upgrade", res);
                 plan.upgrade = true;
             }
             AppCommand::CancelUpgrade => {

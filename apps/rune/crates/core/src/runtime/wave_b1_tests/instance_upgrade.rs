@@ -428,6 +428,28 @@ async fn an_upgrade_without_an_answer_is_followed_until_the_instance_refuses() {
     }
 }
 
+/// Catches a request without an answer that hides a failure when no upgrade started, and one whose
+/// error replaces the failure of the upgrade that it did start.
+#[tokio::test(start_paused = true)]
+async fn a_request_without_an_answer_is_the_failure_only_when_no_upgrade_started() {
+    let idle = upgrade_view("idle", None);
+    let instance = Instance::start().await;
+    *instance.request.lock().unwrap() = (504, json!({}), idle.clone());
+    let app = ClockedApp::launch(&[&instance.origin]);
+    let InstanceUpgrade::Failed { message } = app.confirmed().await else {
+        panic!("the request failed");
+    };
+    assert!(message.contains("504"), "{message}");
+
+    let instance = Instance::start().await;
+    *instance.request.lock().unwrap() = (504, json!({}), installing());
+    let app = ClockedApp::launch(&[&instance.origin]);
+    assert_eq!(app.confirmed().await, running());
+    instance.answer_read(200, idle);
+    let rolled_back = failed("Upgrade from 0.13.9 to 0.14.0 failed");
+    assert_eq!(app.polled().await, rolled_back);
+}
+
 /// Catches an app that forgets the sign-in, or blames the role of the member, because a proxy
 /// refused the read of the versions, which carries no sign-in.
 #[tokio::test(start_paused = true)]

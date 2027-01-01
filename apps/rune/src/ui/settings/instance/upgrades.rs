@@ -115,7 +115,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
             .build(&theme.kit)
             .key("instance-upgrade-error")
     } else if let Some(view) = &ui.data {
-        let phase_busy = matches!(view.phase.as_str(), "waiting" | "installing");
+        let phase_busy = view.is_under_way();
         let mut content = col()
             .key("instance-upgrade-content")
             .w_full()

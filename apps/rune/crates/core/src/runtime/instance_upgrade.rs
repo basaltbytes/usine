@@ -266,6 +266,8 @@ impl UpgradeRequests {
                             return self.report(UpgradeStep::Show(InstanceUpgrade::Available));
                         }
                         Some("idle" | "failed") => {
+                            // An upgrade that was shown did get its request.
+                            let unanswered = unanswered.filter(|_| shown.is_none());
                             let message = progress.message.clone().or(unanswered);
                             let message = message
                                 .unwrap_or_else(|| self.failure(&progress, target.as_deref()));

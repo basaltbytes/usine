@@ -77,6 +77,51 @@ async fn check_upgrade_loads_fresh_registry_status_instead_of_the_cached_version
     )));
 }
 
+/// Catches a failure for an upgrade that started although its request was cut, and a cut request
+/// that looks like a success when no upgrade started.
+#[tokio::test]
+async fn a_cut_upgrade_request_fails_only_when_no_upgrade_is_under_way() {
+    let start = AppCommand::StartUpgrade {
+        timing: "now".into(),
+        version: None,
+    };
+    for command in [start, AppCommand::CheckUpgrade] {
+        for (phase, under_way) in [("waiting", true), ("installing", true), ("idle", false)] {
+            let (url, requests) = spawn_mock_http(move |req| match req.method.as_str() {
+                "POST" => MockResponse::cut(),
+                _ => MockResponse::json(
+                    200,
+                    &json!({"running":"1.0","available":"1.1","channel":"latest","mode":"manual","supported":true,"phase":phase}),
+                ),
+            })
+            .await;
+            let sink = Arc::new(RecordingSink::new());
+            mutation_context(&url, sink.clone())
+                .execute_mutation(command.clone(), ActiveView::default())
+                .await;
+
+            let case = format!("{command:?} while {phase}");
+            let events = sink.snapshot();
+            let shown = events.iter().any(|event| {
+                matches!(event, BackendEvent::UpgradeLoaded(Ok(view)) if view.phase == phase)
+            });
+            assert_eq!(shown, under_way, "{case}: {events:?}");
+            let failed = events.iter().any(|event| {
+                matches!(
+                    event,
+                    BackendEvent::UpgradeLoaded(Err(_))
+                        | BackendEvent::UpgradeStarted { error: Some(_) }
+                        | BackendEvent::ActionFinished { error: Some(_), .. }
+                )
+            });
+            assert_eq!(failed, !under_way, "{case}: {events:?}");
+            let requests = requests.lock().expect("requests");
+            let sent = requests.iter().filter(|req| req.method == "POST").count();
+            assert_eq!(sent, 1, "{case}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn creating_a_loop_preserves_template_fields_and_sets_agent_and_item_access() {
     let (url, requests) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
