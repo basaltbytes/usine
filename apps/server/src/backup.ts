@@ -16,6 +16,9 @@ export const storeBackupName = (now: DateTime.Utc, writer: string): string => {
 
 export const backedUp = (destination: string) => `Backed up the runtime store to ${destination}`;
 
+export const alreadyBackedUp = (path: string) =>
+  `The runtime store is already backed up to ${path}`;
+
 /** Copies the instance's runtime database to `output`. */
 export const backup = Effect.fn("Cli.backup")(function* (
   directory: InstanceDirectory,

@@ -193,10 +193,10 @@ export const configCommand = (directory: InstanceDirectory, command: ConfigComma
   Effect.scoped(
     Effect.gen(function* () {
       const version = yield* packageVersion();
-      const existing = yield* pendingMigrations(directory, version, [
-        configurationLedger,
-        configurationUpgradeLedger,
-      ]);
+      const existing = yield* pendingMigrations(directory, version, {
+        atStart: [configurationLedger, configurationUpgradeLedger],
+        inRuntime: [],
+      });
       const pending = Option.match(existing, {
         onNone: () => [],
         onSome: (store) => store.pending,

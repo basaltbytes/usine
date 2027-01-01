@@ -101,7 +101,7 @@ import { serverLayer } from "./http.ts";
 import { admitInstanceDirectory } from "./instance/admission.ts";
 import { instanceIdOf } from "./instance/id.ts";
 import { holdInstance } from "./instance/lock.ts";
-import { backupBeforeMigration } from "./instance/migration-backup.ts";
+import { backupBeforeMigration, backupBeforeRuntime } from "./instance/migration-backup.ts";
 import { InstanceRecord, ProcessId, currentLaunch, instanceFiles } from "./instance/record.ts";
 import { configuredLaunchdService, supervisingLaunchdService } from "./instance/launchd.ts";
 import { currentSystemService } from "./instance/systemd.ts";
@@ -346,6 +346,10 @@ const start = Effect.fnUntraced(function* (
         Stream.runForEach(({ loops }) => reportPersonalLoops(loops)),
         Effect.forkScoped,
       );
+    const databaseContext = yield* Layer.build(database);
+    yield* backupBeforeRuntime(directory, record.version).pipe(
+      Effect.provideContext(databaseContext),
+    );
     const events = yield* Layer.build(
       SupervisorEvents.layer(({ member, credential }) =>
         auth.authentication.postingAccess(member.id, credential).pipe(
@@ -568,9 +572,10 @@ export const up = (command: UpCommand) =>
         const startup = yield* listenForStartup(port, record.version, host);
         const listener = instanceListener(startup, markAnswering());
         if (process.platform === "darwin") yield* warnIfSystemSleeps();
-        yield* backupBeforeMigration(directory, record.version);
+        const migrated = yield* backupBeforeMigration(directory, record.version);
         const databaseContext = yield* Layer.build(localSqliteLayer(directory));
-        yield* recordStoreVersion(record.version).pipe(Effect.provideContext(databaseContext));
+        if (migrated)
+          yield* recordStoreVersion(record.version).pipe(Effect.provideContext(databaseContext));
         const database = Layer.succeedContext(databaseContext);
         // The plugins load once, before the configuration that their manifests check.
         const pluginsContext = yield* Layer.build(

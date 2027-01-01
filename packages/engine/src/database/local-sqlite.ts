@@ -49,17 +49,19 @@ import type { TriggerCondition } from "../trigger-condition.ts";
 import { foreignKeys, migrationNameColumn } from "./dialect.ts";
 import { ReadSnapshot, RunDatabase } from "./database.ts";
 import {
-  type MigrationLedger,
   migrationsTable,
   storeMigrations,
+  type StoreLedgers,
   type StoreMigrations,
 } from "./pending-migrations.ts";
+import { isStoreCopy } from "./store-copy.ts";
 import { withReadWorker } from "./sqlite-reader/reader.ts";
 import { SqliteReader, type SqliteReaderState } from "./sqlite-reader/status.ts";
 
 export {
   type MigrationLedger,
   recordStoreVersion,
+  type StoreLedgers,
   type StoreMigrations,
 } from "./pending-migrations.ts";
 export { SqliteReader, SqliteReaderState } from "./sqlite-reader/status.ts";
@@ -310,7 +312,7 @@ export const runtimeStoreReaderLayer = (
 export const pendingMigrations = Effect.fn("LocalSqlite.pendingMigrations")(function* (
   instanceDirectory: InstanceDirectory,
   version: string,
-  ledgers: ReadonlyArray<MigrationLedger>,
+  ledgers: StoreLedgers,
 ) {
   yield* Effect.annotateCurrentSpan({ instanceDirectory, version });
   const fileSystem = yield* FileSystem.FileSystem;
@@ -327,12 +329,35 @@ export const pendingMigrations = Effect.fn("LocalSqlite.pendingMigrations")(func
   return yield* storeMigrations(
     version,
     known.map(({ name }) => name),
-    [stepOutputLedger, ...ledgers],
+    { ...ledgers, atStart: [stepOutputLedger, ...ledgers.atStart] },
   ).pipe(
     Effect.provideContext(context),
     Effect.mapError((cause) => startupError("read the migrations of the local database", cause)),
   );
 }, Effect.scoped);
+
+/**
+ * Returns whether `candidate` is an undamaged copy of `.usine/runtime.sqlite` as it is now, including
+ * the writes that are only in its WAL file. Only a regular file can be one. Writes no file.
+ */
+export const isCurrentBackup = Effect.fn("LocalSqlite.isCurrentBackup")(
+  function* (instanceDirectory: InstanceDirectory, candidate: string) {
+    yield* Effect.annotateCurrentSpan({ instanceDirectory, candidate });
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const type = yield* fileSystem.stat(candidate).pipe(
+      Effect.map((info) => info.type),
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed("Missing" as const)),
+    );
+    // Opening a pipe would wait for its writer.
+    if (type !== "File") return false;
+    const copy = yield* path.toFileUrl(candidate);
+    const context = yield* Layer.build(existingSqliteLayer(instanceDirectory));
+    return yield* isStoreCopy(copy).pipe(Effect.provideContext(context));
+  },
+  Effect.mapError((cause) => startupError("compare a backup with the local database", cause)),
+  Effect.scoped,
+);
 
 /** Returns a layer that opens an existing `.usine/runtime.sqlite` read-only, without initializing or migrating it. */
 export const runReaderLayer = (

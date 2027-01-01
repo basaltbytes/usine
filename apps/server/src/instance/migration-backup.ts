@@ -1,5 +1,12 @@
 import type { InstanceDirectory } from "@usine/core/instance";
-import { backup, pendingMigrations } from "@usine/engine/local-sqlite";
+import type { EnginePersistenceError } from "@usine/engine/engine";
+import {
+  backup,
+  isCurrentBackup,
+  pendingMigrations,
+  recordStoreVersion,
+  type StoreMigrations,
+} from "@usine/engine/local-sqlite";
 import {
   type Brand,
   Console,
@@ -11,7 +18,7 @@ import {
   type PlatformError,
   Schema,
 } from "effect";
-import { backedUp, storeBackupName } from "../backup.ts";
+import { alreadyBackedUp, backedUp, storeBackupName } from "../backup.ts";
 import { type InstanceFiles, instanceFiles } from "./record.ts";
 import { storeLedgers } from "./store-ledgers.ts";
 
@@ -26,12 +33,22 @@ export class MigrationBackupError extends Schema.TaggedError<
 
 /** The version in a backup's name when the store doesn't say which version wrote it. */
 const UNKNOWN_WRITER = "unknown";
-const COMPARED_BYTES = 1024 * 1024;
 
-/** A backup that `backupBeforeMigration` wrote. */
+/** The name of a file directly in `.usine/backups/`. */
+const BackupFileName = Schema.NonEmptyString.pipe(
+  Schema.check(
+    Schema.makeFilter((name) => !/[/\\]/u.test(name) && name !== "." && name !== "..", {
+      expected: "a file name without a folder",
+    }),
+  ),
+  Schema.brand("BackupFileName"),
+);
+type BackupFileName = typeof BackupFileName.Type;
+
+/** A backup that a start wrote. */
 const MigrationBackup = Schema.Struct({
-  name: Schema.NonEmptyString,
-  /** The version that last opened the copied store. */
+  name: BackupFileName,
+  /** The version that last migrated the copied store. */
   writer: Schema.NonEmptyString,
   /** The `fileIdentity` of the backup, which a file that replaces it doesn't have. */
   identity: Schema.NonEmptyString,
@@ -43,34 +60,25 @@ const MigrationBackups = MigrationBackup.pipe(Schema.Array, Schema.fromJsonStrin
 /** Succeeds with `missing` if a file or folder doesn't exist, and logs every other failure. */
 const readable =
   <A>(path: string, missing: A) =>
-  <R>(effect: Effect.Effect<A, PlatformError.PlatformError | Schema.SchemaError, R>) =>
+  <R>(
+    effect: Effect.Effect<
+      A,
+      PlatformError.PlatformError | Schema.SchemaError | EnginePersistenceError,
+      R
+    >,
+  ) =>
     effect.pipe(
       Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(missing)),
       Effect.catch((error) =>
         Effect.logWarning("Could not read a file of the earlier backups", {
           path,
-          reason: error.message,
+          reason:
+            error._tag === "EnginePersistenceError"
+              ? `${error.operation}: ${String(error.cause)}`
+              : error.message,
         }).pipe(Effect.as(missing)),
       ),
     );
-
-/** Returns whether the regular files `left` and `right` have the same bytes. */
-const sameContent = Effect.fn("MigrationBackup.sameContent")(function* (
-  left: string,
-  right: string,
-) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const [a, b] = [yield* fileSystem.stat(left), yield* fileSystem.stat(right)];
-  // Opening a pipe would wait for its writer.
-  if (a.type !== "File" || b.type !== "File" || a.size !== b.size) return false;
-  const [first, second] = [yield* fileSystem.open(left), yield* fileSystem.open(right)];
-  while (true) {
-    const x = yield* first.readAlloc(COMPARED_BYTES);
-    const y = yield* second.readAlloc(COMPARED_BYTES);
-    if (Option.isNone(x) || Option.isNone(y)) return Option.isNone(x) && Option.isNone(y);
-    if (Buffer.compare(x.value, y.value) !== 0) return false;
-  }
-}, Effect.scoped);
 
 /** Returns the paths where `usine upgrade`, an earlier start, and the upgrade helper write backups. */
 const backupPaths = Effect.fn("MigrationBackup.backupPaths")(function* (files: InstanceFiles) {
@@ -93,16 +101,14 @@ const backupPaths = Effect.fn("MigrationBackup.backupPaths")(function* (files: I
   ];
 });
 
-/** Returns another backup with the content of `written`, which is a copy of the current store. */
-const identicalBackup = Effect.fn("MigrationBackup.identicalBackup")(function* (
+/** Returns a backup that is a copy of the store as it is now. */
+const currentBackup = Effect.fn("MigrationBackup.currentBackup")(function* (
+  directory: InstanceDirectory,
   files: InstanceFiles,
-  written: string,
 ) {
-  for (const candidate of yield* backupPaths(files)) {
-    if (candidate === written) continue;
-    const same = yield* sameContent(written, candidate).pipe(readable(candidate, false));
-    if (same) return Option.some(candidate);
-  }
+  for (const candidate of yield* backupPaths(files))
+    if (yield* isCurrentBackup(directory, candidate).pipe(readable(candidate, false)))
+      return Option.some(candidate);
   return Option.none<string>();
 });
 
@@ -139,7 +145,7 @@ const fileIdentity = Effect.fn("MigrationBackup.fileIdentity")(function* (path: 
  */
 const keepNewest = Effect.fn("MigrationBackup.keepNewest")(function* (
   files: InstanceFiles,
-  name: string,
+  name: BackupFileName,
   writer: string,
   version: string,
 ) {
@@ -148,7 +154,7 @@ const keepNewest = Effect.fn("MigrationBackup.keepNewest")(function* (
   const recorded = yield* fileSystem
     .readFileString(files.migrationBackups)
     .pipe(
-      Effect.flatMap(Schema.decodeEffect(MigrationBackups)),
+      Effect.flatMap(Schema.decodeEffect(MigrationBackups, { onExcessProperty: "error" })),
       readable<ReadonlyArray<MigrationBackup>>(files.migrationBackups, []),
     );
   const present: Array<MigrationBackup> = [];
@@ -173,6 +179,16 @@ const keepNewest = Effect.fn("MigrationBackup.keepNewest")(function* (
   // write a backup, and those must not replace the one of the version before.
   const previous = writer === version ? older.find((entry) => entry.writer !== version) : undefined;
   const kept = previous ?? older[0];
+  if (kept !== undefined)
+    yield* Effect.logInfo("Kept an older migration backup", {
+      path: path.join(files.backups, kept.name),
+      writer: kept.writer,
+      version,
+      reason:
+        previous === undefined
+          ? "it is the newest one"
+          : "a version before this one wrote the store in it",
+    });
   for (const entry of older) {
     if (entry === kept) continue;
     const backup = path.join(files.backups, entry.name);
@@ -189,28 +205,26 @@ const keepNewest = Effect.fn("MigrationBackup.keepNewest")(function* (
 });
 
 /**
- * Writes a backup of the runtime store to `.usine/backups/` if `version` is about to migrate it,
- * unless another backup has the same content. Keeps two of the backups that it wrote. Call it with
- * the instance lock, before the store opens. Fails before the migration if it can't write the
- * backup.
+ * Writes a backup of the runtime store to `.usine/backups/`, unless another one is a copy of the
+ * store as it is now. Keeps two of the backups that it wrote.
  */
-export const backupBeforeMigration = Effect.fn("Server.backupBeforeMigration")(function* (
+const backUp = Effect.fn("MigrationBackup.backUp")(function* (
   directory: InstanceDirectory,
   version: string,
+  store: StoreMigrations,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const files = instanceFiles(directory);
-  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, version });
-  const store = yield* pendingMigrations(directory, version, storeLedgers);
-  if (Option.isNone(store))
-    return yield* Effect.logInfo("No backup: the runtime store is new", { directory });
-  const { pending } = store.value;
-  if (pending.length === 0)
-    return yield* Effect.logInfo("No backup: the runtime store has no pending migration", {
+  const existing = yield* currentBackup(directory, files);
+  if (Option.isSome(existing)) {
+    yield* Effect.logInfo("No second backup: one is a copy of the current runtime store", {
       directory,
+      backup: existing.value,
     });
-  const writer = Option.getOrElse(store.value.writer, () => UNKNOWN_WRITER);
+    return yield* Console.log(alreadyBackedUp(existing.value));
+  }
+  const writer = Option.getOrElse(store.writer, () => UNKNOWN_WRITER);
   const failed = (destination: string) => (error: { readonly message: string }) =>
     MigrationBackupError.make({ path: destination, reason: error.message });
   yield* fileSystem
@@ -220,28 +234,14 @@ export const backupBeforeMigration = Effect.fn("Server.backupBeforeMigration")(f
   yield* Effect.logInfo("Backing up the runtime store before its migration", {
     directory,
     destination,
-    migrations: pending,
+    migrations: store.pending,
+    unopened: store.unopened,
   });
   yield* backup(directory, destination).pipe(
     Effect.mapError(({ reason }) => MigrationBackupError.make({ path: destination, reason })),
   );
-  const existing = yield* identicalBackup(files, destination);
-  if (Option.isSome(existing)) {
-    yield* Effect.logInfo("No second backup: one has the same content", {
-      directory,
-      backup: existing.value,
-    });
-    return yield* fileSystem.remove(destination).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Could not remove the second backup", {
-          path: destination,
-          reason: error.message,
-        }),
-      ),
-    );
-  }
   yield* Console.log(backedUp(destination));
-  yield* keepNewest(files, path.basename(destination), writer, version).pipe(
+  yield* keepNewest(files, BackupFileName.make(path.basename(destination)), writer, version).pipe(
     Effect.catch((error) =>
       Effect.logWarning("Could not record the migration backup, so the older ones stay", {
         directory,
@@ -249,4 +249,57 @@ export const backupBeforeMigration = Effect.fn("Server.backupBeforeMigration")(f
       }),
     ),
   );
+});
+
+/**
+ * Backs up the runtime store if `version` is about to migrate it. Call it with the instance lock,
+ * before the store opens. Fails before the migration if it can't write the backup.
+ *
+ * Returns whether `version` can be recorded in the store. It can't while the store is the one of
+ * another version in setup mode: `backupBeforeRuntime` then needs the record of that version.
+ */
+export const backupBeforeMigration = Effect.fn("Server.backupBeforeMigration")(function* (
+  directory: InstanceDirectory,
+  version: string,
+) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, version });
+  const found = yield* pendingMigrations(directory, version, storeLedgers);
+  if (Option.isNone(found)) {
+    yield* Effect.logInfo("No backup: the runtime store is new", { directory });
+    return true;
+  }
+  const store = found.value;
+  if (store.unopened.length > 0)
+    yield* Effect.logInfo("Some stores never opened, so their migrations need no backup yet", {
+      directory,
+      ledgers: store.unopened,
+      writer: Option.getOrElse(store.writer, () => UNKNOWN_WRITER),
+      version,
+    });
+  if (store.pending.length > 0) {
+    yield* backUp(directory, version, store);
+    return true;
+  }
+  yield* Effect.logInfo("No backup: the runtime store has no pending migration", { directory });
+  return store.unopened.length === 0 || Option.contains(store.writer, version);
+});
+
+/**
+ * Backs up a runtime store that another version left in setup mode, and records `version` in it.
+ * Call it before the runtime opens its stores for the first time, which migrates them. Fails
+ * before that if it can't write the backup.
+ */
+export const backupBeforeRuntime = Effect.fn("Server.backupBeforeRuntime")(function* (
+  directory: InstanceDirectory,
+  version: string,
+) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, version });
+  const store = yield* pendingMigrations(directory, version, storeLedgers);
+  if (Option.isNone(store) || Option.contains(store.value.writer, version))
+    return yield* Effect.logDebug("No backup: this version already recorded the runtime store", {
+      directory,
+      version,
+    });
+  yield* backUp(directory, version, store.value);
+  yield* recordStoreVersion(version);
 });

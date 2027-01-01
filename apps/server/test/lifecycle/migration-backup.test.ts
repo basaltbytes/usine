@@ -6,6 +6,7 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import { localSqliteLayer } from "@usine/engine/local-sqlite";
 import { stepOutputLedger } from "@usine/engine/step-outputs/sqlite";
 import { Effect, FileSystem, Layer, Schedule } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { backup } from "../../src/backup.ts";
 import { packageVersion } from "../../src/cli.ts";
 import { configCommand } from "../../src/configuration/cli.ts";
@@ -37,24 +38,53 @@ import {
 
 registerLifecycleCleanup();
 
-const start = Effect.fn("test.start")(function* (directory: InstanceDirectory) {
+const start = Effect.fn("test.start")(function* (
+  directory: InstanceDirectory,
+  environment: NodeJS.ProcessEnv = appEnvironment(),
+) {
   const port = yield* freePort;
   yield* runCli(
     directory,
     ["up", "--detach", "--port", String(port), "--allow-volatile-instance"],
-    appEnvironment(),
+    environment,
   );
   const state = yield* run(probeInstance(directory));
   assert(state._tag === "Running");
   pids.add(state.record.pid);
 });
 
-const startAndStop = Effect.fn("test.startAndStop")(function* (directory: InstanceDirectory) {
-  yield* start(directory);
+const startAndStop = Effect.fn("test.startAndStop")(function* (
+  directory: InstanceDirectory,
+  environment?: NodeJS.ProcessEnv,
+) {
+  yield* start(directory, environment);
   yield* runCli(directory, ["stop"]);
   const version = yield* run(storeVersion(storePath(directory)));
   assert.strictEqual(version, "current");
 });
+
+const allLedgers = [stepOutputLedger, ...storeLedgers.atStart, ...storeLedgers.inRuntime]
+  .map(({ table }) => table)
+  .sort();
+
+/** Waits for every ledger in the store, because the last stores open after the instance answers. */
+const everyLedger = (directory: InstanceDirectory) =>
+  Effect.sync(() => ledgersIn(storePath(directory))).pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced("100 millis").pipe(Schedule.upTo({ duration: "30 seconds" })),
+      until: (tables) => tables.length >= allLedgers.length,
+    }),
+  );
+
+const changeStore = (directory: InstanceDirectory, sql: string) =>
+  Effect.sync(() => {
+    const database = new DatabaseSync(storePath(directory));
+    try {
+      database.exec(sql);
+    } finally {
+      database.close();
+    }
+  });
 
 /** Overwrites the last page of the store, which no read of a migration ledger needs. */
 const damageStore = Effect.fn("test.damageStore")(function* (directory: InstanceDirectory) {
@@ -83,15 +113,8 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
       const printed = yield* fileSystem.realPath(path);
       assert.include(log, `Backed up the runtime store to ${printed}\n`);
 
-      // The last stores open after the instance answers.
-      const known = [stepOutputLedger, ...storeLedgers].map(({ table }) => table).sort();
-      const ledgers = yield* Effect.sync(() => ledgersIn(storePath(directory))).pipe(
-        Effect.repeat({
-          schedule: Schedule.spaced("100 millis").pipe(Schedule.upTo({ duration: "30 seconds" })),
-          until: (tables) => tables.length >= known.length,
-        }),
-      );
-      assert.deepStrictEqual(ledgers, known);
+      const ledgers = yield* everyLedger(directory);
+      assert.deepStrictEqual(ledgers, allLedgers);
 
       yield* runCli(directory, ["stop"]);
       yield* startAndStop(directory);
@@ -171,16 +194,22 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  // Catches a start that takes another file for a backup of the last write, which is then lost.
+  // Catches a start that takes another file for a backup of the last write, which is then lost, and
+  // one that waits forever on a pipe.
   it.live("backs up the last write beside newer files that don't have it", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
-      yield* run(writeOldStore(directory, "first"));
+      // The write changes only the last byte of a long value.
+      const long = "x".repeat(2 * 1024 * 1024);
+      yield* run(writeOldStore(directory, `${long}1`));
       const folder = backupsFolder(directory);
       const fileSystem = yield* FileSystem.FileSystem;
       const named = (name: string) => `${folder}/runtime-20261231T000000Z-${name}.sqlite`;
       yield* fileSystem.makeDirectory(named("folder"), { recursive: true });
       yield* fileSystem.writeFileString(named("empty"), "");
+      const { exitCode } = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const piped = yield* exitCode(ChildProcess.make("mkfifo", [named("pipe")]));
+      assert.strictEqual(piped, 0);
       const earlier = named("1.0.0");
       yield* run(backup(directory, earlier));
       const others = yield* run(backupsOf(directory));
@@ -189,7 +218,7 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
         Effect.sync(() => new DatabaseSync(storePath(directory))),
         (open) => Effect.sync(() => open.close()),
       );
-      database.prepare("INSERT INTO test_notes VALUES (?)").run("second");
+      database.prepare("UPDATE test_notes SET note = ?").run(`${long}2`);
       const later = 4_102_444_800; // The year 2100, in seconds.
       for (const name of others) yield* fileSystem.utimes(`${folder}/${name}`, later, later);
 
@@ -197,12 +226,13 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
 
       const written = (yield* run(backupsOf(directory))).filter((name) => !others.includes(name));
       assert.lengthOf(written, 1);
-      assert.deepStrictEqual(notesIn(`${folder}/${written[0] ?? ""}`), ["first", "second"]);
+      assert.isTrue(notesIn(`${folder}/${written[0] ?? ""}`)[0] === `${long}2`);
       yield* runCli(directory, ["stop"]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  // Catches a second copy of a large store right after an upgrade wrote one.
+  // Catches a start that needs space or permission for a second copy right after an upgrade wrote
+  // one, and one that doesn't say which backup to restore.
   it.live.each([
     { place: "the upgrade helper's folder", folder: ".usine/upgrade/backup.a1B2c3D4" },
     { place: "USINE_UPGRADE_BACKUP_DIR", folder: "archive/backup.a1B2c3D4" },
@@ -219,12 +249,14 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
         const plan = `${directory}/.usine/upgrade/restore-plan`;
         yield* fileSystem.writeFileString(plan, `${snapshot}\n`);
       }
-      const before = yield* run(backupsOf(directory));
+      // No backup can be written here, also by a test run as root.
+      yield* fileSystem.writeFileString(backupsFolder(directory), "");
 
       yield* startAndStop(directory);
 
-      const after = yield* run(backupsOf(directory));
-      assert.deepStrictEqual(after, before);
+      const log = yield* fileSystem.readFileString(instanceFiles(directory).log);
+      const reused = yield* fileSystem.realPath(`${snapshot}/runtime.sqlite`);
+      assert.include(log, `The runtime store is already backed up to ${reused}\n`);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -255,6 +287,107 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
       const backups = yield* run(backupsOf(directory));
       const notes = backups.flatMap((name) => notesIn(`${folder}/${name}`)).sort();
       assert.deepStrictEqual(notes, ["4", "5", "manual", "manual", "replaced"]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  // Catches the removal of files that an invalid record lists.
+  it.live.each([
+    { record: "a path in another folder", moved: true },
+    { record: "an unknown key", moved: false },
+  ])("removes no backup when a record has $record", ({ moved }) =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const folder = backupsFolder(directory);
+      const fileSystem = yield* FileSystem.FileSystem;
+      for (const note of ["1", "2"]) {
+        yield* run(writeOldStore(directory, note));
+        yield* startAndStop(directory);
+      }
+      const backups = yield* run(backupsOf(directory));
+      const oldest = backups.find((name) => notesIn(`${folder}/${name}`)[0] === "1") ?? "";
+      const records = instanceFiles(directory).migrationBackups;
+      const valid = yield* fileSystem.readFileString(records);
+      assert.include(valid, `"${oldest}"`);
+      const invalid = moved
+        ? valid.replace(`"${oldest}"`, `"nested/${oldest}"`)
+        : valid.replace(`"${oldest}"`, `"${oldest}","obsolete":true`);
+      yield* fileSystem.writeFileString(records, invalid);
+      if (moved) {
+        yield* fileSystem.makeDirectory(`${folder}/nested`);
+        yield* fileSystem.rename(`${folder}/${oldest}`, `${folder}/nested/${oldest}`);
+      }
+
+      yield* run(writeOldStore(directory, "3"));
+      yield* startAndStop(directory);
+
+      assert.deepStrictEqual(notesIn(`${folder}/${moved ? "nested/" : ""}${oldest}`), ["1"]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("usine up on a store of the same schema", { timeout: SCENARIO_TIMEOUT_MS }, () => {
+  const configLog = (directory: InstanceDirectory) => runCli(directory, ["config", "log"]);
+
+  // Catches a backup of a new instance, and a ledger that the start or `usine config` doesn't check.
+  it.live("backs up before the migration of one ledger, but not in an empty folder", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      yield* start(directory);
+      yield* everyLedger(directory);
+      yield* runCli(directory, ["stop"]);
+      const none = yield* run(backupsOf(directory));
+      assert.deepStrictEqual(none, []);
+
+      yield* changeStore(
+        directory,
+        "DELETE FROM usine_configuration_upgrades WHERE migration_id = 2",
+      );
+      const refused = yield* configLog(directory).pipe(Effect.flip);
+      assert.include(refused.message, "Run usine up first.");
+      yield* startAndStop(directory);
+      const first = yield* run(backupsOf(directory));
+      assert.lengthOf(first, 1);
+      yield* configLog(directory);
+
+      yield* changeStore(
+        directory,
+        "DELETE FROM usine_computer_migrations WHERE migration_id = 2; DROP TABLE usine_removed_computers",
+      );
+      // `usine config` doesn't open this store.
+      yield* configLog(directory);
+      yield* startAndStop(directory);
+      const second = yield* run(backupsOf(directory));
+      assert.lengthOf(second, 2);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  // Catches a backup, or a refused start, for stores that setup mode never opened, and a first start
+  // of the runtime that migrates the store of an older version without a backup.
+  it.live("backs up a store in setup mode only before the runtime starts", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const fileSystem = yield* FileSystem.FileSystem;
+      const setup = { ...process.env, USINE_GITHUB_APP_ID: "", USINE_GITHUB_PRIVATE_KEY: "" };
+      yield* startAndStop(directory, setup);
+      yield* changeStore(directory, "UPDATE usine_store_version SET version = '0.0.1'");
+      yield* fileSystem.writeFileString(backupsFolder(directory), "");
+
+      for (let restart = 0; restart < 2; restart++) yield* startAndStop(directory, setup);
+      const port = yield* freePort;
+      const failed = yield* runCli(
+        directory,
+        ["up", "--port", String(port), "--allow-volatile-instance"],
+        appEnvironment(),
+      ).pipe(Effect.flip);
+      assert.include(failed.message, "could not back up the runtime store");
+      for (const { table } of storeLedgers.inRuntime)
+        assert.notInclude(ledgersIn(storePath(directory)), table);
+
+      yield* fileSystem.remove(backupsFolder(directory));
+      for (let restart = 0; restart < 2; restart++) yield* startAndStop(directory);
+      const backups = yield* run(backupsOf(directory));
+      assert.lengthOf(backups, 1);
+      assert.match(backups[0] ?? "", /-0\.0\.1\.sqlite$/u);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

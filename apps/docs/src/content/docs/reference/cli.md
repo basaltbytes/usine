@@ -41,11 +41,11 @@ Only one process can own an instance folder. `usine up` rejects temporary paths 
 
 ### Backup before a migration
 
-When a release has new database migrations, `usine up` first writes a backup to `.usine/backups/runtime-<time>-<version>.sqlite` and prints `Backed up the runtime store to <path>`. `<version>` is the release that last used the database, or `unknown` for 0.10.0 and earlier.
+When a release has new database migrations, `usine up` first writes a backup to `.usine/backups/runtime-<time>-<version>.sqlite` and prints `Backed up the runtime store to <path>`. `<version>` is the release that last migrated the database, or `unknown` for 0.10.0 and earlier. In an instance that is still in setup mode, some migrations run only when setup is complete, and `usine up` writes the backup at that time.
 
 `usine up` keeps the two newest of these backups. If a migration fails and you start the release again, it keeps the backup of the earlier release and the newest one. It never removes a backup that `usine upgrade`, the upgrade helper, or `usine backup` wrote.
 
-It writes none when `.usine/backups/` or the upgrade helper's folder already has a backup with the same content, as after `usine upgrade`. If it can't write the backup, `usine up` exits with the path and the reason, and doesn't change the database.
+It writes none when `.usine/backups/` or the upgrade helper's folder already has a backup with the same content, as after `usine upgrade`. It then prints `The runtime store is already backed up to <path>`, and needs no space for another copy. If it can't write the backup, `usine up` exits with the path and the reason, and doesn't change the database.
 
 ### Background start
 
@@ -328,7 +328,7 @@ usine computer sign-in claude
 
 See [`usine config`](/reference/configuration/config/) for `export`, `import`, `edit`, and `log`.
 
-After you install a release with new database migrations, `usine config` exits without a change until `usine up` has migrated the database.
+When a release has new migrations for the engine's or the configuration's tables, `usine config` exits without a change until `usine up` has migrated the database. Other migrations, such as those of conversations, don't stop it.
 
 ## Environment variables
 

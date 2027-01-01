@@ -15,12 +15,25 @@ export interface MigrationLedger {
   readonly migrations: ReadonlyArray<string>;
 }
 
+/** The ledgers of a version, by the moment when it opens their stores. */
+export interface StoreLedgers {
+  /** Opened at every start. */
+  readonly atStart: ReadonlyArray<MigrationLedger>;
+  /** Opened only when the runtime starts, which is after setup in a new instance. */
+  readonly inRuntime: ReadonlyArray<MigrationLedger>;
+}
+
 /** The state of an existing runtime store, as a version finds it. */
 export interface StoreMigrations {
-  /** The version that last opened the store, or `None` from a version that didn't record it. */
+  /** The version that last migrated the store, or `None` from a version that didn't record it. */
   readonly writer: Option.Option<string>;
   /** The names of the migrations that the store doesn't have. */
   readonly pending: ReadonlyArray<string>;
+  /**
+   * The tables of the ledgers that never started and that `pending` leaves out: each one if the
+   * same version wrote the store, and those of the runtime if it never ran on the store.
+   */
+  readonly unopened: ReadonlyArray<string>;
 }
 
 const NamedRows = Schema.Array(Schema.Struct({ name: Schema.NullOr(Schema.String) }));
@@ -52,7 +65,7 @@ const latestMigration = Effect.fnUntraced(function* (table: string) {
 export const storeMigrations = Effect.fn("RunDatabase.storeMigrations")(function* (
   version: string,
   migrations: ReadonlyArray<string>,
-  ledgers: ReadonlyArray<MigrationLedger>,
+  ledgers: StoreLedgers,
 ) {
   const sql = yield* SqlClient.SqlClient;
   if (!(yield* hasTable(migrationsTable))) return Option.none<StoreMigrations>();
@@ -72,17 +85,30 @@ export const storeMigrations = Effect.fn("RunDatabase.storeMigrations")(function
     : [];
   const writer = Option.fromUndefinedOr(versions[0]?.version);
   const pending = migrations.filter((name) => !applied.has(name));
-  for (const ledger of ledgers) {
-    const latest = yield* latestMigration(ledger.table);
-    // Some ledgers start only after setup. In a store that this version already opened, such a
-    // ledger is new and not from an older version.
-    if (latest === 0 && Option.contains(writer, version)) continue;
-    pending.push(...ledger.migrations.filter((name) => Number.parseInt(name, 10) > latest));
+  const withLatest = Effect.forEach((ledger: MigrationLedger) =>
+    Effect.map(latestMigration(ledger.table), (latest) => ({ ...ledger, latest })),
+  );
+  const atStart = yield* withLatest(ledgers.atStart);
+  const inRuntime = yield* withLatest(ledgers.inRuntime);
+  const sameVersion = Option.contains(writer, version);
+  // Without any ledger of the runtime, the store never left setup, so the runtime has no data.
+  const runtimeRan = inRuntime.some(({ latest }) => latest > 0);
+  const unopened = [
+    ...(sameVersion ? atStart : []),
+    ...(sameVersion || !runtimeRan ? inRuntime : []),
+  ].filter(({ latest }) => latest === 0);
+  for (const ledger of [...atStart, ...inRuntime]) {
+    if (unopened.includes(ledger)) continue;
+    pending.push(...ledger.migrations.filter((name) => Number.parseInt(name, 10) > ledger.latest));
   }
-  return Option.some<StoreMigrations>({ writer, pending });
+  return Option.some<StoreMigrations>({
+    writer,
+    pending,
+    unopened: unopened.map(({ table }) => table),
+  });
 });
 
-/** Records in the runtime store that `version` opened it. */
+/** Records in the runtime store that `version` migrated it. */
 export const recordStoreVersion = Effect.fn("RunDatabase.recordStoreVersion")(
   function* (version: string) {
     yield* Effect.annotateCurrentSpan({ version });
