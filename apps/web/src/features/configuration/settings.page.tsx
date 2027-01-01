@@ -114,16 +114,13 @@ const groups = (
       {
         key: "settings.max_children",
         value: mono(settings.maxChildren),
-        effect: "Maximum child sessions per attempt. Starting one more fails the attempt.",
+        effect: "Per attempt. Exceeding this fails the attempt.",
       },
       {
         key: "settings.max_attempt_minutes",
         value:
           settings.maxAttemptMinutes === null ? unset("Not set") : mono(settings.maxAttemptMinutes),
-        effect:
-          settings.maxAttemptMinutes === null
-            ? "No wall-clock ceiling."
-            : "Minutes an attempt may run before the runaway guard fails it.",
+        effect: settings.maxAttemptMinutes === null ? "No limit." : "Max runtime per attempt.",
       },
       {
         key: "settings.max_attempt_tokens",
@@ -131,8 +128,8 @@ const groups = (
           settings.maxAttemptTokens === null ? unset("Not set") : mono(settings.maxAttemptTokens),
         effect:
           settings.maxAttemptTokens === null
-            ? "No token ceiling."
-            : "Tokens an attempt may use, all its sessions combined, before the runaway guard fails it.",
+            ? "No limit."
+            : "Total tokens across all sessions in an attempt.",
       },
       {
         key: "settings.max_background_wait_minutes",
@@ -142,8 +139,8 @@ const groups = (
             : mono(settings.maxBackgroundWaitMinutes),
         effect:
           settings.maxBackgroundWaitMinutes === null
-            ? "A child that answers while its background tasks run waits for them without a limit."
-            : "Minutes a child that answered waits for its background tasks to start a turn. Then it returns its answer and its background tasks stop. An idle Claude Code child that starts no turn for a message fails after the same time.",
+            ? "No limit."
+            : "Max wait for background tasks or an idle Claude Code session.",
       },
       {
         key: "settings.max_reattach_minutes",
@@ -153,15 +150,15 @@ const groups = (
             : mono(settings.maxReattachMinutes),
         effect:
           settings.maxReattachMinutes === null
-            ? "After a restart, usine tries to reconnect to an attempt without a limit."
-            : "Minutes usine tries to reconnect to an attempt after a restart before the attempt fails.",
+            ? "No limit."
+            : "Max reconnect time after a restart.",
       },
       {
         key: "settings.allow_usage_credits",
         value: mono(String(settings.allowUsageCredits)),
         effect: settings.allowUsageCredits
-          ? "Claude Code children keep working on usage credits after the plan's usage limit."
-          : "A Claude Code child stops at its first request on usage credits, and the attempt waits for the plan limit to reset.",
+          ? "Claude Code sessions continue on metered credits after the plan limit."
+          : "Claude Code sessions pause at the plan limit until reset.",
       },
     ],
   ],
@@ -176,8 +173,8 @@ const groups = (
             : mono(settings.outputRetentionDays),
         effect:
           settings.outputRetentionDays === null
-            ? "usine keeps the content of every step output."
-            : "Days after an issue or pull request closes before usine removes the content of its step outputs. Their names and sizes stay.",
+            ? "Kept forever."
+            : "Days after close before removing step output content.",
       },
     ],
   ],
@@ -218,8 +215,8 @@ const groups = (
         value: settings.operator === null ? unset("Not set") : mono(settings.operator),
         effect:
           settings.operator === null
-            ? "Approvals from the UI record no approver; messages show as local operator."
-            : "The GitHub login recorded on approvals and messages from the UI, and the only login that can answer an ask on GitHub.",
+            ? "No approver recorded; UI messages show as local operator."
+            : "GitHub username for UI approvals, messages, and GitHub replies.",
       },
     ],
   ],
@@ -231,20 +228,19 @@ const groups = (
           {
             key: "tracing.otlp_url",
             value: unset("Not set"),
-            effect: "No span export. A change applies after usine up restarts.",
+            effect: "Disabled. Restart required to apply changes.",
           },
         ]
       : [
           {
             key: "tracing.otlp_url",
             value: mono(settings.tracing.otlpUrl),
-            effect:
-              "Collector endpoint that receives every span as OTLP/HTTP protobuf. A change applies after usine up restarts.",
+            effect: "OTLP/HTTP protobuf endpoint. Restart required to apply changes.",
           },
           {
             key: "tracing.service_name",
             value: mono(settings.tracing.serviceName),
-            effect: "The service.name resource attribute of every exported span.",
+            effect: "Value for the service.name span attribute.",
           },
         ],
   ],

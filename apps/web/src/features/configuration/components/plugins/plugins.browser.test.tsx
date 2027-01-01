@@ -315,9 +315,7 @@ it("renders a plugin's settings form from its served schema, its reach, and its 
   await expect.element(page.getByRole("combobox", { name: "Mode" })).toHaveValue("poll");
   // The settings that the form doesn't render are listed, with how to change them.
   await expect.element(page.getByText("projects", { exact: true })).toBeVisible();
-  await expect
-    .element(page.getByText("To change these settings, edit the entry as text with Edit."))
-    .toBeVisible();
+  await expect.element(page.getByText("Use Edit to change these settings as text.")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
   // The secret shows its variable and whether it is set, and the reach its sentences.
   await expect.element(page.getByText("SENTRY_AUTH_TOKEN")).toBeVisible();
@@ -361,7 +359,7 @@ it("saves the settings as the plugin's entity, keeping the entry's other keys", 
 it("runs a plugin's preflight on demand, and offers none for a refused plugin", async () => {
   const sent = interceptRequests();
   await mount("/configuration/plugins/sentry");
-  await expect.element(page.getByText("No preflight since usine up started.")).toBeVisible();
+  await expect.element(page.getByText("Not checked since startup.")).toBeVisible();
   await page.getByRole("button", { name: "Run preflight" }).click();
   await expect
     .poll(() => sent)
@@ -438,9 +436,7 @@ it("keeps the typed value and shows the problem at its field when the server ref
   });
   await mount("/configuration/plugins/hub");
   await expect
-    .element(
-      page.getByText("This plugin has no entry in usine.yaml yet. Saving its settings adds one."),
-    )
+    .element(page.getByText("No entry in usine.yaml yet. Saving creates one."))
     .toBeVisible();
   const interval = page.getByRole("spinbutton", { name: "Poll interval" });
   await interval.fill("0");
@@ -468,21 +464,13 @@ it("shows the defaults of unset settings, and offers Add entry, which opens a ne
       ),
   });
   await mount("/configuration/plugins/hub");
-  await expect
-    .element(page.getByText("Seconds between two polls. Not set, so the plugin uses 60."))
-    .toBeVisible();
+  await expect.element(page.getByText("Seconds between two polls. Default: 60.")).toBeVisible();
   await expect.element(page.getByText("Webhooks", { exact: true })).toBeVisible();
   await expect
-    .element(
-      page.getByText('Where webhook hints come from. Not set, so the plugin uses {"mode":"off"}.'),
-    )
+    .element(page.getByText('Where webhook hints come from. Default: {"mode":"off"}.'))
     .toBeVisible();
   // The sentence names the button that the page shows, and the page has no Edit without an entry.
-  await expect
-    .element(
-      page.getByText("To change these settings, write the plugin's entry as text with Add entry."),
-    )
-    .toBeVisible();
+  await expect.element(page.getByText("Use Add entry to set these as text.")).toBeVisible();
   await expect
     .element(page.getByRole("button", { name: "Edit", exact: true }))
     .not.toBeInTheDocument();

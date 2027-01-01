@@ -256,11 +256,7 @@ fn tokens_view_renders_secret_banner_edits_scopes_and_revokes() {
     );
     assert!(texts.iter().any(|t| t.contains("Device token")));
     assert!(texts.iter().any(|t| t.contains("Browser session")));
-    assert!(
-        texts
-            .iter()
-            .any(|t| t.contains("Access follows your role bindings"))
-    );
+    assert!(texts.iter().any(|t| t.contains("Uses your role bindings")));
     assert!(texts.iter().any(|t| t.contains("Unknown operations")));
     assert!(texts.iter().any(|t| t.contains("legacy.op")));
     assert!(rt.find("token-edit-btn-tok-1").is_some());
@@ -453,7 +449,7 @@ fn a_failed_read_of_plugin_operations_shows_its_error_in_both_forms() {
     rt.click("token-edit-btn-tok-1");
     rt.frame(1.0 / 60.0);
     assert!(rt.find("edit-tok-1-plugin-ops-error").is_some());
-    assert!(!shows(&rt, "No loaded plugin declares this operation."));
+    assert!(!shows(&rt, "Unloaded plugin."));
 
     answer(&mut rt, Ok(()));
     assert!(!shows(&rt, LOCKED));

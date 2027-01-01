@@ -117,7 +117,7 @@ pub(super) fn section(state: &AppState) -> El {
                 state.computers.this.settings.enabled,
                 ids::COMPUTER_TOGGLE,
             )
-            .hint("Uses your Claude Code or Codex sign-in, which stays on this computer.")
+            .hint("Uses your local Claude Code or Codex sign-in.")
             .build(theme)
             .key(SWITCH),
         )
@@ -190,17 +190,13 @@ fn button(
 /// that they can remove. The app's log has the details.
 fn failure_line(failure: &CommandFailure, ended: String) -> String {
     match failure {
-        CommandFailure::NoCommand => {
-            "Usine can't run its own command on this computer. Install Usine again.".to_owned()
-        }
+        CommandFailure::NoCommand => "Cannot run the Usine CLI. Reinstall Usine.".to_owned(),
         CommandFailure::BrokenPath { harness, path } => format!(
-            "There's no program at {}. Correct the path of {}, or clear it.",
+            "No executable at {}. Update or clear the {} path.",
             path.display(),
             agent_label(harness),
         ),
-        CommandFailure::TimedOut => {
-            "The check took too long. Check again when this computer is less busy.".to_owned()
-        }
+        CommandFailure::TimedOut => "Agent check timed out. Try again.".to_owned(),
         CommandFailure::Ended => ended,
     }
 }
@@ -212,7 +208,7 @@ fn link_state(state: &AppState, theme: &UsineTheme) -> Option<El> {
         _ if !this.settings.enabled => return None,
         LinkState::Starting => "Connecting…",
         LinkState::Connected => Sentence::Connected.text(),
-        LinkState::Disconnected => "Not connected. Usine connects again by itself.",
+        LinkState::Disconnected => "Not connected. Reconnecting automatically.",
         LinkState::Off
         | LinkState::NoId { .. }
         | LinkState::Ended { .. }
@@ -225,8 +221,7 @@ fn link_state(state: &AppState, theme: &UsineTheme) -> Option<El> {
 fn link_problem(state: &AppState, theme: &UsineTheme) -> Option<El> {
     let this = &state.computers.this;
     if this.removed {
-        let removed =
-            "This computer was removed from the instance. Turn the switch on to add it again.";
+        let removed = "Removed from this instance. Turn the switch on to add it again.";
         let callout = Callout::warning().role("alert").description(removed);
         return Some(callout.build(&theme.kit).key("computer-link-problem"));
     }
@@ -249,7 +244,7 @@ fn link_problem(state: &AppState, theme: &UsineTheme) -> Option<El> {
             reason: LinkEndReason::Replaced,
             ..
         } => (
-            "Another process connected as this computer, so this one stopped. Check again to connect from here."
+            "Disconnected because another process connected as this computer. Check again to reconnect."
                 .to_owned(),
             false,
         ),
@@ -257,21 +252,20 @@ fn link_problem(state: &AppState, theme: &UsineTheme) -> Option<El> {
             reason: LinkEndReason::Limit,
             ..
         } => (
-            "You have the most computers that this instance allows. Remove one, then check again."
-                .to_owned(),
+            "Computer limit reached. Remove a computer, then check again.".to_owned(),
             false,
         ),
         // The instance says why it refuses a member.
         LinkState::Ended { message, .. } => (message.clone(), false),
         LinkState::NoId { file } => (
             format!(
-                "Usine can't use the file with this computer's ID, {}. Make sure that you can read and write it, then check again. If it's damaged, delete it, and this computer gets a new ID.",
+                "Cannot read or write computer ID file {}. Check permissions, or delete it to generate a new ID.",
                 file.display(),
             ),
             false,
         ),
         LinkState::Failed(failure) => {
-            let ended = "Conversations can't run on this computer now. Usine tries again by itself.";
+            let ended = "Connection failed. Retrying automatically.";
             (failure_line(failure, ended.to_owned()), false)
         }
         LinkState::Off | LinkState::Starting | LinkState::Connected | LinkState::Disconnected => {
@@ -328,10 +322,10 @@ fn agents_heading(state: &AppState, theme: &UsineTheme) -> El {
 
 fn check_error(state: &AppState, theme: &UsineTheme) -> Option<El> {
     let failure = state.computers.this.check.error.as_ref()?;
-    let ended = "The check stopped before it had a result. Check again.";
+    let ended = "Agent check failed. Try again.";
     let callout = Callout::danger()
         .role("alert")
-        .title("Agents can't be checked")
+        .title("Could not check agents")
         .description(failure_line(failure, ended.to_owned()));
     Some(callout.build(&theme.kit).key("computer-check-error"))
 }
@@ -431,8 +425,7 @@ fn agent_action(
 }
 
 fn sign_in_failure(failure: &CommandFailure, agent: &str) -> String {
-    let ended =
-        format!("The sign-in to {agent} didn't finish. Try again, or sign in from a terminal.");
+    let ended = format!("{agent} sign-in failed. Try again or sign in from a terminal.");
     failure_line(failure, ended)
 }
 
@@ -580,7 +573,7 @@ fn computers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         rows.push(
             Callout::danger()
                 .role("alert")
-                .title("Computers can't be read")
+                .title("Could not load computers")
                 .description(error.clone())
                 .build(&theme.kit)
                 .key("computers-error"),

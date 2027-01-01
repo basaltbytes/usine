@@ -347,7 +347,7 @@ describe("Workers page", () => {
       "API token Read from HCLOUD_TOKEN",
       "API keys Not set",
       "Provider, gateway, and credentials",
-      "configured interval since the last successful check",
+      "after the configured check interval",
       "Deferred",
       "Checked on the first machine, then every 86400 seconds when a machine is created.",
     ]) {
@@ -393,9 +393,9 @@ describe("Workers page", () => {
       await render(() => <WorkerDetail name="boxd-pool" configuration={configuration} />),
     );
     for (const fact of [
-      "Region Where the endpoint runs machines",
-      "Size The snapshot's",
-      "Isolation The snapshot's",
+      "Region Endpoint default",
+      "Size Snapshot default",
+      "Isolation Snapshot default",
       "Managed sign-ins Enabled",
     ])
       assert.include(unset, fact);
@@ -412,10 +412,10 @@ describe("Workers page", () => {
       await render(() => <WorkerDetail name="local" configuration={configuration} />),
     );
     assert.include(detail, "Paused");
-    assert.include(detail, "takes no new attempts while paused");
-    assert.include(detail, "Clear Paused in Instance > Workers to resume it.");
+    assert.include(detail, "Running attempts finish; no new attempts start.");
+    assert.include(detail, "Uncheck Paused in Instance > Workers to resume.");
     const list = text(await render(() => <WorkersList configuration={configuration} />));
-    assert.strictEqual(list.split("Paused: takes no new attempts").length, 2, "only local");
+    assert.strictEqual(list.split("Paused").length, 2, "only local");
     const unpaused = text(
       await render(() => <WorkerDetail name="local" configuration={configurationFixture()} />),
     );
@@ -538,7 +538,7 @@ describe("Settings page", () => {
   it("reports a supervisor that is not configured, and shows a configured one", async () => {
     const configuration = configurationFixture();
     const unset = text(await render(() => <SettingsPage configuration={configuration} />, reader));
-    assert.include(unset, "settings.supervisor Not configured The instance runs no supervisor.");
+    assert.include(unset, "settings.supervisor Not configured Not configured.");
     const page = text(
       await render(
         () => (
@@ -563,7 +563,10 @@ describe("Settings page", () => {
       ),
     );
     assert.include(page, "settings.supervisor Claude Code · claude-sonnet-5-5 · medium");
-    assert.include(page, "Supervisor tools Read and search The harness lists only its tools");
+    assert.include(
+      page,
+      "Supervisor tools Read and search Read and search tools only, inside a read-only container.",
+    );
     assert.include(
       page,
       "Supervisor container Unavailable Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host.",
@@ -597,12 +600,9 @@ describe("Settings page", () => {
     const page = await onHost("Codex lists apply_patch in every thread");
     assert.include(
       page,
-      "Supervisor tools All of the harness's tools Supervisor turns have the harness's tools, like local runs. Only instance admins can ask the supervisor.",
+      "Supervisor tools All harness tools Full harness tools on the host. Instance admins only.",
     );
-    assert.include(
-      page,
-      "Supervisor host Available Supervisor sessions run on the orchestrator host with the harness's own login, like local runs.",
-    );
+    assert.include(page, "Supervisor host Available Runs on the orchestrator host.");
     assert.notInclude(page, "Supervisor container");
     assert.notInclude(page, "read-only container");
     assert.notInclude(page, "Read and search");
@@ -620,7 +620,7 @@ describe("Settings page", () => {
     });
     const page = text(await render(() => <SettingsPage configuration={configuration} />));
     assert.include(page, "Event turns queued today (UTC) · 7");
-    assert.include(page, "failures Instance · usine.need · Inactive.");
+    assert.include(page, "failures Instance · usine.need · Inactive:");
     assert.include(page, "checks Instance · usine.need · Paused");
   });
 
@@ -635,28 +635,16 @@ describe("Settings page", () => {
     const page = text(
       await render(() => <SettingsPage configuration={configurationFixture()} />, reader),
     );
-    assert.include(
-      page,
-      "settings.ci_poll_interval 60 Seconds between the starts of two checks of the CI of pull requests that wait for it.",
-    );
-    assert.include(page, "settings.max_attempt_minutes Not set No wall-clock ceiling");
+    assert.include(page, "settings.ci_poll_interval 60 Seconds between CI status checks.");
+    assert.include(page, "settings.max_attempt_minutes Not set No limit.");
     assert.include(page, "settings.max_attempt_tokens 20000000");
+    assert.include(page, "settings.max_background_wait_minutes Not set No limit.");
+    assert.include(page, "settings.max_reattach_minutes Not set No limit.");
     assert.include(
       page,
-      "settings.max_background_wait_minutes Not set A child that answers while its background tasks run waits for them without a limit.",
+      "settings.allow_usage_credits false Claude Code sessions pause at the plan limit until reset.",
     );
-    assert.include(
-      page,
-      "settings.max_reattach_minutes Not set After a restart, usine tries to reconnect to an attempt without a limit.",
-    );
-    assert.include(
-      page,
-      "settings.allow_usage_credits false A Claude Code child stops at its first request on usage credits, and the attempt waits for the plan limit to reset.",
-    );
-    assert.include(
-      page,
-      "settings.output_retention_days Not set usine keeps the content of every step output.",
-    );
+    assert.include(page, "settings.output_retention_days Not set Kept forever.");
     assert.include(page, "operator PhilDL");
     assert.include(page, "Last hint received None since startup");
     assert.include(page, "tracing.otlp_url http://localhost:4318/v1/traces");
@@ -733,8 +721,12 @@ describe("Configuration forms", () => {
     assert.include(harness, 'value="claude"');
     assert.include(inputLabeled(markup, "Supervisor model"), 'value="claude-sonnet-5-5"');
     assert.include(inputLabeled(markup, "Supervisor effort"), 'value="medium"');
-    assert.include(text(markup), "The harness must serve usine tool sets.");
-    assert.notInclude(text(markup), "own tools stay on", "Claude Code lists only its read tools");
+    assert.include(text(markup), "Runs in a read-only container using instance credentials.");
+    assert.notInclude(
+      text(markup),
+      "Built-in harness tools stay enabled",
+      "Claude Code lists only its read tools",
+    );
 
     const kept = capabilitiesFixture().harnessDetails.find(({ id }) => id === "codex")?.ownTools;
     assert(kept !== undefined && kept !== null, "the descriptor says why Codex keeps its tools");
@@ -753,7 +745,7 @@ describe("Configuration forms", () => {
     );
     assert.include(
       codex,
-      `The harness's own tools stay on, and the read-only container limits what they reach: ${kept}.`,
+      `Built-in harness tools stay enabled inside the read-only container: ${kept}.`,
     );
   });
 });

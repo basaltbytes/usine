@@ -279,7 +279,7 @@ pub(super) fn provisioner_api_keys_editor(
 
     field_block(
         "Provider API key variables (optional)",
-        Some("Enter orchestrator environment variable names only — secret values stay in .env."),
+        Some("Environment variable names only (values set in .env)."),
         field_problem(state, "provisioner.api_keys"),
         rows,
         theme,

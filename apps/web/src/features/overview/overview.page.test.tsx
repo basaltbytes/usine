@@ -280,7 +280,7 @@ describe("Desk", () => {
       });
     assert.include(
       text(render(<WorkersLine workers={[worker(true)]} now={now} />)),
-      "local 1 of 2 slots in use Paused: takes no new attempts No preflight yet",
+      "local 1 of 2 slots in use Paused No preflight yet",
     );
     assert.notInclude(text(render(<WorkersLine workers={[worker(false)]} now={now} />)), "Paused");
   });

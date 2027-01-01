@@ -137,9 +137,9 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
         state.phase === "failed"
           ? state.message
           : state.phase === "waiting"
-            ? `The upgrade to ${state.target} waits until the running attempts finish. No other attempt starts until then, or until you cancel the upgrade.`
+            ? `Waiting for running attempts to finish before upgrading to ${state.target}. No new attempts will start.`
             : state.phase === "installing"
-              ? `usine upgrades to ${state.target} and starts no other attempt. It then restarts for a moment, and this page reconnects by itself.`
+              ? `Upgrading to ${state.target}. The server will restart briefly and this page will reconnect.`
               : null,
       outcome: Option.getOrNull(result),
       attempts,

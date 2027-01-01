@@ -87,7 +87,7 @@ export const WorkerFacts = ({ worker }: WorkerFactsProps) => (
           </Fact>
           <Fact label="LLM credentials">
             {worker.gateway.llmProviders.length === 0 ? (
-              <Unset>None; each harness uses the login on the worker</Unset>
+              <Unset>Worker login</Unset>
             ) : (
               worker.gateway.llmProviders.join(", ")
             )}

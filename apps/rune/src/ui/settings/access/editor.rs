@@ -232,7 +232,7 @@ fn binding_form_body(
                 .center_y()
                 .flex_wrap()
                 .child(
-                    compact_empty_state("No enrolled members loaded. You can enter a GitHub user ID below or enroll members first.", theme),
+                    compact_empty_state("No enrolled members loaded. Enter a GitHub user ID below or add members first.", theme),
                 )
                 .child(
                     Button::new("Open Members")

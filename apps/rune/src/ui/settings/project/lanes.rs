@@ -212,15 +212,12 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
     }
 
     if lanes.is_empty() {
-        body = body.child(
-            surface_card(row(), theme)
-                .w_full()
-                .px(12.0)
-                .py(12.0)
-                .child(
-                    compact_empty_state("No board lanes configured. Add lanes to group issues and pull requests by label or GitHub state.", theme),
-                ),
-        );
+        body = body.child(surface_card(row(), theme).w_full().px(12.0).py(12.0).child(
+            compact_empty_state(
+                "No board lanes. Add a lane to group items by label or state.",
+                theme,
+            ),
+        ));
     } else {
         let count = lanes.len();
         for (idx, lane) in lanes.iter().enumerate() {
@@ -327,7 +324,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
             let mut active_sources = row().w_full().gap(6.0).flex_wrap().center_y();
             if lane.sources.is_empty() {
                 active_sources = active_sources.child(compact_empty_state(
-                    "No sources yet — add a label or item state below.",
+                    "No sources yet. Add a label or item state below.",
                     theme,
                 ));
             } else {

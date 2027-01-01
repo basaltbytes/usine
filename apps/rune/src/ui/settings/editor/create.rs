@@ -94,13 +94,7 @@ pub fn create_entity_panel(
                 .w_full()
                 .gap(20.0)
                 .child(layout.header(state, title, None, None, None, theme))
-                .child(settings_card(
-                    "Choose a name",
-                    Some("The name uniquely identifies this configuration entity."),
-                    None,
-                    card_body,
-                    theme,
-                ))
+                .child(settings_card("Choose a name", None, None, card_body, theme))
         }
         CreateEntityStep::Form => {
             let cfg = EntityEditorConfig {

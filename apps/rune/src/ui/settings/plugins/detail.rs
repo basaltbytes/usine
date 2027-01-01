@@ -88,10 +88,7 @@ fn manifest_capabilities_card(
 
     let mut reach = col().w_full().gap(6.0);
     if manifest.egress.is_empty() {
-        reach = reach.child(compact_empty_state(
-            "No hosts outside this instance.",
-            theme,
-        ));
+        reach = reach.child(compact_empty_state("No external hosts.", theme));
     } else {
         let mut hosts = row().w_full().gap(6.0).center_y().flex_wrap();
         for host in &manifest.egress {
@@ -101,7 +98,7 @@ fn manifest_capabilities_card(
     }
     if manifest.webhook {
         reach = reach.child(
-            text(format!("Receives deliveries at POST /webhooks/{name}."))
+            text(format!("Webhook endpoint: POST /webhooks/{name}"))
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text)
                 .wrap(),
@@ -130,7 +127,7 @@ fn manifest_capabilities_card(
                 .wrap(),
         );
     }
-    sections.push(field_block("Reach", None, None, reach, theme));
+    sections.push(field_block("Access", None, None, reach, theme));
 
     if !manifest.operations.is_empty() {
         let mut ops = col().w_full().gap(8.0);
@@ -174,7 +171,7 @@ fn manifest_capabilities_card(
         }
         body = body.child(sec);
     }
-    settings_card("Declared capabilities & reach", None, None, body, theme)
+    settings_card("Capabilities & access", None, None, body, theme)
 }
 
 pub(super) fn plugin_summary_section(
@@ -206,7 +203,7 @@ pub(super) fn plugin_summary_section(
         .child(fact_row(
             "Origin",
             text(if plugin.bundled {
-                "Ships with usine"
+                "Bundled"
             } else {
                 "Declared in usine.yaml"
             })

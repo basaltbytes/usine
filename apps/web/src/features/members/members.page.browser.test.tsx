@@ -67,7 +67,7 @@ it("explains why a personal identity adds no member, and keeps the members and b
     await expect
       .element(
         page.getByText(
-          "This instance acts on GitHub as octocat, so only octocat can sign in. Create a GitHub App to add members.",
+          "Using personal GitHub account octocat. Only octocat can sign in. Switch to a GitHub App to add members.",
         ),
       )
       .toBeVisible();

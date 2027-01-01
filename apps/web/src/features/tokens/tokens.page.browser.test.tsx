@@ -72,9 +72,7 @@ it("distinguishes tokens with the same name and confirms revocation through the 
         </AccessContext.Provider>,
       ),
     );
-    await expect
-      .element(page.getByText("Browser session · Access follows your role bindings"))
-      .toBeVisible();
+    await expect.element(page.getByText("Browser session · Uses your role bindings")).toBeVisible();
     expect(page.getByRole("button", { name: "Edit scopes", exact: true }).elements()).toHaveLength(
       1,
     );
@@ -156,9 +154,7 @@ it("shows a device token's operation ceiling, its unknown operations, its plugin
       .toBeVisible();
     await expect
       .element(
-        page.getByText(
-          "Plugin operations: Check again (tool.recheck), tool.removed (no loaded plugin declares it)",
-        ),
+        page.getByText("Plugin operations: Check again (tool.recheck), tool.removed (unloaded)"),
       )
       .toBeVisible();
     await expect

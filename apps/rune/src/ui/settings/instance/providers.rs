@@ -47,7 +47,7 @@ pub(super) fn provider_connections_card(state: &AppState, theme: &UsineTheme) ->
             body = body.child(empty_state(
                 &icons::SPARKLES,
                 "Provider status unavailable",
-                "Check connected plans and API keys across your configured credential targets.",
+                "Check connected subscriptions and API keys.",
                 Some(
                     Button::new("Check provider connections")
                         .icon(&icons::REFRESH)
@@ -79,8 +79,8 @@ fn provider_targets_body(
     if providers.targets.is_empty() {
         return empty_state(
             &icons::SPARKLES,
-            "No credential targets configured",
-            "Configure a worker target to manage model provider credentials.",
+            "No credential targets",
+            "Add a worker to configure model provider credentials.",
             None,
             theme,
         );
@@ -303,7 +303,7 @@ fn provider_entry_row(
                     .center_y()
                     .child(icon(&icons::ALERT, 13.0).color(theme.colors.warning))
                     .child(
-                        text("This subscription token cannot refresh automatically. Replace the login before it expires.")
+                        text("Does not auto-refresh. Replace login before expiry.")
                             .font(theme.kit.ty.small)
                             .color(theme.ink(theme.colors.warning))
                             .wrap(),
@@ -560,7 +560,7 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
         }
         "cancelled" => {
             panel = panel.child(
-                text("Sign-in cancelled. You can connect again anytime.")
+                text("Sign-in cancelled.")
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text_muted),
             );

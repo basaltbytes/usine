@@ -188,50 +188,54 @@ pub(super) fn worker_form_sections(
         })
         .build(theme);
 
-        let mut ssh = vec![field_block(
+        let mut ssh = vec![
+            field_block(
                 "Machine provider",
                 None,
                 field_problem(state, "provisioner"),
                 mode_pills,
                 theme,
             ),
-            col().w_full().gap(12.0)
-            .child(nested_text_field(
-                state,
-                worker_name,
-                &["root"],
-                "root",
-                "Working directory (root)",
-                "/srv/usine",
-                Some("Absolute path on the remote machine for cached clones and attempt checkouts."),
-                false,
-                false,
-                theme,
-            ))
-            .child(nested_text_field(
-                state,
-                worker_name,
-                &["identity_file"],
-                "identity_file",
-                "SSH identity file (optional)",
-                "~/.ssh/id_ed25519",
-                None,
-                false,
-                false,
-                theme,
-            ))
-            .child(nested_text_field(
-                state,
-                worker_name,
-                &["min_free_disk_gib"],
-                "min_free_disk_gib",
-                "Min free disk (GiB, optional)",
-                "10",
-                Some("Minimum free disk space required before starting an attempt. Zero disables the check."),
-                true,
-                false,
-                theme,
-            ))];
+            col()
+                .w_full()
+                .gap(12.0)
+                .child(nested_text_field(
+                    state,
+                    worker_name,
+                    &["root"],
+                    "root",
+                    "Working directory (root)",
+                    "/srv/usine",
+                    Some("Remote path for cached clones and checkouts."),
+                    false,
+                    false,
+                    theme,
+                ))
+                .child(nested_text_field(
+                    state,
+                    worker_name,
+                    &["identity_file"],
+                    "identity_file",
+                    "SSH identity file (optional)",
+                    "~/.ssh/id_ed25519",
+                    None,
+                    false,
+                    false,
+                    theme,
+                ))
+                .child(nested_text_field(
+                    state,
+                    worker_name,
+                    &["min_free_disk_gib"],
+                    "min_free_disk_gib",
+                    "Min free disk (GiB, optional)",
+                    "10",
+                    Some("Required before starting an attempt. 0 disables the check."),
+                    true,
+                    false,
+                    theme,
+                )),
+        ];
 
         if prov_mode.is_empty() {
             ssh.push(
@@ -539,8 +543,8 @@ pub(super) fn worker_form_sections(
         });
         sections.push(
             FormSection::new(gateway_title, gateway.into_iter().collect())
-                .empty_card("Disabled — attempts use direct credentials on the worker.")
-                .note("Proxy GitHub and LLM credentials over a private network so secrets never enter attempts.")
+                .empty_card("Disabled. Attempts use direct credentials on the worker.")
+                .note("Proxies GitHub and LLM credentials over a private network.")
                 .action(gw_toggle),
         );
     } else if current_kind == "cloudflare" {
