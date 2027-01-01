@@ -7,6 +7,7 @@
 // --save-exact; declares it with a loop on echo.ping; starts usine up; and sends a signed delivery
 // to /webhooks/echo. It fails unless a run opens from echo.ping, and when @usine/plugin-sentry is
 // already in the instance's node_modules. Then it installs Sentry and runs the triage fixture.
+// Last, plugin-install/commands.mjs checks usine plugin add, list, and remove.
 // Fails when an npm install takes a version that pnpm-lock.yaml doesn't resolve.
 //
 // Usage: node scripts/check-plugin-install.mjs [scratch-directory]
@@ -37,6 +38,7 @@ import {
   repository,
   run,
 } from "./packed-workspace.mjs";
+import { checkPluginCommands } from "./plugin-install/commands.mjs";
 
 const scratch = resolve(process.argv[2] ?? mkdtempSync(join(tmpdir(), "usine-plugin-install-")));
 const tarballs = join(scratch, "tarballs");
@@ -68,10 +70,8 @@ const members = [
 const packed = packPackages(members, tarballs);
 // The example plugin builds with typescript. create-usine also reads the user agent in this
 // environment to choose its installer.
-const { environment: npmEnvironment } = await startLockfileRegistry({
-  members,
-  tools: ["typescript"],
-});
+const registry = await startLockfileRegistry({ members, tools: ["typescript"] });
+const { environment: npmEnvironment } = registry;
 const npm = (args, cwd) => run("npm", ["--no-audit", "--no-fund", ...args], cwd, npmEnvironment);
 
 const packedNames = [...packed.keys(), PLUGIN];
@@ -327,3 +327,5 @@ run(process.execPath, ["sentry-triage.mjs"], instance, {
   SENTRY_AUTH_TOKEN: "fixture-token",
   SENTRY_CLIENT_SECRET: "fixture-client-secret",
 });
+
+await checkPluginCommands({ scratch, packed, echo, registry });
