@@ -91,6 +91,15 @@ it("saves the minimum free disk of an SSH worker as a number, also 0, and reads 
   });
 });
 
+/**
+ * Opens Settings for an admin and waits for the form. Until the settings entity loads, the page is
+ * the read view, and the switch to the form mounts the rows again, which repeats a failed read.
+ */
+const mountSettingsForm = async () => {
+  await mount("/configuration/settings");
+  await expect.element(button("Save")).toBeVisible();
+};
+
 const identities = [
   {
     identity: { kind: "app", login: "usine-app[bot]", app: "usine-app" },
@@ -163,7 +172,7 @@ it("replaces a loaded GitHub identity with Check when a later read fails", async
       : undefined,
   );
   onTestFinished(() => fetch.mockRestore());
-  await mount("/configuration/settings");
+  await mountSettingsForm();
   const shown = page.getByText("@octocat (gh)", { exact: true });
   await expect.element(shown).toBeVisible();
   down = true;
@@ -195,7 +204,7 @@ it("checks for a server upgrade from the command palette", async () => {
     );
   });
   onTestFinished(() => fetch.mockRestore());
-  await mount("/configuration/settings");
+  await mountSettingsForm();
   await expect.element(button("Check for upgrades")).toBeEnabled();
   await userEvent.keyboard("{Control>}k{/Control}");
   const palette = page.getByRole("dialog", { name: "Commands", exact: true });
