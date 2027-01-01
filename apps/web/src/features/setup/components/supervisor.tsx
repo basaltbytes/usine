@@ -29,15 +29,15 @@ import { configurationQuery } from "~/lib/configuration/queries";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 
 /**
- * Returns what the supervisor's fields start from: the brain of the first agent whose harness is
- * one of `harnesses`, or an empty one.
+ * Returns what the fields of a new supervisor start from: the harness and the model of the first
+ * agent whose harness is one of `harnesses`, or empty ones. The effort starts unset.
  */
 const startingBrain = (
   configuration: ConfigurationView,
   harnesses: ReadonlyArray<Harness>,
 ): SupervisorDraft => {
   const agent = configuration.agents.find(({ harness }) => harnesses.includes(harness));
-  return agent === undefined ? { harness: "", model: "" } : brainDraft(agent);
+  return { harness: agent?.harness ?? "", model: agent?.model ?? "" };
 };
 
 type SupervisorStatusProps = {

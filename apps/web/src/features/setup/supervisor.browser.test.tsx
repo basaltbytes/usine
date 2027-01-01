@@ -1,5 +1,6 @@
 // @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { BrainOptions } from "@usine/core/agent/brain";
 import { type BrainDraft, modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
 import { Suspense } from "react";
 import { flushSync } from "react-dom";
@@ -19,8 +20,8 @@ import "~/index.css";
 const settings = { ci_poll_interval: 60 };
 /** The settings that the page wrote. */
 let writes: Array<unknown>;
-/** The supervisor that the instance has. */
-let supervisor: BrainDraft | null;
+/** The supervisor that the instance has, as form JSON. */
+let supervisor: (BrainDraft & { readonly options?: BrainOptions }) | null;
 /** The number of reads of the model catalog. */
 let catalogReads: number;
 /** Answers a read of the model catalog. */
@@ -78,7 +79,10 @@ const answer = async (request: Request): Promise<Response> => {
     case "GET /api/configuration/entities/settings/instance":
       return Response.json({
         key: { kind: "settings", identifier: "instance" },
-        value: { version: 2, settings },
+        value: {
+          version: 2,
+          settings: { ...settings, ...(supervisor !== null && { supervisor }) },
+        },
         text: "version: 2\n",
         number: 4,
         can: {
@@ -247,4 +251,21 @@ it("keeps the effort of a configured supervisor, and its harness during the save
   await expect.element(control("Model")).toHaveValue(model);
   release();
   await expect.element(change()).toBeVisible();
+});
+
+// Catches another option that the form takes for the effort, and a save that drops it.
+it("keeps the other options of a configured supervisor that has no effort", async () => {
+  await page.viewport(1280, 900);
+  supervisor = { harness: "codex", model: "gpt-6-astra", options: { tier: "flex" } };
+  mount();
+  await change().click();
+  await expect.element(control("Effort")).toHaveTextContent("Default (Low)");
+  await control("Model").fill("gpt-6-sol");
+  await save().click();
+  await expect.poll(() => writes).toHaveLength(1);
+  expect(writes[0]).toHaveProperty("value.settings.supervisor", {
+    harness: "codex",
+    model: "gpt-6-sol",
+    options: { tier: "flex" },
+  });
 });

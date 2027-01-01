@@ -2,7 +2,6 @@
 import { adminAccess, adminSessionJson } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
 import { viewOfBrain } from "~/lib/testing/brain";
-import { enterEffort } from "~/lib/testing/effort";
 import { AccessContext } from "~/lib/permissions";
 import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -913,7 +912,8 @@ describe("the Supervisor section", () => {
     expect(page.getByText(containerNote).elements()).toHaveLength(0);
   });
 
-  it("saves the brain of the first agent that the supervisor can use before Open usine", async () => {
+  // Catches a new supervisor that takes the effort of the agent that it starts from.
+  it("saves the harness and model of the first agent that the supervisor can use, without its effort", async () => {
     await page.viewport(1280, 900);
     ready();
     mount();
@@ -928,11 +928,9 @@ describe("the Supervisor section", () => {
     await expect.element(detail).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => detail.elements()).toHaveLength(0);
-    await model().fill("gpt-5.6-terra");
-    await expect.element(effort(), { message: "the agent's effort" }).toHaveTextContent("High");
-    await enterEffort(effort(), "persistent");
+    await expect.element(effort()).toHaveTextContent("Default (Low)");
     await section().getByRole("button", { name: "Save", exact: true }).click();
-    await expect.element(section().getByText("gpt-5.6-terra · persistent")).toBeVisible();
+    await expect.element(section().getByText(developer.model, { exact: true })).toBeVisible();
     await expect.element(section().getByText(beforeActivation)).toBeVisible();
     await expect.poll(focused).toBe("Change supervisor");
     expect(instance.writes).toHaveLength(1);
@@ -941,12 +939,12 @@ describe("the Supervisor section", () => {
       message: "Configure the supervisor in setup",
       value: {
         version: 2,
-        settings: {
-          ci_poll_interval: 60,
-          web_pages: "essential",
-          supervisor: { harness: "codex", model: "gpt-5.6-terra", effort: "persistent" },
-        },
+        settings: { ci_poll_interval: 60, web_pages: "essential" },
       },
+    });
+    expect(instance.writes[0]).toHaveProperty("value.settings.supervisor", {
+      harness: "codex",
+      model: developer.model,
     });
     expect(instance.requests).not.toContain("GET /api/conversations/status");
   });
