@@ -141,7 +141,7 @@ jobs:
           digest=$(.github/release/write-checksums.sh "$out_dir")
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
       - name: Upload staged @usine/server artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-staged-server
           path: ${{ runner.temp }}/staged-server
@@ -237,7 +237,7 @@ jobs:
           digest=$(.github/release/write-checksums.sh "$out_dir")
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
       - name: Upload unsigned macOS archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-unsigned-macos-arm64
           path: ${{ runner.temp }}/unsigned
@@ -333,7 +333,7 @@ jobs:
           digest=$(.github/release/write-checksums.sh "$out_dir")
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
       - name: Upload unsigned macOS archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-unsigned-macos-x64
           path: ${{ runner.temp }}/unsigned
@@ -441,7 +441,7 @@ jobs:
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Upload signed arm64 artifacts
         if: steps.sign.outputs.signed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-signed-macos-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-arm64
@@ -449,7 +449,7 @@ jobs:
           if-no-files-found: error
       - name: Upload signed x64 artifacts
         if: steps.sign.outputs.signed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-signed-macos-x64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-x64
@@ -561,7 +561,7 @@ jobs:
           digest=$(.github/release/write-checksums.sh "$RUNNER_TEMP/linux-out")
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
       - name: Upload unsigned Linux x64 artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-unsigned-linux-x64
           path: ${{ runner.temp }}/linux-out
@@ -615,7 +615,7 @@ jobs:
           digest=$(.github/release/write-checksums.sh "$RUNNER_TEMP/linux-out")
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
       - name: Upload unsigned Linux arm64 artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-unsigned-linux-arm64
           path: ${{ runner.temp }}/linux-out
@@ -728,7 +728,7 @@ jobs:
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Upload signed Linux x64 artifacts
         if: steps.sign.outputs.signed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-signed-linux-x64
           path: ${{ runner.temp }}/signed/desktop-signed-linux-x64
@@ -736,7 +736,7 @@ jobs:
           if-no-files-found: error
       - name: Upload signed Linux arm64 artifacts
         if: steps.sign.outputs.signed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-signed-linux-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-linux-arm64
@@ -829,7 +829,7 @@ jobs:
         run: |
           digest=$(.github/release/write-checksums.sh app)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-unsigned-windows-${{ env.ARCH }}
           path: app
@@ -945,14 +945,14 @@ jobs:
             echo "digest_$arch=$digest" >> "$GITHUB_OUTPUT"
           done
       - if: steps.credentials.outputs.signed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-windows-x64-app
           path: input/x64
           retention-days: 5
           if-no-files-found: error
       - if: steps.credentials.outputs.signed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-windows-arm64-app
           path: input/arm64
@@ -1007,7 +1007,7 @@ jobs:
         run: |
           digest=$(.github/release/write-checksums.sh out)
           echo "digest_$ARCH=$digest" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-windows-${{ matrix.arch }}-engine
           path: out
@@ -1061,13 +1061,13 @@ jobs:
           Rename-Item input/x64/engine.exe $env:X64
           Rename-Item input/arm64/engine.exe $env:ARM64
       - *windows-digests
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-windows-x64-signed-engine
           path: input/x64
           retention-days: 5
           if-no-files-found: error
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-windows-arm64-signed-engine
           path: input/arm64
@@ -1122,7 +1122,7 @@ jobs:
           ./apps/rune/scripts/package-windows.ps1 -Version $env:VERSION -Channel $env:BUILD_CHANNEL -Arch $env:ARCH -Executable app/usine-rune.exe -ResourcesDir app/resources -OutDir out @options
           ./apps/rune/scripts/test-windows-installer.ps1 -Setup "out/usine-$env:VERSION-windows-$env:ARCH-setup.exe" -Version $env:VERSION -Channel $env:BUILD_CHANNEL
       - *windows-matrix-checksums
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-unsigned-windows-${{ matrix.arch }}-installer
           path: out
@@ -1160,13 +1160,13 @@ jobs:
       - *azure-login
       - *azure-sign
       - *windows-digests
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-signed-windows-x64
           path: input/x64
           retention-days: 5
           if-no-files-found: error
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-signed-windows-arm64
           path: input/arm64
@@ -1445,7 +1445,7 @@ jobs:
           digest=$(.github/release/write-checksums.sh "$out_dir")
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
       - name: Upload staged Homebrew cask
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-homebrew-cask
           path: ${{ runner.temp }}/homebrew
