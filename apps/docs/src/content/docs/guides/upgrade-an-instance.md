@@ -104,12 +104,13 @@ After the upgrade, do the following where it applies:
 - **Upgrade helper on Linux**: add `ExecStopPost` to `usine-upgrade.service`. See [Start the server again after a killed helper](#start-the-server-again-after-a-killed-helper).
 - **Scripts that pass `--force`**: remove the flag from `usine stop`, `usine restart`, and `usine upgrade`, which refuse it. Without a flag, each command [hands the running attempts over](#what-happens-to-running-attempts) to the next start. To let the running attempts finish first, pass `--wait`, also to a plain `usine stop`, which waits for them in 0.10.0. Without `--wait`, a command whose `--timeout` passes kills the server, and the next start resumes its attempts.
 - **Automatic upgrades**: with `upgrade_mode: automatic`, usine installs a release as soon as a check finds it, and doesn't wait for the running attempts. To choose the moment yourself, set `upgrade_mode` to `propose`.
-- **Exported configuration folders**: `usine config import` refuses a folder that 0.10.0 exported, because these keys moved. The upgrade moves them in the instance's stored configuration, so run `usine config export <folder>` again, or edit `usine.yaml`:
+- **Exported configuration folders**: `usine config import` refuses a folder that 0.10.0 exported, because these keys moved. The upgrade moves them in the instance's stored configuration, so run `usine config export <folder>` again, or edit `usine.yaml` and the agent files:
 
   | 0.10 | 0.11 |
   | --- | --- |
   | `settings.poll_interval` | `plugins.github.poll_interval` for GitHub, and `settings.ci_poll_interval` for CI |
   | `webhooks` | `plugins.github.webhooks` |
+  | `effort: high` in an agent file, its `decision`, and `settings.supervisor` | `options: { effort: high }`; see [Options](/reference/configuration/agents/#options) |
 
   With `mode: endpoint`, also set `plugins.github.secrets.webhook_secret` to `USINE_GITHUB_WEBHOOK_SECRET`. See [Moved keys](/reference/configuration/plugins/#moved-keys). In loops, `on: issue` and `on: pr` are now `on: github.issue` and `on: github.pr`. usine still reads the earlier names, and exports the new ones.
 - **SSH workers that set `container.tmpfs_size_mib`**: the key now sets the size of `/dev/shm`, unless `container.shm_size_mib` is set. The `/tmp` of an attempt is on the worker's disk, under the worker's `root`, without a size limit. The filesystem of `root` must let programs run: preflight fails when it's mounted with `noexec`.
@@ -123,7 +124,7 @@ After the upgrade, do the following where it applies:
   | A run's `approvalReason` | `approvalDecision` |
   | The `X-Usine-View` header | Ignored. For a transcript, read `GET /api/runs/:runId/transcript`. For the data of a web UI page, read the [views](/reference/operator-api/#views), whose shape can change in any release. |
 
-The first start also replaces some [reasoning efforts](/reference/configuration/agents/#reasoning-effort) in agents, their `decision` settings, and `settings.supervisor` with the value that 0.10.0 sent to the harness: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode. You have nothing to do, and the change is in the configuration history.
+The first start also replaces some [reasoning efforts](/reference/configuration/agents/#reasoning-effort) in agents, their `decision` settings, and `settings.supervisor` with the value that 0.10.0 sent to the harness: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode. Then it moves each `effort` under `options`, where 0.11 reads it. You have nothing to do for the stored configuration, and each change is a revision in the configuration history.
 
 To go back to 0.10.0 after the upgrade, stop the instance, [restore the database backup](/guides/restore-instance-state/) from before the upgrade, and install `@usine/server@0.10.0`. Start the instance only after you install 0.10.0, because the new version upgrades the restored database again. Don't use `usine upgrade 0.10.0` to go back: it keeps the upgraded database, on which 0.10.0 doesn't start. There, 0.10.0 stops with a message that begins with `Configuration store error: could not upgrade stored values`, or with `Configuration store error: could not read configuration` after a configuration import on the new version. The backup is in `.usine/upgrade/` for a [managed upgrade](#managed-upgrade-backups) and in `.usine/backups/` for an instance-local pin. For a global installation without a service manager, it's the file that you wrote with `usine backup`. 0.10.0 accepts only Codex `0.172.0` or `0.164.0` on every worker: install `0.172.0` again wherever you changed the version, including your own `container.image` and the Cloudflare Worker's image.
 

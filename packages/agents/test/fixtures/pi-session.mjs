@@ -33,7 +33,7 @@ const request = ChildRequest.make({
     brain: BrainSpec.make({
       harness: Harness.make("pi"),
       model: ModelId.make("local/session-test"),
-      effort: "off",
+      options: { effort: "off" },
     }),
   }),
   environment: {},

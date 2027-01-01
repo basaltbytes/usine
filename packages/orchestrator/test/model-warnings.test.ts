@@ -42,8 +42,8 @@ const agentFile = (brain: string, decision?: string) => {
   return `---
 harness: ${harness}
 model: ${model}
-effort: high
-${decision === undefined ? "" : `decision:\n  model: ${decision}\n  effort: low\n`}---
+options: { effort: high }
+${decision === undefined ? "" : `decision:\n  model: ${decision}\n  options: { effort: low }\n`}---
 Implement the issue.
 `;
 };

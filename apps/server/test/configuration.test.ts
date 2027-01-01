@@ -203,8 +203,8 @@ it.effect("omits legacy coordinator and parent keys when exporting imported file
     yield* fs.writeFileString(
       agent,
       original.replace(
-        "effort: high",
-        "effort: high\ncoordinator: session\nparent_model: unknown/x\nparent_effort: low",
+        "options: { effort: high }",
+        "options: { effort: high }\ncoordinator: session\nparent_model: unknown/x\nparent_effort: low",
       ),
     );
     const settings = `${directory}/usine.yaml`;

@@ -90,7 +90,7 @@ const usage = (tokens: number) =>
         brain: BrainSpec.make({
           harness: Harness.make("pi"),
           model: ModelId.make("openai/gpt-5.6-luna"),
-          effort: Effort.make("low"),
+          options: { effort: Effort.make("low") },
         }),
       }),
       totalTokens: TokenCount.make(tokens),
@@ -278,7 +278,7 @@ const laptop = ComputerPlace.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-5-5"),
-    effort: Effort.make("low"),
+    options: { effort: Effort.make("low") },
   }),
 });
 

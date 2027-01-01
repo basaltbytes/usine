@@ -130,7 +130,8 @@ Agent files use `---` YAML frontmatter followed by a non-blank persona body, wit
 ---
 harness: codex
 model: gpt-6-astra
-effort: medium
+options:
+  effort: medium
 ---
 Complete one repository task at a time. Follow the repository instructions.
 Run the required checks, push the branch, and record blockers on the item.

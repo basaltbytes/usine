@@ -36,6 +36,10 @@
       "types": "./dist/yaml/writer.d.ts",
       "default": "./dist/yaml/writer.js"
     },
+    "./brain-form": {
+      "types": "./dist/brain-form.d.ts",
+      "default": "./dist/brain-form.js"
+    },
     "./file": {
       "types": "./dist/file.d.ts",
       "default": "./dist/file.js"

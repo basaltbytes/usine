@@ -1,9 +1,6 @@
 import { Option, Record, Result, Schema } from "effect";
-import { Effort, Harness, ModelId } from "./brain.ts";
+import { Effort, EFFORT_OPTION, Harness, ModelId } from "./brain.ts";
 import entries from "./model-catalog.json" with { type: "json" };
-
-/** The ID of the option that a brain stores as its effort. */
-const EFFORT = "effort";
 
 /** A value that a `select` option suggests. */
 export const ModelOptionChoice = Schema.Struct({
@@ -45,7 +42,7 @@ export const SelectModelOption = Schema.Struct({
 }).check(
   Schema.makeFilter(({ id, choices }) =>
     choices.flatMap((choice, index) =>
-      id !== EFFORT || isEffort(choice.id)
+      id !== EFFORT_OPTION || isEffort(choice.id)
         ? []
         : [{ path: ["choices", index, "id"], issue: "Expected an effort that an agent can have" }],
     ),
@@ -131,7 +128,7 @@ export const effortChoices = (
     onNone: () => [],
     onSome: ({ models, options }) =>
       (models.find(({ id }) => id === model.trim())?.options ?? options).flatMap((option) =>
-        option.id === EFFORT && option.kind === "select" ? option.choices : [],
+        option.id === EFFORT_OPTION && option.kind === "select" ? option.choices : [],
       ),
   });
 

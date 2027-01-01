@@ -138,7 +138,7 @@ const alertProjection = ItemProjection.make({
 export const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: Effort.make("high"),
+  options: { effort: Effort.make("high") },
 });
 
 const config = Schema.decodeEffect(UsineConfig)({
@@ -160,7 +160,7 @@ export const agentFile = AgentFile.make({
   name: AgentName.make("developer"),
   harness: brain.harness,
   model: brain.model,
-  effort: brain.effort,
+  options: { effort: brain.effort },
   persona: AgentPersona.make("Review the issue."),
 });
 export const loop = LoopFile.make({
@@ -296,7 +296,7 @@ const sessionOf = (
   const sessionBrain = BrainSpec.make({
     harness,
     model: ModelId.make(model),
-    effort: Effort.make("high"),
+    options: { effort: Effort.make("high") },
   });
   return harness === "pi"
     ? ParentSession.make({
@@ -338,7 +338,7 @@ const gatewayClaudeChild = ChildSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-opus-4-7"),
-    effort: Effort.make("high"),
+    options: { effort: Effort.make("high") },
   }),
   gatewayCredential: Option.some("api-key"),
 });

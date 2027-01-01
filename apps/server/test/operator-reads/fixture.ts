@@ -102,13 +102,13 @@ const itemKey = (number: number) =>
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
-  effort: Effort.make("medium"),
+  options: { effort: Effort.make("medium") },
 });
 export const developer = AgentFile.make({
   name: AgentName.make("developer"),
   harness: brain.harness,
   model: brain.model,
-  effort: brain.effort,
+  options: { effort: brain.effort },
   persona: AgentPersona.make("Implement the issue."),
 });
 // Loop prompts make the full configuration larger than one tool result.

@@ -80,7 +80,7 @@ const callerTokenOf = (request: AttemptRequest | undefined): string => {
 const CODEX_BRAIN = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: Effort.make("low"),
+  options: { effort: Effort.make("low") },
 });
 
 const codexRequest = CheckoutRequest.make({
@@ -987,7 +987,7 @@ describe("SSH Worker behind a Gateway", () => {
       const codex = BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-5.6-sol"),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       });
       // The fake machine cannot run Codex's app server, so the login check is scripted.
       const login = { present: true, probes: 0 };

@@ -55,6 +55,7 @@ const program = Effect.gen(function* () {
 | `@usine/config/effect` | `EffectRegistry` and loop effect validation. |
 | `@usine/config/factory` | `UsineConfig`, `Settings`, `ManagedRepo`, and worker schemas. |
 | `@usine/config/file` | `InstancePath`, `ConfigFileError`, and `FactoryConfigError`. |
+| `@usine/config/brain-form` | Conversions between the stored `options` of a brain and the `effort` of its form JSON. |
 | `@usine/config/folder-codec` | `ConfigurationFolder` strict import/export and form codecs. |
 | `@usine/config/instance` | `LoadedInstance`, warning diagnostics, and `supervisorHarnesses`. |
 | `@usine/config/instance-folder` | `InstanceFolder` loader that quarantines invalid loops and agents. |

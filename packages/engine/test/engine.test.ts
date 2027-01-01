@@ -95,7 +95,7 @@ describe("durable run engine", () => {
               brain: BrainSpec.make({
                 harness: Harness.make("codex"),
                 model: ModelId.make("gpt-5.6-terra"),
-                effort: Effort.make("medium"),
+                options: { effort: Effort.make("medium") },
               }),
             }),
           });

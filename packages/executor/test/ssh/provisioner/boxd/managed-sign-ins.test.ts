@@ -41,17 +41,17 @@ const claudeBrain = TEST_AGENT.brain;
 const codexBrain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: Effort.make("high"),
+  options: { effort: Effort.make("high") },
 });
 const antigravityBrain = BrainSpec.make({
   harness: Harness.make("antigravity"),
   model: ModelId.make("gemini-3.1-pro"),
-  effort: Effort.make("medium"),
+  options: { effort: Effort.make("medium") },
 });
 const opencodeBrain = BrainSpec.make({
   harness: Harness.make("opencode"),
   model: ModelId.make("gpt-test"),
-  effort: Effort.make("low"),
+  options: { effort: Effort.make("low") },
 });
 
 /**

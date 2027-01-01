@@ -116,7 +116,7 @@ workers:
     `---
 harness: codex
 model: gpt-5.6-sol
-effort: high
+options: { effort: high }
 ---
 Implement the issue, then open a pull request.
 `,
@@ -126,7 +126,7 @@ Implement the issue, then open a pull request.
     `---
 harness: claude
 model: claude-opus-4-1
-effort: xhigh
+options: { effort: xhigh }
 ---
 Review the pull request.
 `,
@@ -136,7 +136,7 @@ Review the pull request.
     `---
 harness: codex
 model: gpt-5.6-sol
-effort: low
+options: { effort: low }
 ---
 Label the issue.
 `,
@@ -295,12 +295,12 @@ const workers = Layer.succeed(WorkerStatus)({
     const codex = BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5.6-sol"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     });
     const claude = BrainSpec.make({
       harness: Harness.make("claude"),
       model: ModelId.make("claude-opus-4-1"),
-      effort: Effort.make("xhigh"),
+      options: { effort: Effort.make("xhigh") },
     });
     const started = recordPreflight(
       unchecked(local),
@@ -403,7 +403,7 @@ const supervisorFiles = files.map(([path, content]) =>
         path,
         content.replace(
           "  ci_poll_interval: 30\n",
-          "  ci_poll_interval: 30\n  supervisor:\n    harness: claude\n    model: claude-sonnet-5-5\n    effort: medium\n",
+          "  ci_poll_interval: 30\n  supervisor:\n    harness: claude\n    model: claude-sonnet-5-5\n    options: { effort: medium }\n",
         ),
       ] as const)
     : ([path, content] as const),

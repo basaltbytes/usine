@@ -1,5 +1,5 @@
 import { SupervisorPlacementKind, SupervisorTools } from "@usine/core/agent";
-import { BrainSpec } from "@usine/core/agent/brain";
+import { BrainView } from "@usine/core/agent/brain";
 import { HarnessSession } from "@usine/core/agent/session";
 import { ComputerId, InstancePlace, Place, RanOn } from "@usine/core/computer";
 import { AccessScope } from "@usine/core/access";
@@ -76,7 +76,7 @@ const hasAttachments = Schema.is(
  */
 export const PlacePayload = Schema.Union([
   InstancePlace,
-  Schema.TaggedStruct("Computer", { computer: ComputerId, brain: BrainSpec }),
+  Schema.TaggedStruct("Computer", { computer: ComputerId, brain: BrainView }),
 ]).annotate({ title: "Place" });
 
 /** A member message. `format` and `reply.format` default to `markdown`. */

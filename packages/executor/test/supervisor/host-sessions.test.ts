@@ -64,7 +64,7 @@ const brainOf = (harness: string, model: string) =>
   BrainSpec.make({
     harness: Harness.make(harness),
     model: ModelId.make(model),
-    effort: Effort.make("medium"),
+    options: { effort: Effort.make("medium") },
   });
 const claudeBrain = brainOf("claude", "claude-sonnet-5-5");
 const codexBrain = brainOf("codex", "gpt-6-astra");

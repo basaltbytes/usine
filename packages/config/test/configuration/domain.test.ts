@@ -176,7 +176,7 @@ Check the build.
         );
         const agent = yield* parser.parseAgentFile(
           InstancePath.make("agents/go.md"),
-          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
+          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\noptions: { effort: low }\n---\nWork.\n",
         );
         const problems = brainAdmissionProblems(config, [agent], []);
         expect(problems.map(({ message }) => message)).toEqual([
@@ -241,19 +241,19 @@ workers:
         );
         const claude = yield* parser.parseAgentFile(
           InstancePath.make("agents/claude.md"),
-          "---\nharness: claude\nmodel: claude-sonnet-4-6\neffort: medium\n---\nWork.\n",
+          "---\nharness: claude\nmodel: claude-sonnet-4-6\noptions: { effort: medium }\n---\nWork.\n",
         );
         const codex = yield* parser.parseAgentFile(
           InstancePath.make("agents/codex.md"),
-          "---\nharness: codex\nmodel: gpt-5.4\neffort: medium\n---\nWork.\n",
+          "---\nharness: codex\nmodel: gpt-5.4\noptions: { effort: medium }\n---\nWork.\n",
         );
         const antigravity = yield* parser.parseAgentFile(
           InstancePath.make("agents/antigravity.md"),
-          "---\nharness: antigravity\nmodel: gemini-3.1-pro\neffort: medium\n---\nWork.\n",
+          "---\nharness: antigravity\nmodel: gemini-3.1-pro\noptions: { effort: medium }\n---\nWork.\n",
         );
         const opencode = yield* parser.parseAgentFile(
           InstancePath.make("agents/opencode.md"),
-          "---\nharness: opencode\nmodel: gpt-5.4\neffort: low\n---\nWork.\n",
+          "---\nharness: opencode\nmodel: gpt-5.4\noptions: { effort: low }\n---\nWork.\n",
         );
         // OpenCode stays on api-key on managed_sign_ins: true workers (mixed-pool instances and
         // per-worker targeting pass admission; preflight enforces api_keys / gateway).
@@ -587,7 +587,7 @@ workers:
         BrainSpec.make({
           harness: Harness.make(harness),
           model: ModelId.make(model),
-          effort: Effort.make("low"),
+          options: { effort: Effort.make("low") },
         });
       const committed = (entities: ReadonlyArray<ConfigurationEntity>) =>
         commit(parser, Configuration.empty, zero, configurationDiff([], entities), metadata).pipe(
@@ -661,7 +661,7 @@ workers:
                 BrainSpec.make({
                   harness: Harness.make(harness),
                   model: ModelId.make("some-model"),
-                  effort: Effort.make("low"),
+                  options: { effort: Effort.make("low") },
                 }),
               ),
             }),

@@ -43,7 +43,8 @@ import { apiCatalogs, celWithSources, celWithStreams } from "../streams.ts";
 
 const parserLayer = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
 export const unused = Effect.die("unused test service operation");
-export const agentText = "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement.\n";
+export const agentText =
+  "---\nharness: codex\nmodel: gpt-6.1-sol\noptions:\n  effort: high\n---\nImplement.\n";
 export const loopText =
   "---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\n---\nImplement.\n";
 

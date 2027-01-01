@@ -89,7 +89,7 @@ const instanceWith = (trigger: string, name = "develop") =>
       name: "developer",
       harness: Harness.make("codex"),
       model: "gpt-5.6-sol",
-      effort: "high",
+      options: { effort: "high" },
       persona: "Implement the issue.",
     });
     return LoadedInstance.make({

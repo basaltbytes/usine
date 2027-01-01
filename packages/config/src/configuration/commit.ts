@@ -3,6 +3,7 @@ import {
   storedBrainRefusals,
   supervisorAdmissionProblems,
 } from "../instance/admission.ts";
+import { retiredEffort } from "../brain-form.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { qualifyingProject } from "@usine/core/project";
 import { Array as Arr, Effect, Equal, Option, Record, Result, Schema } from "effect";
@@ -310,6 +311,11 @@ export const validateStoredConfiguration = (
       }
       if (kind !== "agent") continue;
       const file = InstancePath.make(`agents/${identifier}.md`);
+      const retired = retiredEffort(file, "agent", entry.value);
+      if (Option.isSome(retired)) {
+        problems.push(retired.value);
+        continue;
+      }
       const parsed = yield* Schema.decodeEffect(AgentJson)(entry.value, {
         errors: "all",
         onExcessProperty: "error",

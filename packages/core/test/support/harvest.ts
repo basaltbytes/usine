@@ -25,7 +25,7 @@ export const spec: HarvestSpec = {
     brain: BrainSpec.make({
       harness: Harness.make("claude"),
       model: ModelId.make("claude-sonnet-4-6"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
     persona: AgentPersona.make("Implement the issue."),
   }),

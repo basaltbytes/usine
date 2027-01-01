@@ -44,7 +44,7 @@ export const antigravityCompletion = (server: AntigravityAcpServer["Service"]) =
   }: CompletionRequest) {
     yield* Effect.annotateCurrentSpan({
       agent: spec.session.agent,
-      effort: spec.session.brain.effort,
+      effort: spec.session.brain.options.effort,
       harness: spec.session.brain.harness,
       model: spec.session.brain.model,
       ...parentFields(spec.session),
@@ -58,7 +58,7 @@ export const antigravityCompletion = (server: AntigravityAcpServer["Service"]) =
       brain: BrainSpec.make({
         harness: Harness.make("antigravity"),
         model: spec.session.brain.model,
-        effort: spec.session.brain.effort,
+        options: spec.session.brain.options,
       }),
       pool: Option.some(pool),
       endpoint: pool === apiKeys.id ? Option.some(EndpointName.make("google")) : Option.none(),
@@ -73,7 +73,7 @@ export const antigravityCompletion = (server: AntigravityAcpServer["Service"]) =
       environment: target.environment,
       host: target.host,
       model: spec.session.brain.model,
-      effort: spec.session.brain.effort,
+      effort: spec.session.brain.options.effort,
       prompt,
       jsonSchema,
       modelProvider,

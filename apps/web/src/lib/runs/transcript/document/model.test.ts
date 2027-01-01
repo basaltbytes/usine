@@ -53,7 +53,7 @@ import { projectTranscript } from "~/lib/runs/transcript/model";
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5"),
-  effort: Effort.make("medium"),
+  options: { effort: Effort.make("medium") },
 });
 const parent = ParentSession.make({
   id: AgentSessionId.make("parent"),

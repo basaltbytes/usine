@@ -143,7 +143,11 @@ export const supervisorHarnesses = (harnesses: HarnessCatalog = catalog): Array<
       // The check's gateway route reaches every provider, and a bare model ID names a listed one.
       admitInstanceSupervisor(
         harnesses,
-        BrainSpec.make({ harness, model: ModelId.make("any"), effort: Effort.make("medium") }),
+        BrainSpec.make({
+          harness,
+          model: ModelId.make("any"),
+          options: { effort: Effort.make("medium") },
+        }),
       ),
     ),
   );

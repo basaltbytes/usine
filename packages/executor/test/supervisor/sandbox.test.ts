@@ -746,7 +746,7 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
     BrainSpec.make({
       harness: Harness.make(harness),
       model: ModelId.make("m"),
-      effort: Effort.make("low"),
+      options: { effort: Effort.make("low") },
     });
   const hostServices = Layer.mergeAll(
     NodeFileSystem.layer,

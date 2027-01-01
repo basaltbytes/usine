@@ -105,7 +105,7 @@ const readinessOver = (
       BrainSpec.make({
         harness: Harness.make("opencode"),
         model: ModelId.make(model),
-        effort: Effort.make("low"),
+        options: { effort: Effort.make("low") },
       }),
       ProbeTarget.make({
         host: LocalProcess.make(),
@@ -434,7 +434,10 @@ describe("OpenCode model check", () => {
               ...childRequest,
               session: ChildSession.make({
                 ...session,
-                brain: BrainSpec.make({ ...session.brain, effort: Effort.make(effort) }),
+                brain: BrainSpec.make({
+                  ...session.brain,
+                  options: { effort: Effort.make(effort) },
+                }),
               }),
             }),
           );
@@ -660,7 +663,7 @@ describe("OpenCode provider/model notation", () => {
     BrainSpec.make({
       harness: opencode.id,
       model: ModelId.make(model),
-      effort: Effort.make("low"),
+      options: { effort: Effort.make("low") },
     });
 
   it.effect("selects OpenAI for a bare model ID, and the provider that a prefix names", () =>

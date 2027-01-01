@@ -114,7 +114,7 @@ describe("Run evidence reader", () => {
             brain: BrainSpec.make({
               harness: Harness.make("codex"),
               model,
-              effort: Effort.make("high"),
+              options: { effort: Effort.make("high") },
             }),
             persona: AgentPersona.make("Implement the task."),
           }),

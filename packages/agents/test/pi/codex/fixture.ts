@@ -32,7 +32,7 @@ export const request = (
       brain: BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make(model),
-        effort,
+        options: { effort },
       }),
     }),
     cwd: WorkingDirectory.make("/workspace/repo"),
@@ -128,7 +128,7 @@ export const completionSpec = (model: string, effort = "low") => {
   const brain = BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make(model),
-    effort: Effort.make(effort),
+    options: { effort: Effort.make(effort) },
   });
   const role = RoleSpec.make({
     name: RoleName.make("decision"),

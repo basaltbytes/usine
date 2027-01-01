@@ -70,7 +70,7 @@ workers:
 const agentFile = (model: string, harness = "codex", persona = "Implement the issue.") => `---
 harness: ${harness}
 model: ${model}
-effort: high
+options: { effort: high }
 ---
 ${persona}
 `;

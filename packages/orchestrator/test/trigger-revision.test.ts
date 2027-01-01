@@ -35,7 +35,7 @@ it.effect.each(["github.issue", "github.pr"] as const)(
         name: "reviewer",
         harness: Harness.make("codex"),
         model: "gpt-5.6-sol",
-        effort: "high",
+        options: { effort: "high" },
         persona: "Review the code.",
       });
       const instance = LoadedInstance.make({

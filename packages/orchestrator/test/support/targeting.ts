@@ -85,8 +85,8 @@ export const agentMd = (
 ) => `---
 harness: ${harness}
 model: ${model}
-effort: medium
-${decision === undefined ? "" : `decision: { model: ${decision}, effort: low }\n`}${workers === undefined ? "" : `workers: [${workers.join(", ")}]\n`}---
+options: { effort: medium }
+${decision === undefined ? "" : `decision: { model: ${decision}, options: { effort: low } }\n`}${workers === undefined ? "" : `workers: [${workers.join(", ")}]\n`}---
 Work on the task.
 `;
 

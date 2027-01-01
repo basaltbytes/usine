@@ -59,7 +59,7 @@ const runId = RunId.make("d4ca1525f463fad8df76328db85a7611");
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
-  effort: Effort.make("medium"),
+  options: { effort: Effort.make("medium") },
 });
 const agent = Agent.make({
   name: AgentName.make("developer"),

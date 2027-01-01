@@ -150,7 +150,7 @@ describe("stored loops whose plugin isn't loaded", () => {
       // pool-worker doesn't admit this agent, so only the loop's target makes it valid.
       const agent = yield* parser.parseAgentFile(
         InstancePath.make("agents/go-any.md"),
-        "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
+        "---\nharness: opencode\nmodel: opencode-go/glm-5.3\noptions: { effort: low }\n---\nWork.\n",
       );
       const loop = yield* parser.parseLoopFile(
         InstancePath.make("projects/app/loops/on-host.md"),
@@ -230,7 +230,7 @@ describe("stored loops whose plugin isn't loaded", () => {
         agents: [
           yield* parser.parseAgentFile(
             InstancePath.make("agents/dev.md"),
-            "---\nharness: codex\nmodel: gpt-5\neffort: medium\n---\nWork.\n",
+            "---\nharness: codex\nmodel: gpt-5\noptions: { effort: medium }\n---\nWork.\n",
           ),
         ],
         invalidAgents: [],

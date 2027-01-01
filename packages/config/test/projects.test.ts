@@ -30,7 +30,7 @@ const legacy = (repositories: ReadonlyArray<string>, names: ReadonlyArray<string
     });
     const agent = yield* parser.parseAgentFile(
       InstancePath.make("agents/developer.md"),
-      "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement.\n",
+      "---\nharness: codex\nmodel: gpt-6.1-sol\noptions: { effort: high }\n---\nImplement.\n",
     );
     const loops = yield* Effect.forEach(names, (name) =>
       parser.parseLoopFile(

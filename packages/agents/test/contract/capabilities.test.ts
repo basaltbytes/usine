@@ -153,7 +153,7 @@ describe("harness capability declarations", () => {
             BrainSpec.make({
               harness: descriptor.id,
               model: ModelId.make("probe"),
-              effort: Effort.make("low"),
+              options: { effort: Effort.make("low") },
             }),
             AdmissionContext.make({
               placement: profile.placements[0],

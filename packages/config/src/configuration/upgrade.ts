@@ -4,6 +4,7 @@ import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import type { ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { Option, Record, Schema } from "effect";
+import { effortToOptions } from "../brain-form.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import type { LoadedInstance } from "../instance/instance.ts";
 import { LoopFile, QuarantinedStoredLoop, loopPath } from "../loop.ts";
@@ -449,7 +450,7 @@ const SENT_EFFORTS: Readonly<Record<string, Readonly<Record<string, Effort>>>> =
 };
 
 /** Returns the effort that earlier versions sent to `harness` for `effort`, if it was another one. */
-export const sentEffort = (harness: string, effort: string): Option.Option<Effort> =>
+const sentEffort = (harness: string, effort: string): Option.Option<Effort> =>
   Record.get(SENT_EFFORTS, harness).pipe(Option.flatMap(Record.get(effort)));
 
 /**
@@ -484,30 +485,49 @@ const sentSettings = (fields: Schema.JsonObject): Option.Option<Schema.JsonObjec
     return { ...fields, settings: yield* sentBrain(settings, "supervisor", supervisor.harness) };
   });
 
-/**
- * Returns the changes that give the stored agents, their decision brains, and
- * `settings.supervisor` the effort that earlier versions sent to the harness. Apply them once per
- * store: a later save keeps the effort as written.
- */
-export const effortUpgrade = (
+/** Returns the change of each entity whose value `upgrade` rewrites; `None` keeps a value. */
+const brainChanges = (
   entities: ReadonlyArray<ConfigurationEntity>,
+  upgrade: (kind: ConfigurationEntityKind, value: Schema.Json) => Option.Option<Schema.JsonObject>,
 ): ReadonlyArray<ConfigurationChange> =>
   entities.flatMap(({ key, value }) => {
-    const fields = jsonObject(value);
-    const after =
-      key.kind === "agent"
-        ? Option.flatMap(fields, sentAgent)
-        : key.kind === "settings"
-          ? Option.flatMap(fields, sentSettings)
-          : Option.none();
+    const after = upgrade(key.kind, value);
     return Option.isNone(after)
       ? []
       : [ConfigurationChange.make({ key, before: Option.some(value), after })];
   });
 
+/**
+ * Returns the changes that give the stored agents, their decision brains, and
+ * `settings.supervisor` the effort that earlier versions sent to the harness. Apply them once per
+ * store, before `optionsUpgrade`: a later save keeps the effort as written.
+ */
+export const effortUpgrade = (
+  entities: ReadonlyArray<ConfigurationEntity>,
+): ReadonlyArray<ConfigurationChange> =>
+  brainChanges(entities, (kind, value) =>
+    kind === "agent"
+      ? Option.flatMap(jsonObject(value), sentAgent)
+      : kind === "settings"
+        ? Option.flatMap(jsonObject(value), sentSettings)
+        : Option.none(),
+  );
+
 /** The message of the revision that records `effortUpgrade`. */
 export const EFFORT_UPGRADE_MESSAGE =
   "Replaced each effort that usine mapped with the value that it sent: minimal with low for Claude Code, and off with none for Codex and OpenCode";
+
+/**
+ * Returns the changes that move the `effort` of the stored agents, their decision brains, and
+ * `settings.supervisor` under `options`, where the current rules read it.
+ */
+export const optionsUpgrade = (
+  entities: ReadonlyArray<ConfigurationEntity>,
+): ReadonlyArray<ConfigurationChange> => brainChanges(entities, effortToOptions);
+
+/** The message of the revision that records `optionsUpgrade`. */
+export const OPTIONS_UPGRADE_MESSAGE =
+  "Moved the effort of each agent, decision brain, and supervisor under options, where usine reads it now";
 
 /** The move of the instance labels of an earlier version into projects. */
 export interface ProjectLabelUpgrade {

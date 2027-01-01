@@ -83,7 +83,11 @@ const remoteWorker = {
     admin_token_env: "TEST_GATEWAY_TOKEN",
   },
 } as const;
-const supervisor = { harness: "claude", model: "claude-sonnet-5-5", effort: "medium" } as const;
+const supervisor = {
+  harness: "claude",
+  model: "claude-sonnet-5-5",
+  options: { effort: "medium" },
+} as const;
 
 /** The configuration of an instance with `workers`. */
 const instanceWith = (

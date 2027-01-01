@@ -49,7 +49,7 @@ const now = DateTime.makeUnsafe("2026-09-06T00:00:00Z");
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("test-model"),
-  effort: Effort.make("high"),
+  options: { effort: Effort.make("high") },
 });
 const agent = Agent.make({
   name: AgentName.make("developer"),

@@ -1,6 +1,6 @@
 import { type Brand, Effect, Option, Schema } from "effect";
 import { GitHubUserId } from "./access.ts";
-import { BrainSpec, Harness, ModelId } from "./agent/brain.ts";
+import { BrainView, Harness, ModelId } from "./agent/brain.ts";
 import { OperatorLogin } from "./operator.ts";
 
 /**
@@ -145,7 +145,7 @@ export class ComputerPlace extends Schema.TaggedClass<
   name: ComputerName,
   /** The member whose computer it is. Only their turns run on it. */
   member: GitHubUserId,
-  brain: BrainSpec,
+  brain: BrainView,
 }) {}
 
 /** Where a conversation's turns run. */

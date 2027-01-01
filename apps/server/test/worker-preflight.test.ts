@@ -94,7 +94,7 @@ const submission = Submission.make({
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-6-sol"),
-      effort: Effort.make("high"),
+      options: { effort: Effort.make("high") },
     }),
     persona: AgentPersona.make("Implement the issue"),
   }),

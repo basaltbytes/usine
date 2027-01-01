@@ -79,7 +79,7 @@ const developer = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
-  effort: Effort.make("medium"),
+  options: { effort: Effort.make("medium") },
   persona: AgentPersona.make("Work on the Item."),
 });
 const startDev = (approval: "none" | "required") =>

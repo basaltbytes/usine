@@ -103,7 +103,7 @@ const brainOn = (
   return BrainSpec.make({
     harness,
     model: ModelId.make(model),
-    effort: brain.effort ?? defaultEffort(catalog, { harness, model }),
+    options: { effort: brain.effort ?? defaultEffort(catalog, { harness, model }) },
   });
 };
 

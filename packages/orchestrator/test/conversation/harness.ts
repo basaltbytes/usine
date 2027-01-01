@@ -58,7 +58,7 @@ export const available: SupervisorPlacementService = {
 export const brain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-sonnet-5-5"),
-  effort: Effort.make("low"),
+  options: { effort: Effort.make("low") },
 });
 
 /**

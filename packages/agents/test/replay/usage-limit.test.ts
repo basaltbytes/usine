@@ -105,7 +105,7 @@ const retryAt = (failure: AgentCapacityError) =>
         brain: BrainSpec.make({
           harness: Harness.make("claude"),
           model: ModelId.make("opus"),
-          effort: Effort.make("high"),
+          options: { effort: Effort.make("high") },
         }),
       },
     ],

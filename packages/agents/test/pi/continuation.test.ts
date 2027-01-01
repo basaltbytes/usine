@@ -41,7 +41,7 @@ const session = ChildSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("model"),
-    effort: Effort.make("off"),
+    options: { effort: Effort.make("off") },
   }),
 });
 const reference = HarnessSession.make({
