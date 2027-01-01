@@ -31,11 +31,13 @@ import {
   alive,
   appEnvironment,
   blockRecordUpdates,
+  CLI,
   FIXTURE,
   fixtureLaunch,
   instanceFolder,
   options,
   pids,
+  readLock,
   recordedOnly,
   registerLifecycleCleanup,
   run,
@@ -43,7 +45,9 @@ import {
   SCENARIO_TIMEOUT_MS,
   services,
   slowLsof,
+  started,
   startFixture,
+  startWithInput,
 } from "./support.ts";
 import { freePort } from "../support/port.ts";
 
@@ -288,6 +292,18 @@ describe("instance startup lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
 });
 
 describe("usine up", { timeout: SCENARIO_TIMEOUT_MS }, () => {
+  // Without a wait, the start takes the reader for another instance and exits.
+  it.live("starts while another process reads the instance lock", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      yield* readLock(directory);
+      const port = yield* freePort;
+      const args = ["--port", String(port), "--no-web", "--allow-volatile-instance"];
+      const server = yield* startWithInput(directory, CLI, args);
+      yield* started(directory, server);
+    }),
+  );
+
   it.live("refuses a volatile instance folder before it takes the instance lock", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();

@@ -29,7 +29,7 @@ import { type ServerOrigin } from "../../src/deployment.ts";
 import { LifecycleOptions, type UpLogLevel } from "../../src/cli.ts";
 import { startDetached } from "../../src/detach.ts";
 import { readStartAnswer } from "../../src/instance/operator-api.ts";
-import { InstanceLaunch, ProcessId } from "../../src/instance/record.ts";
+import { InstanceLaunch, ProcessId, instanceFiles } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
 
 /** Limits one CLI command. */
@@ -38,6 +38,7 @@ const COMMAND_TIMEOUT = Duration.seconds(60);
 export const SCENARIO_TIMEOUT_MS = 180_000;
 export const FIXTURE = fileURLToPath(new URL("../fixtures/instance.mjs", import.meta.url));
 export const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
+const LOCK_READER = fileURLToPath(new URL("../fixtures/lock-reader.mjs", import.meta.url));
 
 const folders: Array<string> = [];
 export const pids = new Set<number>();
@@ -238,6 +239,21 @@ export const startWithInput = Effect.fn("test.startWithInput")(function* (
     /** What the process wrote to its standard output and standard error so far. */
     output: () => output,
   };
+});
+
+/** Starts a process that reads the instance lock without a pause, and waits for its first read. */
+export const readLock = Effect.fn("test.readLock")(function* (directory: InstanceDirectory) {
+  const { folder, lock } = instanceFiles(directory);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(lock, "");
+  const reading = yield* Deferred.make<void>();
+  const child = spawn(process.execPath, ["--no-warnings", LOCK_READER, lock], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  assert(child.pid !== undefined, "the process didn't start");
+  pids.add(child.pid);
+  child.stdout.once("data", () => Deferred.doneUnsafe(reading, Effect.void));
+  yield* Deferred.await(reading).pipe(Effect.timeout("20 seconds"));
 });
 
 /** Returns the environment for a CLI that finds the fake commands in `bin` first. */

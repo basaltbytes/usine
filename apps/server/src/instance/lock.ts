@@ -50,6 +50,9 @@ export class InstanceRecordWriteError extends Schema.TaggedError<
   reason: Schema.String,
 }) {}
 
+/** How long a start waits for the readers of the instance lock, such as `lockHeld`, to finish. */
+const LOCK_READER_WAIT = Duration.seconds(1);
+
 /** Spaces the retries of a failed record update. */
 const RECORD_RETRY_INTERVAL = "100 millis";
 const RECORD_RETRIES = 5;
@@ -151,10 +154,11 @@ const markStoppingOnSignal = (files: InstanceFiles, update: ReturnType<typeof re
 
 /**
  * Acquires the instance lock for the scope, so only one `usine up` opens the stores. The lock is an
- * exclusive SQLite transaction on `.usine/instance.lock`, released by the OS on exit. Writes
- * `.usine/instance.pid` and `.usine/instance.json`, and removes both when the scope closes. Returns
- * `markAnswering`, which records that the process answers on its port. It retries a failed write,
- * then fails with `InstanceRecordWriteError`, and does nothing once the record says so.
+ * exclusive SQLite transaction on `.usine/instance.lock`, released by the OS on exit. Another holder
+ * is refused after `LOCK_READER_WAIT`. Writes `.usine/instance.pid` and `.usine/instance.json`, and
+ * removes both when the scope closes. Returns `markAnswering`, which records that the process
+ * answers on its port. It retries a failed write, then fails with `InstanceRecordWriteError`, and
+ * does nothing once the record says so.
  */
 export const holdInstance = Effect.fn("Server.holdInstance")(function* (
   directory: InstanceDirectory,
@@ -175,7 +179,7 @@ export const holdInstance = Effect.fn("Server.holdInstance")(function* (
   yield* fileSystem
     .makeDirectory(files.folder, { recursive: true })
     .pipe(Effect.mapError(lockError));
-  yield* holdFileLock(files.lock).pipe(
+  yield* holdFileLock(files.lock, LOCK_READER_WAIT).pipe(
     Effect.catchTags({
       FileLockedError: refuse,
       FileLockError: ({ message }) =>

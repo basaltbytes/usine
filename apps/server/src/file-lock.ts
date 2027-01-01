@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { type Brand, Effect, Schema } from "effect";
+import { type Brand, Duration, Effect, Schema } from "effect";
 
 /** Another holder, in this process or another one, has the lock. */
 class FileLockedError extends Schema.TaggedError<
@@ -19,8 +19,8 @@ class FileLockError extends Schema.TaggedError<
 /** Whether a node:sqlite error says that another connection has the lock (`SQLITE_BUSY`). */
 export const isSqliteBusy = Schema.is(Schema.Struct({ errcode: Schema.Literal(5) }));
 
-const takeLock = (file: string) => {
-  const database = new DatabaseSync(file, { timeout: 0 });
+const takeLock = (file: string, wait: Duration.Duration) => {
+  const database = new DatabaseSync(file, { timeout: Duration.toMillis(wait) });
   try {
     database.exec("BEGIN EXCLUSIVE");
   } catch (cause) {
@@ -32,13 +32,17 @@ const takeLock = (file: string) => {
 
 /**
  * Holds the lock on `file` for the scope, and creates the file if needed. The lock is an exclusive
- * SQLite transaction, which the OS releases when the process ends. Never waits for another holder.
+ * SQLite transaction, which the OS releases when the process ends. Waits up to `wait` for another
+ * connection to release the file, and blocks the thread meanwhile. By default, it doesn't wait.
  */
-export const holdFileLock = Effect.fn("FileLock.hold")(function* (file: string) {
+export const holdFileLock = Effect.fn("FileLock.hold")(function* (
+  file: string,
+  wait: Duration.Duration = Duration.zero,
+) {
   yield* Effect.annotateCurrentSpan({ file });
   yield* Effect.acquireRelease(
     Effect.try({
-      try: () => takeLock(file),
+      try: () => takeLock(file, wait),
       catch: (cause) =>
         isSqliteBusy(cause)
           ? FileLockedError.make({ file })
