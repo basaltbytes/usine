@@ -192,6 +192,7 @@ These are the errors that you can meet first:
 | `plugin.json isn't JSON: …` | Correct the file at the line and column in the message. |
 | `contributes.commands[0].title is missing` | Add the field. The message names its place in `plugin.json`. |
 | `CI builds requires contract 0.4. This version of usine has 0.5.` | See [Contract version](#contract-version). |
+| `id can't be page, because usine uses it` | Rename the plugin. For the ID `page`, see [Contract version](#contract-version). |
 | `A plugin can't run run.retry` | Use a command that [plugins can run](#what-a-plugin-can-do). |
 
 [Fix a script that fails](/guides/customize-the-desktop-app/#fix-a-script-that-fails) describes every case, and the limits on time and memory.
@@ -209,6 +210,11 @@ To split your code, import other files of the folder. Only `plugin.json` and the
 ## Contract version
 
 `contract` in `plugin.json` is the version of the functions that the plugin uses. The app runs a plugin only when it has the same version. The [manifest reference](/reference/desktop-plugins/manifest/) has the current one. When an update of the app changes the version, **Desktop plugins** shows the plugin as not compatible. Check what changed, then set `contract` to the new version.
+
+In contract `0.5`, a plugin can't have the ID `page`, because the app's command `page.open` starts with it. To keep such a plugin, give it another ID:
+
+1. Rename its folder, and set `id` in `plugin.json` to the new name.
+2. In your scripts and in `config.json`, replace `page.` with the new ID and a period in the IDs of its commands, entries, and sections. For example, `page.failed` becomes `my-page.failed`.
 
 The app doesn't update `usine.d.ts` and `usine.schema.json` in the folder of a plugin. To get the current ones, create another plugin, copy both files from its folder, and delete it.
 
