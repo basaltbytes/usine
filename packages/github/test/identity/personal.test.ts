@@ -388,7 +388,7 @@ describe("personal identity", () => {
           [
             "octocat/missing",
             "not-found",
-            "octocat can't read octocat/missing: GitHub returned 404. Check the name, and that octocat has access to it. If octocat uses SAML single sign-on, sign in to octocat on github.com, then run gh auth login again.",
+            "octocat can't read octocat/missing: GitHub returned 404. Check the name, and that octocat has access to it. If octocat uses SAML single sign-on, sign in to octocat on github.com, then run gh auth login again. If the name is wrong, correct it in usine.yaml, then run usine config import . in the instance folder.",
           ],
           [
             "acme/sso",
