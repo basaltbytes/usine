@@ -87,7 +87,7 @@ Open **Needs attention**. A plugin that loads shows no entry. When usine doesn't
 | The plugin would load a second copy of `effect` or `@usine/plugin`. | Run `usine plugin add <package>`. If the reason stays, ask the plugin's author to declare both as peer dependencies. |
 | A setting or a secret of the entry is invalid. | Fix the entry with `usine config edit plugin <name>`, then restart. |
 
-usine runs without a plugin that it doesn't load, and quarantines the loops on that plugin's streams while its entry stays in the configuration. A plugin whose preflight fails stays stopped and shows an entry such as **Plugin echo: preflight failed**, with the findings. usine checks it again after a delay, and at once when you change its entry, such as when you map a missing secret. See [Preflight](/reference/configuration/plugins/#preflight).
+usine runs without a plugin that it doesn't load, and quarantines the loops and supervisor rules on that plugin's streams while its entry stays in the configuration. A plugin whose preflight fails stays stopped and shows an entry such as **Plugin echo: preflight failed**, with the findings. usine checks it again after a delay, and at once when you change its entry, such as when you map a missing secret. See [Preflight](/reference/configuration/plugins/#preflight).
 
 ## When the plugin isn't installed
 
@@ -128,7 +128,7 @@ A plugin from GitHub stays at the commit that you installed, also when its branc
 
 `usine plugin list` shows the plugins that are installed, with their versions.
 
-To remove a plugin, first remove the loops on its streams, or change their triggers. Then run:
+To remove a plugin, first remove the loops and supervisor rules on its streams, or change their triggers. Then run:
 
 ```sh
 usine plugin remove echo

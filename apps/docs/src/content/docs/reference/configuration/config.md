@@ -110,6 +110,8 @@ It also moves the `effort` of agents, `decision` brains, and `settings.superviso
 
 A stored loop that fails current schema rules (such as retired outcome labels or CI settings; see [Retired outcome labels](/reference/configuration/loops/#retired-outcome-labels) and [Retired CI handoff and CI labels](/reference/configuration/loops/#retired-ci-handoff-and-ci-labels)) is quarantined so other loops continue running. So is a stored loop that fails validation for any other reason, such as a trigger setting or a prompt expression that you saved while its plugin wasn't loaded and that the plugin rejects once it loads. Quarantined loops open no runs until you rewrite them in `<Project> > Loops` or via `usine config edit loop <project>/<loop>`, preserving their paused or active state once saved.
 
+A stored supervisor rule that fails validation is kept in the same way. It shows **Not loaded** in **Instance > Settings** and starts no turn until you correct it or its plugin loads again.
+
 ## Exit status
 
 | Status | Meaning |
