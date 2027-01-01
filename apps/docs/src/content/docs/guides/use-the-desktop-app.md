@@ -639,7 +639,8 @@ These commands work while the page or run drawer offers the action. For a comman
 | `diff.show-comment:<comment ID>` | Scroll to the lines of a comment | None |
 | `run.approve`, `run.retry`, `run.retry-with-current-agent`, `run.edit-and-retry`, `run.run-again`, `run.edit-and-run-again`, `run.resolve`, `run.cancel`, `run.apply-ci-labels` | Act on the open run, or on the newest run of a task | None |
 | `run.pick-outcome:<outcome>` | Pick the outcome of a run | None |
-| `session.send`, `session.pause`, `session.release` | Message, pause, or release a live session | None |
+| `session.send` | Message a live session | None |
+| `session.pause`, `session.resume` | Pause or resume a live session | **Command+.** or **Ctrl+.** |
 | `need.approve` | Approve the run of the first entry in **Needs attention** that allows it | None |
 | `need.cancel[:<entry ID>]`, `need.reset-budget[:<entry ID>]` | Cancel a run, or reset a cycle budget, in **Needs attention** | None |
 | `need.dismiss[:<entry ID>]`, `need.retry[:<entry ID>]`, `need.apply-ci-labels[:<entry ID>]` | Dismiss an entry, retry its run, or apply the CI labels of its run | None |

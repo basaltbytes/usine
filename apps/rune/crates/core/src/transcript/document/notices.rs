@@ -705,23 +705,26 @@ pub(super) fn session_activity_label(
     if status != SessionStatus::Live {
         return status.label().to_owned();
     }
+    let running = entries.iter().rev().find_map(|entry| match entry {
+        ProjectedEntry::Tool(t) if t.state.is_running() => Some(t),
+        _ => None,
+    });
     if paused {
-        return "Paused".to_owned();
-    }
-    if held {
-        return if idle {
-            "Held, waiting for input".to_owned()
+        // A command that runs when the operator pauses the session still finishes.
+        return if running.is_some() {
+            "Pausing…"
         } else {
-            "Held, working".to_owned()
-        };
+            "Paused"
+        }
+        .to_owned();
+    }
+    if held && idle {
+        return "Paused".to_owned();
     }
     if idle {
         return "Waiting for input".to_owned();
     }
-    if let Some(tool) = entries.iter().rev().find_map(|entry| match entry {
-        ProjectedEntry::Tool(t) if t.state.is_running() => Some(t),
-        _ => None,
-    }) {
+    if let Some(tool) = running {
         format!("Running {}", tool.name)
     } else {
         "Working".to_owned()

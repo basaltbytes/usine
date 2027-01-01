@@ -248,7 +248,7 @@ pub fn new_conversation_view(
     let draft_empty = !files.can_send(&state.new_conversation_input.text);
     let send_disabled = creating || draft_empty || !state.can_send_from(&Composer::New);
 
-    let send_btn = circular_action_button(
+    let send_btn = round_action_button(
         if in_panel {
             "panel-new-conv-send"
         } else {
@@ -256,10 +256,10 @@ pub fn new_conversation_view(
         },
         &icons::ARROW_UP,
         if creating { "Sending…" } else { "Send" },
-        true,
+        RoundActionTone::Primary,
         send_disabled,
         theme,
-        move |s: &mut AppState| submit_new_conversation(s, in_panel),
+        move |s: &mut AppState, _: &mut Tx| submit_new_conversation(s, in_panel),
     );
 
     let textarea = TextArea::new(&state.new_conversation_input)
@@ -401,7 +401,7 @@ pub fn thread_composer_footer(
         let canceling = state.conversation_ui.canceling_turns.contains(tid);
         let cid_stop = cid.clone();
         let tid_stop = tid.to_owned();
-        circular_action_button(
+        round_action_button(
             if in_panel {
                 "panel-conv-stop-btn"
             } else {
@@ -409,10 +409,10 @@ pub fn thread_composer_footer(
             },
             &icons::STOP_SQUARE,
             if canceling { "Stopping…" } else { "Stop" },
-            false,
+            RoundActionTone::Stop,
             canceling,
             theme,
-            move |s: &mut AppState| {
+            move |s: &mut AppState, _: &mut Tx| {
                 if s.conversation_ui.canceling_turns.contains(&tid_stop) {
                     return;
                 }
@@ -426,7 +426,7 @@ pub fn thread_composer_footer(
         )
     } else {
         let cid_send = cid.clone();
-        circular_action_button(
+        round_action_button(
             if in_panel {
                 "panel-conv-send-btn"
             } else {
@@ -438,10 +438,10 @@ pub fn thread_composer_footer(
             } else {
                 "Send"
             },
-            true,
+            RoundActionTone::Primary,
             posting_in_flight || draft_empty || !state.can_send_from(&composer),
             theme,
-            move |s: &mut AppState| submit_thread_message(s, &cid_send),
+            move |s: &mut AppState, _: &mut Tx| submit_thread_message(s, &cid_send),
         )
     };
 
@@ -640,41 +640,45 @@ fn submit_thread_message(state: &mut AppState, conversation_id: &str) {
     });
 }
 
-fn circular_action_button(
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RoundActionTone {
+    Primary,
+    /// Ends what runs.
+    Stop,
+    Neutral,
+}
+
+/// The round button at the end of a message box.
+pub(crate) fn round_action_button(
     key: &str,
     glyph: &'static rune::Icon,
     label: &'static str,
-    primary: bool,
+    tone: RoundActionTone,
     disabled: bool,
     theme: &UsineTheme,
-    on_press: impl Fn(&mut AppState) + 'static,
+    on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
-    let (bg, hover_bg, fg): (Color, Color, Color) = if primary {
-        if disabled {
-            (
-                theme.colors.surface_hover.alpha(0.55),
-                theme.colors.surface_hover.alpha(0.55),
-                theme.colors.text_faint,
-            )
-        } else {
-            (
-                theme.colors.accent,
-                theme.colors.accent.alpha(0.88),
-                theme.colors.ink_on_accent,
-            )
-        }
-    } else if disabled {
-        (
+    let (bg, hover_bg, fg): (Color, Color, Color) = match tone {
+        _ if disabled => (
             theme.colors.surface_hover.alpha(0.55),
             theme.colors.surface_hover.alpha(0.55),
             theme.colors.text_faint,
-        )
-    } else {
-        (
+        ),
+        RoundActionTone::Primary => (
+            theme.colors.accent,
+            theme.colors.accent.alpha(0.88),
+            theme.colors.ink_on_accent,
+        ),
+        RoundActionTone::Stop => (
             theme.colors.run_failed.alpha(0.20),
             theme.colors.run_failed.alpha(0.32),
             theme.colors.run_failed,
-        )
+        ),
+        RoundActionTone::Neutral => (
+            theme.colors.surface,
+            theme.colors.surface_hover,
+            theme.colors.text,
+        ),
     };
 
     let mut btn = row()
@@ -688,7 +692,7 @@ fn circular_action_button(
         .help(label)
         .child(icon(glyph, 14.0).color(fg));
 
-    if !primary && !disabled {
+    if tone == RoundActionTone::Stop && !disabled {
         btn = btn.border(1.0, tone_border(theme.colors.run_failed));
     }
 

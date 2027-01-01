@@ -293,11 +293,11 @@ fn live_session_controls_follow_intervene_on_the_run_page_and_drawer() {
         run_can(&mut rt.state).intervene = Can::denied();
         refresh(&mut rt);
         assert!(rt.find("session-composer-input").is_none());
-        assert!(rt.find("session-composer-interrupt").is_none());
+        assert!(rt.find("session-composer-pause").is_none());
         run_can(&mut rt.state).intervene = Can::allowed();
         refresh(&mut rt);
         assert!(rt.find("session-composer-input").is_some(), "{scene}");
-        assert!(rt.find("session-composer-interrupt").is_some(), "{scene}");
+        assert!(rt.find("session-composer-pause").is_some(), "{scene}");
     }
 }
 

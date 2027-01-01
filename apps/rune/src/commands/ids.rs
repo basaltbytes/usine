@@ -167,7 +167,7 @@ ids! {
     RUN_PICK_OUTCOME = "run.pick-outcome";
     SESSION_SEND = "session.send";
     SESSION_PAUSE = "session.pause";
-    SESSION_RELEASE = "session.release";
+    SESSION_RESUME = "session.resume";
     NEED_OPEN = "need.open";
     NEED_APPROVE = "need.approve";
     NEED_CANCEL = "need.cancel";

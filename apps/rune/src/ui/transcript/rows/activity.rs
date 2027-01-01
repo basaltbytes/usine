@@ -10,7 +10,7 @@ pub fn prebind_current_activity_clocks(chapter: &Chapter, state: &AppState) {
     let active_session = select_active_live_session(&chapter.sessions);
     let running_tool = find_running_tool_in_chapter(chapter);
     let since_iso = if let Some(session) = active_session {
-        if session.paused || session.held || session.idle {
+        if session.waits() || session.idle {
             None
         } else if let Some(tool) = running_tool {
             tool.start
@@ -62,8 +62,10 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
     let (speaker_name, activity_label, detail_subject, since_iso) =
         if let Some(session) = active_session {
             let name = session_display_name(session);
-            if session.paused || session.held || session.idle {
-                (Some(name), session.activity_label.clone(), None, None)
+            if session.waits() || session.idle {
+                let command = running_tool.map(|tool| tool.present().subject);
+                let command = command.filter(|subject| !subject.is_empty());
+                (Some(name), session.activity_label.clone(), command, None)
             } else if let Some(tool) = running_tool {
                 let pres = tool.present();
                 let label = call_activity_label(&pres);
@@ -91,13 +93,20 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
             )
         };
 
+    let waits = active_session.is_some_and(TranscriptSession::waits);
+    let (mark, tone) = if waits && running_tool.is_none() {
+        let tone = theme.colors.needs_you;
+        (icon(&icons::PAUSE, 12.0).color(tone).a11y_hidden(), tone)
+    } else {
+        (usine_mark_running_el(12.0, theme), theme.colors.run_active)
+    };
     let mut stack = panel_card(col(), theme)
         .key(format!("current-activity-{}", chapter.attempt_id))
         .w_full()
         .px(12.0)
         .py(8.0)
         .gap(6.0)
-        .border(1.0, tone_border(theme.colors.run_active));
+        .border(1.0, tone_border(tone));
 
     let mut primary_row = row().w_full().gap(8.0).center_y().justify_between().child(
         row()
@@ -106,7 +115,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
             .grow(1.0)
             .shrink()
             .min_w(0.0)
-            .child(usine_mark_running_el(12.0, theme))
+            .child(mark)
             .children(speaker_name.map(|name| {
                 text(name)
                     .font(theme.kit.ty.small_medium)

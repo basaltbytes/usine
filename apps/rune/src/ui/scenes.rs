@@ -20,6 +20,7 @@ mod run;
 mod setup;
 mod sidebar;
 mod status_bar;
+mod steer;
 mod tabs;
 
 use serde_json::json;
@@ -238,6 +239,40 @@ static SCENES: &[SceneEntry] = &[
     ("run-access-denied", permissions::run_access_denied),
     ("run-token-read", |s| run::token(s, "read")),
     ("run-token-write", |s| run::token(s, "write")),
+    ("run-message-working", |s| {
+        steer::show(s, steer::Session::Working, "")
+    }),
+    ("run-message-typing", |s| {
+        steer::show(
+            s,
+            steer::Session::Working,
+            "Also check a run that waits for CI.",
+        )
+    }),
+    ("run-message-sent", steer::sent),
+    ("run-message-pausing", |s| {
+        steer::show(s, steer::Session::Pausing, "")
+    }),
+    ("run-message-paused", |s| {
+        steer::show(s, steer::Session::Paused, "")
+    }),
+    ("run-message-paused-typing", |s| {
+        steer::show(
+            s,
+            steer::Session::Paused,
+            "Skip the snapshot tests and finish the review.",
+        )
+    }),
+    ("run-message-answered", |s| {
+        steer::show(s, steer::Session::Answered, "")
+    }),
+    ("run-message-finished", steer::finished),
+    ("run-message-drawer", |s| {
+        steer::in_drawer(s, steer::Session::Working)
+    }),
+    ("run-message-drawer-paused", |s| {
+        steer::in_drawer(s, steer::Session::Paused)
+    }),
     ("run-trigger", run::trigger),
     ("run-tools", scene_run_tools),
     ("run-long-output", |s| run::long_output(s, false)),

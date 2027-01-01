@@ -310,6 +310,14 @@ pub struct TranscriptSession {
     pub activity_label: String,
 }
 
+impl TranscriptSession {
+    /// Whether the session does nothing until the operator acts: it is paused, or it answered and
+    /// a Hold keeps it open.
+    pub fn waits(&self) -> bool {
+        self.paused || (self.held && self.idle)
+    }
+}
+
 /// Kind of a checkpoint listed in a chapter's outline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckpointKind {

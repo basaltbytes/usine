@@ -177,13 +177,9 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     }
     content_col = content_col.child(body_el);
 
-    if let Some(queued) = p.queued {
-        let msg = match queued {
-            QueuedFor::Parent => "Queued until the delegated task ends",
-            QueuedFor::Child => "Queued until the current child step ends",
-        };
+    if p.queued.is_some() {
         content_col = content_col.child(
-            text(msg)
+            text("Queued")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted),
         );
