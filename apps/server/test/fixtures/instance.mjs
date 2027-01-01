@@ -13,9 +13,10 @@
 // does. If
 // `fixture-unit` contains a systemd service name, it records that a service by that name runs it.
 // If `fixture-older` exists, it answers HTTP 404 for the views and leaves no count, as a release from
-// before them does. It reports the version in `USINE_FIXTURE_VERSION`, which an entry point that
+// before them does. If `fixture-unrecorded` exists, it holds the instance with only
+// `.usine/instance.pid`, without a record. It reports the version in `USINE_FIXTURE_VERSION`, which an entry point that
 // imports it can set.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
@@ -153,6 +154,8 @@ Effect.gen(function* () {
       : Option.none(),
   });
   yield* holdInstance(directory, record);
+  if (existsSync(fixtureFile("fixture-unrecorded")))
+    rmSync(join(directory, ".usine/instance.json"));
   yield* takeStopRequests;
   if (!existsSync(fixtureFile("fixture-older")))
     yield* leaveUnfinished(directory, record.pid).pipe(Effect.provideService(RunReader, reader));

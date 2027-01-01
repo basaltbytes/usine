@@ -542,20 +542,25 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
         ),
     }),
   );
-  const current = yield* probeInstance(directory);
-  if (current._tag !== "Running") {
+  const { version, script } = started;
+  if (Option.isNone(version)) {
     yield* Effect.logWarning("Could not check the version of the started engine", {
-      state: current._tag,
+      pid: started.pid,
+      script,
       target,
     });
-  } else if (current.record.version !== target) {
-    const { version, launch: ran } = current.record;
+  } else if (version.value !== target) {
     yield* Effect.logWarning("The started engine isn't the upgrade's target", {
-      version,
+      version: version.value,
       target,
-      script: ran.script,
+      script,
     });
-    return yield* failure("version", `the instance runs ${version} from ${ran.script}`, commit, "");
+    return yield* failure(
+      "version",
+      `the instance runs ${version.value} from ${script}`,
+      commit,
+      "",
+    );
   }
   yield* Console.log(startedMessage(started));
 });

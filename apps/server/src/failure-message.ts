@@ -352,7 +352,7 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
         Match.when(
           "version",
           () =>
-            `@usine/server ${failure.target} is installed, but ${failure.reason}. Before you roll back, stop the instance with usine stop.\n\n${rollback(failure)}`,
+            `Expected @usine/server ${failure.target}, but ${failure.reason}. Before you roll back, stop the instance with usine stop.\n\n${rollback(failure)}`,
         ),
         Match.exhaustive,
       ),

@@ -257,17 +257,31 @@ export const gatewayTokenVariables = Effect.fn("Instance.gatewayTokenVariables")
   return [...new Set(configuration.workers.flatMap(({ gateway }) => gateway?.adminTokenEnv ?? []))];
 });
 
+const decodeVersion = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.NonEmptyString));
+
+/** What a started `usine up` answers to `GET /api/version`. */
+export interface StartAnswer {
+  /** The `@usine/server` version of the process, or `None` if the body isn't a version. */
+  readonly version: Option.Option<string>;
+}
+
 /**
- * Returns whether the `usine up` on `port` has started: `GET /api/version` returns HTTP 200. Until
- * then, its listener answers every request with HTTP 503.
+ * Returns the answer of the `usine up` on `port` once it has started: `GET /api/version` returns
+ * HTTP 200. Until then, its listener answers every request with HTTP 503, and this returns `None`.
  */
-export const hasStarted = (launch: { port: Port; host: Host }) =>
+export const readStartAnswer = (launch: { port: Port; host: Host }) =>
   Effect.flatMap(HttpClient.HttpClient, (client) =>
     client.get(localUrl(launch) + "/api/version"),
   ).pipe(
-    Effect.flatMap((response) => Effect.as(response.text, response.status === 200)),
+    Effect.flatMap((response) =>
+      Effect.map(response.text, (body) =>
+        response.status === 200
+          ? Option.some<StartAnswer>({ version: decodeVersion(body) })
+          : Option.none<StartAnswer>(),
+      ),
+    ),
     Effect.timeout("2 seconds"),
-    Effect.orElseSucceed(() => false),
+    Effect.orElseSucceed(() => Option.none<StartAnswer>()),
   );
 
 /** Whether the Run has a live Attempt. */
