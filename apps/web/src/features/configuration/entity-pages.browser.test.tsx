@@ -210,6 +210,22 @@ it("replaces a loaded GitHub identity with Check when a later read fails", async
   await expect.element(shown).toBeVisible();
 });
 
+/** Answers a read of the upgrade status on an instance that manages its upgrades. */
+const supportedUpgrade = (available: string | null) =>
+  Promise.resolve(
+    Response.json({
+      running: "1.0.0",
+      channel: "latest",
+      mode: "propose",
+      supported: true,
+      available,
+      phase: "idle",
+      message: null,
+      outcome: null,
+      effect: null,
+    }),
+  );
+
 it("keeps a check for an upgrade and its refusal when the form of Settings replaces the read view", async () => {
   const entity = heldResponse();
   const checked = heldResponse();
@@ -217,6 +233,7 @@ it("keeps a check for an upgrade and its refusal when the form of Settings repla
   const send = globalThis.fetch.bind(globalThis);
   const fetch = interceptFetch((path) => {
     if (path === entityPath) return entity.promise;
+    if (path === "/api/upgrade") return supportedUpgrade(null);
     return path === "/api/upgrade/check" ? checked.promise : undefined;
   });
   onTestFinished(() => fetch.mockRestore());
@@ -247,19 +264,7 @@ it("checks for a server upgrade from the command palette", async () => {
   const fetch = interceptFetch((path, method) => {
     if (path === "/api/upgrade/check" && method === "POST") available = "1.2.0";
     else if (path !== "/api/upgrade") return undefined;
-    return Promise.resolve(
-      Response.json({
-        running: "1.0.0",
-        channel: "latest",
-        mode: "propose",
-        supported: true,
-        available,
-        phase: "idle",
-        message: null,
-        outcome: null,
-        effect: null,
-      }),
-    );
+    return supportedUpgrade(available);
   });
   onTestFinished(() => fetch.mockRestore());
   await mountSettingsForm();
