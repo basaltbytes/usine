@@ -83,7 +83,7 @@ export const BrainRecord = Schema.Struct({
       encode: ({ harness, model, options: { effort } }) => ({
         harness,
         model,
-        ...(effort === undefined ? {} : { effort }),
+        ...(effort !== undefined && { effort }),
       }),
     }),
   ),

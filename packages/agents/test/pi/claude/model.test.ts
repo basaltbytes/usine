@@ -69,7 +69,7 @@ it.live.each(effortFlags)(
       })),
     ).pipe(Layer.provide(claudeSdkLive));
     const child = request("claude-sonnet-4-6", {
-      options: { ...(effort === undefined ? {} : { effort: Effort.make(effort) }), fast: true },
+      options: { ...(effort !== undefined && { effort: Effort.make(effort) }), fast: true },
     });
     return Effect.gen(function* () {
       const backend = yield* ChildBackend;

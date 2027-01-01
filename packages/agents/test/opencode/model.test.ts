@@ -451,7 +451,7 @@ describe("OpenCode model check", () => {
             model: {
               providerID: "openai",
               id: "gpt-test",
-              ...(effort === undefined ? {} : { variant: effort }),
+              ...(effort !== undefined && { variant: effort }),
             },
           }),
         );

@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { Harness } from "@usine/core/agent/brain";
+import { BrainRecord, Harness } from "@usine/core/agent/brain";
 import { type BrainDraft, modelCatalog } from "@usine/core/agent/model-catalog";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
@@ -138,13 +138,7 @@ const settingsValue = () => {
 const SettingsWrite = Schema.Struct({
   value: Schema.Struct({
     settings: Schema.Struct({
-      supervisor: Schema.optionalKey(
-        Schema.Struct({
-          harness: Schema.String,
-          model: Schema.String,
-          effort: Schema.optionalKey(Schema.String),
-        }),
-      ),
+      supervisor: BrainRecord.pipe(Schema.toEncoded, Schema.optionalKey),
     }),
   }),
 });

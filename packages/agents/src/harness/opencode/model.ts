@@ -110,7 +110,7 @@ export const checkListedModel = Effect.fn("OpenCode.checkListedModel")(function*
   return {
     providerID: provider,
     id: choice.model,
-    ...(effort === undefined ? {} : { variant: effort }),
+    ...(effort !== undefined && { variant: effort }),
   };
 });
 

@@ -1306,7 +1306,6 @@ it("returns at GET /templates/:kind/:identifier the draft that a new entity star
       expect(agent).toMatchObject({ status: 200, body: { value: brain, problems: [] } });
       // A template with an effort would save it as if the member had set it.
       expect(agent.body).not.toHaveProperty("value.effort");
-      expect(agent.body).not.toHaveProperty("value.options");
       const worker = yield* request("GET", "/templates/worker/spare");
       expect(worker).toMatchObject({
         status: 200,

@@ -378,12 +378,10 @@ const piSdk = (sources: PiSdkSources): PiSdk["Service"] => ({
       resourceLoader,
       sessionManager,
       settingsManager,
-      ...(options.thinkingLevel === undefined
-        ? {}
-        : {
-            // SAFETY: Pi replaces a level that the model doesn't support, whatever the text.
-            thinkingLevel: options.thinkingLevel as ModelThinkingLevel,
-          }),
+      ...(options.thinkingLevel !== undefined && {
+        // SAFETY: Pi replaces a level that the model doesn't support, whatever the text.
+        thinkingLevel: options.thinkingLevel as ModelThinkingLevel,
+      }),
     });
     let ownershipTransferred = false;
     try {

@@ -143,8 +143,8 @@ export const brainForm = <Value extends Schema.Json>(
         if (effort === undefined && kept) return Option.none();
         return Option.some(
           replaceKey(brain, OPTIONS, {
-            ...(effort === undefined ? {} : { [EFFORT_OPTION]: effort }),
-            ...(kept ? { [OPTIONS]: others } : {}),
+            ...(effort !== undefined && { [EFFORT_OPTION]: effort }),
+            ...(kept && { [OPTIONS]: others }),
           }),
         );
       }),
