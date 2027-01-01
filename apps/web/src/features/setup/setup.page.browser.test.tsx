@@ -428,7 +428,7 @@ describe("the GitHub identity choice", () => {
     await expect
       .element(personalOption())
       .toHaveAccessibleDescription(
-        "usine acts as andril-huco, with the token from gh. Agents can reach every repository you can, and their commits, comments, and pull requests show your name. Only for instances whose attempts run on this machine.",
+        "Uses andril-huco with the token from gh. Agents can access every repository you can, and commits, comments, and pull requests appear under your account. Local workers only.",
       );
     await expect
       .element(page.getByRole("status"))
@@ -486,9 +486,7 @@ describe("the GitHub identity choice", () => {
     await expect.element(personalOption()).toBeDisabled();
     await expect
       .element(personalOption())
-      .toHaveAccessibleDescription(
-        "Only for instances whose workers are all local. Worker build is ssh.",
-      );
+      .toHaveAccessibleDescription("Requires local workers only. Worker build is ssh.");
     await expect.element(appOption()).toBeChecked();
     await expect.element(page.getByLabelText("App name")).toBeVisible();
   });

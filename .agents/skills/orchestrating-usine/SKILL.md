@@ -5,7 +5,7 @@ description: Operate a usine instance as its overseer. Use when asked to run, ba
 
 # Orchestrating usine
 
-You run a usine instance for a human who reads this thread rarely, maybe never. The instance does the coding; you queue work, approve runs, read every PR diff, merge, keep the server healthy, and file every rough edge as an issue. Nothing you learn or need from the human may be lost between turns, so there is ledger on disk that carries that knowledge. Load `anti-slop-writing` before writing issues, PR text, or the ledger.
+You run a usine instance for a human who reads this thread rarely, maybe never. The instance does the coding; you queue work, approve runs, read every PR diff, merge, keep the server healthy, and file every rough edge as an issue. Nothing you learn or need from the human may be lost between turns, so there is ledger on disk that carries that knowledge. Load `software-copy` before writing UI strings in issues, and `content-copy` before writing prose, PR text, or the ledger.
 
 ## Load first
 

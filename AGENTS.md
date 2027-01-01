@@ -6,8 +6,8 @@ usine runs loops against many repositories from one headless orchestrator. A loo
 
 usine must work with whichever model provider and login the operator has, on machines they choose.
 
-- **Harnesses side by side.** Pi reaches API keys and the subscriptions it supports, across providers. Claude Code is required for a Claude subscription, which works only inside it. Codex is the ChatGPT subscription's client. OpenCode runs on an OpenAI API key. None is the default, and none is folded into another. Subscriptions and API keys are both supported, and a new harness is one folder in `@usine/agents` and one catalog entry.
-- **Roles are declarations.** Write every role (the coordinator, the supervisor, the coding agent, and later roles) against the harness contract in `@usine/agents`. A role states the capabilities it needs; a harness descriptor states what it provides for each credential route, and refuses a role it can't serve, with a reason.
+- **Harnesses side by side.** Pi supports API keys and subscriptions across providers. Claude Code is required for a Claude subscription, which works only inside it. Codex is the ChatGPT subscription's client. OpenCode runs on an OpenAI API key. None is the default, and none is folded into another. Subscriptions and API keys are both supported, and a new harness is one folder in `@usine/agents` and one catalog entry.
+- **Roles are declarations.** Write every role (the coordinator, the supervisor, the coding agent, and later roles) against the harness contract in `@usine/agents`. A role states the capabilities it needs; a harness descriptor declares its capabilities per credential route and rejects unsupported roles with a reason.
 - **No provider names in generic places.** Don't name a provider or harness in a role's interface, a configuration value, an issue title for a generic feature, or a prerequisite.
 - **One credential.** A feature uses the credential the attempt already has.
 - **One way to call a model.** Every model call goes through the harness contract.
@@ -40,7 +40,17 @@ Issues are in GitHub Issues on `basaltbytes/usine`; use the `gh` CLI. See `docs/
 
 Write all prose in the [Google developer documentation style](https://developers.google.com/style): code comments, docs, changesets, and PR text. For doc comments, follow [API reference code comments](https://developers.google.com/style/api-reference-comments).
 
-App text (labels, messages, errors, status lines, CLI output): write less. Use short, simple sentences, as an app writes them: the fact, then the action if there is one. A software part, a workflow, or an object never acts like a person. Apply the `anti-slop-writing` skill to app text and prose.
+App text (UI labels, field hints, messages, errors, status lines, CLI output, and UI copy in issue specs): apply the `software-copy` skill. State the fact first, then the action if there is one. Field hints are at most one short sentence (omit the hint when the label and unit already explain the field), and never copy engineering rationale from a spec into UI text. Software, files, and workflows never act like people.
+
+| Avoid | Write |
+| --- | --- |
+| `Minutes an attempt may run before the runaway guard fails it. Leave blank for no ceiling.` | `Max runtime per attempt. Blank for no limit.` |
+| `Not connected. Usine connects again by itself.` | `Not connected. Reconnecting automatically.` |
+| `Ships with usine` / `This instance acts on GitHub as octocat.` | `Bundled` / `Using personal GitHub account octocat.` |
+
+Long-form human-facing prose (blog posts, announcements, marketing copy, emails): apply the `content-copy` skill.
+
+During PR review of any diff touching `strings.ts`, `messages.ts`, `apps/web/src/features/**`, or `apps/rune/src/ui/**`, check every new or edited user-facing string against `software-copy`.
 
 Route documentation updates by audience:
 
