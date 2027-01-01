@@ -119,6 +119,26 @@ export const fillText = <A>(
   return { views, used: total, next: null };
 };
 
+/**
+ * Returns the page of `text` from `offset` that fits `PAGE_BYTES` of JSON. `view` builds the page
+ * from a part of the text, the part's position, and the position of the next page, or null after
+ * the end of the text.
+ */
+export const textPage = <A>(
+  text: string,
+  offset: number,
+  view: (part: string, offset: number, nextOffset: number | null) => A,
+): A => {
+  const page = (part: string, start: number) => {
+    const end = start + part.length;
+    return view(part, start, end < text.length ? end : null);
+  };
+  // `fillText` measures the view without text, whose `nextOffset` can have fewer digits.
+  const bytes = PAGE_BYTES - String(text.length).length;
+  const [first] = fillText([{ text, view: page }], offset, 0, false, bytes).views;
+  return first ?? page("", Math.min(offset, text.length));
+};
+
 /** Returns the longest start of `text` whose escaped JSON fits `bytes`. */
 export const textPrefix = (text: string, bytes: number) =>
   text.slice(0, fittingEnd(text, 0, bytes));

@@ -2,7 +2,7 @@ import { AgentSessionId } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, TranscriptSequence } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { RunId } from "@usine/core/run";
-import { fillText, jsonBytes, PAGE_BYTES, textStart } from "../page.ts";
+import { jsonBytes, textPage, textStart } from "../page.ts";
 import {
   TextExcerptView,
   RunTextPart,
@@ -26,24 +26,18 @@ export const runTextPage = (
   attemptId: AttemptId | null,
   text: string,
   offset: number,
-): RunTextPageView => {
-  const view = (slice: string, start: number) => {
-    const end = start + slice.length;
-    return RunTextPageView.make({
+): RunTextPageView =>
+  textPage(text, offset, (slice, start, nextOffset) =>
+    RunTextPageView.make({
       runId,
       part,
       attemptId,
       text: slice,
       offset: start,
       length: text.length,
-      nextOffset: end < text.length ? end : null,
-    });
-  };
-  // `fillText` measures the view without text, whose `nextOffset` can have fewer digits.
-  const bytes = PAGE_BYTES - String(text.length).length;
-  const [page] = fillText([{ text, view }], offset, 0, false, bytes).views;
-  return page ?? view("", Math.min(offset, text.length));
-};
+      nextOffset,
+    }),
+  );
 
 /** A transcript entry with its kind, session, and JSON text, before paging. */
 export interface TranscriptText {
