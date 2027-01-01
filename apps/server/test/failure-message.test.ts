@@ -3,6 +3,7 @@ import { WorkerCapabilityError } from "@usine/executor";
 import { HttpDispatcherError } from "@usine/agents/http-dispatcher";
 import { assert, describe, it } from "vitest";
 import { failureMessage } from "../src/failure-message.ts";
+import { MigrationBackupError } from "../src/instance/migration-backup.ts";
 import { WindowsDriveInstanceError } from "../src/instance/windows-drive.ts";
 
 describe("CLI failure messages", () => {
@@ -46,5 +47,17 @@ describe("CLI failure messages", () => {
     assert.include(message, "/mnt/c/Users/me/usine");
     assert.include(message, "the Windows drive C:\\, mounted at /mnt/c");
     assert.include(message, "~/usine-instance");
+  });
+
+  // Catches a stopped start that doesn't say which disk is full.
+  it("names the path and the reason when the backup before a migration fails", () => {
+    const path = "/home/me/usine/.usine/backups/runtime-20270101T090000Z-before-2.0.0.sqlite";
+    const message = failureMessage(
+      MigrationBackupError.make({ path, reason: "database or disk is full" }),
+    );
+    assert.strictEqual(
+      message,
+      `usine up did not start: could not back up the runtime store to ${path} (database or disk is full). Check the folder's free space and permissions, then run usine up again.`,
+    );
   });
 });

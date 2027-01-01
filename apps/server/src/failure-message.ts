@@ -214,6 +214,8 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
         error,
         "Run usine backup from the instance folder that contains .usine/runtime.sqlite.",
       ),
+    MigrationBackupError: ({ path, reason }) =>
+      `usine up did not start: could not back up the runtime store to ${path} (${clause(reason)}). Check the folder's free space and permissions, then run usine up again.`,
     VolatileInstanceDirectoryError: ({ directory, root }) =>
       `usine up did not start: ${directory} is inside ${root}, which the OS clears. The runtime store in it is the only copy of every run and transcript. Move the instance folder, or pass --allow-volatile-instance (or set USINE_ALLOW_VOLATILE_INSTANCE=1) to start anyway.`,
     WindowsDriveInstanceError: ({ directory, mountPoint, source }) =>

@@ -16,13 +16,19 @@ const succeeded = `JOIN usine_attempts a ON a.attempt_id = o.attempt_id
 const failure = (operation: string) => (cause: unknown) =>
   EnginePersistenceError.make({ operation, cause });
 
+/** The migration ledger of `sqliteStepOutputLayer`. */
+export const stepOutputLedger = {
+  table: "usine_step_output_migrations",
+  migrations: ["0001_step_outputs", "0002_pruned_at", "0003_item_key"],
+} as const;
+
 /** Provides output persistence on the application's SqlClient, with its own migration ledger. */
 export const sqliteStepOutputLayer = Layer.effect(
   StepOutputStore,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* Migrator.make({})({
-      table: "usine_step_output_migrations",
+      table: stepOutputLedger.table,
       loader: Migrator.fromRecord({
         "0001_step_outputs": Effect.gen(function* () {
           yield* sql`CREATE TABLE usine_step_outputs (
@@ -51,7 +57,10 @@ export const sqliteStepOutputLayer = Layer.effect(
           yield* sql`DROP TABLE old_step_outputs`;
           yield* sql`CREATE INDEX usine_step_outputs_item ON usine_step_outputs (item_key, type)`;
         }),
-      }),
+      } satisfies Record<
+        (typeof stepOutputLedger.migrations)[number],
+        Effect.Effect<unknown, unknown, unknown>
+      >),
     }).pipe(Effect.mapError(failure("migrate step outputs")));
 
     const readStored = Effect.fn("StepOutputStore.readStored")(function* (

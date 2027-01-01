@@ -3,7 +3,7 @@ import { transcriptCodecLayer } from "./transcript-codec.ts";
 import type { TranscriptCodec } from "../store/transcript/codec.ts";
 import { transcriptMaintenanceLayer, transcriptSealerLayer } from "../store/transcript/sealer.ts";
 import { StepOutputStore } from "../step-outputs/store.ts";
-import { sqliteStepOutputLayer } from "../step-outputs/sqlite.ts";
+import { sqliteStepOutputLayer, stepOutputLedger } from "../step-outputs/sqlite.ts";
 import { type SqlError, SqlClient } from "effect/sql";
 import { AttentionAcknowledgements } from "../attention/attention.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -11,6 +11,7 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { fileURLToPath } from "node:url";
 import * as SQLiteDrizzle from "drizzle-orm/effect-sqlite-node";
 import { migrate } from "drizzle-orm/effect-sqlite-node/migrator";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
   type Brand,
   Context,
@@ -47,9 +48,22 @@ import { EffectApplications, type LoopEffects } from "../effects/effects.ts";
 import type { TriggerCondition } from "../trigger-condition.ts";
 import { foreignKeys, migrationNameColumn } from "./dialect.ts";
 import { ReadSnapshot, RunDatabase } from "./database.ts";
+import {
+  migrationsTable,
+  storeMigrations,
+  type StoreLedgers,
+  type StoreMigrations,
+} from "./pending-migrations.ts";
+import { isStoreCopy } from "./store-copy.ts";
 import { withReadWorker } from "./sqlite-reader/reader.ts";
 import { SqliteReader, type SqliteReaderState } from "./sqlite-reader/status.ts";
 
+export {
+  type MigrationLedger,
+  recordStoreVersion,
+  type StoreLedgers,
+  type StoreMigrations,
+} from "./pending-migrations.ts";
 export { SqliteReader, SqliteReaderState } from "./sqlite-reader/status.ts";
 
 const migrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url));
@@ -151,7 +165,7 @@ export const localSqliteLayer = (instanceDirectory: InstanceDirectory) => {
       yield* drizzle.run(foreignKeys.disable).execute();
       yield* migrate(drizzle, {
         migrationsFolder,
-        migrationsTable: "usine_migrations",
+        migrationsTable,
       }).pipe(Effect.ensuring(drizzle.run(foreignKeys.enable).execute().pipe(Effect.orDie)));
       return drizzle;
     }).pipe(Effect.mapError((cause) => startupError("initialize local database", cause))),
@@ -287,6 +301,76 @@ export const runtimeStoreReaderLayer = (
   instanceDirectory: InstanceDirectory,
 ): Layer.Layer<SqlClient.SqlClient, EnginePersistenceError> =>
   existingSqliteLayer(instanceDirectory);
+
+/**
+ * Returns what `version` would migrate in an existing `.usine/runtime.sqlite`, without changing the
+ * file, or `None` if the file doesn't exist or no version has migrated it yet.
+ *
+ * @param version - The version that is about to open the store.
+ * @param ledgers - The migration ledgers that other packages keep in the store.
+ */
+export const pendingMigrations = Effect.fn("LocalSqlite.pendingMigrations")(function* (
+  instanceDirectory: InstanceDirectory,
+  version: string,
+  ledgers: StoreLedgers,
+) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory, version });
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const exists = yield* fileSystem
+    .exists(runtimeStorePath(path, instanceDirectory))
+    .pipe(Effect.mapError((cause) => startupError("open existing local database", cause)));
+  if (!exists) return Option.none<StoreMigrations>();
+  const known = yield* Effect.try({
+    try: () => readMigrationFiles({ migrationsFolder }),
+    catch: (cause) => startupError("read the migration files", cause),
+  });
+  const context = yield* Layer.build(existingSqliteLayer(instanceDirectory));
+  return yield* storeMigrations(
+    version,
+    known.map(({ name }) => name),
+    { ...ledgers, atStart: [stepOutputLedger, ...ledgers.atStart] },
+  ).pipe(
+    Effect.provideContext(context),
+    Effect.mapError((cause) => startupError("read the migrations of the local database", cause)),
+  );
+}, Effect.scoped);
+
+/** Returns whether two files are certainly not the same one. Without inodes, they can be. */
+const areDistinctFiles = (a: FileSystem.File.Info, b: FileSystem.File.Info): boolean =>
+  Option.isSome(a.ino) && Option.isSome(b.ino) && (a.dev !== b.dev || a.ino.value !== b.ino.value);
+
+/**
+ * Returns whether `candidate` is an undamaged copy of `.usine/runtime.sqlite` as it is now, including
+ * the writes that are only in its WAL file. Only a regular file can be one, and no link to the store,
+ * which the next migration changes too. Writes no file.
+ */
+export const isCurrentBackup = Effect.fn("LocalSqlite.isCurrentBackup")(
+  function* (instanceDirectory: InstanceDirectory, candidate: string) {
+    yield* Effect.annotateCurrentSpan({ instanceDirectory, candidate });
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const found = yield* fileSystem.stat(candidate).pipe(
+      Effect.asSome,
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
+    );
+    // Opening a pipe would wait for its writer.
+    if (Option.isNone(found) || found.value.type !== "File") return false;
+    const store = yield* fileSystem.stat(runtimeStorePath(path, instanceDirectory));
+    if (!areDistinctFiles(found.value, store)) {
+      yield* Effect.logInfo("Not a backup: the file can be the runtime store itself", {
+        instanceDirectory,
+        candidate,
+      });
+      return false;
+    }
+    const copy = yield* path.toFileUrl(candidate);
+    const context = yield* Layer.build(existingSqliteLayer(instanceDirectory));
+    return yield* isStoreCopy(copy).pipe(Effect.provideContext(context));
+  },
+  Effect.mapError((cause) => startupError("compare a backup with the local database", cause)),
+  Effect.scoped,
+);
 
 /** Returns a layer that opens an existing `.usine/runtime.sqlite` read-only, without initializing or migrating it. */
 export const runReaderLayer = (

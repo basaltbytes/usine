@@ -72,8 +72,8 @@ export const startupListener = Effect.fnUntraced(function* (version: string) {
     /**
      * Marks the instance as started: `GET /api/version` returns HTTP 200, which `usine up --detach`
      * and `usine restart` wait for, and installed routes answer. Run it after the admin token is
-     * written, once setup mode serves and has logged its sign-in line, or before the runtime starts
-     * worker checks and attempt recovery.
+     * written, once setup mode serves and has logged its sign-in line, or after the backup
+     * that the runtime's migrations need and before worker checks and attempt recovery.
      */
     started: Ref.getAndSet(isStarted, true).pipe(
       Effect.flatMap((already) =>

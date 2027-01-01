@@ -52,6 +52,12 @@ const requestColumns = (request: PermissionRequest) =>
     value,
   }));
 
+/** The migration ledger of `sqlitePermissionStoreLayer`. */
+export const permissionLedger = {
+  table: "usine_permission_migrations",
+  migrations: ["0001_permissions"],
+} as const;
+
 /**
  * Provides the permission store on the application's `SqlClient`. Applies its migrations with
  * their own `usine_permission_migrations` ledger, and runs each write in one `BEGIN IMMEDIATE`
@@ -62,7 +68,7 @@ export const sqlitePermissionStoreLayer = Layer.effect(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* Migrator.make({})({
-      table: "usine_permission_migrations",
+      table: permissionLedger.table,
       loader: Migrator.fromRecord({
         "0001_permissions": Effect.gen(function* () {
           yield* sql`CREATE TABLE usine_permission_requests (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, audience_project TEXT, turn_id TEXT NOT NULL, state TEXT NOT NULL, requested_at INTEGER NOT NULL, answered_at INTEGER, report_due INTEGER NOT NULL, value TEXT NOT NULL)`;
@@ -74,7 +80,10 @@ export const sqlitePermissionStoreLayer = Layer.effect(
           yield* sql`CREATE TABLE usine_standing_grants (id TEXT PRIMARY KEY, revoked INTEGER NOT NULL, created_at INTEGER NOT NULL, value TEXT NOT NULL)`;
           yield* sql`CREATE INDEX usine_standing_grants_revoked ON usine_standing_grants (revoked, created_at)`;
         }),
-      }),
+      } satisfies Record<
+        (typeof permissionLedger.migrations)[number],
+        Effect.Effect<unknown, unknown, unknown>
+      >),
     }).pipe(Effect.orDie);
 
     const failure = (operation: string) => (cause: unknown) =>
