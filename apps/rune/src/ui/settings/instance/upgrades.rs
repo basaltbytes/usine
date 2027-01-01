@@ -80,15 +80,14 @@ fn upgrade_phase_pill(view: &UpgradeView, theme: &UsineTheme) -> El {
     }
 }
 
-pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
+fn check_button(state: &AppState, theme: &UsineTheme) -> El {
     let ui = &state.upgrade_ui;
-
     if !ui.loading
         && let Some(can) = &state.session_can
     {
         page::denied(ids::UPGRADE_CHECK, "Check for upgrades", &can.check_upgrade);
     }
-    let refresh_btn = Button::new("Check")
+    Button::new("Check")
         .icon(&icons::REFRESH)
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
@@ -103,7 +102,14 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
             },
         )
         .build(&theme.kit)
-        .key("instance-upgrade-refresh");
+        .key("instance-upgrade-refresh")
+}
+
+pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
+    let ui = &state.upgrade_ui;
+
+    let supported = ui.data.as_ref().is_none_or(|view| view.supported);
+    let check = supported.then(|| check_button(state, theme));
 
     let body = if ui.loading && ui.data.is_none() {
         loading_skeleton_panel("Checking server release…", 3, theme)
@@ -157,7 +163,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
 
         if !view.supported {
             content = content.child(
-                text("App upgrades require a global npm install managed by systemd. Use usine status and usine upgrade for this instance.")
+                text("App upgrades require a global npm install managed by systemd or launchd. Use usine status and usine upgrade for this instance.")
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text_muted)
                     .wrap(),
@@ -363,7 +369,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
             .color(theme.colors.text_muted)
     };
 
-    settings_card("Server upgrades", None, Some(refresh_btn), body, theme)
+    settings_card("Server upgrades", None, check, body, theme)
 }
 
 #[cfg(test)]

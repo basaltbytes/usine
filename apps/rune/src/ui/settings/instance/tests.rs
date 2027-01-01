@@ -525,6 +525,22 @@ fn instance_settings_renders_own_tools_unassigned_repos_providers_and_upgrades()
 }
 
 #[test]
+fn an_instance_that_cannot_manage_upgrades_offers_no_check() {
+    let (mut state, _rx) = make_instance_state();
+    let upgrade = state.upgrade_ui.data.as_mut().expect("upgrade");
+    upgrade.supported = false;
+    upgrade.available = None;
+    let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+
+    assert!(collect_texts(&rt).iter().any(|t| t.contains(
+        "App upgrades require a global npm install managed by systemd or launchd. Use usine status and usine upgrade for this instance."
+    )));
+    assert!(rt.find("instance-upgrade-refresh").is_none());
+}
+
+#[test]
 fn instance_settings_provider_actions_cancel_upgrade_and_non_admin_hiding() {
     let (mut state, mut rx) = make_instance_state();
     state.provider_code_input = TextEdit::new("AUTH-CODE-99");

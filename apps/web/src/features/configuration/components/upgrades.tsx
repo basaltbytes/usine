@@ -58,20 +58,22 @@ export const Upgrades = () => {
         <h2 id="upgrades-title" className="text-md font-semibold">
           {upgradesTitle}
         </h2>
-        <CommandButton
-          command={upgradeCheck.command}
-          aria-label={upgradeCheck.command}
-          variant="ghost"
-          size="sm"
-          disabled={check.isPending || checkRefusal !== undefined}
-          aria-describedby={checkRefusal === undefined ? undefined : "upgrades-check-reason"}
-          onClick={check.send}
-        >
-          <ArrowsClockwiseIcon aria-hidden="true" />
-          {upgradeCheck.label}
-        </CommandButton>
+        {data.supported && (
+          <CommandButton
+            command={upgradeCheck.command}
+            aria-label={upgradeCheck.command}
+            variant="ghost"
+            size="sm"
+            disabled={check.isPending || checkRefusal !== undefined}
+            aria-describedby={checkRefusal === undefined ? undefined : "upgrades-check-reason"}
+            onClick={check.send}
+          >
+            <ArrowsClockwiseIcon aria-hidden="true" />
+            {upgradeCheck.label}
+          </CommandButton>
+        )}
       </header>
-      {checkRefusal !== undefined && (
+      {data.supported && checkRefusal !== undefined && (
         <p id="upgrades-check-reason" className="text-xs text-muted-foreground">
           {checkRefusal}
         </p>
