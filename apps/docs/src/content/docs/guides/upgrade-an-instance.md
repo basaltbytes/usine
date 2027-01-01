@@ -66,6 +66,8 @@ The server and the upgrade helper that run now perform the upgrade, so the first
 
 An instance that runs 0.10.0 keeps its projects, loops, agents, and run history. Before you start, read [Install the first release with the handover](#install-the-first-release-with-the-handover): 0.10.0 performs this upgrade, with its own rules.
 
+In a folder that installs the server itself, 0.10.0 ignores `upgrade_channel`: to test a prerelease, pass `--channel next` to `usine upgrade`.
+
 If you installed the instance folder with pnpm 12, upgrade it with these steps:
 
 1. Allow the build scripts of the dependencies. Without this step, the upgrade stops with `ERR_PNPM_IGNORED_BUILDS`, restores the earlier pin, and leaves the instance stopped.
@@ -92,6 +94,8 @@ If you installed the instance folder with pnpm 12, upgrade it with these steps:
    ```sh
    pnpm usine status
    ```
+
+These steps also work on the day of a release. To create a new folder on that day, name the version: `pnpm create usine@<version>`. Without it, pnpm 12 skips versions published in the last 24 hours and installs an older one ([`minimumReleaseAge`](https://pnpm.io/settings/dependency-resolution#minimumreleaseage)).
 
 After the upgrade, do the following where it applies:
 

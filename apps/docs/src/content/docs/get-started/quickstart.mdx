@@ -52,6 +52,8 @@ npm create usine@latest ~/usine-instance -- --template essential
 cd ~/usine-instance
 ```
 
+With pnpm, run `pnpm create usine ~/usine-instance --template essential`. By default, pnpm 12 skips versions published in the last 24 hours and installs an older one ([`minimumReleaseAge`](https://pnpm.io/settings/dependency-resolution#minimumreleaseage)). To install a new release on the day it comes out, name its version: `pnpm create usine@<version>`.
+
 Open `usine.yaml` and replace `YOUR_ORG/YOUR_REPO` with your GitHub repository. If you use Codex or Pi instead of Claude Code, update `agents/developer.md` as shown below.
 
 Prefer to create the files step by step, or want to inspect what the starter folder contains? Create `~/usine-instance` with these four files:
