@@ -59,12 +59,12 @@ const mountSettings = async () => {
   );
 };
 
-// Catches a settings editor that saves a new supervisor with another effort than the default one of
-// its model, or that replaces the effort that the member set.
+// Catches a settings editor that saves a new supervisor with an effort that the member didn't set, or
+// that replaces the one that they set.
 it.each([
-  { chosen: undefined, model: "gpt-6-astra", effort: "low" },
-  { chosen: "experimental", model: "gpt-6-sol", effort: "experimental" },
-])("saves a new supervisor with effort $effort", async ({ chosen, model, effort }) => {
+  { effort: undefined, model: "gpt-6-astra" },
+  { effort: "experimental", model: "gpt-6-sol" },
+])("saves a new supervisor with effort $effort", async ({ effort, model }) => {
   await mountSettings();
   const control = (name: string) => page.getByRole("combobox", { name, exact: true });
   await page.getByRole("checkbox", { name: "Run a supervisor", exact: true }).click();
@@ -74,12 +74,13 @@ it.each([
     .element(control("Supervisor model"))
     .toHaveValue(suggestedModels(modelCatalog, "codex")[0]?.id);
   await control("Supervisor model").fill("gpt-6-astra");
-  await expect.element(control("Supervisor effort")).toHaveTextContent("Low");
-  if (chosen !== undefined) await enterEffort(control("Supervisor effort"), chosen);
+  await expect.element(control("Supervisor effort")).toHaveTextContent("Default (Low)");
+  if (effort !== undefined) await enterEffort(control("Supervisor effort"), effort);
   await control("Supervisor model").fill(model);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
-  expect((await commands.configurationEditorRequests())[0]?.payload).toMatchObject({
-    value: { settings: { supervisor: { harness: "codex", model, effort } } },
-  });
+  expect((await commands.configurationEditorRequests())[0]?.payload).toHaveProperty(
+    "value.settings.supervisor",
+    { harness: "codex", model, ...(effort !== undefined && { effort }) },
+  );
 });

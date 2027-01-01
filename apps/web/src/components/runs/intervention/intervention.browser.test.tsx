@@ -1,4 +1,5 @@
 // @module-tag timing
+import { brainView } from "@usine/api/brain";
 import { adminAccess } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { AccessContext } from "~/lib/permissions";
@@ -52,11 +53,13 @@ const runId = RunId.make("intervention-test");
 const attemptId = AttemptId.make("attempt-2");
 const failedRun = RunView.make({
   item: rawItemRef(ItemKey.make("issue-34")),
-  agentBrain: BrainSpec.make({
-    harness: Harness.make("codex"),
-    model: ModelId.make("test-model"),
-    options: { effort: Effort.make("high") },
-  }),
+  agentBrain: brainView(
+    BrainSpec.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make("test-model"),
+      options: { effort: Effort.make("high") },
+    }),
+  ),
   id: runId,
   itemKey: ItemKey.make("issue-34"),
   loop: LoopName.make("implement"),
@@ -311,11 +314,13 @@ it("edits failed task text and selects the replacement roster agent", async () =
 it("retries with the current definition, describes the saved retry brain, and edits without changing the task or agent name", async () => {
   const run = RunView.make({
     ...failedRun,
-    agentBrain: BrainSpec.make({
-      harness: Harness.make("claude"),
-      model: ModelId.make("claude-opus-4-7"),
-      options: { effort: Effort.make("high") },
-    }),
+    agentBrain: brainView(
+      BrainSpec.make({
+        harness: Harness.make("claude"),
+        model: ModelId.make("claude-opus-4-7"),
+        options: { effort: Effort.make("high") },
+      }),
+    ),
   });
   let closed = false;
   host.style.width = "320px";

@@ -5,14 +5,16 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, data_table, empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::brain::effort_pill;
+use crate::ui::settings::brain::option_pill;
 use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, settings_page, settings_page_header,
     status_pill,
 };
 use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView, Message};
+use usine_rune_core::api::types::{
+    AgentConfigSummary, EFFORT_OPTION, InvalidAgentView, Message, brain_parts,
+};
 
 const EFFORT_W: f32 = 92.0;
 
@@ -137,6 +139,11 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
             theme.colors.text_muted
         };
 
+        let (effort, others): (Vec<_>, Vec<_>) = agent
+            .options
+            .iter()
+            .partition(|option| option.id == EFFORT_OPTION);
+
         let row_el = table.row(
             row()
                 .key(format!("agent-row-{safe_name}"))
@@ -167,7 +174,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                     .gap(6.0)
                     .center_y()
                     .child(
-                        text(agent.model.clone())
+                        text(brain_parts(&agent.model, others).join(" · "))
                             .font(theme.mono_sm())
                             .color(theme.colors.text_secondary)
                             .truncate()
@@ -175,9 +182,11 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                             .min_w(0.0),
                     )
                     .children(model_warning_mark(agent, theme)),
-                row()
-                    .center_y()
-                    .child(effort_pill(&agent.effort, EFFORT_W, theme)),
+                row().center_y().children(
+                    effort
+                        .iter()
+                        .map(|option| option_pill(&option.value_label, EFFORT_W, theme)),
+                ),
                 row().child(
                     text(loops_text)
                         .font(theme.body_sm())

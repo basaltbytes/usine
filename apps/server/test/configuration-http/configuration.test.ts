@@ -1302,8 +1302,10 @@ it("returns at GET /templates/:kind/:identifier the draft that a new entity star
         },
       });
       const agent = yield* request("GET", "/templates/agent/beta");
-      const brain = { harness: "codex", model: "gpt-6-astra", effort: "low" };
+      const brain = { harness: "codex", model: "gpt-6-astra" };
       expect(agent).toMatchObject({ status: 200, body: { value: brain, problems: [] } });
+      // A template with an effort would save it as if the member had set it.
+      expect(agent.body).not.toHaveProperty("value.effort");
       const worker = yield* request("GET", "/templates/worker/spare");
       expect(worker).toMatchObject({
         status: 200,

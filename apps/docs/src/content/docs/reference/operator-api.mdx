@@ -126,7 +126,7 @@ Download the artifacts with `npm pack @usine/api@<version>`, or read them from `
 ## Configuration capabilities and reads
 
 - `GET /api/configuration/capabilities` returns registered `harnesses`, `supervisorHarnesses`, `harnessDetails` (labels, light/dark brand marks, and terminal resume commands), billing `pools` (`plan` or `metered`), the entity kinds that have a form (`formKinds`), the `streams` that a loop can listen to (each with its `label`, whether its items are pull requests or carry labels, its `settings` fields, and the CEL `environment` of a loop's expressions on it), the `workerKinds`, and the `keyedProviders` that a worker's API-key variables can name.
-- `GET /api/configuration/models` (permission `read`) returns the models and efforts that a form suggests for each harness. An agent accepts any other text too. See [Model catalog](/reference/configuration/models/).
+- `GET /api/configuration/models` (permission `read`) returns the models and options that a form suggests for each harness. An agent accepts any other text too. See [Model catalog](/reference/configuration/models/).
 - `POST /api/configuration/entities/:kind/:identifier/draft` reads a draft of an entity without storing it. Send `{ "text": … }` or `{ "value": … }`; the answer has the draft as form JSON (`value`, null for a kind without a form or text that doesn't load), as `text`, and the `problems` that its schema finds, with field paths. A value that the schema refuses still gets its text. Form JSON, here and in an entity's `value`, has the `effort` of an agent, its `decision`, and `settings.supervisor` beside `model`, and `options` only for the other [options](/reference/configuration/agents/#options). A draft or a write of form JSON that leaves out `options` keeps the stored ones; send `"options": {}` to remove them. A text that changes the other options of `settings.supervisor` has a null `value` and a problem at `settings.supervisor.options`, because the settings form doesn't show them: save it as text. The draft needs the permission that a write of the entity needs, and doesn't check CEL or references; `POST /api/configuration/loops/check` checks a loop in full.
 - `GET /api/configuration/templates/:kind/:identifier` returns, in the same shape, the draft that a new entity starts from.
 - `GET /api/configuration` returns entity summaries (projects, repositories, loops, agents, workers, declared labels as `project/label`, binding counts, settings, and quarantined files) without prompts, personas, lanes, or preflight results. In both, an agent's `modelWarnings` has a message with the code `usine.agent_model_not_offered` for each of its models that [no connected worker offers](/reference/configuration/agents/#model-warnings). It is empty for a caller who isn't an instance admin. `GET /api/views/configuration` returns the full editor payload, and `GET /api/configuration/entities/:kind/:identifier` for one entity's JSON and YAML/Markdown source. In the editor payload, the `workers` of an agent or a loop has the workers that its own file names. It is null when the file names none or when the caller isn't an instance admin.
@@ -160,6 +160,24 @@ Download the artifacts with `npm pack @usine/api@<version>`, or read them from `
 - `GET /api/desk` returns running attempts, stalled items, and recent runs, capped at 20 KB of JSON, with the number of entries that it leaves out in `omitted`. `usage` has the tokens and cost so far of every run with a running attempt that you can read, including runs that the page leaves out.
 - `GET /api/projects/:owner/:repository/tasks/:item` accepts the number of any issue or pull request on the card. The summary uses the same board revision as the project overview and returns the linked items, lane, `needsYou`, `runsTotal`, and newest runs. Fetch additional runs with `/tasks/:item/runs?offset=<n>`. For every run and its trigger lane (`runLanes`), read the [task history](#views).
 - Usage and statistics list billing pools in catalog order (`pool` ID and `label`), and **Needs attention** pool warnings include the pool label. Plan-pool costs are estimates.
+
+## Brains
+
+Every response with a brain has its `harness`, its `model`, and `options`, the options that it sets. Examples are a run's `agentBrain`, an attempt's `brain`, the `session.brain` of a transcript event, the `place` of a conversation, and the agents and supervisor of `GET /api/configuration`:
+
+```json
+{
+  "harness": "codex",
+  "model": "gpt-6-astra",
+  "options": [{ "id": "effort", "label": "Effort", "value": "xhigh", "valueLabel": "Extra high" }]
+}
+```
+
+`label` and `valueLabel` come from the [model catalog](/reference/configuration/models/) of the running version. An option or a value that the catalog doesn't list for the model has its ID or its value as the label. `value` is text, `true`, or `false`.
+
+An option that the brain doesn't set isn't in the list. Without an entry with the ID `effort`, the harness uses its own effort. An attempt keeps the options that it started with.
+
+The brains of `GET /api/statistics/runs` have the same fields, and attempts count in one group if they have the same harness, model, and options.
 
 ## Create a GitHub issue
 
@@ -320,7 +338,7 @@ A member can run their turns on [their own computer](/guides/run-the-supervisor-
 - `GET /api/computers` lists the calling member's computers with `id`, `name`, `connected`, `lastSeen`, and the last report of each harness in `harnesses`: `found`, `version`, `minimumVersion`, `meetsMinimum`, `signedIn`, `signIn`, `problem`, and `models`. `problem` says what to do when usine can't use the sign-in, and is null otherwise. `POST /api/computers/:computer/check` asks the computer for a new report.
 - Every operation here except the list needs a browser session, or a device token with all of its member's access. So does a message whose turn runs on the computer, also when the conversation already has that place. Any other token gets HTTP 403 `access.denied` with the reason `full_access_required`. The list answers with the same reason when the token's scopes or its operation ceiling leave the list out.
 - `PUT /api/computers/:computer/name` with `{"name": "Laptop"}` renames a computer, and `DELETE /api/computers/:computer` closes its connection and removes it.
-- `place` in a message is `{"_tag": "Instance"}` or `{"_tag": "Computer", "computer", "brain": {"harness", "model", "effort"}}`. It applies to that message's turn and the later ones. Without it, a new conversation runs on the instance. Another member's computer returns HTTP 404 `conversation.computer_not_found`.
+- `place` in a message is `{"_tag": "Instance"}` or `{"_tag": "Computer", "computer", "brain": {"harness", "model", "effort"}}`. Without `effort`, the harness uses its default. `place` applies to that message's turn and the later ones. Without it, a new conversation runs on the instance. Another member's computer returns HTTP 404 `conversation.computer_not_found`.
 - Each turn has `place`, where it runs, and `ranOn`, where it ran, with `place` (`instance` or `computer`), `computer`, `member`, and `signIn`. `ranOn` is null until the turn starts.
 - A turn whose computer isn't connected, or already runs 16 turns, has the state `Waiting`, with `computer`, `name`, and `since`. `POST /api/conversations/:conversation/turns/:turn/move` moves it to the instance, and returns HTTP 409 `conversation.turn_not_waiting` for a turn in another state. When the instance's supervisor can't run, or doesn't admit you or the member who posted the turn, it returns `conversation.supervisor_not_ready` with the reason, and the turn keeps waiting.
 - A turn that reaches a usage limit fails with `failure` set to `{"_tag": "LimitReached", "message", "resetsAt"}`. `resetsAt` is null when the harness reported no time.

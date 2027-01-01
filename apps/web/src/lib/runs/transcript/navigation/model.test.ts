@@ -1,3 +1,4 @@
+import { sessionPayload } from "~/lib/runs/transcript/fixture";
 import { BillingPool } from "@usine/core/agent/pool";
 import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -14,7 +15,6 @@ import {
   type AgentSessionEvent,
 } from "@usine/core/agent/session";
 import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
-import { SessionEvent } from "@usine/core/attempt/channel";
 import { AgentFailureView } from "@usine/api/run";
 import { FailedTranscriptView, TranscriptEventView } from "@usine/api/transcript";
 import { Option } from "effect";
@@ -56,7 +56,7 @@ const record = (sequence: number, payload: TranscriptEventView["payload"]) =>
     payload,
   });
 const event = (sequence: number, event: AgentSessionEvent) =>
-  record(sequence, SessionEvent.make({ event }));
+  record(sequence, sessionPayload(event));
 const message = (sequence: number, session: AgentSession = parent) =>
   event(sequence, TextOutput.make({ session, text: `Activity ${sequence}` }));
 const started = (sequence: number, session: AgentSession = parent) =>

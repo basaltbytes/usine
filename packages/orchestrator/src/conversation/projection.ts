@@ -4,10 +4,10 @@ import {
   MessageBody,
   MessageSequence,
   type Turn,
-  TurnEvent,
+  type TurnEvent,
 } from "@usine/core/conversation";
-import { SessionStarted } from "@usine/core/agent/session";
 import { coreMessage } from "@usine/api/messages";
+import { sessionEventView } from "@usine/api/session";
 import { Option, Schema } from "effect";
 import { isGrantable } from "../operator/operations/permissions.ts";
 import type { GrantEntry, RequestEntry } from "./permissions/permissions.ts";
@@ -18,6 +18,10 @@ import {
   type ReadMarker,
 } from "./model.ts";
 import {
+  conversationFieldsView,
+  placeView,
+  type TurnEventView,
+  turnStateView,
   TurnView,
   PREVIEW_LENGTH,
   ConversationArchiveView,
@@ -48,8 +52,9 @@ const restartNotice = ({ restarted, state }: Turn) => {
  * Returns the state of `turn` as its readers see it. The folders of a session on a member's computer
  * stay private, since they can name the member's account there.
  */
-const stateView = ({ place, state }: Turn): (typeof TurnView.Type)["state"] => {
-  if (state._tag !== "Succeeded" || place._tag !== "Computer") return state;
+const stateView = (turn: Turn): (typeof TurnView.Type)["state"] => {
+  const state = turnStateView(turn.state);
+  if (state._tag !== "Succeeded" || turn.place._tag !== "Computer") return state;
   const { cwd: _cwd, home: _home, ...session } = state.session;
   return { ...state, session: { ...session, home: Option.none() } };
 };
@@ -62,7 +67,7 @@ export const turnView = (turn: Turn): typeof TurnView.Type => ({
   message: turn.message,
   reply: turn.reply,
   queuedAt: turn.queuedAt,
-  place: turn.place,
+  place: placeView(turn.place),
   ranOn: Option.getOrNull(turn.ranOn),
   state: stateView(turn),
   notice: restartNotice(turn),
@@ -72,13 +77,13 @@ export const turnView = (turn: Turn): typeof TurnView.Type => ({
  * Returns `entry` as the conversation's readers see it, without the harness's saved session, whose
  * folders can name the account of the member on whose computer the turn ran.
  */
-export const eventView = (entry: TurnEvent): TurnEvent =>
-  entry.event._tag === "SessionStarted"
-    ? TurnEvent.make({
-        ...entry,
-        event: SessionStarted.make({ ...entry.event, harnessSession: Option.none() }),
-      })
-    : entry;
+export const eventView = (entry: TurnEvent): TurnEventView => {
+  const event = sessionEventView(entry.event);
+  return {
+    ...entry,
+    event: event._tag === "SessionStarted" ? { ...event, harnessSession: Option.none() } : event,
+  };
+};
 
 const isText = Schema.is(Schema.String);
 
@@ -103,7 +108,7 @@ const previewOf = (body: MessageBody): string => {
 
 /** Returns the list row of `summary`. */
 export const summaryView = (summary: ConversationSummary): typeof ConversationSummaryView.Type => ({
-  conversation: summary.conversation,
+  conversation: conversationFieldsView(summary.conversation),
   lastTurn: Option.getOrNull(Option.map(summary.lastTurn, turnView)),
   running: summary.running,
   lastMessage: Option.match(summary.lastMessage, {

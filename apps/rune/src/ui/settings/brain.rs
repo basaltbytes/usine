@@ -6,17 +6,21 @@ use std::rc::Rc;
 use rune::{Cursor, El, TextEdit, col, row};
 use rune_kit::TextInput;
 use serde_json::Value;
+use usine_rune_core::api::types::default_label;
 
-use crate::state::{AppState, EditorSlot, EntityEditorState};
+use crate::state::{AppState, EntityEditorState};
 use crate::theme::UsineTheme;
 use crate::ui::components::{INSPECTOR_PILL_MAX_W, ListOption, OptionList, Pill};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{ensure_nested_object, field_problem, rewrite_source};
+use crate::ui::settings::editor::{ensure_nested_object, field_problem};
 
-/// An effort in one neutral tone. usine doesn't rank efforts, and one can have 64 characters, so
-/// the pill truncates its text at `max_w`.
-pub(super) fn effort_pill(effort: &str, max_w: f32, theme: &UsineTheme) -> El {
-    Pill::new(effort)
+/// What the effort field has when the brain leaves the effort to its harness.
+const UNSET: &str = "";
+
+/// The value of an option in one neutral tone. usine doesn't rank efforts, and one can have 64
+/// characters, so the pill truncates its text at `max_w`.
+pub(super) fn option_pill(value: &str, max_w: f32, theme: &UsineTheme) -> El {
+    Pill::new(value)
         .tone(theme.colors.text_secondary)
         .max_w(max_w)
         .build(theme)
@@ -56,15 +60,6 @@ enum Owner {
 }
 
 impl Owner {
-    /// Returns the owner of the brain in the form of `editor`, if the form has one.
-    fn of(editor: &EntityEditorState) -> Option<Self> {
-        match editor.kind.as_str() {
-            "agent" => Some(Self::Agent(sanitize_key_segment(&editor.identifier))),
-            "settings" => Some(Self::Supervisor),
-            _ => None,
-        }
-    }
-
     /// Returns the names of the objects around the fields.
     const fn path(&self) -> &'static [&'static str] {
         match self {
@@ -94,48 +89,18 @@ impl Owner {
         if let Some(root) = editor.form_value.as_object_mut() {
             let path = self.path().iter();
             let brain = path.fold(root, |parent, name| ensure_nested_object(parent, name));
-            brain.insert(field.name().to_owned(), Value::String(value));
+            // Without an effort, the harness uses its own default.
+            if field == BrainField::Effort && value.trim() == UNSET {
+                brain.remove(field.name());
+            } else {
+                brain.insert(field.name().to_owned(), Value::String(value));
+            }
         }
     }
 
     fn show(&self, editor: &mut EntityEditorState, field: BrainField, value: &str) {
         let inputs = &mut editor.form_inputs;
         inputs.insert(self.input_key(field), TextEdit::new(value));
-    }
-
-    /// Gives the brain in the form of `slot` the default effort of its model, unless the operator
-    /// set one.
-    fn follow_model(&self, state: &mut AppState, slot: EditorSlot) {
-        let editor = state.editor(slot);
-        if !editor.effort_follows_model {
-            return;
-        }
-        let [harness, model] =
-            [BrainField::Harness, BrainField::Model].map(|field| self.read(editor, field));
-        let effort = state.model_catalog.default_effort(harness, model);
-        let editor = state.editor_mut(slot);
-        self.show(editor, BrainField::Effort, effort.as_str());
-        self.write(editor, BrainField::Effort, effort.as_str().to_owned());
-    }
-}
-
-/// Gives a new brain in the form of `slot` the default effort of its model, and then its source. The
-/// operator can have written the brain before the app had the model catalog, whose read calls this
-/// again when it ends.
-pub(crate) fn refresh_effort(state: &mut AppState, slot: EditorSlot) {
-    if state.model_catalog_pending {
-        return;
-    }
-    let editor = state.editor(slot);
-    // A new entity has no value until its template is there or the operator starts a form.
-    if let Some(owner) = Owner::of(editor)
-        && !owner.read(editor, BrainField::Harness).is_empty()
-    {
-        let before = owner.read(editor, BrainField::Effort).to_owned();
-        owner.follow_model(state, slot);
-        if owner.read(state.editor(slot), BrainField::Effort) != before {
-            rewrite_source(state, slot);
-        }
     }
 }
 
@@ -187,16 +152,10 @@ impl BrainForm {
         self.owner.read(&state.entity_editor, field).to_owned()
     }
 
-    /// Changes `field` as the operator typed it. Until they set an effort, a new brain has the
-    /// default one of its model.
+    /// Changes `field` as the operator typed it. A blank effort is an unset one.
     fn typed(&self, state: &mut AppState, field: BrainField, value: String) {
         (self.start)(state);
         self.owner.write(&mut state.entity_editor, field, value);
-        if field == BrainField::Effort {
-            state.entity_editor.effort_follows_model = false;
-        } else {
-            self.owner.follow_model(state, EditorSlot::Settings);
-        }
         state.entity_editor.changed();
     }
 
@@ -312,8 +271,8 @@ impl BrainForm {
         col().w_full().gap(8.0).child(field).children(pills)
     }
 
-    /// The efforts that the catalog lists for the model, each with what it's for, and a text field
-    /// for any other. Without a list, the text field is alone.
+    /// The default effort, the ones that the catalog lists for the model, each with what it's for,
+    /// and a text field for any other.
     pub fn effort_control(
         &self,
         state: &AppState,
@@ -325,27 +284,23 @@ impl BrainForm {
         let model = self.read(state, BrainField::Model);
         let current = self.read(state, BrainField::Effort);
         let choices = state.model_catalog.effort_choices(harness, &model);
-        let list = (!choices.is_empty()).then(|| {
-            let key = self.suggestions_key(BrainField::Effort);
-            let list = choices.iter().fold(
-                OptionList::new(key, label).full_height().disabled(disabled),
-                |list, choice| {
-                    let mut option = ListOption::new(&choice.id, &choice.label)
-                        .selected(choice.id == current.trim());
-                    if let Some(description) = &choice.description {
-                        option = option.description(description);
-                    }
-                    list.option(if choice.default {
-                        option.tag("Default")
-                    } else {
-                        option
-                    })
-                },
-            );
-            let form = self.clone();
-            list.on_pick(move |s, effort| form.pick(s, BrainField::Effort, effort))
-                .build(theme)
+        let option =
+            |id: &str, label: &str| ListOption::new(id, label).selected(id == current.trim());
+        let list = OptionList::new(self.suggestions_key(BrainField::Effort), label)
+            .full_height()
+            .disabled(disabled)
+            .option(option(UNSET, &default_label(choices)));
+        let list = choices.iter().fold(list, |list, choice| {
+            let option = option(&choice.id, &choice.label);
+            list.option(match &choice.description {
+                Some(description) => option.description(description),
+                None => option,
+            })
         });
+        let form = self.clone();
+        let list = list
+            .on_pick(move |s, effort| form.pick(s, BrainField::Effort, effort))
+            .build(theme);
         let placeholder = "Effort accepted by this harness";
         let field = self.text_field(
             state,
@@ -355,7 +310,7 @@ impl BrainForm {
             disabled,
             theme,
         );
-        col().w_full().gap(8.0).children(list).child(field)
+        col().w_full().gap(8.0).child(list).child(field)
     }
 }
 

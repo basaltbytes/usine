@@ -6,11 +6,12 @@ use crate::ui::scenes::full::demo_color_mark;
 use crate::ui::scenes::seed_ready_base;
 use serde_json::{Value, json};
 use usine_rune_core::api::types::{
-    AgentConfigSummary, Can, ConfigLaneSourceView, ConfigLaneView, ConfigProjectView,
-    ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView,
-    DeclaredLabelView, FactoryOverview, InstanceSettingsView, LoopCan, LoopFileView,
-    PermissionScope, PreflightCheckView, ProjectCreateEntityCan, RepositoryConfigView,
-    RoleBindingView, SupervisorSettingsView, WorkerConfigurationView, WorkerSlots,
+    AgentConfigSummary, BrainOptionView, Can, ConfigLaneSourceView, ConfigLaneView,
+    ConfigProjectView, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
+    ConfigurationView, DeclaredLabelView, FactoryOverview, InstanceSettingsView, LoopCan,
+    LoopFileView, PermissionScope, PreflightCheckView, ProjectCreateEntityCan,
+    RepositoryConfigView, RoleBindingView, SupervisorSettingsView, WorkerConfigurationView,
+    WorkerSlots,
 };
 use usine_rune_core::flow::{StoredEntity, read_flow_loop, same_label};
 
@@ -204,7 +205,7 @@ fn seed_loops(
                 file: "agents/coding-agent.md".to_owned(),
                 harness: "default".to_owned(),
                 model: "primary-model".to_owned(),
-                effort: "medium".to_owned(),
+                options: vec![BrainOptionView::effort("medium", "Medium")],
                 persona: "Implements issues cleanly with unit tests.".to_owned(),
                 loops: vec!["core/implement".to_owned(), "core/fix-ci".to_owned()],
                 workers: None,
@@ -215,7 +216,7 @@ fn seed_loops(
                 file: "agents/reviewer-agent.md".to_owned(),
                 harness: "default".to_owned(),
                 model: "review-model".to_owned(),
-                effort: "high".to_owned(),
+                options: vec![BrainOptionView::effort("high", "High")],
                 persona: "Reviews diffs for correctness and maintainability.".to_owned(),
                 loops: vec!["core/review".to_owned()],
                 workers: None,
@@ -226,7 +227,7 @@ fn seed_loops(
                 file: "agents/audit-agent.md".to_owned(),
                 harness: "default".to_owned(),
                 model: "primary-model".to_owned(),
-                effort: "low".to_owned(),
+                options: vec![BrainOptionView::effort("low", "Low")],
                 persona: "Audits repository health on schedule.".to_owned(),
                 loops: vec!["core/nightly-audit".to_owned()],
                 workers: None,
@@ -281,7 +282,7 @@ fn seed_loops(
             supervisor: Some(SupervisorSettingsView {
                 harness: "default".to_owned(),
                 model: "primary-model".to_owned(),
-                effort: "medium".to_owned(),
+                options: vec![BrainOptionView::effort("medium", "Medium")],
                 own_tools: Some("read-only".to_owned()),
                 unavailable: None,
             }),

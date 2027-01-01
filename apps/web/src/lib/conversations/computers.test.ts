@@ -1,6 +1,5 @@
-import { ConversationStatusView } from "@usine/api/conversation";
+import { ConversationStatusView, placeView, turnStateView } from "@usine/api/conversation";
 import { Effort, Harness } from "@usine/core/agent/brain";
-import { modelCatalog } from "@usine/core/agent/model-catalog";
 import { instancePlace, type Place, RanOn } from "@usine/core/computer";
 import { TurnState } from "@usine/core/conversation";
 import { DateTime, Schema } from "effect";
@@ -27,7 +26,11 @@ const decodeStatus = Schema.decodeUnknownSync(ConversationStatusView);
 // The desktop app reads the same cases in `conversations/computers.rs`, so both say the same.
 it.each(cases.turns)("says that a turn $name", ({ place, state, line, actions }) => {
   const at: Place = place === "computer" ? onLaptop(ada) : instancePlace;
-  const notice = turnNotice({ place: at, state: decodeState(state) }, new Date(cases.now), "UTC");
+  const notice = turnNotice(
+    { place: placeView(at), state: turnStateView(decodeState(state)) },
+    new Date(cases.now),
+    "UTC",
+  );
   expect(notice).toEqual({ line, actions });
 });
 
@@ -60,30 +63,29 @@ it("runs only the agents that the server calls available", () => {
   const [claude, codex] = computerView.harnesses;
   assert(claude !== undefined && codex !== undefined);
   const refused = { ...claude, available: false, line: "Update required" };
-  expect(onComputer(modelCatalog, { ...computerView, harnesses: [refused, codex] })).toMatchObject({
+  expect(onComputer({ ...computerView, harnesses: [refused, codex] })).toMatchObject({
     brain: { harness: "codex" },
   });
-  expect(onComputer(modelCatalog, { ...computerView, harnesses: [refused] })).toBeUndefined();
+  expect(onComputer({ ...computerView, harnesses: [refused] })).toBeUndefined();
 });
 
 // Catches a model that the member entered and that a computer replaces with one of its report, and
 // a model of another agent.
 it("keeps a model that the report doesn't list with its agent only", () => {
   const typed = { harness: "codex", model: "gpt-next" };
-  const place = onComputer(modelCatalog, computerView, typed);
+  const place = onComputer(computerView, typed);
   assert(place !== undefined);
   expect(place).toMatchObject({ brain: typed });
-  const change = (next: BrainChoice) =>
-    onComputer(modelCatalog, computerView, changedBrain(place, next));
+  const change = (next: BrainChoice) => onComputer(computerView, changedBrain(place, next));
   expect(change({ effort: Effort.make("high") })).toMatchObject({
-    brain: { ...typed, effort: "high" },
+    brain: { ...typed, options: { effort: "high" } },
   });
   expect(change({ harness: "claude" })).toMatchObject({
     brain: { harness: "claude", model: "claude-opus-5-6" },
   });
   const [claude] = computerView.harnesses;
   assert(claude !== undefined);
-  expect(onComputer(modelCatalog, { ...computerView, harnesses: [claude] }, typed)).toMatchObject({
+  expect(onComputer({ ...computerView, harnesses: [claude] }, typed)).toMatchObject({
     brain: { harness: "claude", model: "claude-opus-5-6" },
   });
 });
@@ -102,10 +104,10 @@ it("starts a conversation on a computer only when the instance can't run it", ()
       decodeStatus({ state, reason: null, placement: null, tools: null, refusal: null }),
     );
   const away = computerWith({ connected: false });
-  expect(firstPlace(modelCatalog, status("ready"), [computerView])).toEqual(instancePlace);
-  expect(firstPlace(modelCatalog, status("setup-required"), [away])).toEqual(instancePlace);
-  expect(firstPlace(modelCatalog, status("setup-required"), [away, computerView])).toMatchObject({
+  expect(firstPlace(status("ready"), [computerView])).toEqual(instancePlace);
+  expect(firstPlace(status("setup-required"), [away])).toEqual(instancePlace);
+  expect(firstPlace(status("setup-required"), [away, computerView])).toMatchObject({
     _tag: "Computer",
-    brain: { harness: "claude", model: "claude-opus-5-6", effort: "medium" },
+    brain: { harness: "claude", model: "claude-opus-5-6", options: {} },
   });
 });

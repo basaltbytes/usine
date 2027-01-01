@@ -117,7 +117,8 @@ const validateWorkers = (
     : UnsupportedWorkerError.make({ worker: unsupported.name, kind: unsupported.kind });
 };
 
-const brainLabel = ({ harness, model, effort }: BrainSpec) => `${harness}/${model}/${effort}`;
+const brainLabel = ({ harness, model, options: { effort } }: BrainSpec) =>
+  [harness, model, ...(effort === undefined ? [] : [effort])].join("/");
 
 /**
  * Why the scheduler removes a Worker from its executor: `Removed` for a Worker that startup or an

@@ -1,5 +1,5 @@
 import { AgentName } from "@usine/core/agent";
-import { BrainView, Harness, ModelId } from "@usine/core/agent/brain";
+import { Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { PullRequestNumber } from "@usine/core/item";
@@ -7,6 +7,7 @@ import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName, MachineStarts } from "@usine/core/worker";
 import { type Brand, Effect, Schema } from "effect";
+import { BrainView } from "./brain.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const PositiveCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
@@ -378,7 +379,7 @@ export class AgentStatisticsView extends Schema.Class<
 }) {}
 
 /**
- * The ended Attempts of closed Runs that ran with one harness, model, and effort.
+ * The ended Attempts of closed Runs that ran with one harness, one model, and the same options.
  *
  * @property outcomes - Terminal outcomes counted for this group.
  * @property time - Run time for a loop or agent, or attempt time for a brain, in milliseconds; null
@@ -389,7 +390,7 @@ export class BrainStatisticsView extends Schema.Class<
   BrainStatisticsView,
   Brand.Brand<"@usine/api/statistics/BrainStatisticsView">
 >("@usine/orchestrator/BrainStatisticsView")({
-  /** The harness, model, and reasoning effort shared by the grouped attempts. */
+  /** The harness, model, and options shared by the grouped attempts. */
   brain: BrainView,
   ...groupFields,
 }) {}
@@ -523,7 +524,7 @@ export class RunStatisticsView extends Schema.Class<
   loops: Schema.Array(LoopStatisticsView),
   /** Statistics grouped by effective agent, ordered by closed run count. */
   agents: Schema.Array(AgentStatisticsView),
-  /** Statistics grouped by attempt harness, model, and effort. */
+  /** Statistics grouped by attempt harness, model, and options. */
   brains: Schema.Array(BrainStatisticsView),
   /** For Runs whose first Attempt started in the window, by Worker name. */
   queueWait: Schema.Array(WorkerQueueWaitView),

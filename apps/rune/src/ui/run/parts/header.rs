@@ -137,10 +137,9 @@ pub fn run_title<'a>(item: Option<&'a ResolvedTaskHeading>, loop_name: &'a str) 
         .unwrap_or_else(|| short_loop_name(loop_name))
 }
 
-/// The model and the effort, as the run has them.
+/// The model and the options, as the run has them.
 pub(crate) fn model_label(brain: &AgentBrain) -> Option<String> {
-    let parts = [brain.model.trim(), brain.effort.trim()];
-    let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+    let parts = brain.parts();
     (!parts.is_empty()).then(|| parts.join(" "))
 }
 

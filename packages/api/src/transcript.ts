@@ -2,6 +2,7 @@ import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { type Brand, Schema } from "effect";
 import { FailureView } from "./run/attempt.ts";
+import { SessionEventView } from "./session.ts";
 
 /** An Attempt failure in the transcript with only displayable details. */
 export class FailedTranscriptView extends Schema.TaggedClass<
@@ -12,10 +13,16 @@ export class FailedTranscriptView extends Schema.TaggedClass<
   failure: FailureView,
 }) {}
 
+/** A parent or child session event in the transcript, with the view of its session. */
+export const SessionEventPayload = Schema.TaggedStruct("SessionEvent", {
+  /** The session event that the attempt reported. */
+  event: SessionEventView,
+});
+
 /** The Attempt channel messages shown to the operator, with defect causes removed from failures. */
 export const TranscriptPayload = Schema.Union([
   AttemptChannel.Started,
-  AttemptChannel.SessionEvent,
+  SessionEventPayload,
   AttemptChannel.Final,
   FailedTranscriptView,
   AttemptChannel.Interrupted,

@@ -4,8 +4,8 @@ use rune::{Env, Runtime};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
     AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneSource, BoardLaneView, BoardTaskView,
-    CostView, CycleBudgetAskView, ItemRef, RunSummaryView, StallReasonView, StalledItemView,
-    TaskPoolUsageView, UsageSummary,
+    BrainOptionView, CostView, CycleBudgetAskView, ItemRef, RunSummaryView, StallReasonView,
+    StalledItemView, TaskPoolUsageView, UsageSummary,
 };
 
 use super::*;
@@ -22,7 +22,7 @@ fn make_run(id: &str, item_key: &str, state: &str, opened_at: &str) -> RunSummar
         agent_brain: AgentBrain {
             harness: "h1".to_owned(),
             model: "m1".to_owned(),
-            effort: "medium".to_owned(),
+            options: vec![BrainOptionView::effort("medium", "Medium")],
         },
         state: usine_rune_core::api::types::RunStateView::from(state),
         ci_wait: None,

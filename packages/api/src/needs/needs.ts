@@ -4,7 +4,6 @@ import { WorkflowRunId } from "@usine/core/ci";
 import { EffectFailureState, EffectMoment, EffectName } from "@usine/core/effect";
 import { ConfigFileError } from "@usine/core/configuration";
 import { UpgradeWait } from "@usine/core/upgrade";
-import { BrainView } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import { AgentSessionId, BackgroundWork, PoolLogin } from "@usine/core/agent/session";
 import { SessionTarget } from "@usine/core/attempt/channel";
@@ -30,6 +29,7 @@ import { Can } from "@usine/core/can";
 import { FailureView } from "../run/attempt.ts";
 import { BoardItemLink, BoardProjectionError } from "../board.ts";
 import { openUnion } from "../open-union.ts";
+import { BrainView } from "../brain.ts";
 
 /**
  * The fields that the server adds to every need, so that a client draws and counts it without a
@@ -56,7 +56,7 @@ const dismissal = completion.can.fields;
 /** The agent and the attempt of a need that names a run or a loop, which a client shows with it. */
 const agentAtWork = {
   /**
-   * The harness, model, and effort of the run's newest attempt, or else of its saved agent. For a
+   * The harness, model, and options of the run's newest attempt, or else of its saved agent. For a
    * used budget, those of the agent of `ask.loop`. Null if the agent no longer exists.
    */
   brain: Schema.NullOr(BrainView).pipe(

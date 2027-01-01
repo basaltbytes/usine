@@ -1,3 +1,4 @@
+import { brainView } from "@usine/api/brain";
 import { PluginName } from "@usine/core/plugin";
 import { runCan } from "~/lib/testing/run-can";
 import { BillingPool } from "@usine/core/agent/pool";
@@ -89,11 +90,13 @@ import {
 
 const deskRepository = RepositoryName.make("basaltbytes/usine");
 
-const brain = BrainSpec.make({
-  harness: Harness.make("claude"),
-  model: ModelId.make("claude-opus-4-7"),
-  options: { effort: Effort.make("high") },
-});
+const brain = brainView(
+  BrainSpec.make({
+    harness: Harness.make("claude"),
+    model: ModelId.make("claude-opus-4-7"),
+    options: { effort: Effort.make("high") },
+  }),
+);
 
 const links = new Map<string, BoardItemLink>();
 

@@ -1,3 +1,4 @@
+import { brainView } from "@usine/api/brain";
 import { runCan } from "~/lib/testing/run-can";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentName } from "@usine/core/agent";
@@ -32,11 +33,13 @@ const approvalDecision = ApprovalDecision.make({
 export const approvalReason = "ready-for-agent added by usine-phildl";
 export const waiting = RunView.make({
   item: rawItemRef(ItemKey.make("github:approval/project:367")),
-  agentBrain: BrainSpec.make({
-    harness: Harness.make("codex"),
-    model: ModelId.make("test-model"),
-    options: { effort: Effort.make("high") },
-  }),
+  agentBrain: brainView(
+    BrainSpec.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make("test-model"),
+      options: { effort: Effort.make("high") },
+    }),
+  ),
   id: runId,
   itemKey: ItemKey.make("github:approval/project:367"),
   repository,

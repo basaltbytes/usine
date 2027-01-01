@@ -11,7 +11,9 @@ import { runStateCan } from "./can.ts";
 import { runStateView } from "./run-state.ts";
 import { quotaWaits } from "./machines/projection.ts";
 import type { ProvisioningPause, ReconnectingRun } from "../worker-status.ts";
+import { brainView } from "@usine/api/brain";
 import { coreMessage } from "@usine/api/messages";
+import { sessionEventView } from "@usine/api/session";
 import { type CredentialHolderOf, SshDestination, type WorkerName } from "@usine/core/worker";
 import {
   type RunSnapshot,
@@ -63,6 +65,7 @@ import {
   type TranscriptRequest,
   TranscriptPageCursor,
   TranscriptEventView,
+  SessionEventPayload,
 } from "@usine/api/transcript";
 import { TranscriptAttemptNotFoundError } from "./errors.ts";
 import { credentialHolderOf } from "../credential-holders.ts";
@@ -177,7 +180,7 @@ const attemptSummaryView = (
     number: attempt.number,
     worker: attempt.worker,
     workerAccess: workers.get(attempt.worker) ?? null,
-    brain: attempt.brain,
+    brain: brainView(attempt.brain),
     agent: attempt.agent,
     operatorIntervened: attempt.operatorIntervened,
     startedAt: DateTime.formatIso(attempt.startedAt),
@@ -392,7 +395,7 @@ export const runSummaryView = (
     loop: snapshot.run.loop,
     repository: snapshot.repository,
     agent: snapshot.agent.name,
-    agentBrain: snapshot.agent.brain,
+    agentBrain: brainView(snapshot.agent.brain),
     state: runStateView(snapshot.run.state),
     handoff: snapshot.run.state._tag === "HandedOff" ? snapshot.run.state : null,
     ciWait: snapshot.run.state._tag === "AwaitingCi" ? snapshot.run.state.handoff : null,
@@ -485,7 +488,7 @@ const transcriptPayload = (
 ) =>
   Match.valueTags(payload, {
     Started: (value) => value,
-    SessionEvent: (value) => value,
+    SessionEvent: ({ event }) => SessionEventPayload.make({ event: sessionEventView(event) }),
     Final: (value) => value,
     Failed: ({ failure }) => FailedTranscriptView.make({ failure: failureView(failure) }),
     Interrupted: (value) => value,

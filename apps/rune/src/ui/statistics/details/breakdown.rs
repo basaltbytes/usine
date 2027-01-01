@@ -76,11 +76,7 @@ pub(super) fn render_breakdown_card(
                 .iter()
                 .map(|g| {
                     let h_label = harness_display_label(state, &g.brain.harness);
-                    let display = if g.brain.effort.trim().is_empty() {
-                        format!("{h_label} / {}", g.brain.model)
-                    } else {
-                        format!("{h_label} / {} ({})", g.brain.model, g.brain.effort)
-                    };
+                    let display = format!("{h_label} / {}", g.brain.model_and_options());
                     BreakdownEntry {
                         name: display,
                         harness_id: Some(g.brain.harness.as_str()),

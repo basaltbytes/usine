@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
+use tracing::warn;
 
 use super::PersistedConfig;
 use crate::api::types::Effort;
@@ -21,18 +22,33 @@ pub struct ComputerSettings {
     /// What the member calls this computer, or `None` for its host name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The agent, model, and effort of new conversations, each `None` for the first that fits.
+    /// The agent and model of new conversations, each `None` for the first that fits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The effort of new conversations, or `None` for the default one of the agent.
+    #[serde(
+        default,
+        deserialize_with = "read_effort",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub effort: Option<Effort>,
     /// Whether the member answered the app's offer to use this computer, which it makes once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub answered: bool,
     #[serde(flatten)]
     other: Map<String, Value>,
+}
+
+/// Reads a value that an instance refuses, such as a number, as no effort.
+fn read_effort<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Effort>, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    let effort = value.as_str().and_then(Effort::new);
+    if effort.is_none() && !value.is_null() {
+        warn!(%value, "Not an effort. Using the default one of the agent");
+    }
+    Ok(effort)
 }
 
 /// The operator's own binary of an agent.

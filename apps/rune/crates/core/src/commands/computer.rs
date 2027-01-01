@@ -116,8 +116,8 @@ pub enum ComputerCommand {
         harness: String,
         path: Option<PathBuf>,
     },
-    /// Sets the agent, model, and effort of new conversations. Without an effort, they start with
-    /// the default one of the model.
+    /// Sets the agent, model, and effort of new conversations. Without an effort, the agent uses
+    /// its own default.
     SetDefaults {
         harness: String,
         model: String,

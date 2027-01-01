@@ -1,6 +1,5 @@
 import type { ModelOptionChoice } from "@usine/core/agent/model-catalog";
 import { useId, useState } from "react";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Combobox,
@@ -13,18 +12,23 @@ import {
 import { valueSelectCopy } from "~/lib/configuration/strings";
 import { cn } from "~/lib/utils";
 
-/** Whether `choice` answers to `text`, by its label or its value. */
+/** The value of a control that has no value. */
+export const UNSET = "";
+
+/**
+ * Whether `choice` answers to `text`, by its label or its value. The choice of no value answers only
+ * to the start of its label, so that `low` finds `Low` and not `Default (Low)`.
+ */
 const matches = ({ id, label }: ModelOptionChoice, text: string) =>
-  [id, label].some((name) => name.toLowerCase().includes(text.toLowerCase()));
+  id === UNSET
+    ? label.toLowerCase().startsWith(text.toLowerCase())
+    : [id, label].some((name) => name.toLowerCase().includes(text.toLowerCase()));
 
 type ValueChoiceProps = { readonly choice: ModelOptionChoice };
 
 const ValueChoice = ({ choice }: ValueChoiceProps) => (
   <span className="flex min-w-0 flex-col pr-5">
-    <span className="flex items-center gap-1.5">
-      {choice.label}
-      {choice.default === true && <Badge variant="secondary">{valueSelectCopy.default}</Badge>}
-    </span>
+    <span>{choice.label}</span>
     {choice.description !== undefined && (
       <span className="text-muted-foreground">{choice.description}</span>
     )}
@@ -32,6 +36,8 @@ const ValueChoice = ({ choice }: ValueChoiceProps) => (
 );
 
 export type ValueSelectProps = {
+  /** The label of the first choice, which is no value, for a control that can have none. */
+  readonly unset?: string;
   readonly choices: ReadonlyArray<ModelOptionChoice>;
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -50,7 +56,8 @@ export type ValueSelectProps = {
 
 /** Chooses one of `choices`, or any other text. A value that `choices` don't list shows as it is. */
 export const ValueSelect = ({
-  choices,
+  unset,
+  choices: values,
   value,
   onChange,
   search,
@@ -59,6 +66,7 @@ export const ValueSelect = ({
   size = "field",
   ...trigger
 }: ValueSelectProps) => {
+  const choices = unset === undefined ? values : [{ id: UNSET, label: unset } as const, ...values];
   const [query, setQuery] = useState("");
   const refusalId = useId();
   const typed = query.trim();
@@ -71,7 +79,7 @@ export const ValueSelect = ({
       items={choices.map(({ id }) => id)}
       filteredItems={typed === "" || listed || refused !== undefined ? found : [...found, typed]}
       autoHighlight
-      value={value === "" ? null : value}
+      value={value === UNSET && unset === undefined ? null : value}
       itemToStringLabel={labelOf}
       disabled={disabled}
       inputValue={query}

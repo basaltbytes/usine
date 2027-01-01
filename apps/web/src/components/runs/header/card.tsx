@@ -6,7 +6,7 @@ import { CopyRunId } from "~/components/runs/copy-run-id";
 import { Elapsed } from "~/components/runs/header/state";
 import type { RunHeaderFacts } from "~/lib/runs/header";
 import { pausedSuffix, runFact } from "~/lib/runs/strings";
-import { dayTimeLabel, shortDurationLabel } from "~/lib/strings";
+import { dayTimeLabel, shortDurationLabel, modelLine } from "~/lib/strings";
 
 type CardRowProps = { readonly name: string; readonly children: ReactNode };
 
@@ -59,7 +59,7 @@ export const StateCard = ({ id, facts, openedAt, duration }: StateCardProps) => 
           <HarnessMark harness={brain.harness} />
           {facts.agent}
         </CardRow>
-        <CardRow name={runFact.model}>{`${brain.model} ${brain.effort}`}</CardRow>
+        <CardRow name={runFact.model}>{modelLine(brain, " ")}</CardRow>
         <CardRow name={runFact.worker}>{facts.worker}</CardRow>
         <CardRow name={startedAt === null ? runFact.opened : runFact.started}>
           {dayTimeLabel(startedAt ?? openedAt)}

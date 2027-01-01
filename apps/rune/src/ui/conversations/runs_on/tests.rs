@@ -1,6 +1,8 @@
 use rune::{Key, KeyEvent, Runtime, rune_json};
 use serde_json::{Value, json};
-use usine_rune_core::api::types::{BrainSpec, Effort, ModelCatalog, Place, PlaceChoice};
+use usine_rune_core::api::types::{
+    BrainOptionView, BrainSpec, Effort, ModelCatalog, Place, PlaceChoice,
+};
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, ReadError,
 };
@@ -19,6 +21,8 @@ use crate::ui::scenes::computers::{
 use crate::ui::tests::shortcut;
 use crate::ui::tests_design::keyed;
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
+
+mod effort;
 
 type Sent = tokio::sync::mpsc::UnboundedReceiver<AppCommand>;
 
@@ -54,11 +58,12 @@ fn notice(rt: &Runtime<AppState>) -> rune_json::Value {
     name(rt, "conv-place-notice")
 }
 
+/// A brain with `effort`, or without one for a blank text.
 fn brain(harness: &str, model: &str, effort: &str) -> BrainSpec {
     BrainSpec {
         harness: harness.to_owned(),
         model: model.to_owned(),
-        effort: Effort::new(effort).expect("an effort"),
+        effort: Effort::new(effort),
     }
 }
 
@@ -71,8 +76,7 @@ fn enter(rt: &mut Runtime<AppState>, control: &str, text: &str) {
     frame(rt);
 }
 
-/// Returns what the open list of `control` offers: the name of each entry, its description, and
-/// whether it has the **Default** tag.
+/// Returns what the open list of `control` offers: the name of each entry and its description.
 fn offered(rt: &Runtime<AppState>, control: &str) -> Vec<Value> {
     let elements = rt.elements();
     let entries = (0..).map_while(|index| {
@@ -122,8 +126,8 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     click(&mut rt, "codex");
     assert_eq!(name(&rt, "conv-model"), "Model: GPT-6 Astra");
     click(&mut rt, "conv-effort");
-    assert_eq!(name(&rt, "conv-effort-option-0"), "Low");
-    click(&mut rt, "conv-effort-option-3");
+    assert_eq!(name(&rt, "conv-effort-option-0"), "Default (Low)");
+    click(&mut rt, "conv-effort-option-4");
     assert_eq!(name(&rt, "conv-effort"), "Effort: Extra high");
     send(&mut rt, "What needs me?");
     let place = sent(&mut rx).into_iter().find_map(|command| match command {
@@ -136,59 +140,6 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     };
     assert_eq!(place, Some(Some(chosen)));
     assert_eq!(rt.paint_keep_mismatches(), 0);
-}
-
-/// Catches an effort that the catalog doesn't list and that the control hides or a reply on another
-/// model loses, such as one that the member typed in `config.json`.
-#[test]
-fn a_reply_keeps_an_effort_that_the_catalog_does_not_list() {
-    let (mut rt, mut rx) = mount_scene("conversations-usage-limit", SIZE, |state| {
-        let conversation = state.active_conversation.as_mut().expect("conversation");
-        let Place::Computer { brain, .. } = &mut conversation.conversation.place else {
-            panic!("a conversation on a computer");
-        };
-        brain.effort = Effort::new("ultra").expect("an effort");
-    });
-    while rx.try_recv().is_ok() {}
-    assert_eq!(name(&rt, "conv-effort"), "Effort: ultra");
-    enter(&mut rt, "conv-model", "claude-sonnet-5-6");
-    rt.state.composer_input.text = "Go on".to_owned();
-    frame(&mut rt);
-    click(&mut rt, "conv-send-btn");
-    let place = sent(&mut rx).into_iter().find_map(|command| match command {
-        AppCommand::SendConversationMessage { place, .. } => place,
-        _ => None,
-    });
-    let expected = brain("claude", "claude-sonnet-5-6", "ultra");
-    assert_eq!(place.as_ref().and_then(PlaceChoice::brain), Some(&expected));
-}
-
-/// Catches a composer that refuses an effort that the catalog doesn't list, one that suggests the
-/// efforts of another model, and an effort that doesn't follow the model until the member sets it,
-/// or that follows it after that.
-#[test]
-fn the_effort_follows_the_model_until_the_member_sets_it() {
-    let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
-        let models = [("gpt-6.3-astra", "Astra"), ("gpt-6-sol", "Sol")];
-        on_remote(state, true, vec![report("codex", &models)]);
-    });
-    assert_eq!(name(&rt, "conv-effort"), "Effort: Low");
-    enter(&mut rt, "conv-model", "gpt-6-sol");
-    assert_eq!(name(&rt, "conv-effort"), "Effort: Medium");
-
-    // Only the other model lists "persistent", so this is an entry for the typed text.
-    enter(&mut rt, "conv-effort", "persistent");
-    assert_eq!(name(&rt, "conv-effort"), "Effort: persistent");
-    enter(&mut rt, "conv-model", "gpt-6.3-astra");
-    assert_eq!(name(&rt, "conv-effort"), "Effort: Persistent");
-    enter(&mut rt, "conv-effort", "extra");
-    assert_eq!(name(&rt, "conv-effort"), "Effort: Extra high");
-    send(&mut rt, "What needs me?");
-    let place = created(&mut rx).flatten().expect("a place");
-    assert_eq!(
-        place.brain(),
-        Some(&brain("codex", "gpt-6.3-astra", "xhigh"))
-    );
 }
 
 /// Catches a composer that offers only the models that the computer reports, and a message that
@@ -240,186 +191,6 @@ fn a_reply_runs_with_a_model_that_the_member_typed() {
     });
     let expected = brain("claude", "claude-next", "high");
     assert_eq!(place.as_ref().and_then(PlaceChoice::brain), Some(&expected));
-}
-
-/// Catches an effort that is too long for the instance and that the list drops without a word.
-#[test]
-fn the_list_says_why_it_refuses_a_long_effort() {
-    let (mut rt, _rx) = mount_scene("conversations-new", SIZE, |state| {
-        on_remote(state, true, vec![codex()]);
-    });
-    let before = name(&rt, "conv-effort");
-    let refusal = "An effort can have at most 64 characters.";
-    let shown = |rt: &Runtime<AppState>| {
-        let mut elements = rt.elements().into_iter();
-        elements.any(|element| element.text.as_deref() == Some(refusal))
-    };
-    let longest = "é".repeat(64);
-    click(&mut rt, "conv-effort");
-    rt.paste(format!("{longest}é"));
-    frame(&mut rt);
-    assert!(shown(&rt));
-    assert!(rt.find("conv-effort-option-typed").is_none());
-    assert_eq!(name(&rt, "conv-effort"), before);
-    rt.key(KeyEvent::from(Key::Backspace));
-    frame(&mut rt);
-    assert!(!shown(&rt));
-    rt.key(KeyEvent::from(Key::Enter));
-    frame(&mut rt);
-    let effort = format!("Effort: {longest}");
-    assert_eq!(name(&rt, "conv-effort"), effort.as_str());
-}
-
-/// The brain cases that the web app reads too.
-const CASES: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../packages/core/test/fixtures/model-options.json"
-));
-
-/// The model that each agent of the shared cases reports, as one that can run does.
-const REPORTED: (&str, &str) = ("reported", "Reported");
-
-/// Shows a new conversation here with `brain`, and with every agent of the shared cases. The
-/// catalog arrives last, as from an instance that answers late.
-fn with_brain(cases: &Value, brain: &Value, effort_set: bool) -> (Runtime<AppState>, Sent) {
-    let [harness, model, effort] =
-        ["harness", "model", "effort"].map(|field| text(&brain[field]).to_owned());
-    let catalog = cases["catalog"].as_object().expect("a catalog");
-    let mut agents: Vec<&str> = catalog.keys().map(String::as_str).collect();
-    if !agents.contains(&harness.as_str()) {
-        agents.push(&harness);
-    }
-    let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
-        let reports = agents.iter().map(|agent| report(agent, &[REPORTED]));
-        on_remote(state, true, reports.collect());
-        let settings = &mut state.computers.this.settings;
-        settings.agent = Some(harness.clone());
-        settings.model = Some(model);
-        settings.effort = Effort::new(&effort).filter(|_| effort_set);
-        state.model_catalog = ModelCatalog::default();
-    });
-    load_catalog(&mut rt, &cases["catalog"]);
-    sent(&mut rx);
-    (rt, rx)
-}
-
-fn text(value: &Value) -> &str {
-    value.as_str().expect("a text")
-}
-
-fn load_catalog(rt: &mut Runtime<AppState>, catalog: &Value) {
-    let catalog = serde_json::from_value(catalog.clone()).expect("a catalog");
-    rt.update(|state, tx| {
-        state.apply_backend_event(BackendEvent::ModelCatalogLoaded(catalog), tx);
-    });
-    frame(rt);
-}
-
-/// Catches a list of the composer that offers something else than the web app for the same catalog,
-/// without what an effort is for or which one is the default, and one that sends another effort than
-/// the picked one.
-#[test]
-fn the_composer_offers_what_the_web_app_offers() {
-    let cases: Value = serde_json::from_str(CASES).expect("the shared cases");
-    let controls = cases["controls"].as_array().expect("controls");
-    assert!(!controls.is_empty());
-    for case in controls {
-        let title = &case["name"];
-        let (mut rt, mut rx) = with_brain(&cases, &case["brain"], true);
-        let shown = format!("Effort: {}", case["shown"].as_str().expect("a text"));
-        assert_eq!(name(&rt, "conv-effort"), shown.as_str(), "{title}");
-
-        let labels = |models: &Value| {
-            let catalog = &cases["catalog"][case["brain"]["harness"].as_str().expect("a text")];
-            let listed = catalog["models"].as_array().into_iter().flatten();
-            let listed: Vec<_> = listed.map(|model| json!([model["label"]])).collect();
-            assert_eq!(models.as_array().map(Vec::len), Some(listed.len()));
-            [vec![json!([REPORTED.1])], listed].concat()
-        };
-        click(&mut rt, "conv-model");
-        assert_eq!(
-            offered(&rt, "conv-model"),
-            labels(&case["models"]),
-            "{title}"
-        );
-        rt.key(KeyEvent::from(Key::Escape));
-        frame(&mut rt);
-
-        let choices = case["choices"].as_array().expect("choices");
-        let expected = choices.iter().map(|choice| {
-            let texts = [&choice["label"], &choice["description"]].into_iter();
-            let texts = texts.filter(|text| !text.is_null()).cloned();
-            let tag = (choice["default"] == true).then(|| json!("Default"));
-            Value::Array(texts.chain(tag).collect())
-        });
-        click(&mut rt, "conv-effort");
-        let expected: Vec<_> = expected.collect();
-        assert_eq!(offered(&rt, "conv-effort"), expected, "{title}");
-        let Some(last) = choices.last() else {
-            continue;
-        };
-        click(
-            &mut rt,
-            &format!("conv-effort-option-{}", choices.len() - 1),
-        );
-        send(&mut rt, "What needs me?");
-        let place = created(&mut rx).flatten().expect("a place");
-        let [harness, model] = ["harness", "model"].map(|field| text(&case["brain"][field]));
-        let expected = brain(harness, model, text(&last["id"]));
-        assert_eq!(place.brain(), Some(&expected), "{title}");
-    }
-}
-
-/// Catches a composer that changes the effort at another time than the web app does.
-#[test]
-fn a_change_in_the_composer_leaves_the_effort_that_the_web_app_leaves() {
-    let cases: Value = serde_json::from_str(CASES).expect("the shared cases");
-    let changes = cases["changes"].as_array().expect("changes");
-    assert!(!changes.is_empty());
-    for case in changes {
-        let title = &case["name"];
-        let (mut rt, mut rx) = with_brain(&cases, &case["brain"], case["effortSet"] == true);
-        let [mut harness, mut model] =
-            ["harness", "model"].map(|field| text(&case["brain"][field]));
-        for (field, value) in case["change"].as_object().expect("a change") {
-            let value = text(value);
-            if field == "harness" {
-                click(&mut rt, "conv-agent");
-                click(&mut rt, value);
-                // Another agent starts with a model that it reports.
-                (harness, model) = (value, REPORTED.0);
-            } else {
-                enter(&mut rt, &format!("conv-{field}"), value);
-                if field == "model" {
-                    model = value;
-                }
-            }
-        }
-        send(&mut rt, "What needs me?");
-        let place = created(&mut rx).flatten().expect("a place");
-        let expected = brain(harness, model, text(&case["effort"]));
-        assert_eq!(place.brain(), Some(&expected), "{title}");
-    }
-}
-
-/// Catches a message with the effort of a model without a catalog, although the catalog arrived
-/// after the member chose the model, and an effort that the member set and the catalog replaces.
-#[test]
-fn a_late_catalog_changes_only_an_effort_that_nobody_set() {
-    let cases: Value = serde_json::from_str(CASES).expect("the shared cases");
-    for (typed, sends) in [(None, "xhigh"), (Some("off"), "off")] {
-        let (mut rt, mut rx) = with_brain(&cases, &cases["changes"][0]["brain"], false);
-        rt.state.model_catalog = ModelCatalog::default();
-        enter(&mut rt, "conv-model", "gpt-deep");
-        assert_eq!(name(&rt, "conv-effort"), "Effort: medium");
-        if let Some(typed) = typed {
-            enter(&mut rt, "conv-effort", typed);
-        }
-        load_catalog(&mut rt, &cases["catalog"]);
-        send(&mut rt, "What needs me?");
-        let place = created(&mut rx).flatten().expect("a place");
-        assert_eq!(place.brain(), Some(&brain("codex", "gpt-deep", sends)));
-    }
 }
 
 /// Catches a new conversation that ignores the switch or its defaults, and one that moves to this
@@ -565,7 +336,7 @@ fn a_failed_turn_runs_again_where_it_ran_or_on_the_instance() {
     };
     assert_eq!((turn.as_str(), computer.as_str()), ("turn-2", "laptop"));
     assert_eq!(body, &json!("Which worker runs #142 now?"));
-    assert_eq!(brain.effort.as_str(), "high");
+    assert_eq!(brain.effort, Effort::new("high"));
 
     let failed = BackendEvent::TurnActionFinished {
         conversation_id: rt.state.conversations[0].conversation.id.clone(),

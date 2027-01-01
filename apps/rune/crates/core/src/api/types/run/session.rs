@@ -2,6 +2,49 @@ use super::super::ItemRef;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// The ID of the option that holds the effort (`@usine/core/agent/brain::EFFORT_OPTION`).
+pub const EFFORT_OPTION: &str = "effort";
+
+/// An option that a brain sets (`@usine/api/brain::BrainOptionView`). The instance gives the labels.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrainOptionView {
+    pub id: String,
+    pub label: String,
+    /// A text, or whether the option is on.
+    pub value: Value,
+    pub value_label: String,
+}
+
+impl BrainOptionView {
+    /// Returns the option of a brain with `effort`, which the catalog calls `value_label`.
+    pub fn effort(effort: &str, value_label: &str) -> Self {
+        Self {
+            id: EFFORT_OPTION.to_owned(),
+            label: "Effort".to_owned(),
+            value: Value::from(effort),
+            value_label: value_label.to_owned(),
+        }
+    }
+}
+
+/// Returns `model` and the label of the value of each of `options`, without a blank one. An option
+/// that the brain leaves to the harness, such as an unset effort, isn't among them.
+pub fn brain_parts<'a>(
+    model: &'a str,
+    options: impl IntoIterator<Item = &'a BrainOptionView>,
+) -> Vec<&'a str> {
+    let labels = options
+        .into_iter()
+        .map(|option| option.value_label.as_str());
+    std::iter::once(model)
+        .chain(labels)
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+/// A brain as the instance shows it (`@usine/api/brain::BrainView`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct AgentBrain {
     #[serde(default)]
@@ -9,11 +52,25 @@ pub struct AgentBrain {
     #[serde(default)]
     pub model: String,
     #[serde(default)]
-    pub effort: String,
+    pub options: Vec<BrainOptionView>,
 }
 
-/// Wire alias matching `@usine/core`'s `BrainSpec`.
-pub type BrainSpecView = AgentBrain;
+impl AgentBrain {
+    /// Returns the parts of a line about the brain: see [`brain_parts`].
+    pub fn parts(&self) -> Vec<&str> {
+        brain_parts(&self.model, &self.options)
+    }
+
+    /// Returns the model with its options in parentheses, such as `gpt-6.3-astra (High)`.
+    pub fn model_and_options(&self) -> String {
+        let options = brain_parts("", &self.options);
+        if options.is_empty() {
+            self.model.clone()
+        } else {
+            format!("{} ({})", self.model, options.join(", "))
+        }
+    }
+}
 
 /// One entry in `CiHandoff.onGreen`: either a `#1671` `BoundEffect` (`{ effect, target?, args }`)
 /// or a legacy `CiLabelMutation` (`{ item, add, remove }`).
@@ -194,7 +251,7 @@ pub enum AgentSessionView {
         #[serde(default)]
         agent: String,
         #[serde(default)]
-        brain: BrainSpecView,
+        brain: AgentBrain,
         #[serde(default)]
         pool: Option<String>,
         #[serde(default)]
@@ -208,7 +265,7 @@ pub enum AgentSessionView {
         #[serde(default)]
         agent: String,
         #[serde(default)]
-        brain: BrainSpecView,
+        brain: AgentBrain,
         #[serde(default)]
         pool: Option<String>,
         #[serde(default)]
@@ -226,7 +283,7 @@ pub enum AgentSessionView {
         #[serde(default)]
         agent: String,
         #[serde(default)]
-        brain: BrainSpecView,
+        brain: AgentBrain,
         #[serde(default)]
         pool: Option<String>,
         #[serde(default)]
@@ -255,7 +312,7 @@ impl AgentSessionView {
         }
     }
 
-    pub fn brain(&self) -> Option<&BrainSpecView> {
+    pub fn brain(&self) -> Option<&AgentBrain> {
         match self {
             Self::ParentSession { brain, .. }
             | Self::ChildSession { brain, .. }

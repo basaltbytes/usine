@@ -7,7 +7,6 @@ import type {
 } from "@usine/core/configuration";
 import type { ConfigurationEntityView } from "@usine/api/configuration";
 import { isApiError } from "@usine/api/errors";
-import type { EffortMode } from "@usine/core/agent/model-catalog";
 import { Schema } from "effect";
 import { CommandButton } from "~/components/command-palette/button";
 import { ErrorAlert } from "~/components/error-alert";
@@ -15,8 +14,11 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { EntityFields, hasEntityFields } from "~/features/configuration/components/forms/entity";
 import { LeaveGuard } from "~/features/configuration/components/leave-guard";
-import { type EditorDraft, useDraftCheck } from "~/features/configuration/hooks/entity-draft";
-import { useFollowedDraft } from "~/features/configuration/hooks/followed-draft";
+import {
+  type EditorDraft,
+  draftPayload,
+  useDraftCheck,
+} from "~/features/configuration/hooks/entity-draft";
 import type { FormProblem } from "~/features/configuration/lib/forms";
 import { sameJson } from "~/features/configuration/lib/flow/save";
 import {
@@ -64,8 +66,6 @@ type ConfigurationEditorFormProps = {
   readonly entity: ConfigurationEntityKey;
   /** The entity to start from; its value opens in the form when the kind has one. */
   readonly initial: EditorBase;
-  /** Whether the entity doesn't exist yet, so that its form chooses defaults. */
-  readonly creating?: boolean;
   /**
    * For a form that stays on its page: Save needs a change to the draft, and the second button is
    * Discard changes, which needs one too.
@@ -96,7 +96,6 @@ export const ConfigurationEditorForm = (props: ConfigurationEditorFormProps) => 
 const EditorForm = ({
   entity,
   initial,
-  creating = false,
   requireChange = false,
   dropsDraft,
   onEdit,
@@ -106,21 +105,12 @@ const EditorForm = ({
 }: ConfigurationEditorFormProps & { readonly hasForm: boolean }) => {
   const client = useQueryClient();
   const [base, setBase] = useState<EditorBase>(hasForm ? initial : { ...initial, value: null });
-  const [edited, setEdited] = useState<EditorDraft>(() => startDraft(base));
-  /** Who chooses the effort of the draft's brain. A stored entity has the one of its member. */
-  const [effort, setEffort] = useState<EffortMode>(creating ? "automatic" : "explicit");
-  const followed = useFollowedDraft(entity, edited, effort);
-  const { shown: editor, payload: content } = followed;
+  const [editor, setEditor] = useState<EditorDraft>(() => startDraft(base));
   const [draft, setDraft] = useState<string | null>(null);
   /** The problems that stopped the last switch to the form. */
   const [switchProblems, setSwitchProblems] = useState<readonly FormProblem[]>([]);
   /** The message of the last draft request that failed. */
   const [draftFailure, setDraftFailure] = useState<string | null>(null);
-  if (followed.failure !== null) {
-    // The member goes on in the form, also when the server can write the text again.
-    setEdited(editor);
-    setDraftFailure(followed.failure);
-  }
   const [message, setMessage] = useState("");
   const write = useConfigurationWrite();
   const changed = differs(editor, base);
@@ -130,24 +120,21 @@ const EditorForm = ({
     hasForm && changed && !(editor.mode === "form" && entity.kind === "loop"),
   );
   const changeDraft = (next: EditorDraft) => {
-    setEdited(next);
+    setEditor(next);
     setSwitchProblems([]);
     if (isApiError(write.error, "configuration.invalid")) write.reset();
     onEdit?.();
   };
-  const readDraft = () => client.fetchQuery({ ...entityDraftQuery(entity, content), staleTime: 0 });
+  const readDraft = (from: EditorDraft) =>
+    client.fetchQuery({ ...entityDraftQuery(entity, draftPayload(from)), staleTime: 0 });
   const failDraft = (cause: unknown) => setDraftFailure(rejectionMessage(cause));
   const switchMode = () => {
     setDraftFailure(null);
     setSwitchProblems([]);
-    return readDraft().then((answer) => {
+    return readDraft(editor).then((answer) => {
       if (editor.mode === "form") {
         // An unchanged value keeps the text that it was loaded with.
-        changeDraft({
-          mode: "text",
-          text: changed ? answer.text : base.text,
-          source: editor.value,
-        });
+        changeDraft({ mode: "text", text: changed ? answer.text : base.text });
       } else if (answer.value === null)
         setSwitchProblems(
           answer.problems.length > 0
@@ -162,7 +149,6 @@ const EditorForm = ({
     ? write.error.data.problems.filter((problem) => problem.entity.key === entity.key)
     : [];
   const problems = [...switchProblems, ...typed.problems];
-  const unsavable = write.isPending || stale || followed.waiting || (requireChange && !changed);
   return (
     <form
       className="flex w-full min-w-0 max-w-3xl flex-col gap-5"
@@ -175,9 +161,12 @@ const EditorForm = ({
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (unsavable) return;
+        if (write.isPending || stale || (requireChange && !changed)) return;
         const save = newConfigurationSaveId();
-        const payload = { ...content, expected: base.number, message, save };
+        const payload =
+          editor.mode === "text"
+            ? { text: editor.text, expected: base.number, message, save }
+            : { value: editor.value, expected: base.number, message, save };
         write.mutate({ action: "save", key: entity, payload }, { onSuccess: onSaved });
       }}
     >
@@ -201,22 +190,15 @@ const EditorForm = ({
         {editor.mode === "text" ? (
           <SourceEditor
             value={editor.text}
-            onChange={(text) => {
-              // The member sees the effort in the text that they edit.
-              setEffort("explicit");
-              changeDraft({ mode: "text", text });
-            }}
-            disabled={write.isPending || followed.rewriting}
+            onChange={(text) => changeDraft({ mode: "text", text })}
+            disabled={write.isPending}
           />
         ) : (
           <EntityFields
             key={base.number}
             entity={entity}
             value={editor.value}
-            onChange={(value, mode = effort) => {
-              setEffort(mode);
-              changeDraft({ mode: "form", value });
-            }}
+            onChange={(value) => changeDraft({ mode: "form", value })}
             problems={[...problems, ...refused]}
           />
         )}
@@ -234,10 +216,9 @@ const EditorForm = ({
                   hasForm && Schema.is(Schema.JsonObject)(current.value) ? current.value : null,
               };
               setDraftFailure(null);
-              if ("text" in content) setDraft(content.text);
-              else void readDraft().then(({ text }) => setDraft(text), failDraft);
-              setEdited(startDraft(next));
-              setEffort("explicit");
+              if (editor.mode === "text") setDraft(editor.text);
+              else void readDraft(editor).then(({ text }) => setDraft(text), failDraft);
+              setEditor(startDraft(next));
               setBase(next);
               setSwitchProblems([]);
               write.reset();
@@ -255,7 +236,11 @@ const EditorForm = ({
         />
       </Label>
       <div className="flex flex-wrap gap-2">
-        <CommandButton command={editorCopy.save} type="submit" disabled={unsavable}>
+        <CommandButton
+          command={editorCopy.save}
+          type="submit"
+          disabled={write.isPending || stale || (requireChange && !changed)}
+        >
           {write.isPending ? editorCopy.saving : editorCopy.save}
         </CommandButton>
         <CommandButton

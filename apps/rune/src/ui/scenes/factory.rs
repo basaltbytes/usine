@@ -6,8 +6,8 @@ mod rows;
 
 use serde_json::{Value, json};
 use usine_rune_core::api::types::{
-    AgentBrain, BoardItemLink, BrandMark, FactoryOverview, HarnessPresentationView, NeedView,
-    ProjectView, TaskIdentityView,
+    AgentBrain, BoardItemLink, BrainOptionView, BrandMark, FactoryOverview,
+    HarnessPresentationView, NeedView, ProjectView, TaskIdentityView,
 };
 
 pub(super) use header::{Moment, card, confirm, drawer, long, menu, page};
@@ -29,18 +29,18 @@ fn ago(minutes: i64) -> String {
 }
 
 fn spark() -> AgentBrain {
-    brain(SPARK, "claude-opus-5-6", "high")
+    brain(SPARK, "claude-opus-5-6", "High")
 }
 
 fn blossom() -> AgentBrain {
-    brain(BLOSSOM, "gpt-5.6-sol", "high")
+    brain(BLOSSOM, "gpt-5.6-sol", "High")
 }
 
 fn brain(harness: &str, model: &str, effort: &str) -> AgentBrain {
     AgentBrain {
         harness: harness.to_owned(),
         model: model.to_owned(),
-        effort: effort.to_owned(),
+        options: vec![BrainOptionView::effort(&effort.to_lowercase(), effort)],
     }
 }
 

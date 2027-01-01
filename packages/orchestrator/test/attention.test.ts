@@ -1,3 +1,4 @@
+import { brainView } from "@usine/api/brain";
 import { catalog } from "@usine/agents/harness";
 import { BillingPool } from "@usine/core/agent/pool";
 import { AgentName } from "@usine/core/agent";
@@ -339,11 +340,13 @@ it("keeps a budget dismissed when its loop's agent changes model or its pull req
       itemUrl: null,
       growth: PullRequestGrowth.between(sizeOf(10, 0, "a"), sizeOf(additions, 0, "b")),
       latestReviewUrl: `https://github.com/acme/project/pull/1#pullrequestreview-${additions}`,
-      brain: BrainSpec.make({
-        harness: Harness.make("claude"),
-        model: ModelId.make(model),
-        options: { effort: Effort.make("high") },
-      }),
+      brain: brainView(
+        BrainSpec.make({
+          harness: Harness.make("claude"),
+          model: ModelId.make(model),
+          options: { effort: Effort.make("high") },
+        }),
+      ),
     });
   const after = budget("claude-sonnet-5-6", 40);
   assert.deepStrictEqual(partition([after], [attentionKey(budget("claude-opus-5-6", 20))]), {
@@ -413,11 +416,13 @@ it("keeps an approval dismissed when its item gets a name and its agent changes,
       label: "CONVEX-79 Error: write conflict",
       url: Option.none(),
     }),
-    brain: BrainSpec.make({
-      harness: Harness.make("claude"),
-      model: ModelId.make("claude-sonnet-5-6"),
-      options: { effort: Effort.make("high") },
-    }),
+    brain: brainView(
+      BrainSpec.make({
+        harness: Harness.make("claude"),
+        model: ModelId.make("claude-sonnet-5-6"),
+        options: { effort: Effort.make("high") },
+      }),
+    ),
   });
   assert.deepStrictEqual(partition([approval], [saved]), {
     needsYou: [],

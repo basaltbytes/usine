@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use rune::{Cx, El, Env, Runtime, col};
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptGitHubChangesView, AttemptView, GitHubChangeView, LabelView, RunCan,
-    RunDetailView, RunDurationView, RunGitHubChangesView, RunStateView, RunUsageView, RunView,
-    TranscriptEventView,
+    AgentBrain, AttemptGitHubChangesView, AttemptView, BrainOptionView, GitHubChangeView,
+    LabelView, RunCan, RunDetailView, RunDurationView, RunGitHubChangesView, RunStateView,
+    RunUsageView, RunView, TranscriptEventView,
 };
 use usine_rune_core::commands::BackendEvent;
 use usine_rune_core::transcript::{ChapterRow, build_chapters};
@@ -22,7 +22,7 @@ fn sample_detail() -> RunDetailView {
     let brain = AgentBrain {
         harness: "demo-harness".to_owned(),
         model: "model-alpha".to_owned(),
-        effort: "medium".to_owned(),
+        options: vec![BrainOptionView::effort("medium", "Medium")],
     };
     RunDetailView {
         run: RunView {
@@ -468,6 +468,88 @@ fn a_kept_attempt_header_shows_that_an_operator_steps_in() {
     };
     assert!(!load(false));
     assert!(load(true));
+}
+
+/// Catches an attempt header that shows the brain of the attempt after a child session reports
+/// another one, that loses an option or the label of its value, or that repeats an agent for each of
+/// its sessions.
+#[test]
+fn an_attempt_header_shows_the_brains_that_its_child_sessions_report() {
+    let options = json!([
+        { "id": "effort", "label": "Effort", "value": "persistent", "valueLabel": "Persistent" },
+        { "id": "fast", "label": "fast", "value": true, "valueLabel": "true" },
+        { "id": "tier", "label": "tier", "value": "flex", "valueLabel": "flex" }
+    ]);
+    let (mut rt, _rx) = mount_scene("run", (1360.0, 860.0), |state| {
+        let run = state.active_run.as_mut().expect("run");
+        let detail = run.detail.as_mut().expect("detail");
+        let attempt = detail.run.attempts.last_mut().expect("attempt");
+        attempt.brain = AgentBrain {
+            harness: "harness-a".to_owned(),
+            model: "model-alpha".to_owned(),
+            options: Vec::new(),
+        };
+    });
+    let lines = |rt: &Runtime<AppState>| {
+        // A line that goes fades first.
+        let shown = rt.elements().into_iter().filter(|el| !el.exiting);
+        let texts = shown.filter_map(|el| el.text);
+        let lines = texts.filter(|text| text.contains(" on harness-a · "));
+        lines.collect::<Vec<_>>()
+    };
+    assert_eq!(lines(&rt), ["coding-agent on harness-a · model-alpha"]);
+
+    let children = [
+        ("child-1", "coding-agent", &options),
+        ("child-2", "coding-agent", &options),
+        ("child-3", "reviewer", &json!([])),
+    ];
+    rt.update(|state, tx| {
+        let run = state.active_run.as_ref().and_then(|run| run.detail.clone());
+        let mut detail = run.expect("run");
+        for (sequence, (id, agent, options)) in (7..).zip(children) {
+            detail.transcript.push(TranscriptEventView {
+                sequence,
+                attempt_id: "att-142-2".to_owned(),
+                received_at: "2026-12-08T21:36:25Z".to_owned(),
+                direction: "outbound".to_owned(),
+                target: None,
+                operator: None,
+                payload: json!({
+                    "_tag": "SessionEvent",
+                    "event": {
+                        "_tag": "SessionStarted",
+                        "session": {
+                            "_tag": "ChildSession",
+                            "id": id,
+                            "parentId": "sess-1",
+                            "agent": agent,
+                            "brain": {
+                                "harness": "harness-a",
+                                "model": "model-beta",
+                                "options": options
+                            }
+                        }
+                    }
+                }),
+            });
+        }
+        let event = BackendEvent::RunLoaded {
+            detail,
+            append_tail: false,
+            prepend_earlier: false,
+            earlier_attempt_id: None,
+        };
+        state.apply_backend_event(event, tx);
+    });
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        lines(&rt),
+        [
+            "coding-agent on harness-a · model-beta (Persistent, true, flex)",
+            "reviewer on harness-a · model-beta"
+        ]
+    );
 }
 
 /// Catches a kept row that still asks for earlier history after the page with the start of its

@@ -1,6 +1,6 @@
 // @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { type BrainDraft, type EffortMode, ModelCatalog } from "@usine/core/agent/model-catalog";
+import { type BrainDraft, ModelCatalog } from "@usine/core/agent/model-catalog";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -19,7 +19,7 @@ afterEach(() => unmount());
 
 const catalog = Schema.decodeUnknownSync(ModelCatalog)(cases.catalog);
 
-const mount = (initial: BrainDraft, initialEffort: EffortMode) => {
+const mount = (initial: BrainDraft) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -35,7 +35,7 @@ const mount = (initial: BrainDraft, initialEffort: EffortMode) => {
   flushSync(() =>
     root.render(
       <QueryClientProvider client={client}>
-        <SupervisorForm initial={initial} initialEffort={initialEffort} saved={() => {}} />
+        <SupervisorForm initial={initial} saved={() => {}} />
       </QueryClientProvider>,
     ),
   );
@@ -48,25 +48,33 @@ const chooseHarness = async (id: string) => {
   await page.getByRole("option", { name: label, exact: true }).click();
 };
 
+/**
+ * Matches the start of what the control shows for `effort`: its label, or its value for a model that
+ * doesn't list it. Null is the default.
+ */
+const labelStart = (effort: string | null) => {
+  const choices = cases.controls.flatMap(({ choices }) => choices);
+  const label = choices.find(({ id }) => id === effort)?.label ?? "Default";
+  return new RegExp(`^(${label}|${effort ?? label})`, "u");
+};
+
 // The desktop app changes its fields as in the same cases, so both leave the same effort.
-it.each(cases.changes)("leaves $effort: $name", async ({ brain, change, effortSet, effort }) => {
-  mount(brain, effortSet ? "explicit" : "automatic");
+it.each(cases.changes)("leaves $effort: $name", async ({ brain, change, effort }) => {
+  mount({ ...brain, effort: brain.effort ?? undefined });
   const control = page.getByRole("combobox", { name: "Effort" });
   if (change.harness !== undefined) await chooseHarness(change.harness);
   if (change.model !== undefined)
     await page.getByRole("combobox", { name: "Model" }).fill(change.model);
   if (change.effort !== undefined) {
     await control.click();
-    await page.getByRole("option", { name: /^Persistent/u }).click();
+    await page.getByRole("option", { name: labelStart(change.effort) }).click();
   }
-  const choices = cases.controls.flatMap(({ choices }) => choices);
-  const label = choices.find(({ id }) => id === effort)?.label ?? effort;
-  await expect.poll(() => control.element().textContent?.toLowerCase()).toBe(label.toLowerCase());
+  await expect.poll(() => control.element().textContent).toMatch(labelStart(effort));
 });
 
 // Catches a supervisor that keeps the model of its previous harness, or that loses a typed one.
 it.each(cases.harnessChanges)("shows $model: $name", async ({ brain, harness, model }) => {
-  mount(brain, "automatic");
+  mount(brain);
   await chooseHarness(harness);
   await expect.element(page.getByRole("combobox", { name: "Model" })).toHaveValue(model);
 });

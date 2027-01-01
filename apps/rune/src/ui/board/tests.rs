@@ -15,9 +15,9 @@ use rune::{Env, Runtime, Tx};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
     Action, AgentBrain, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, BoardLaneSource,
-    BoardLaneView, BoardTaskView, Can, CiHandoffView, ConfigurationCapabilitiesView, FailureView,
-    HandedOffView, HarnessPresentationView, LoopView, RunAgainResult, RunSummaryView,
-    StallReasonView, StalledItemView, UsageSummary,
+    BoardLaneView, BoardTaskView, BrainOptionView, Can, CiHandoffView,
+    ConfigurationCapabilitiesView, FailureView, HandedOffView, HarnessPresentationView, LoopView,
+    RunAgainResult, RunSummaryView, StallReasonView, StalledItemView, UsageSummary,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
 
@@ -116,7 +116,7 @@ fn make_run(id: &str, item_key: &str, loop_name: &str, state: &str) -> RunSummar
         agent_brain: AgentBrain {
             harness: "custom-harness".to_owned(),
             model: "model-x".to_owned(),
-            effort: "medium".to_owned(),
+            options: vec![BrainOptionView::effort("medium", "Medium")],
         },
         state: usine_rune_core::api::types::RunStateView::from(state),
         ci_wait: None,
@@ -138,7 +138,7 @@ fn make_run(id: &str, item_key: &str, loop_name: &str, state: &str) -> RunSummar
             brain: AgentBrain {
                 harness: "custom-harness".to_owned(),
                 model: "model-x".to_owned(),
-                effort: "medium".to_owned(),
+                options: vec![BrainOptionView::effort("medium", "Medium")],
             },
             agent: "coding-agent".to_owned(),
             operator_intervened: false,

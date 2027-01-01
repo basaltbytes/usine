@@ -84,7 +84,7 @@ const rewriteSaved = (
     const { session } = encoded;
     const { harness, model } = session.brain;
     const brains = {
-      "earlier-effort": { harness, model, effort: child.session.brain.effort },
+      "earlier-effort": { harness, model, effort: "high" },
       harness: { ...session.brain, harness: "codex" },
       undecodable: { ...session.brain, model: "" },
     };

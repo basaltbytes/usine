@@ -1,12 +1,12 @@
 use super::seed_full_mode_base;
 use crate::state::{AppState, Route, StatisticsBreakdownTab};
 use usine_rune_core::api::types::{
-    AgentBrain, AgentModelsView, AgentStatisticsView, AttemptCountView, BrainStatisticsView,
-    CostSummaryView, DurationSummaryView, LoopRunTimeView, LoopShareView, LoopStatisticsView,
-    MachineStartsView, ModelOutcomeView, NeedsAttentionPeriodView, NeedsAttentionView,
-    OutcomeCountsView, PoolTokensView, RunStatisticsView, StatisticsView, StatisticsWindow,
-    TaskCostView, TaskDoneView, TaskPeriodView, TaskTimeView, TaskTokensView, ThroughputPeriodView,
-    UsageSummaryView, WorkerQueueWaitView, WorkerUtilizationView,
+    AgentBrain, AgentModelsView, AgentStatisticsView, AttemptCountView, BrainOptionView,
+    BrainStatisticsView, CostSummaryView, DurationSummaryView, LoopRunTimeView, LoopShareView,
+    LoopStatisticsView, MachineStartsView, ModelOutcomeView, NeedsAttentionPeriodView,
+    NeedsAttentionView, OutcomeCountsView, PoolTokensView, RunStatisticsView, StatisticsView,
+    StatisticsWindow, TaskCostView, TaskDoneView, TaskPeriodView, TaskTimeView, TaskTokensView,
+    ThroughputPeriodView, UsageSummaryView, WorkerQueueWaitView, WorkerUtilizationView,
 };
 
 pub(super) fn demo_statistics_view() -> StatisticsView {
@@ -481,7 +481,7 @@ fn demo_run_statistics_view() -> RunStatisticsView {
                 brain: AgentBrain {
                     harness: "primary-harness".to_owned(),
                     model: "primary-model-v2".to_owned(),
-                    effort: "high".to_owned(),
+                    options: vec![BrainOptionView::effort("high", "High")],
                 },
                 outcomes: OutcomeCountsView {
                     succeeded: 28,
@@ -509,7 +509,7 @@ fn demo_run_statistics_view() -> RunStatisticsView {
                 brain: AgentBrain {
                     harness: "fast-harness".to_owned(),
                     model: "fast-model-v1".to_owned(),
-                    effort: "low".to_owned(),
+                    options: vec![BrainOptionView::effort("low", "Low")],
                 },
                 outcomes: OutcomeCountsView {
                     succeeded: 9,

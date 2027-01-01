@@ -9,7 +9,7 @@ import {
 } from "../src/agent/session.ts";
 
 const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(AgentSession));
-const brain = { harness: "claude", model: "claude-sonnet-4-6", effort: "high" };
+const brain = { harness: "claude", model: "claude-sonnet-4-6", options: { effort: "high" } };
 
 const window = (usedPercent: number, resetsAt?: string) =>
   RateLimitWindow.make({

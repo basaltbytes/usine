@@ -198,12 +198,8 @@ const storedValue = Effect.fnUntraced(function* (
   );
 });
 
-/** Returns the refusal of a write of `form`, the form JSON of a `kind`, with the paths of `form`. */
-const formProblems = (
-  kind: ConfigurationEntityKind,
-  form: Schema.Json,
-  { problems }: ConfigurationInvalid,
-) => {
+/** Returns the refusal of a write of the form JSON of a `kind`, with the paths of the form. */
+const formProblems = (kind: ConfigurationEntityKind, { problems }: ConfigurationInvalid) => {
   const [first, ...rest] = problems;
   const shown = (problem: ConfigFileError) =>
     problem.details === undefined
@@ -214,7 +210,7 @@ const formProblems = (
           message: problem.message,
           details: problem.details.map((detail) => ({
             ...detail,
-            path: brainFormPath(kind, form, detail.path),
+            path: brainFormPath(kind, detail.path),
           })),
         });
   return ConfigurationInvalid.make({ problems: [shown(first), ...rest.map(shown)] });
@@ -641,9 +637,7 @@ export class ConfigurationEditor extends Context.Service<
             ),
           ]).pipe(
             Effect.catchTag("ConfigurationInvalid", (invalid) =>
-              Effect.fail(
-                input.text === undefined ? formProblems(key.kind, input.value, invalid) : invalid,
-              ),
+              Effect.fail(input.text === undefined ? formProblems(key.kind, invalid) : invalid),
             ),
           );
         }),

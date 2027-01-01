@@ -1,7 +1,7 @@
 //! The commands about where conversations run, and about the agents on this computer.
 
 use rune::Tx;
-use usine_rune_core::api::types::{BrainSpec, Effort, HarnessReport, PlaceChoice};
+use usine_rune_core::api::types::{BrainSpec, Effort, HarnessReport, PlaceChoice, default_label};
 use usine_rune_core::commands::ComputerCommand;
 use usine_rune_core::conversations::computers::{
     Sentence, TurnAction, agent_label, runnable_agents, suggested_models,
@@ -243,14 +243,48 @@ fn model_targets(s: &AppState, agents: &[HarnessReport], brain: Option<&BrainSpe
     targets.collect()
 }
 
-/// The efforts that the catalog lists for the model of `brain`.
+/// The target of an effort command that leaves the effort to the agent. The instance doesn't get it.
+const DEFAULT_EFFORT: &str = "default";
+/// Goes before an effort that would read as another target.
+const LITERAL_EFFORT: &str = "effort:";
+
+/// Returns the target of an effort command that sets `effort`, or that leaves it to the agent.
+pub(crate) fn effort_target(effort: Option<&Effort>) -> String {
+    match effort.map(Effort::as_str) {
+        None => DEFAULT_EFFORT.to_owned(),
+        Some(effort) if effort == DEFAULT_EFFORT || effort.starts_with(LITERAL_EFFORT) => {
+            format!("{LITERAL_EFFORT}{effort}")
+        }
+        Some(effort) => effort.to_owned(),
+    }
+}
+
+/// The default effort, and the ones that the catalog lists for the model of `brain`.
 fn effort_targets(s: &AppState, brain: Option<&BrainSpec>) -> Vec<Target> {
-    let choices = brain.map(|brain| s.model_catalog.effort_choices(&brain.harness, &brain.model));
-    let targets = choices.into_iter().flatten().map(|choice| Target {
-        id: choice.id.clone(),
-        title: labeled(Sentence::Effort, &choice.label),
+    let Some(brain) = brain else {
+        return Vec::new();
+    };
+    let choices = s.model_catalog.effort_choices(&brain.harness, &brain.model);
+    let default = Target {
+        id: effort_target(None),
+        title: labeled(Sentence::Effort, &default_label(choices)),
+    };
+    let listed = choices.iter().filter_map(|choice| {
+        Some(Target {
+            id: effort_target(Some(&Effort::new(&choice.id)?)),
+            title: labeled(Sentence::Effort, &choice.label),
+        })
     });
-    targets.collect()
+    std::iter::once(default).chain(listed).collect()
+}
+
+/// Returns the change to the effort `target`, or `None` for one that an instance refuses.
+fn effort_change(target: &str) -> Option<BrainChange> {
+    if target == DEFAULT_EFFORT {
+        return Some(BrainChange::Effort(None));
+    }
+    let effort = target.strip_prefix(LITERAL_EFFORT).unwrap_or(target);
+    Effort::new(effort).map(|effort| BrainChange::Effort(Some(effort)))
 }
 
 const NEW_CONVERSATIONS: &str = "New conversations on this computer";
@@ -275,8 +309,7 @@ fn defaults() -> Vec<Command> {
         .available(available)
         .rows(move |s| model_targets(s, &runnable(s), s.default_brain().as_ref())),
         Command::on_target(ids::COMPUTER_SET_EFFORT, |s, effort, _| {
-            let effort = Effort::new(effort);
-            effort.is_some_and(|effort| s.change_defaults(&BrainChange::Effort(effort)))
+            effort_change(effort).is_some_and(|change| s.change_defaults(&change))
         })
         .subtitle(NEW_CONVERSATIONS)
         .available(available)
@@ -337,8 +370,7 @@ fn composer() -> Vec<Command> {
             model_targets(s, &s.agents_at(&place), place.brain())
         }),
         Command::on_target(ids::CONVERSATION_SET_EFFORT, |s, effort, _| {
-            let effort = Effort::new(effort);
-            effort.is_some_and(|effort| s.change_brain(&BrainChange::Effort(effort)))
+            effort_change(effort).is_some_and(|change| s.change_brain(&change))
         })
         .subtitle(THIS_CONVERSATION)
         .section(Section::Page)

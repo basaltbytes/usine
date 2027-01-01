@@ -84,7 +84,7 @@ import {
 import { flatTrigger, StreamNameFromAlias, triggerCondition } from "./stream/trigger.ts";
 import { UsineConfig } from "./factory.ts";
 import { ValidSelector } from "./selector.ts";
-import { BrainOptions, ModelId } from "@usine/core/agent/brain";
+import { optionsField, ModelId } from "@usine/core/agent/brain";
 import { loopEnvironment } from "./payload-slices.ts";
 import { parseYamlDocument } from "./yaml/document.ts";
 import { writeYaml } from "./yaml/writer.ts";
@@ -332,7 +332,7 @@ class AgentFrontmatter extends Schema.Class<
 >("@usine/config/AgentFrontmatter")({
   harness: catalog.harness,
   model: ModelId,
-  options: BrainOptions,
+  options: optionsField,
   decision: Schema.OptionFromOptionalKey(DecisionBrain),
   workers: Schema.OptionFromOptionalKey(TargetWorkers),
 }) {}

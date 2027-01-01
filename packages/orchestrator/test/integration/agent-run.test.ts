@@ -408,7 +408,7 @@ describe("live agent loop", () => {
               const attempt = snapshot.attempts[0] ?? assert.fail("live Run recorded no Attempt");
               assert.strictEqual(attempt.brain.harness, "claude");
               assert.strictEqual(attempt.brain.model, settings.childModel);
-              assert.strictEqual(attempt.brain.effort, "low");
+              assert.strictEqual(attempt.brain.options.effort, "low");
               const payload = yield* Schema.decodeUnknownEffect(IssuePayload)(
                 snapshot.event.payload,
               );

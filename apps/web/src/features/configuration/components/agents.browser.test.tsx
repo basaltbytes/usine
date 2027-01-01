@@ -4,14 +4,13 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import { AgentFileView, ConfigurationView } from "@usine/api/configuration";
 import { AgentName } from "@usine/core/agent";
 import { ModelId } from "@usine/core/agent/brain";
-import { defaultEffort, modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
+import { modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
 import { coreMessage } from "@usine/api/messages";
 import { ReadyOverview } from "@usine/api/overview";
-import { Predicate } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, assert, beforeEach, expect, it, onTestFinished } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { seedViews } from "~/features/projects/views-fixture";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
@@ -162,20 +161,6 @@ const startAgent = async () => {
   await page.getByRole("button", { name: "Continue" }).click();
 };
 
-// Catches a new agent that keeps the default effort of the template's model.
-it("gives a new agent the default effort of its model until the member sets one", async () => {
-  await startAgent();
-  await expect.element(effort()).toHaveTextContent("Low");
-  await model().fill("gpt-6-sol");
-  await expect.element(effort()).toHaveTextContent("Medium");
-  await model().fill("gpt-6-astra");
-  await expect.element(effort()).toHaveTextContent("Low");
-  await effort().click();
-  await page.getByRole("option", { name: /^Extra high/u }).click();
-  await model().fill("gpt-6-sol");
-  await expect.element(effort()).toHaveTextContent("Extra high");
-});
-
 const harness = () => page.getByRole("combobox", { name: "Harness", exact: true });
 
 const chooseClaudeCode = async () => {
@@ -196,11 +181,7 @@ it.each([
   await chooseClaudeCode();
   await expect.element(model()).toHaveValue(saved);
   expect(await savedPayload()).toMatchObject({
-    value: {
-      harness: "claude",
-      model: saved,
-      effort: defaultEffort(modelCatalog, { harness: "claude", model: saved }),
-    },
+    value: { harness: "claude", model: saved },
   });
 });
 
@@ -218,29 +199,6 @@ it("keeps the effort that the member set when the harness of a new agent changes
       effort: "xhigh",
     },
   });
-});
-
-// Catches a look at the text that counts as a choice of the effort, and an edit of it that doesn't.
-it("keeps the effort of a new agent on its model's default until the member edits its text", async () => {
-  await startAgent();
-  await model().fill("gpt-6-sol");
-  await expect.element(effort()).toHaveTextContent("Medium");
-  const text = page.getByRole("textbox", { name: "Configuration text" });
-  await page.getByRole("button", { name: "Edit as text" }).click();
-  await expect.element(text).toBeVisible();
-  const source = text.element();
-  assert(source instanceof HTMLTextAreaElement);
-  const sol = source.value;
-  await page.getByRole("button", { name: "Edit as form" }).click();
-  await model().fill("gpt-6-astra");
-  await expect.element(effort()).toHaveTextContent("Low");
-
-  await page.getByRole("button", { name: "Edit as text" }).click();
-  await text.fill(sol);
-  await page.getByRole("button", { name: "Edit as form" }).click();
-  await expect.element(model()).toHaveValue("gpt-6-sol");
-  await model().fill("gpt-6-astra");
-  await expect.element(effort()).toHaveTextContent("Medium");
 });
 
 /** Lets `answer` reply to a request until the end of the test. Without a reply, it goes through. */
@@ -290,27 +248,28 @@ const savedPayload = async () => {
   return (await commands.configurationEditorRequests())[0]?.payload;
 };
 
-// Catches a new agent that is saved before the catalog loads, that keeps the effort of the
-// template's model after that or without a catalog, and a catalog that replaces the effort that the
-// member set.
-it.each([
-  { chosen: undefined, loads: true, shown: "Medium", saved: "medium" },
-  { chosen: "high", loads: true, shown: "High", saved: "high" },
-  { chosen: undefined, loads: false, shown: "medium", saved: "medium" },
-])(
-  "saves $saved only once the read of the catalog ends (loads: $loads, chosen: $chosen)",
-  async ({ chosen, loads, shown, saved }) => {
-    const { loadCatalog, failCatalog } = holdCatalog();
+// Catches a new agent that gets an effort that the member didn't choose, and a save that waits for the
+// catalog.
+it.each(["form", "text"])(
+  "saves a new agent without an effort from the %s while the catalog loads",
+  async (from) => {
+    const { loadCatalog } = holdCatalog();
     await startAgent();
-    await expect.element(effort()).toHaveTextContent("low");
-    if (chosen !== undefined) await enterEffort(effort(), chosen);
     await model().fill("gpt-6-sol");
-    await expect.element(save()).toBeDisabled();
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    await (loads ? loadCatalog : failCatalog)();
-    await expect.element(effort()).toHaveTextContent(shown);
-    expect(await commands.configurationEditorRequests()).toEqual([]);
-    expect(await savedPayload()).toMatchObject({ value: { model: "gpt-6-sol", effort: saved } });
+    await expect.element(effort()).toHaveTextContent("Default");
+    const source = page.getByRole("textbox", { name: "Configuration text" });
+    if (from === "text") {
+      await page.getByRole("button", { name: "Edit as text" }).click();
+      await expect.element(source).toHaveValue(expect.stringContaining("model: gpt-6-sol"));
+    }
+    const payload = await savedPayload();
+    if (from === "text")
+      expect(payload).toMatchObject({ text: expect.not.stringContaining("effort") });
+    else {
+      expect(payload).toMatchObject({ value: { model: "gpt-6-sol" } });
+      expect(payload).not.toHaveProperty("value.effort");
+    }
+    await loadCatalog();
   },
 );
 
@@ -329,109 +288,6 @@ it.each([{ loads: true }, { loads: false }])(
       .toHaveValue(loads ? suggestedModels(modelCatalog, "claude")[0]?.id : "gpt-6-astra");
   },
 );
-
-/** Saves again after a refused save, and returns what the second request has. */
-const nextPayload = async () => {
-  await save().click();
-  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(2);
-  return (await commands.configurationEditorRequests())[1]?.payload;
-};
-
-const source = () => page.getByRole("textbox", { name: "Configuration text" });
-
-/** Starts an agent with the model Sol while the catalog loads, and shows its text. */
-const startAsText = async () => {
-  await startAgent();
-  await model().fill("gpt-6-sol");
-  await page.getByRole("button", { name: "Edit as text" }).click();
-  await expect.element(source()).toHaveValue(expect.stringContaining("effort: low"));
-};
-
-// Catches a text that nobody edited and that shows or saves the effort of the template's model after
-// the catalog loaded.
-it.each(["text", "form"])(
-  "gives the unedited text of a new agent the default effort once the catalog loads, and saves it from the %s",
-  async (from) => {
-    const { loadCatalog } = holdCatalog();
-    await startAsText();
-    await loadCatalog();
-    await expect.element(source()).toHaveValue(expect.stringContaining("effort: medium"));
-    if (from === "form") {
-      await page.getByRole("button", { name: "Edit as form" }).click();
-      await expect.element(effort()).toHaveTextContent("Medium");
-    }
-    expect(await savedPayload()).toMatchObject({
-      value: { model: "gpt-6-sol", effort: "medium" },
-    });
-  },
-);
-
-// Catches a save or an edit of a text that waits for its new effort, an edit that saves the old
-// effort because the server couldn't write the new text, and a written text that closes when a
-// refused save reads it again in vain.
-it.each([{ written: false }, { written: true }])(
-  "keeps the default effort in an edit after a refused save (new text written before it: $written)",
-  async ({ written }) => {
-    await commands.configurationEditorResponses(
-      [{ status: 503, body: "{}" }],
-      JSON.stringify(configurationJson),
-    );
-    const { loadCatalog } = holdCatalog();
-    await startAsText();
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    onTestFinished(() => release());
-    let rewrites = 0;
-    interceptFetch(async (request) => {
-      if (!request.url.endsWith("/draft")) return undefined;
-      const body: unknown = await request.json();
-      if (!Predicate.hasProperty(body, "value")) return undefined;
-      rewrites += 1;
-      await held;
-      return written && rewrites === 1 ? undefined : unavailable();
-    });
-    await loadCatalog();
-    await expect.poll(() => rewrites).toBe(1);
-    await expect.element(save()).toBeDisabled();
-    await expect.element(source()).toBeDisabled();
-    release();
-    await expect.element(save()).toBeEnabled();
-    expect(await savedPayload()).toMatchObject({ value: { effort: "medium" } });
-    await expect.element(save()).toBeEnabled();
-
-    if (written) {
-      await expect.poll(() => rewrites).toBe(2);
-      await expect.poll(() => queryClient.isFetching()).toBe(0);
-      const element = source().element();
-      assert(element instanceof HTMLTextAreaElement);
-      expect(element.value).toContain("effort: medium");
-      const edited = `${element.value}description: Mine\n`;
-      await source().fill(edited);
-      expect(await nextPayload()).toMatchObject({ text: edited });
-      return;
-    }
-    await expect.element(source()).not.toBeInTheDocument();
-    await expect.element(effort()).toHaveTextContent("Medium");
-    await page.getByRole("textbox", { name: "Persona", exact: true }).fill("Write better.");
-    expect(await nextPayload()).toMatchObject({
-      value: { model: "gpt-6-sol", effort: "medium", persona: "Write better." },
-    });
-  },
-);
-
-// Catches a catalog that replaces the text that the member edits.
-it("keeps an edited text when the catalog loads", async () => {
-  const { loadCatalog } = holdCatalog();
-  await startAsText();
-  const element = source().element();
-  assert(element instanceof HTMLTextAreaElement);
-  const edited = `${element.value}description: Mine\n`;
-  await source().fill(edited);
-  await loadCatalog();
-  expect(await savedPayload()).toMatchObject({ text: edited });
-});
 
 // Catches a field that lost the models of the catalog or of the configured agents, or that offers
 // one twice or for another harness.
@@ -460,11 +316,4 @@ it("suggests the harness's models of the catalog, then the ones of its other age
   const listed = suggestedModels(modelCatalog, "codex").map(({ id }) => id);
   expect(listed).toContain(developer.model);
   expect(suggestionsOf(model().element())).toEqual([...listed, "gpt-tuned"]);
-});
-
-// Catches a form that replaces the stored effort when only the model changes.
-it("keeps the effort of a stored agent when its model changes", async () => {
-  await mount("/configuration/agents/developer");
-  await model().fill("gpt-6-astra");
-  await expect.element(effort()).toHaveTextContent("High");
 });

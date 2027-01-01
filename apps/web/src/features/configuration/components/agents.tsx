@@ -3,6 +3,7 @@ import { HarnessName } from "~/components/harness-name";
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { Link } from "@tanstack/react-router";
+import { EFFORT_OPTION } from "@usine/core/agent/brain";
 import type { AgentFileView, ConfigurationView, InvalidAgentView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
 import { Markdown } from "~/components/markdown";
@@ -35,6 +36,7 @@ import {
   WorkersFact,
 } from "~/features/configuration/components/section";
 import { OpeningRow, rowLinkClass } from "~/components/opening-row";
+import { modelLine } from "~/lib/strings";
 import { TextTooltip } from "~/components/text-tooltip";
 
 const agentCounts = (configuration: ConfigurationView): string =>
@@ -49,6 +51,8 @@ type AgentRowProps = { readonly agent: AgentFileView };
 
 const AgentRow = ({ agent }: AgentRowProps) => {
   const params = { agent: agent.name };
+  const effort = agent.options.find(({ id }) => id === EFFORT_OPTION);
+  const others = agent.options.filter((option) => option !== effort);
   return (
     <OpeningRow>
       <TableCell size="roomy">
@@ -66,11 +70,11 @@ const AgentRow = ({ agent }: AgentRowProps) => {
       </TableCell>
       <TableCell variant="mono">
         <span className="inline-flex items-center gap-1.5">
-          {agent.model}
+          {modelLine({ model: agent.model, options: others })}
           <ModelWarningMark warnings={agent.modelWarnings} />
         </span>
       </TableCell>
-      <TableCell className="hidden sm:table-cell">{agent.effort}</TableCell>
+      <TableCell className="hidden sm:table-cell">{effort?.valueLabel}</TableCell>
       <FillCell tone="muted" className="hidden whitespace-normal md:table-cell">
         {agent.loops.length === 0 ? "No loop" : agent.loops.join(", ")}
       </FillCell>
@@ -150,7 +154,7 @@ type AgentFactsProps = {
   readonly agent: AgentFileView;
   /** The project under which a loop without a project in its name opens. */
   readonly fallback: string;
-  /** Whether the harness, model, and effort are listed; false on a page whose form has them. */
+  /** Whether the harness, model, and options are listed; false on a page whose form has them. */
   readonly brain: boolean;
   /** Whether the reader sees the agent's worker targets. */
   readonly workerTargets: boolean;
@@ -166,7 +170,11 @@ const AgentFacts = ({ agent, fallback, brain, workerTargets }: AgentFactsProps) 
         <Fact label="Model">
           <code className="font-mono text-xs">{agent.model}</code>
         </Fact>
-        <Fact label="Effort">{agent.effort}</Fact>
+        {agent.options.map(({ id, label, valueLabel }) => (
+          <Fact key={id} label={label}>
+            {valueLabel}
+          </Fact>
+        ))}
         {workerTargets && (
           <WorkersFact workers={agent.workers} any={workerTargetsCopy.anyLoopAllows} />
         )}

@@ -1,7 +1,7 @@
 import { SupervisorPlacementKind, SupervisorTools } from "@usine/core/agent";
-import { BrainView } from "@usine/core/agent/brain";
+import { BrainRecord } from "@usine/core/agent/brain";
 import { HarnessSession } from "@usine/core/agent/session";
-import { ComputerId, InstancePlace, Place, RanOn } from "@usine/core/computer";
+import { ComputerId, ComputerPlace, InstancePlace, type Place, RanOn } from "@usine/core/computer";
 import { AccessScope } from "@usine/core/access";
 import {
   AnchorKind,
@@ -28,6 +28,7 @@ import {
   TurnEvent,
   TurnId,
   TurnMember,
+  type TurnState,
   Waiting,
 } from "@usine/core/conversation";
 import {
@@ -42,7 +43,9 @@ import {
 } from "@usine/core/permission-request";
 import { Message as CatalogMessage } from "@usine/core/message";
 import { ProjectId } from "@usine/core/project";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
+import { BrainView, brainView } from "./brain.ts";
+import { SessionEventView, SessionTokensView, sessionView } from "./session.ts";
 
 /** Whether members can post to the supervisor, and why not. */
 export const ConversationStatusView = Schema.Struct({
@@ -76,7 +79,7 @@ const hasAttachments = Schema.is(
  */
 export const PlacePayload = Schema.Union([
   InstancePlace,
-  Schema.TaggedStruct("Computer", { computer: ComputerId, brain: BrainView }),
+  Schema.TaggedStruct("Computer", { computer: ComputerId, brain: BrainRecord }),
 ]).annotate({ title: "Place" });
 
 /** A member message. `format` and `reply.format` default to `markdown`. */
@@ -117,16 +120,50 @@ export const StartConversationPayload = Schema.Struct({
     .pipe(Schema.optionalKey),
 }).annotate({ title: "New conversation" });
 
+/** The view of the usage that an ended turn saved. */
+const usage = Schema.OptionFromNullOr(SessionTokensView);
+
 /** The state of an ended turn, whose saved session has no folders when a member's computer has it. */
 const SucceededView = Schema.Struct({
   ...Succeeded.fields,
+  usage,
   session: Schema.Struct({
     ...HarnessSession.fields,
     cwd: Schema.optionalKey(HarnessSession.fields.cwd),
   }),
 });
 
-const TurnStateView = Schema.Union([Queued, Waiting, Running, SucceededView, Failed, Canceled]);
+const TurnStateView = Schema.Union([
+  Queued,
+  Waiting,
+  Running,
+  SucceededView,
+  Schema.Struct({ ...Failed.fields, usage }),
+  Schema.Struct({ ...Canceled.fields, usage }),
+]);
+
+/** Returns the view of `state`. */
+export const turnStateView = (state: TurnState): typeof TurnStateView.Type =>
+  state._tag === "Succeeded" || state._tag === "Failed" || state._tag === "Canceled"
+    ? {
+        ...state,
+        usage: Option.map(state.usage, (event) => ({
+          ...event,
+          session: sessionView(event.session),
+        })),
+      }
+    : state;
+
+/** Where a turn runs, with the view of the brain that its member chose for their computer. */
+export const PlaceView = Schema.Union([
+  InstancePlace,
+  Schema.Struct({ ...ComputerPlace.fields, brain: BrainView }),
+]);
+export type PlaceView = typeof PlaceView.Type;
+
+/** Returns the view of `place`. */
+export const placeView = (place: Place): PlaceView =>
+  place._tag === "Instance" ? place : { ...place, brain: brainView(place.brain) };
 
 /** A turn as the API shows it: who posted the message, but nothing about their credential. */
 export const TurnView = Schema.Struct({
@@ -137,7 +174,7 @@ export const TurnView = Schema.Struct({
   reply: MessageFormat,
   queuedAt: Schema.DateTimeUtc,
   /** Where the turn runs. Only turns of a computer's own member run on it. */
-  place: Place,
+  place: PlaceView,
   /** Where the turn ran and with whose sign-in, or null before it starts. */
   ranOn: Schema.NullOr(RanOn),
   state: TurnStateView,
@@ -148,11 +185,19 @@ export const TurnView = Schema.Struct({
   notice: Schema.NullOr(CatalogMessage),
 }).annotate({ title: "Turn" });
 
+/** A conversation's own data, with the view of its place. */
+const ConversationFields = Schema.Struct({ ...Conversation.fields, place: PlaceView });
+
+/** Returns the view of `conversation`. */
+export const conversationFieldsView = (
+  conversation: Conversation,
+): typeof ConversationFields.Type => ({ ...conversation, place: placeView(conversation.place) });
+
 /** The most characters of a conversation's last message that the list shows. */
 export const PREVIEW_LENGTH = 140;
 
 export const ConversationSummaryView = Schema.Struct({
-  conversation: Conversation,
+  conversation: ConversationFields,
   /** The latest turn in message order, or null before the first. */
   lastTurn: Schema.NullOr(TurnView),
   /** Whether a turn runs now. `lastTurn` can be a later one that waits behind it. */
@@ -229,7 +274,7 @@ export const PermissionRequestView = Schema.Struct({
 }).annotate({ title: "Permission request" });
 
 export const ConversationView = Schema.Struct({
-  conversation: Conversation,
+  conversation: ConversationFields,
   messages: Schema.Array(Message),
   turns: Schema.Array(TurnView),
   /** The permission requests of the conversation's turns, oldest first. */
@@ -283,8 +328,15 @@ export const PostedView = Schema.Struct({
 /** The most events that one read returns. */
 export const EVENTS_PAGE = 200;
 
+/** An event of a turn, with the view of its session. */
+export const TurnEventView = Schema.Struct({
+  ...TurnEvent.fields,
+  event: SessionEventView,
+}).annotate({ title: "Turn event" });
+export type TurnEventView = typeof TurnEventView.Type;
+
 export const ConversationEventsView = Schema.Struct({
-  events: Schema.Array(TurnEvent),
+  events: Schema.Array(TurnEventView),
   /** The cursor for the next read: the last returned sequence, or the requested one. */
   next: Schema.Union([EventSequence, Schema.Literal(0)]),
 }).annotate({ title: "Turn events" });

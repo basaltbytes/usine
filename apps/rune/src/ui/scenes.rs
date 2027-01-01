@@ -24,10 +24,10 @@ mod tabs;
 
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneView, Can, CurrentCallView,
-    CycleBudgetAskView, DeskView, FactoryOverview, LastOutcomeView, LoopView, PollStatusView,
-    PreflightCheckView, ResumeCommandView, RunningAttemptView, StallReasonView, StalledItemView,
-    WorkerDeskView, WorkerSlots,
+    AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneView, BrainOptionView, Can,
+    CurrentCallView, CycleBudgetAskView, DeskView, FactoryOverview, LastOutcomeView, LoopView,
+    PollStatusView, PreflightCheckView, ResumeCommandView, RunningAttemptView, StallReasonView,
+    StalledItemView, WorkerDeskView, WorkerSlots,
 };
 
 use self::detail::{
@@ -336,6 +336,10 @@ static SCENES: &[SceneEntry] = &[
     ("agent-detail-effort", full::scene_agent_effort),
     ("agent-detail-efforts", full::scene_agent_efforts),
     (
+        "agent-detail-default-effort",
+        full::scene_agent_default_effort,
+    ),
+    (
         "agent-detail-unlisted-model",
         full::scene_agent_unlisted_model,
     ),
@@ -494,7 +498,7 @@ pub(crate) fn demo_brain() -> AgentBrain {
     AgentBrain {
         harness: "default".to_owned(),
         model: "primary-model".to_owned(),
-        effort: "medium".to_owned(),
+        options: vec![BrainOptionView::effort("medium", "Medium")],
     }
 }
 

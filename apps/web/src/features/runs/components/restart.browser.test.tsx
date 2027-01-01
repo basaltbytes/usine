@@ -1,4 +1,5 @@
 // @module-tag timing
+import { brainView } from "@usine/api/brain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   AttemptView,
@@ -50,7 +51,7 @@ const detail = (
     number: AttemptNumber.make(1),
     worker: WorkerName.make("local"),
     workerAccess: LocalWorkerAccess.make(),
-    brain,
+    brain: brainView(brain),
     task: AttemptTask.make("Fix issue 33."),
     agent: AgentName.make("developer"),
     operatorIntervened: false,
@@ -73,7 +74,7 @@ const detail = (
         label: "basaltbytes/usine#33",
         url: Option.some(new URL("https://github.com/basaltbytes/usine/issues/33")),
       }),
-      agentBrain: brain,
+      agentBrain: brainView(brain),
       id: RunId.make("run-33"),
       itemKey,
       loop: LoopName.make("start-dev"),

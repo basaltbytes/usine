@@ -1,3 +1,5 @@
+import { sessionView } from "@usine/api/session";
+import { brainView } from "@usine/api/brain";
 import { BoardItemLink } from "@usine/api/board";
 import { coreMessage } from "@usine/api/messages";
 import { ReadyNavigationView, TaskIdentityView } from "@usine/api/overview";
@@ -137,7 +139,7 @@ export const headerFixture = (
       number: AttemptNumber.make(number),
       worker: WorkerName.make("boat-pool"),
       workerAccess: LocalWorkerAccess.make(),
-      brain,
+      brain: brainView(brain),
       task: AttemptTask.make("Start the app after the update."),
       agent,
       operatorIntervened: false,
@@ -172,7 +174,9 @@ export const headerFixture = (
   const open = !["failed", "succeeded", "canceled"].includes(state);
   const running = attempts.at(-1)?.outcome === null;
   const ended = attempts.filter(({ outcome }) => outcome !== null);
-  const session = ParentSession.make({ id: AgentSessionId.make("parent"), agent, brain });
+  const session = sessionView(
+    ParentSession.make({ id: AgentSessionId.make("parent"), agent, brain }),
+  );
   const pool = BillingPool.make("claudePlan");
   const tokens = TokenCount.make(265_900);
   const cost = UsageCostView.make({ usd: UsdAmount.make(4.12), estimate: true });
@@ -210,7 +214,7 @@ export const headerFixture = (
     loop: LoopName.make(loop),
     repository,
     agent,
-    agentBrain: brain,
+    agentBrain: brainView(brain),
     state: runState(stateTags.get(state) ?? "Running"),
     ciWait:
       state === "ci"

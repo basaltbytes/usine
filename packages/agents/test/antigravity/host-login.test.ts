@@ -45,7 +45,7 @@ import { catalog } from "../../src/harness/catalog.ts";
 import { SessionSpec } from "../../src/harness/contract.ts";
 import { RolePlacements, RoleSpec } from "../../src/harness/role.ts";
 import { HostLoginLock, SessionOperationError, WorkingDirectory } from "../../src/runtime.ts";
-import { collectLogs } from "../logs.ts";
+import { collectLogs, fieldsOf } from "../logs.ts";
 import {
   acpReply,
   agyCli,
@@ -149,8 +149,13 @@ describe("Antigravity file-backed host login", () => {
     ),
   );
 
-  // Catches a launch that configures the session with another effort than that of its brain.
-  it.effect("sets the effort of the brain as the thought level of the session that it opens", () =>
+  // `sampleSession` is on the thought level `high`. Catches a launch that configures the session with
+  // another effort than that of its brain, or that changes the level for a brain without one and
+  // doesn't log which level the session keeps.
+  it.effect.each([
+    ["medium", [{ sessionId: "conv-123", configId: "thought_level", value: "medium" }], []],
+    [null, [], [{ harnessSessionId: "conv-123", thoughtLevel: "high" }]],
+  ] as const)("sets the thought level of a session for the effort %s", ([effort, expected, kept]) =>
     Effect.scoped(
       Effect.gen(function* () {
         const levels: Array<Schema.Json> = [];
@@ -168,11 +173,50 @@ describe("Antigravity file-backed host login", () => {
         const runtime = yield* antigravityRuntime.pipe(
           Effect.provide([server, noLoginLock, NodeServices.layer]),
         );
-        // `sampleSession` is on the thought level `high`.
-        yield* openSession(runtime, makeAntigravitySpec({ effort: "medium" }));
-        assert.deepStrictEqual(levels, [
-          { sessionId: "conv-123", configId: "thought_level", value: "medium" },
+        const { records, layer } = collectLogs(["Info"]);
+        yield* openSession(runtime, makeAntigravitySpec({ effort })).pipe(Effect.provide(layer));
+        assert.deepStrictEqual(levels, [...expected]);
+        const event = "The brain sets no effort; keeping the session's thinking level";
+        assert.deepStrictEqual(fieldsOf(records, event), [...kept]);
+      }),
+    ),
+  );
+
+  // The launch moves the session from `gemini-4-neon` at `high` to another model. Catches a launch
+  // that logs the level of the earlier model, and one that fails when the new model has no level.
+  it.effect.each([
+    ["low", [{ harnessSessionId: "conv-123", thoughtLevel: "low" }]],
+    [null, []],
+  ] as const)("keeps the thought level %s that a new model brings", ([level, kept]) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const writes: Array<Schema.Json> = [];
+        const model = { id: "model", category: "model", currentValue: "gemini-4-carbon" };
+        const thought = { id: "thought_level", category: "thought_level", currentValue: level };
+        const configOptions = level === null ? [model] : [model, thought];
+        const server = acpServer(() =>
+          Effect.succeed(
+            acpConnection({
+              request: (_operation, method, params) =>
+                Effect.sync(() => {
+                  if (method !== "session/set_config_option") return acpReply(method);
+                  writes.push(params);
+                  return { configOptions };
+                }),
+            }),
+          ),
+        );
+        const runtime = yield* antigravityRuntime.pipe(
+          Effect.provide([server, noLoginLock, NodeServices.layer]),
+        );
+        const { records, layer } = collectLogs(["Info"]);
+        const spec = makeAntigravitySpec({ model: "gemini-4-carbon", effort: null });
+        yield* openSession(runtime, spec).pipe(Effect.provide(layer));
+        assert.deepStrictEqual(writes, [
+          { sessionId: "conv-123", configId: "model", value: "gemini-4-carbon" },
         ]);
+        const event = "The brain sets no effort; keeping the session's thinking level";
+        assert.deepStrictEqual(fieldsOf(records, event), [...kept]);
       }),
     ),
   );

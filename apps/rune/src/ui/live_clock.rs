@@ -865,8 +865,9 @@ mod tests {
         use rune::{Env, Runtime};
         use serde_json::json;
         use usine_rune_core::api::types::{
-            AgentBrain, AttemptOutcomeView, AttemptView, Can, DeskView, PollStatusView, RunCan,
-            RunDetailView, RunDurationView, RunStateView, RunUsageView, RunView,
+            AgentBrain, AttemptOutcomeView, AttemptView, BrainOptionView, Can, DeskView,
+            PollStatusView, RunCan, RunDetailView, RunDurationView, RunStateView, RunUsageView,
+            RunView,
         };
         use usine_rune_core::commands::{BackendEvent, ServerPhase};
 
@@ -923,7 +924,7 @@ mod tests {
         let brain = AgentBrain {
             harness: "harness-a".to_owned(),
             model: "model-alpha".to_owned(),
-            effort: "high".to_owned(),
+            options: vec![BrainOptionView::effort("high", "High")],
         };
         let running_detail = RunDetailView {
             run: RunView {
@@ -1103,8 +1104,9 @@ mod tests {
     #[test]
     fn expected_live_clock_cadence_covers_overview_and_folded_lanes() {
         use usine_rune_core::api::types::{
-            AgentBrain, AttemptSummaryView, BoardTaskView, Can, DeskView, LastOutcomeView, RunCan,
-            RunStateView, RunSummaryView, RunningAttemptView, UsageSummary,
+            AgentBrain, AttemptSummaryView, BoardTaskView, BrainOptionView, Can, DeskView,
+            LastOutcomeView, RunCan, RunStateView, RunSummaryView, RunningAttemptView,
+            UsageSummary,
         };
 
         use crate::state::{FoldedLaneState, Route};
@@ -1112,7 +1114,7 @@ mod tests {
         let brain = AgentBrain {
             harness: "h".to_owned(),
             model: "m".to_owned(),
-            effort: "low".to_owned(),
+            options: vec![BrainOptionView::effort("low", "Low")],
         };
         let summary_run = RunSummaryView {
             id: "r1".to_owned(),

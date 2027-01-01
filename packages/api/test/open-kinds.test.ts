@@ -45,7 +45,11 @@ const parkedRun = {
   loop: "shop/review",
   repository: "acme/shop",
   agent: "reviewer",
-  agentBrain: { harness: "goose", model: "goose-large", effort: "medium" },
+  agentBrain: {
+    harness: "goose",
+    model: "goose-large",
+    options: [{ id: "effort", label: "Effort", value: "medium", valueLabel: "Medium" }],
+  },
   state: {
     _tag: "Parked",
     label: { code: "run.state.parked", data: { until: "Monday" }, message: "Parked until Monday" },

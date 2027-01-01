@@ -2,8 +2,7 @@ use std::path::PathBuf;
 
 use rune::Runtime;
 use usine_rune_core::api::types::{
-    AttachmentUpload, BrainSpec, ConversationStatusView, Effort, HarnessReport, PlaceChoice,
-    Uploads,
+    AttachmentUpload, BrainSpec, ConversationStatusView, HarnessReport, PlaceChoice, Uploads,
 };
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin, LinkState};
 
@@ -175,7 +174,7 @@ fn a_message_from_a_run_goes_to_the_only_place_that_runs_it() {
         brain: BrainSpec {
             harness: "claude".to_owned(),
             model: "claude-opus-5-6".to_owned(),
-            effort: Effort::default(),
+            effort: None,
         },
     };
     assert_eq!(place, Some(Some(laptop)));

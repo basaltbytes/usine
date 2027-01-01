@@ -1,3 +1,5 @@
+import { sessionPayload } from "~/lib/runs/transcript/fixture";
+import { brainView } from "@usine/api/brain";
 import { runCan } from "~/lib/testing/run-can";
 import { BillingPool } from "@usine/core/agent/pool";
 import type { ReactNode } from "react";
@@ -124,7 +126,7 @@ const liveAttempt = AttemptView.make({
   number: AttemptNumber.make(1),
   worker: WorkerName.make("local"),
   workerAccess: LocalWorkerAccess.make(),
-  brain,
+  brain: brainView(brain),
   startedAt: "2026-09-01T12:00:00.000Z",
   outcome: null,
   endedAt: null,
@@ -152,7 +154,7 @@ const record = (sequence: number, payload: TranscriptEventView["payload"], attem
   });
 
 const sessionEvent = (sequence: number, event: AgentSessionEvent, attempt = attemptId) =>
-  record(sequence, AttemptChannel.SessionEvent.make({ event }), attempt);
+  record(sequence, sessionPayload(event), attempt);
 
 const tools = (
   events: ReadonlyArray<TranscriptEventView>,
@@ -192,9 +194,7 @@ const event = (
         ? AttemptChannel.Started.make({
             parentModel: Option.some(ModelId.make("gpt-5")),
           })
-        : AttemptChannel.SessionEvent.make({
-            event: TextOutput.make({ session: sessionView, text }),
-          }),
+        : sessionPayload(TextOutput.make({ session: sessionView, text })),
   });
 };
 
@@ -204,8 +204,8 @@ const rateLimits = (sequence: number, usedPercent: number, pool = "chatgptPlan")
     attemptId,
     receivedAt: "2026-09-01T12:00:00.000Z",
     direction: "outbound",
-    payload: AttemptChannel.SessionEvent.make({
-      event: PoolRateLimitsUpdated.make({
+    payload: sessionPayload(
+      PoolRateLimitsUpdated.make({
         session: ParentSession.make({
           id: AgentSessionId.make("parent-session"),
           agent: AgentName.make("developer"),
@@ -225,7 +225,7 @@ const rateLimits = (sequence: number, usedPercent: number, pool = "chatgptPlan")
           secondary: Option.none(),
         }),
       }),
-    }),
+    ),
   });
 
 const history = { cursors: [], loading: false, error: null, load: () => {} };
@@ -741,7 +741,7 @@ describe("run transcript", () => {
       sessionState: [],
       run: RunView.make({
         item: rawItemRef(ItemKey.make("github:basaltbytes/usine:31")),
-        agentBrain: brain,
+        agentBrain: brainView(brain),
         id: RunId.make("run-31"),
         itemKey: ItemKey.make("github:basaltbytes/usine:31"),
         loop: LoopName.make("develop"),
@@ -808,7 +808,7 @@ describe("run transcript", () => {
       sessionState: [],
       run: RunView.make({
         item: rawItemRef(ItemKey.make("github:basaltbytes/usine:31")),
-        agentBrain: brain,
+        agentBrain: brainView(brain),
         id: RunId.make("run-31"),
         itemKey: ItemKey.make("github:basaltbytes/usine:31"),
         loop: LoopName.make("develop"),

@@ -1,14 +1,15 @@
-import type { BrainSpec } from "@usine/core/agent/brain";
+import type { BrainView } from "@usine/api/brain";
 import { HarnessName } from "~/components/harness-name";
+import { modelLine } from "~/lib/strings";
 
 type BrainLineProps = {
-  readonly brain: Pick<BrainSpec, "harness" | "model" | "effort">;
+  readonly brain: BrainView;
 };
 
-/** Renders a brain as its harness's name, then its model and effort, separated by " · ". */
+/** Renders a brain as its harness's name, then its model and options, separated by " · ". */
 export const BrainLine = ({ brain }: BrainLineProps) => (
   <span data-slot="brain-line">
     <HarnessName harness={brain.harness} />
-    {` · ${brain.model} · ${brain.effort}`}
+    {` · ${modelLine(brain)}`}
   </span>
 );

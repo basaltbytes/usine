@@ -92,8 +92,11 @@ export interface PiStartOptions {
   readonly model: ModelId;
   /** Cancels SDK startup and authentication requests. */
   readonly signal: AbortSignal;
-  /** The requested reasoning effort. Pi replaces one that the active model doesn't support. */
-  readonly thinkingLevel: Effort;
+  /**
+   * The requested reasoning effort, or `undefined` for the one of Pi's settings. Pi replaces one that
+   * the active model doesn't support.
+   */
+  readonly thinkingLevel: Effort | undefined;
 }
 
 /** The result of Pi startup and credential checks. Only `Started` transfers a live session to the caller, which must dispose it. */
@@ -138,8 +141,11 @@ export type PiRejection = Exclude<PiStartResult, { readonly _tag: "Started" }>;
 export interface PiCompleteOptions {
   /** The requested model in `provider/model` form. */
   readonly model: ModelId;
-  /** The requested reasoning effort. Pi replaces one that the model doesn't support. */
-  readonly thinkingLevel: Effort;
+  /**
+   * The requested reasoning effort, or `undefined` to request none. Pi replaces one that the model
+   * doesn't support.
+   */
+  readonly thinkingLevel: Effort | undefined;
   readonly prompt: UserTurnText;
   /** The JSON Schema of the value, which the model returns as the output tool's arguments. */
   readonly schema: CompletionSchema;
@@ -303,7 +309,7 @@ const piSdk = (sources: PiSdkSources): PiSdk["Service"] => ({
         ],
       },
       // As in a session, Pi requests no reasoning at the level `off`.
-      options.thinkingLevel === "off"
+      options.thinkingLevel === undefined || options.thinkingLevel === "off"
         ? { signal: options.signal }
         : {
             // SAFETY: Pi replaces a level that the model doesn't support, whatever the text.
@@ -372,8 +378,10 @@ const piSdk = (sources: PiSdkSources): PiSdk["Service"] => ({
       resourceLoader,
       sessionManager,
       settingsManager,
-      // SAFETY: Pi replaces a level that the model doesn't support, whatever the text.
-      thinkingLevel: options.thinkingLevel as ModelThinkingLevel,
+      ...(options.thinkingLevel !== undefined && {
+        // SAFETY: Pi replaces a level that the model doesn't support, whatever the text.
+        thinkingLevel: options.thinkingLevel as ModelThinkingLevel,
+      }),
     });
     let ownershipTransferred = false;
     try {

@@ -762,7 +762,7 @@ async fn a_message_carries_its_place_to_the_instance() {
         brain: BrainSpec {
             harness: "claude".into(),
             model: "opus".into(),
-            effort: Effort::new("xhigh").expect("an effort"),
+            effort: Effort::new("xhigh"),
         },
     };
     let create = |place| AppCommand::CreateConversation {

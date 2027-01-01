@@ -15,6 +15,7 @@ import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-
 import { Context, DateTime, Effect, Layer, Option, Result, Struct } from "effect";
 import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
+import { brainView } from "@usine/api/brain";
 import { LabelPreflightFinding } from "@usine/api/needs";
 import { SourceFailures } from "../../plugins/source/failures.ts";
 import { labelPreflightFindings } from "../label-findings.ts";
@@ -254,9 +255,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       AgentFileView.make({
         name: file.name,
         file: InstancePath.make(`agents/${file.name}.md`),
-        harness: file.harness,
-        model: file.model,
-        effort: file.options.effort,
+        ...brainView(file),
         persona: file.persona,
         loops: instance.loops.filter(({ agent }) => agent === file.name).map(({ name }) => name),
         workers: Option.getOrNull(file.workers),
@@ -357,9 +356,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         supervisor: Option.match(settings.supervisor, {
           onNone: () => null,
           onSome: (brain) => ({
-            harness: brain.harness,
-            model: brain.model,
-            effort: brain.effort,
+            ...brainView(brain),
             ownTools: Result.match(admitSupervisor(catalog, brain, "gateway"), {
               onFailure: () => null,
               onSuccess: ({ ownToolsKept }) => Option.getOrNull(ownToolsKept),

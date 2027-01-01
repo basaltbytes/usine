@@ -9,12 +9,12 @@ use std::sync::Arc;
 use rune::{Align, Cursor, El, GrowthSpec, Spring, Tx, col, el, icon, memo, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
 use usine_rune_core::api::types::{
-    GitHubChangeView, LabelView, RunDetailView, RunGitHubChangesView,
+    AgentBrain, GitHubChangeView, LabelView, RunDetailView, RunGitHubChangesView,
 };
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::transcript::{
     AttemptEnd, Chapter, ChapterParent, ChapterRow, GitHubChangeKind, MessageFrom, NoticeTone,
-    QueuedFor, ReaderDocument, Speaker, TextFormat, ToolState,
+    QueuedFor, ReaderDocument, Speaker, TextFormat, ToolState, TranscriptSession,
 };
 
 use crate::state::{

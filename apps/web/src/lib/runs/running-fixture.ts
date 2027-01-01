@@ -1,3 +1,4 @@
+import { type BrainView, brainView } from "@usine/api/brain";
 import { BoardItemLink } from "@usine/api/board";
 import { DeskView, RunningAttemptView, ToolCallView } from "@usine/api/desk";
 import {
@@ -42,11 +43,13 @@ import { runCan } from "~/lib/testing/run-can";
 import { runState } from "~/lib/testing/run-state";
 
 const brainOf = (harness: string, model: string, effort: string) =>
-  BrainSpec.make({
-    harness: Harness.make(harness),
-    model: ModelId.make(model),
-    options: { effort: Effort.make(effort) },
-  });
+  brainView(
+    BrainSpec.make({
+      harness: Harness.make(harness),
+      model: ModelId.make(model),
+      options: { effort: Effort.make(effort) },
+    }),
+  );
 const opus = brainOf("claude", "claude-opus-5-6", "high");
 const sonnet = brainOf("claude", "claude-sonnet-5-6", "medium");
 const sol = brainOf("codex", "gpt-5.6-sol", "high");
@@ -80,7 +83,7 @@ export const runningFixture = (now: number = Date.now()) => {
     id: string,
     loop: string,
     on: BoardItemLink | null,
-    brain: BrainSpec,
+    brain: BrainView,
     started: number | null,
     failure: FailureView | null = null,
     repository: RepositoryName = usine,
