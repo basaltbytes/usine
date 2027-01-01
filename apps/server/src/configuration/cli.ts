@@ -20,7 +20,7 @@ import {
 } from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
 import { InstanceDirectory } from "@usine/core/instance";
-import { localSqliteLayer } from "@usine/engine/local-sqlite";
+import { localSqliteLayer, pendingMigrations } from "@usine/engine/local-sqlite";
 import { Config, Console, DateTime, Effect, FileSystem, Layer, Option, Path } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { ConfigCommand, ConfigCommandError } from "./command.ts";
@@ -186,6 +186,21 @@ export const runConfigCommand = Effect.fn("Cli.config")(
 export const configCommand = (directory: InstanceDirectory, command: ConfigCommand) =>
   Effect.scoped(
     Effect.gen(function* () {
+      const pending = yield* pendingMigrations(directory);
+      if (pending.length > 0) {
+        // At the debug level, because the command's error says the same on the same terminal.
+        yield* Effect.logDebug(
+          "Configuration command stopped before a migration without a backup",
+          {
+            instanceDirectory: directory,
+            migrations: pending.length,
+          },
+        );
+        return yield* ConfigCommandError.make({
+          message:
+            "Nothing changed: the runtime store is from an older version. Run usine up first.",
+        });
+      }
       const database = localSqliteLayer(directory);
       const context = yield* Layer.build(
         configurationLayer.pipe(

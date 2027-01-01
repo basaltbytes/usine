@@ -45,6 +45,13 @@ import {
   slowLsof,
   startFixture,
 } from "./support.ts";
+import {
+  backupsFolder,
+  backupsOf,
+  storePath,
+  storeVersion,
+  writeOldStore,
+} from "../support/old-store.ts";
 import { freePort } from "../support/port.ts";
 
 registerLifecycleCleanup();
@@ -361,6 +368,63 @@ describe("usine up", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         failed.message,
         "usine up did not start: could not install the HTTP dispatcher",
       );
+    }),
+  );
+});
+
+describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_MS }, () => {
+  // Catches a backup that a start writes only after the store has the new format.
+  it.live("backs up the store before the first migration", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      yield* run(writeOldStore(directory));
+      const port = yield* freePort;
+      yield* runCli(
+        directory,
+        ["up", "--detach", "--port", String(port), "--allow-volatile-instance"],
+        { ...setupEnvironment({}), HTTPS_PROXY: "http://127.0.0.1:1" },
+      );
+      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+
+      const backups = yield* run(backupsOf(directory));
+      assert.lengthOf(backups, 1);
+      const path = join(backupsFolder(directory), backups[0] ?? "");
+      const copied = yield* run(storeVersion(path));
+      assert.strictEqual(copied, "old");
+      const version = yield* run(storeVersion(storePath(directory)));
+      assert.strictEqual(version, "current");
+      const log = readFileSync(instanceFiles(directory).log, "utf8");
+      assert.include(log, `Backed up the runtime store to ${realpathSync(path)}\n`);
+      yield* runCli(directory, ["stop"]);
+    }),
+  );
+
+  // Catches a start that migrates the store although nothing can bring the older version back.
+  it.live("stops before the migration when it can't write the backup", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      yield* run(writeOldStore(directory));
+      const before = readFileSync(storePath(directory));
+      // A file in place of the folder also stops a test run as root, which ignores permissions.
+      writeFileSync(backupsFolder(directory), "");
+      const port = yield* freePort;
+
+      const failed = yield* runCli(
+        directory,
+        ["up", "--port", String(port), "--allow-volatile-instance"],
+        { ...setupEnvironment({}), HTTPS_PROXY: "http://127.0.0.1:1" },
+      ).pipe(Effect.flip);
+
+      assert.include(
+        failed.message,
+        `usine up did not start: could not back up the runtime store to ${join(realpathSync(directory), ".usine", "backups", "runtime-")}`,
+      );
+      assert.match(failed.message, /\.sqlite \(AlreadyExists: [^)]+\)+\. Check the folder's/u);
+      const version = yield* run(storeVersion(storePath(directory)));
+      assert.strictEqual(version, "old");
+      assert.deepStrictEqual(readFileSync(storePath(directory)), before);
     }),
   );
 });

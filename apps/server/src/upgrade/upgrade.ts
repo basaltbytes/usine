@@ -12,7 +12,7 @@ import {
   Path,
   Schema,
 } from "effect";
-import { backup } from "../backup.ts";
+import { backup, backupStamp } from "../backup.ts";
 import type { UpgradeCommand } from "../cli.ts";
 import { runCommand, runInTerminal } from "../command.ts";
 import { startAgain, startedMessage } from "../detach.ts";
@@ -110,11 +110,6 @@ export class OverridesInstallError extends Schema.TaggedError<
   reason: Schema.String,
   packageManager: PackageManager,
 }) {}
-
-const backupStamp = (now: DateTime.Utc): string =>
-  DateTime.formatIso(now)
-    .replace(/[-:]/gu, "")
-    .replace(/\.\d+Z$/u, "Z");
 
 /** Returns the versions for the pins: the server's dependency spec for each, or else `latest`. */
 const targetVersions = Effect.fn("Cli.upgradeTargets")(function* (
