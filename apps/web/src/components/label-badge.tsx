@@ -1,6 +1,7 @@
 import { TextTooltip } from "~/components/text-tooltip";
 import type { LabelView } from "@usine/api/board";
 import { Badge } from "~/components/ui/badge";
+import { cn } from "~/lib/utils";
 
 const channel = (hex: string, offset: number): number =>
   parseInt(hex.slice(offset, offset + 2), 16);
@@ -30,12 +31,33 @@ export const labelTextColor = (hex: string): string => {
 type LabelBadgeProps = {
   readonly name: string;
   readonly label: Pick<LabelView, "name" | "color" | "description"> | undefined;
+  /** Shows the color in a dot beside neutral text, for a form that has many labels. */
+  readonly quiet?: boolean;
   readonly className?: string;
 };
 
-export const LabelBadge = ({ name, label, className }: LabelBadgeProps) => (
+type LabelDotProps = { readonly color: string | null | undefined };
+
+/** The color of a GitHub label, or a muted dot for a label without one. */
+export const LabelDot = ({ color }: LabelDotProps) => (
+  <span
+    aria-hidden="true"
+    className={cn(
+      "size-1.5 shrink-0 rounded-full",
+      color == null ? "bg-muted-foreground" : "bg-(--label-text)",
+    )}
+    style={color == null ? undefined : { "--label-text": labelTextColor(color) }}
+  />
+);
+
+export const LabelBadge = ({ name, label, quiet = false, className }: LabelBadgeProps) => (
   <TextTooltip text={label?.description ?? undefined}>
-    {label === undefined || label.color === null ? (
+    {quiet ? (
+      <Badge variant="secondary" className={className}>
+        <LabelDot color={label?.color} />
+        <span className="min-w-0 truncate">{name}</span>
+      </Badge>
+    ) : label === undefined || label.color === null ? (
       <Badge variant="outline" className={className}>
         {name}
       </Badge>
