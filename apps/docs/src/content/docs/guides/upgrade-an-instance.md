@@ -122,6 +122,7 @@ After the upgrade, do the following where it applies:
   | A run's `state`, such as `"Running"` | `state._tag` |
   | A run's `canApprove`, `canRetry`, `canResolveFailure`, `canApplyCiLabels`, `canCancel`, and `canRunAgain` | `can.approve.allowed`, `can.retry.allowed`, and so on; see [What you can do](/reference/operator-api/#what-you-can-do-can) |
   | A run's `approvalReason` | `approvalDecision` |
+  | `effort` beside a `harness` and `model`, such as in a run's `agentBrain` or an attempt's `brain` | The entry of `options` with the ID `effort`; see [Brains](/reference/operator-api/#brains) |
   | The `X-Usine-View` header | Ignored. For a transcript, read `GET /api/runs/:runId/transcript`. For the data of a web UI page, read the [views](/reference/operator-api/#views), whose shape can change in any release. |
 
 The first start also replaces some [reasoning efforts](/reference/configuration/agents/#reasoning-effort) in agents, their `decision` settings, and `settings.supervisor` with the value that 0.10.0 sent to the harness: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode. Then it moves each `effort` under `options`, where 0.11 reads it. You have nothing to do for the stored configuration, and each change is a revision in the configuration history.

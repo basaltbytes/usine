@@ -49,7 +49,7 @@ const generated = operatorOpenApi("0.1.0");
 
 ## Exports
 
-`@usine/api` provides a root export alongside 35 subpath exports for API groups, view schemas, errors, and generated artifacts.
+`@usine/api` provides a root export alongside 37 subpath exports for API groups, view schemas, errors, and generated artifacts.
 
 | Subpaths | Description |
 | --- | --- |
