@@ -676,7 +676,7 @@ pub(crate) fn round_action_button(
         ),
         RoundActionTone::Neutral => (
             theme.colors.surface,
-            theme.colors.surface_hover,
+            theme.colors.hover_subtle,
             theme.colors.text,
         ),
     };

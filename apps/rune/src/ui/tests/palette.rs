@@ -205,7 +205,7 @@ fn refused_merge_explains_the_denial_without_opening_confirmation() {
 fn session_commands_target_the_live_attempt_on_the_page_and_transcript_drawer() {
     for scene in ["run", "run-drawer"] {
         let (mut rt, mut rx) = build_scene_runtime(scene);
-        let mut expected = vec!["Cancel run", "Pause session"];
+        let mut expected = vec!["Cancel run", "Pause coding-agent"];
         if scene == "run-drawer" {
             let beside = ["Open Closed", "Open run page"];
             assert_eq!(commands(&mut rt, ""), ["Cancel run", beside[0], beside[1]]);
@@ -217,7 +217,7 @@ fn session_commands_target_the_live_attempt_on_the_page_and_transcript_drawer() 
         run(&mut rt, "Send");
         assert!(matches!(rx.try_recv(), Ok(AppCommand::Intervene {
             run_id, attempt_id, target: Some(InterventionTarget::Parent),
-            action: InterveneKind::OperatorMessage(body),
+            action: InterveneKind::Steer(body),
             review_request: None,
         }) if run_id == "run-142" && attempt_id == "att-142-2" && body == "Continue"));
         assert!(commands(&mut rt, "Send").is_empty());

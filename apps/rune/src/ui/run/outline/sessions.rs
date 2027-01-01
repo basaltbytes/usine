@@ -257,7 +257,7 @@ pub(super) fn session_row_el(
                 .children(harness_badge.map(|lbl| {
                     text(lbl.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.detail_ink)
+                        .color(theme.row_detail_ink(is_selected))
                         .truncate()
                         .shrink()
                 })),

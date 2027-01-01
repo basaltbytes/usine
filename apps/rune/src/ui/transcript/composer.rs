@@ -190,67 +190,20 @@ pub fn session_composer_view(
         if sending {
             page::held(offered.command());
         } else {
-            page::command(offered.command(), offered.label(), run_action(offered));
+            // The palette has no box beside the words, so they name the agent.
+            let title = if offered.sends() {
+                offered.label().to_owned()
+            } else {
+                format!("{} {name}", offered.label())
+            };
+            page::command(offered.command(), title, run_action(offered));
         }
     }
-    // Alternative: the state and its one control stay above the box, and the box only sends.
-    let send = if session.waits() {
-        Action::SendAndResume
-    } else {
-        Action::Send
-    };
-    let press = page::press(send.command(), run_action(send));
+    let press = page::press(action.command(), run_action(action));
     let button = with_shortcut_help(
-        round_action_button(
-            "session-composer-send",
-            &icons::ARROW_UP,
-            send.label(),
-            RoundActionTone::Primary,
-            sending || draft_empty,
-            theme,
-            press.clone(),
-        ),
-        send.chord(state),
+        action_button(action, sending, theme, press.clone()),
+        action.chord(state),
     );
-    let (glyph, variant) = if session.waits() {
-        (&icons::PLAY, ButtonVariant::Contrast)
-    } else {
-        (&icons::PAUSE, ButtonVariant::Neutral)
-    };
-    let (mark, ink) = if session.waits() {
-        (
-            crate::ui::components::tone_dot(theme.colors.needs_you),
-            theme.ink(theme.colors.needs_you),
-        )
-    } else {
-        (
-            crate::ui::components::usine_mark_running_el(12.0, theme),
-            theme.colors.text_muted,
-        )
-    };
-    let status = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(mark)
-        .child(
-            rune::text(format!("{name} · {}", session.activity_label))
-                .font(theme.kit.ty.small)
-                .color(ink)
-                .grow(1.0),
-        )
-        .child(with_shortcut_help(
-            Button::new(toggle.label())
-                .icon(glyph)
-                .variant(variant)
-                .control_size(ControlSize::Regular)
-                .help(toggle.label())
-                .disabled(sending)
-                .on_press(page::press(toggle.command(), run_action(toggle)))
-                .build(&theme.kit)
-                .key("session-composer-toggle"),
-            toggle.chord(state),
-        ));
 
     let input = TextArea::new(&run_state.composer_input)
         .placeholder(format!("Message {name}"))
@@ -277,7 +230,6 @@ pub fn session_composer_view(
             .key("session-composer")
             .w_full()
             .gap(8.0)
-            .child(status)
             .child(input)
             .children(
                 run_state
@@ -286,6 +238,45 @@ pub fn session_composer_view(
                     .map(|error| inline_error_el(error, theme)),
             ),
     )
+}
+
+/// While the agent works, the action is a round icon, as in a conversation. A session that waits
+/// for the operator says so in words.
+fn action_button(
+    action: Action,
+    sending: bool,
+    theme: &UsineTheme,
+    press: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
+) -> El {
+    let (key, glyph, tone) = match action {
+        Action::Pause => (
+            "session-composer-pause",
+            &icons::PAUSE,
+            RoundActionTone::Neutral,
+        ),
+        Action::Send => (
+            "session-composer-send",
+            &icons::ARROW_UP,
+            RoundActionTone::Primary,
+        ),
+        Action::Resume | Action::SendAndResume => {
+            let (key, glyph) = if action == Action::Resume {
+                ("session-composer-resume", &icons::PLAY)
+            } else {
+                ("session-composer-send", &icons::ARROW_UP)
+            };
+            return Button::new(action.label())
+                .icon(glyph)
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Large)
+                .help(action.label())
+                .disabled(sending)
+                .on_press(press)
+                .build(&theme.kit)
+                .key(key);
+        }
+    };
+    round_action_button(key, glyph, action.label(), tone, sending, theme, press)
 }
 
 fn dispatch_control_action(
