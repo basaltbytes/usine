@@ -60,7 +60,7 @@ pub(super) fn functions(contract: &Contract) -> Result<String, String> {
     }
     page.block("## Globals");
     for global in &contract.globals {
-        page.block(&format!("### {}", code(global.name())));
+        page.block(&format!("### {}", code(&global.name)));
         page.typescript(&global.declaration);
         page.doc(global.doc.as_deref());
     }
@@ -100,7 +100,7 @@ pub(super) fn ui(contract: &Contract) -> Result<String, String> {
     }
     page.block("## Shared properties");
     for (group, fields) in &contract.ui.groups {
-        page.block(&format!("### {}", group_heading(group)));
+        page.group_heading(group)?;
         page.fields(fields);
     }
     page.block("## Types");
@@ -141,15 +141,9 @@ fn code(text: &str) -> String {
     format!("`{text}`")
 }
 
-fn group_heading(group: &str) -> String {
-    format!("{} properties", code(group))
-}
-
-/// The ID that the docs site gives to a heading.
-fn slug(heading: &str) -> String {
-    let kept = |c: &char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_');
-    let text: String = heading.to_lowercase().chars().filter(kept).collect();
-    text.replace(' ', "-")
+/// A link to the section that [`Page::group_heading`] starts.
+fn group_link(group: &str) -> String {
+    format!("[{}](#{}-properties)", code(group), group.to_lowercase())
 }
 
 /// What a shape lists: a field, or a group that stands for several.
@@ -189,6 +183,26 @@ impl Page {
 
     fn block(&mut self, text: &str) {
         self.0.push_str(&format!("\n{text}\n"));
+    }
+
+    /// Starts the section of a group. The docs site derives the ID of a heading from its words in lower
+    /// case, and numbers the ID when an earlier heading has it. Refuses a group whose ID would then
+    /// differ from the one in [`group_link`].
+    fn group_heading(&mut self, group: &str) -> Result<(), String> {
+        let refuse = |why| Err(format!("The group {group} needs another name: {why}"));
+        if !group.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return refuse("it can have only the letters A to Z and digits");
+        }
+        let words = format!("{group} properties");
+        let mut headings = self.0.lines().filter(|line| line.starts_with('#'));
+        if headings.any(|line| {
+            let heading = line.trim_start_matches('#').replace('`', "");
+            heading.trim().eq_ignore_ascii_case(&words)
+        }) {
+            return refuse("another heading has the same words");
+        }
+        self.block(&format!("### {} properties", code(group)));
+        Ok(())
     }
 
     fn doc(&mut self, text: Option<&str>) {
@@ -271,8 +285,7 @@ impl Page {
             self.table(&["Name", "Type", "Required", "Description"], rows);
         }
         if !groups.is_empty() {
-            let link = |group| format!("[{}](#{})", code(group), slug(&group_heading(group)));
-            let links: Vec<String> = groups.into_iter().map(link).collect();
+            let links: Vec<String> = groups.into_iter().map(group_link).collect();
             self.block(&format!("Shared properties: {}", links.join(", ")));
         }
     }

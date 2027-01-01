@@ -50,19 +50,46 @@ struct FunctionSource {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "GlobalFields")]
 struct Global {
-    /// What follows `declare` in TypeScript, as in `function clearTimeout(id: number): void;`.
+    name: String,
     declaration: String,
     doc: Option<String>,
 }
 
-impl Global {
-    fn name(&self) -> &str {
-        let (_, rest) = self.declaration.split_once(' ').unwrap_or_default();
-        let end = rest.find(|c| !in_identifier(c));
-        &rest[..end.unwrap_or(rest.len())]
+/// A global as `contract.json` writes it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GlobalFields {
+    /// What follows `declare` in TypeScript: `function name(…): …;` or `const name: …;`.
+    declaration: String,
+    doc: Option<String>,
+}
+
+impl TryFrom<GlobalFields> for Global {
+    type Error = String;
+
+    fn try_from(GlobalFields { declaration, doc }: GlobalFields) -> Result<Self, String> {
+        let name = declared_name(&declaration).ok_or_else(|| {
+            format!("A global is `function name(…): …;` or `const name: …;`, not `{declaration}`")
+        })?;
+        Ok(Self {
+            name: name.to_owned(),
+            declaration,
+            doc,
+        })
     }
+}
+
+fn declared_name(declaration: &str) -> Option<&str> {
+    let (keyword, rest) = declaration.split_once(char::is_whitespace)?;
+    let end = match keyword {
+        "function" => rest.find(['(', '<'])?,
+        "const" => rest.find(':')?,
+        _ => return None,
+    };
+    let name = rest[..end].trim();
+    (!name.is_empty() && name.chars().all(in_identifier)).then_some(name)
 }
 
 /// `ui.json`: the shapes that the nodes of `@usine/desktop/ui` take.
@@ -220,7 +247,7 @@ impl Contract {
             }
         }
         for global in &self.globals {
-            check(global.name(), "globals", global.doc.as_deref());
+            check(&global.name, "globals", global.doc.as_deref());
         }
         for (group, fields) in &self.ui.groups {
             for field in fields {
@@ -316,9 +343,10 @@ fn mentions(code: &str, name: &str) -> bool {
     code.split(|c| !in_identifier(c)).any(|word| word == name)
 }
 
-/// Whether `c` can be part of a name in TypeScript.
+/// Whether `c` can be part of a name in TypeScript. Outside ASCII, only white space can't: an accent
+/// can be a character of its own, which isn't alphanumeric.
 fn in_identifier(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '_' | '$')
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '$') || !(c.is_ascii() || c.is_whitespace())
 }
 
 #[cfg(test)]
@@ -432,7 +460,7 @@ mod tests {
                 add(
                     file,
                     "globals",
-                    json!({ "declaration": "function read_$value(): string;" }),
+                    json!({ "declaration": "function  read_$cafe\u{301}(): string;" }),
                 );
                 remove(named(
                     &mut named(&mut file["shapes"], "Need")["fields"],
@@ -447,13 +475,63 @@ mod tests {
             }
         });
         let words = "Without a doc: commands.run of @usine/desktop, clearTimeout of globals, \
-                     read_$value of globals, w of the group size, id of Need, $schema of Manifest, \
-                     pad of BoxProps";
+                     read_$cafe\u{301} of globals, w of the group size, id of Need, \
+                     $schema of Manifest, pad of BoxProps";
         let error = write(&folder).expect_err("no doc");
         assert_eq!(error.to_string(), words);
         let error = stale(&folder).expect_err("no doc");
         assert_eq!(error.to_string(), words);
         assert!(!folder.join("usine.d.ts").exists());
+    }
+
+    /// Catches a global with an empty or a cut name in the docs.
+    #[test]
+    fn a_global_without_a_clear_name_is_refused() {
+        for declaration in [
+            "function (): void;",
+            "function /* old */ read(): void;",
+            "const limit = 5;",
+            "let limit: number;",
+            "limit",
+        ] {
+            let root = tempfile::tempdir().expect("a folder");
+            let folder = copy(root.path(), |name, file| {
+                if name == "contract.json" {
+                    let global = json!({ "declaration": declaration, "doc": "Is global." });
+                    add(file, "globals", global);
+                }
+            });
+            let error = write(&folder).expect_err(declaration).to_string();
+            assert!(error.contains(&format!("not `{declaration}`")), "{error}");
+        }
+    }
+
+    /// Catches a link to a group that opens another section, because the docs site gives the ID of
+    /// the group's heading to an earlier one or derives another ID.
+    #[test]
+    fn a_group_that_a_link_would_miss_is_refused() {
+        for (added, refused) in [
+            ("shared", "shared"),
+            // Is written before `flex`, which then gets another ID.
+            ("Flex", "flex"),
+            ("probe.group", "probe.group"),
+        ] {
+            let root = tempfile::tempdir().expect("a folder");
+            let folder = copy(root.path(), |name, file| {
+                if name == "ui.json" {
+                    file["groups"][added] =
+                        json!([{ "name": "own", "type": "string", "doc": "Is its own." }]);
+                }
+            });
+            let words = format!("The group {refused} needs another name: ");
+            for error in [
+                write(&folder).expect_err(added),
+                stale(&folder).expect_err(added),
+            ] {
+                assert!(error.to_string().starts_with(&words), "{error}");
+            }
+            assert!(!folder.join("usine.d.ts").exists());
+        }
     }
 
     /// Catches a part of the contract that the docs leave out, or that is there only in the section
@@ -476,7 +554,9 @@ mod tests {
         let lists_fields = |section: &str, shape: &Value| {
             for field in list(&shape["fields"]) {
                 let listed = match field["group"].as_str() {
-                    Some(group) => format!("[`{group}`](#"),
+                    Some(group) => {
+                        format!("[`{group}`](#{}-properties)", group.to_lowercase())
+                    }
                     None => format!("\n| `{}` |", text(&field["name"])),
                 };
                 assert!(section.contains(&listed), "{listed} of {}", shape["name"]);
@@ -553,9 +633,29 @@ mod tests {
                 );
                 add(
                     file,
-                    "globals",
-                    json!({ "declaration": "function read_$value(): string;", "doc": "Is global." }),
+                    "modules",
+                    json!({ "name": "@usine/desktop/probe", "doc": "Is a module.", "functions": [
+                        { "name": "added", "signature": "(): Report_Cafe\u{301}", "doc": "Is added." },
+                    ] }),
                 );
+                for name in ["Report_Cafe\u{301}", "Report"] {
+                    add(
+                        file,
+                        "shapes",
+                        json!({ "name": name, "type": "string", "doc": "Is a report." }),
+                    );
+                }
+                for declaration in [
+                    "function  read_$cafe\u{301}(): string;",
+                    "function pick<T>(from: T[]): T;",
+                    "const  limit : number;",
+                ] {
+                    add(
+                        file,
+                        "globals",
+                        json!({ "declaration": declaration, "doc": "Is global." }),
+                    );
+                }
                 add(
                     file,
                     "shapes",
@@ -608,10 +708,35 @@ mod tests {
             "\n```ts wrap\nprobe(): Outer\n```\n\nIs called.\n"
         );
         assert_eq!(
-            section(section(&functions, "## Globals"), "### `read_$value`"),
-            "\n```ts wrap\nfunction read_$value(): string;\n```\n\nIs global.\n"
+            section(&functions, "## `@usine/desktop/probe`"),
+            "\nIs a module.\n\n### `added`\n\n\
+             ```ts wrap\nadded(): Report_Cafe\u{301}\n```\n\nIs added.\n"
         );
+        for (name, declaration) in [
+            (
+                "read_$cafe\u{301}",
+                "function  read_$cafe\u{301}(): string;",
+            ),
+            ("pick", "function pick<T>(from: T[]): T;"),
+            ("limit", "const  limit : number;"),
+        ] {
+            assert_eq!(
+                section(section(&functions, "## Globals"), &format!("### `{name}`")),
+                format!("\n```ts wrap\n{declaration}\n```\n\nIs global.\n")
+            );
+        }
         let types = section(&functions, "## Types");
+        assert_eq!(
+            section(types, "### `Report_Cafe\u{301}`"),
+            "\nIs a report.\n\n```ts wrap\ntype Report_Cafe\u{301} = string;\n```\n"
+        );
+        assert!(!types.contains("### `Report`\n"), "nothing names Report");
+        let editor = std::fs::read_to_string(folder.join("usine.d.ts")).expect("the types");
+        let (_, module) = editor
+            .split_once("declare module \"@usine/desktop/probe\" {\n")
+            .expect("the module");
+        let import = "  import type { Report_Cafe\u{301} } from \"@usine/desktop\";\n";
+        assert!(module.starts_with(import), "{module}");
         assert_eq!(
             section(types, "### `Outer`"),
             format!("\n{table}\n| `inner` | `Inner[]` | Yes | First line. Second line. |\n")
