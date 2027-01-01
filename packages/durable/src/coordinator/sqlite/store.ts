@@ -115,6 +115,12 @@ const outbox = getTableName(outboxTable);
 const supervision = getTableName(supervisionTable);
 const inputs = getTableName(inputsTable);
 
+/** The migration ledger of `sqliteAttemptJournalLayer`. */
+export const attemptJournalLedger = {
+  table: "usine_attempt_journal_migrations",
+  migrations: migrations.map(([name]) => name),
+};
+
 /**
  * Provides the attempt journal on the application's `SqlClient`. Applies its embedded migrations
  * with their own `usine_attempt_journal_migrations` ledger, and runs each load and write in one
@@ -125,7 +131,7 @@ export const sqliteAttemptJournalLayer = Layer.effect(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* Migrator.make({})({
-      table: "usine_attempt_journal_migrations",
+      table: attemptJournalLedger.table,
       loader: Migrator.fromRecord(
         Object.fromEntries(
           migrations.map(([name, statements]) => [

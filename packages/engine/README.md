@@ -49,7 +49,7 @@ To run the full engine on Node.js, compose `layer(instanceDirectory)` from `@usi
 | Subpath | Description |
 | --- | --- |
 | `./engine` | `RunEngine`, `layerWithDatabase`, `Submission`, `RetryRequest`, `RunAgainRequest`, `ReconcileInterval`, and engine errors. |
-| `./local-sqlite` | Node SQLite adapter: `localSqliteLayer`, `layer`, `observationLayer`, `runReaderLayer`, `runtimeStoreReaderLayer`, `pendingMigrations`, `backup`, and `SqliteReader`. |
+| `./local-sqlite` | Node SQLite adapter: `localSqliteLayer`, `layer`, `observationLayer`, `runReaderLayer`, `runtimeStoreReaderLayer`, `pendingMigrations`, `recordStoreVersion`, `backup`, and `SqliteReader`. |
 | `./database` | `RunDatabase`, `RunDatabaseClient`, `ReadSnapshot`, `TranscriptCodec`, and project migration helpers. |
 | `./run-reader` | `RunReader` queries (`inspect`, `summary`, `list`, `closed`, `forItems`, `board`, `evidence`, `transcript`, `revision`). |
 | `./step-executor` | `StepExecutor` port, `StepExecution`, `WorkerLease`, and `ExecutionSink`. |

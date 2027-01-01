@@ -160,6 +160,12 @@ const unavailable = (operation: string) => (cause: unknown) =>
     Effect.andThen(apiError(StoreFailed, { store: "configuration", operation })),
   );
 
+/** The migration ledger of `memberAccessLayer`. */
+export const accessLedger = {
+  table: "usine_access_migrations",
+  migrations: ["0001_role_bindings"],
+} as const;
+
 export const memberAccessLayer = Layer.effect(
   MemberAccess,
   Effect.gen(function* () {
@@ -167,12 +173,15 @@ export const memberAccessLayer = Layer.effect(
     const store = yield* AuthStore;
     const sql = yield* SqlClient.SqlClient;
     yield* Migrator.make({})({
-      table: "usine_access_migrations",
+      table: accessLedger.table,
       loader: Migrator.fromRecord({
         "0001_role_bindings": Effect.flatMap(store.members, grantAdministrators).pipe(
           Effect.provideService(ConfigurationStore, configuration),
         ),
-      }),
+      } satisfies Record<
+        (typeof accessLedger.migrations)[number],
+        Effect.Effect<unknown, unknown, unknown>
+      >),
     }).pipe(Effect.catch(unavailable("migrate role bindings")));
     return MemberAccess.of({
       permissions: Effect.fn("MemberAccess.permissions")(function* (member) {

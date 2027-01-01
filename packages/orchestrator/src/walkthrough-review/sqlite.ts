@@ -9,6 +9,12 @@ const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ value
 const encodeState = (state: WalkthroughReviewState) =>
   Schema.encodeEffect(StateJson)(state).pipe(Effect.orDie);
 
+/** The migration ledger of `sqliteWalkthroughReviewStoreLayer`. */
+export const walkthroughReviewLedger = {
+  table: "usine_walkthrough_review_migrations",
+  migrations: ["0001_walkthrough_reviews"],
+} as const;
+
 /**
  * Provides the walkthrough review store on the application's `SqlClient`. Applies its migrations
  * with their own `usine_walkthrough_review_migrations` ledger. Each row holds one member's state
@@ -19,13 +25,16 @@ export const sqliteWalkthroughReviewStoreLayer = Layer.effect(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* Migrator.make({})({
-      table: "usine_walkthrough_review_migrations",
+      table: walkthroughReviewLedger.table,
       loader: Migrator.fromRecord({
         "0001_walkthrough_reviews": sql`CREATE TABLE usine_walkthrough_reviews (
           member TEXT NOT NULL, run_id TEXT NOT NULL, output TEXT NOT NULL, value TEXT NOT NULL,
           PRIMARY KEY (member, run_id, output)
         )`,
-      }),
+      } satisfies Record<
+        (typeof walkthroughReviewLedger.migrations)[number],
+        Effect.Effect<unknown, unknown, unknown>
+      >),
     }).pipe(Effect.orDie);
 
     const failure = (operation: string) => (cause: unknown) =>
