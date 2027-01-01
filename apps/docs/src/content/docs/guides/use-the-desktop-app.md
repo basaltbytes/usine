@@ -874,7 +874,7 @@ When a loop reaches its cycle budget, **Overview** shows charged and refunded ru
 
 ## Check for a server upgrade
 
-In **Instance > Settings**, select **Check** under **Server upgrades** to check the instance's configured release channel. This requires permission to check for upgrades. Checking leaves the running version in place.
+In **Instance > Settings**, select **Check** under **Server upgrades** to check the instance's configured release channel. This requires permission to check for upgrades. Checking leaves the running version in place. If the server can't manage its own upgrades, the section has no **Check** and names the commands to use instead: `usine status` and `usine upgrade`.
 
 ## Updates and release channels
 
