@@ -160,6 +160,26 @@ pub(super) fn render_chapter_row(
     }
 }
 
+/// Returns each agent of the chapter with its brain: the distinct ones that its child sessions
+/// report, or that of the attempt while no child session has started.
+pub(super) fn agent_brains(chapter: &Chapter) -> Vec<(&str, &AgentBrain)> {
+    let mut brains: Vec<(&str, &AgentBrain)> = Vec::new();
+    for TranscriptSession { session, .. } in &chapter.sessions {
+        if session.is_child()
+            && let Some(brain) = session.brain()
+            && !brains.contains(&(session.agent(), brain))
+        {
+            brains.push((session.agent(), brain));
+        }
+    }
+    if brains.is_empty()
+        && let Some(attempt) = &chapter.attempt
+    {
+        brains.push((&attempt.agent, &attempt.brain));
+    }
+    brains
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn chapter_header_el(
     state: &AppState,
@@ -246,24 +266,23 @@ pub(super) fn chapter_header_el(
 
     let mut meta = row().w_full().gap(12.0).center_y().flex_wrap();
     if let Some(attempt) = &chapter.attempt {
-        // Worker badge
         meta = meta.child(worker_pill(&attempt.worker, theme));
-
-        // Brain spec with dynamic harness label
-        let h_label = harness_label_for(state, &attempt.brain.harness);
-        let brain_summary = format!(
-            "{} on {h_label} · {} ({})",
-            attempt.agent, attempt.brain.model, attempt.brain.effort
-        );
+    }
+    for (agent, brain) in agent_brains(chapter) {
+        let h_label = harness_label_for(state, &brain.harness);
         meta = meta.child(
-            text(brain_summary)
-                .font(theme.mono_sm())
-                .color(theme.colors.text_muted)
-                .wrap()
-                .shrink()
-                .min_w(0.0),
+            text(format!(
+                "{agent} on {h_label} · {}",
+                brain.model_and_options()
+            ))
+            .font(theme.mono_sm())
+            .color(theme.colors.text_muted)
+            .wrap()
+            .shrink()
+            .min_w(0.0),
         );
-
+    }
+    if let Some(attempt) = &chapter.attempt {
         if let Some(start) = &attempt.start {
             meta = meta.child(
                 text(start.label())

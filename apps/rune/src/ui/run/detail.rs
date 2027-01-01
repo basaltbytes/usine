@@ -498,7 +498,7 @@ mod tests {
     use serde_json::json;
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
-        AgentBrain, AttemptOutcomeView, AttemptStartView, AttemptView,
+        AgentBrain, AttemptOutcomeView, AttemptStartView, AttemptView, BrainOptionView,
         ConfigurationCapabilitiesView, FailureView, HarnessPresentationView, InterventionTarget,
         ResumeCommandView, RunDetailView, RunDurationView, RunUsageView, RunView,
         TranscriptEventView, WorkerAccessView,
@@ -534,20 +534,20 @@ mod tests {
         let brain = AgentBrain {
             harness: "harness-a".to_owned(),
             model: "model-alpha".to_owned(),
-            effort: "high".to_owned(),
+            options: vec![BrainOptionView::effort("high", "High")],
         };
         let parent_session_json = json!({
             "_tag": "ParentSession",
             "id": "parent-1",
             "agent": "coordinator",
-            "brain": { "harness": "harness-a", "model": "model-alpha", "effort": "high" }
+            "brain": { "harness": "harness-a", "model": "model-alpha", "options": [{ "id": "effort", "label": "Effort", "value": "high", "valueLabel": "High" }] }
         });
         let child_session_json = json!({
             "_tag": "ChildSession",
             "id": "child-1",
             "parentId": "parent-1",
             "agent": "coding-agent",
-            "brain": { "harness": "harness-a", "model": "model-alpha", "effort": "high" }
+            "brain": { "harness": "harness-a", "model": "model-alpha", "options": [{ "id": "effort", "label": "Effort", "value": "high", "valueLabel": "High" }] }
         });
 
         RunDetailView {
@@ -1793,7 +1793,7 @@ mod tests {
             "id": "child-1",
             "parentId": "parent-1",
             "agent": "coding-agent",
-            "brain": { "harness": "harness-a", "model": "model-alpha", "effort": "high" }
+            "brain": { "harness": "harness-a", "model": "model-alpha", "options": [{ "id": "effort", "label": "Effort", "value": "high", "valueLabel": "High" }] }
         });
 
         let mut events = Vec::new();
@@ -2090,7 +2090,7 @@ mod tests {
             "id": "child-1",
             "parentId": "parent-1",
             "agent": "coding-agent",
-            "brain": { "harness": "harness-a", "model": "model-alpha", "effort": "high" }
+            "brain": { "harness": "harness-a", "model": "model-alpha", "options": [{ "id": "effort", "label": "Effort", "value": "high", "valueLabel": "High" }] }
         });
 
         let mut detail = rich_workspace_detail();

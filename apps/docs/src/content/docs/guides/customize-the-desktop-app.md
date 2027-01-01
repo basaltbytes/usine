@@ -1,9 +1,9 @@
 ---
 title: Customize the desktop app
-description: Add commands, keyboard shortcuts, status bar entries, sidebar sections, cards, and inspector sections to the usine desktop app with init.js.
+description: Add commands, keyboard shortcuts, status bar entries, sidebar sections, cards, inspector sections, and pages to the usine desktop app with init.js.
 ---
 
-Write JavaScript to add commands, keyboard shortcuts, status bar entries, sections in the sidebar, cards on **Overview**, and sections in the inspector of an agent or a worker to the [desktop app](/guides/use-the-desktop-app/). Your own script is `init.js`. The app applies a change when you save the file. To share what you made, [write a desktop plugin](/guides/write-a-desktop-plugin/).
+Write JavaScript to add commands, keyboard shortcuts, status bar entries, sections in the sidebar, cards on **Overview**, sections in the inspector of an agent or a worker, and pages to the [desktop app](/guides/use-the-desktop-app/). Your own script is `init.js`. The app applies a change when you save the file. To share what you made, [write a desktop plugin](/guides/write-a-desktop-plugin/).
 
 These scripts change only your desktop app. To add streams to an instance, see [Install a plugin](/guides/install-a-plugin/).
 
@@ -153,7 +153,7 @@ The app draws the card again when data that it read changes, after a press in it
 
 ### Parts of a card
 
-Import the functions of the parts from `@usine/desktop/ui`, and call them only while a card or an [inspector section](#add-a-section-to-an-inspector) draws. [Desktop plugin nodes](/reference/desktop-plugins/ui/) lists each part with its properties.
+Import the functions of the parts from `@usine/desktop/ui`, and call them only while a card, an [inspector section](#add-a-section-to-an-inspector), or a [page](#add-a-page) draws. [Desktop plugin nodes](/reference/desktop-plugins/ui/) lists each part with its properties.
 
 Colors have names, such as `text-muted`, so that a card follows the theme of the app. The manifest reference lists the [colors](/reference/desktop-plugins/manifest/#colors) and the [text styles](/reference/desktop-plugins/manifest/#text-styles). To change the fill under the pointer, set `hover` to a color.
 
@@ -224,15 +224,68 @@ The app's own sections have the positions 5, 10, 20, 90, and 100 for an agent, a
 
 The app draws the section again for the same reasons as a card. The inspector can be as narrow as 176 points, so truncate long texts, and set `wrap: true` on a `row` that can move its children to the next line.
 
+## Add a page
+
+A page has the full width of the window beside the sidebar. The app draws the title above it, and your function returns what goes below, from the same [parts as a card](#parts-of-a-card).
+
+1. Add a page to `init.js`:
+
+   ```js title="init.js"
+   import { addPage } from "@usine/desktop/init";
+
+   addPage({
+     id: "runs",
+     title: "All recent runs",
+     icon: "history",
+     draw: () => {
+       const runs = data.overview()?.recentRuns ?? [];
+       return ui.virtualList({
+         count: runs.length,
+         renderRow: (index) => {
+           const run = runs[index];
+           return ui.row({ align: "center", gap: 12, h: 40 }, [
+             ui.text(run.item?.title ?? run.loop, { grow: 1, truncate: true }),
+             ui.status(run.state),
+           ]);
+         },
+       });
+     },
+   });
+   ```
+
+2. Save the file, open the command palette, and search for `All recent runs`.
+
+To open the page from a keyboard shortcut, an item of the sidebar, or a button, run the command `page.open:user.runs`. An item of the sidebar with this command is highlighted while the page is on screen.
+
+If the function returns a `virtualList`, the title stays in place and the list scrolls in the room below it, so `h`, `maxH`, and `grow` of this list have no effect. Otherwise, the whole page scrolls.
+
+The app calls the function only while the page is on screen, and again for the same reasons as a card.
+
+A plugin declares its pages in `plugin.json`. Each page needs a function with the same ID in `pages` of `definePlugin`, such as `definePlugin({ pages: { runs: () => ui.text("No runs") } })`:
+
+```json title="plugin.json"
+{
+  "id": "ci-builds",
+  "name": "CI builds",
+  "version": "0.1.0",
+  "contract": "0.5",
+  "contributes": {
+    "pages": [{ "id": "runs", "title": "All recent runs", "icon": "history" }]
+  }
+}
+```
+
+The command for this page is `page.open:ci-builds.runs`.
+
 ## Functions
 
 [Desktop plugin functions](/reference/desktop-plugins/functions/) lists what scripts can import from `@usine/desktop`, with the types of what each function takes and returns. The IDs for `commands.run` are those of the [commands of the app](/guides/use-the-desktop-app/#change-keyboard-shortcuts).
 
 The app has room for three messages, and its own, such as the error of a command, go before those of a script's `toast`.
 
-`init.js` also imports `addCommand(command)`, `addEntry(slot, entry)`, and `bindKey(chord, command)` from `@usine/desktop/init`. The slot is `"status_bar"`, `"sidebar"`, `"overview"`, `"inspector.agent"`, or `"inspector.worker"`.
+`init.js` also imports `addCommand(command)`, `addEntry(slot, entry)`, `addPage(page)`, and `bindKey(chord, command)` from `@usine/desktop/init`. The slot is `"status_bar"`, `"sidebar"`, `"overview"`, `"inspector.agent"`, or `"inspector.worker"`.
 
-`init.js` can have at most 100 commands, 32 entries in each slot, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands and 32 entries in each slot. A script can have at most 64 listeners from `data.onChange` and `app.onRoute` together. If `init.js` adds one more entry, section, or card, or a script adds one more listener, the app leaves it out, and the script's log says so.
+`init.js` can have at most 100 commands, 32 entries in each slot, 32 pages, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands, 32 entries in each slot, and 32 pages. A script can have at most 64 listeners from `data.onChange` and `app.onRoute` together. If `init.js` adds one more entry, section, card, or page, or a script adds one more listener, the app leaves it out, and the script's log says so.
 
 The function of a status bar entry returns `null` to show nothing, or an object with the fields of [`StatusItem`](/reference/desktop-plugins/functions/#statusitem). Only `text` is required. Give at most one of `icon`, `dot`, and `meter`.
 
@@ -307,8 +360,9 @@ To see what a script does, open **Desktop plugins…** from the account menu at 
 - If the function of a sidebar section fails, the heading stays, with `Couldn't show` under it. Select that row to open **Desktop plugins**. The app calls the function again when data that it read changes or the script runs.
 - If a card fails, `Couldn't show` and the title of the card take its place, with the file, the line, and the error. If your code throws a value that isn't an `Error`, such as a text, or an `Error` whose `stack` names no place in your script, the card shows only its text, without a file or a line. The place can also be missing if your code changes the message or the `stack` of an `Error` after it read or logged the error. The rest of **Overview** stays. The app draws the card again when data that it read changes or the script runs. To start the script again, select **Reload**.
 - If a section of an inspector fails, the same error shows under its heading, and the app's own sections stay. The error goes when you open another agent or worker for which the function works.
+- If a page fails, the same error shows below its title.
 - If a timer fails, its error is in the log, and the script stays on.
-- If a script works for more than 100 ms in one frame, or uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. The calls of one frame count together: up to 64 listeners, up to 32 status bar entries, up to 32 sidebar sections, the timers, and the commands that the script runs from code. Its cards and inspector sections together have another 100 ms in each frame. Its start, a command that you run, and a press in a card or an inspector section each have 100 ms of their own. Commands that you run while the script still starts share 100 ms. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
+- If a script works for more than 100 ms in one frame, or uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. The calls of one frame count together: up to 64 listeners, up to 32 status bar entries, up to 32 sidebar sections, the timers, and the commands that the script runs from code. Its cards, inspector sections, and page together have another 100 ms in each frame. Its start, a command that you run, and a press in a card, an inspector section, or a page each have 100 ms of their own. Commands that you run while the script still starts share 100 ms. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
 - If a script blocks the window for more than five seconds, the app turns it off at the next launch. Correct the script, then turn it on in **Desktop plugins**.
 
 If the app doesn't start as expected, start it with `--no-plugins`. It then runs neither `init.js` nor any plugin.

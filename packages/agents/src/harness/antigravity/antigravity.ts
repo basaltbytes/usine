@@ -266,7 +266,7 @@ const makeAntigravitySessions = Effect.gen(function* () {
         acpSession,
         spec.session.brain,
         spec.admitted.role.nativeTools,
-      );
+      ).pipe(Effect.annotateLogs({ sessionId: spec.session.id }));
       return { connection, acpSession, resolvedModel };
     }).pipe(
       Scope.provide(connectionScope),

@@ -1,4 +1,5 @@
-import type { BrainSpec, Harness } from "@usine/core/agent/brain";
+import type { BrainView } from "@usine/api/brain";
+import type { Harness } from "@usine/core/agent/brain";
 import type { AttemptSummaryView, RunDetailView, RunSummaryView, RunView } from "@usine/api/run";
 import type { NavigationView } from "@usine/api/overview";
 import { Option } from "effect";
@@ -57,7 +58,7 @@ export interface RunHeaderFacts {
   /** When the loop runs, for a run that a schedule opened. */
   readonly schedule: string | null;
   readonly agent: string;
-  readonly brain: BrainSpec;
+  readonly brain: BrainView;
   readonly worker: string | null;
   readonly attempts: number;
   /** The start of the first attempt, or null before it. */

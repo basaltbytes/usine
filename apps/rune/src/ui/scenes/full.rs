@@ -474,6 +474,13 @@ pub(crate) fn scene_agent_efforts(state: &mut AppState) {
     codex_agent(state, "gpt-6.3-astra", "persistent");
 }
 
+/// Agent detail without an effort, which leaves it to the harness.
+pub(crate) fn scene_agent_default_effort(state: &mut AppState) {
+    codex_agent(state, "gpt-6.3-astra", "");
+    let value = state.entity_editor.form_value.as_object_mut();
+    value.map(|value| value.remove("effort"));
+}
+
 /// Agent detail with a model that the catalog doesn't list, which has the efforts of its harness.
 pub(crate) fn scene_agent_unlisted_model(state: &mut AppState) {
     codex_agent(state, "gpt-next", "high");

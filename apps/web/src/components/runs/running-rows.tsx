@@ -12,7 +12,7 @@ import { SidebarMenu, SidebarMenuItem } from "~/components/ui/sidebar";
 import { UsineMark } from "~/components/usine-mark";
 import { useProjectLinks } from "~/hooks/use-project-links";
 import type { RunningGroup, RunningRow } from "~/lib/runs/running";
-import { hourMinuteLabel } from "~/lib/strings";
+import { hourMinuteLabel, modelLine } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 
 const titleOf = ({ item, source, loop }: RunningRow) => item?.title ?? source?.label ?? loop;
@@ -71,9 +71,7 @@ const Card = ({ row }: CardProps) => (
     {row.brain !== null && (
       <div className="flex min-w-0 items-center gap-2">
         <HarnessMark harness={row.brain.harness} />
-        <span className="truncate">
-          {row.brain.model} {row.brain.effort}
-        </span>
+        <span className="truncate">{modelLine(row.brain, " ")}</span>
       </div>
     )}
     {row.worker !== null && (

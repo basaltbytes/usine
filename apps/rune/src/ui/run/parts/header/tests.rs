@@ -2,6 +2,7 @@
 
 use rune::{Key, KeyEvent, Runtime};
 use tokio::sync::mpsc::UnboundedReceiver;
+use usine_rune_core::api::types::BrainOptionView;
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::commands::ids;
@@ -363,4 +364,29 @@ fn the_trigger_says_who_set_each_label_the_approval_read() {
     let at = |word: &str| shown.iter().filter(|text| *text == word).count();
     assert_eq!(at("Labels"), 1, "{shown:?}");
     assert_eq!((at("ready-for-agent usine-supervisor"), at("bug")), (1, 1));
+}
+
+/// Catches a header that shows the effort by its value instead of its label, or an empty place for
+/// an effort that the agent doesn't set.
+#[test]
+fn the_header_names_the_options_that_the_run_has() {
+    for (options, shown) in [
+        (
+            vec![BrainOptionView::effort("xhigh", "Extra high")],
+            "claude-opus-5-6 Extra high",
+        ),
+        (Vec::new(), "claude-opus-5-6"),
+    ] {
+        let (rt, _sent) = mount_scene("run-header-running", SIZE, |state| {
+            let run = state.active_run.as_mut().expect("a run");
+            let detail = run.detail.as_mut().expect("a loaded run");
+            detail.run.agent_brain.options.clone_from(&options);
+            for attempt in &mut detail.run.attempts {
+                attempt.brain.options.clone_from(&options);
+            }
+        });
+        let texts = rt.elements().into_iter().filter_map(|el| el.text);
+        let models: Vec<_> = texts.filter(|t| t.starts_with("claude-opus")).collect();
+        assert_eq!(models, [shown]);
+    }
 }

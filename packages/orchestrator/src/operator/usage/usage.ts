@@ -12,6 +12,7 @@ import { RunReader, type RunUsageSource } from "@usine/engine/run-reader";
 import { type TranscriptEntry, TranscriptUsageQuery } from "@usine/engine/transcript";
 import { Context, Effect, Layer, Option } from "effect";
 import { PoolUsageView, RunUsageView, SessionUsageView } from "@usine/api/run";
+import { sessionView } from "@usine/api/session";
 import { poolGroups, priced } from "./projection.ts";
 
 /** Returns the harness's price, or for a Codex session, the OpenAI table's price of its breakdown. */
@@ -61,7 +62,7 @@ const runUsage = (
     const pool = sessionPool(report.session);
     return SessionUsageView.make({
       attemptId,
-      session: report.session,
+      session: sessionView(report.session),
       pool,
       tokens: report.totalTokens,
       cost: priced(declaredPool(pools, pool), price),

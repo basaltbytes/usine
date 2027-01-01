@@ -6,6 +6,7 @@ import { ManifestRequest } from "@usine/api/setup";
 import { Effect, Schema } from "effect";
 import type { SupervisorDraft } from "~/components/configuration/supervisor-fields";
 import { api, readSession, setupApi } from "~/lib/api";
+import { withBrain } from "~/lib/configuration/brain";
 import { objectValue } from "~/lib/configuration/json";
 
 export const setupQuery = () =>
@@ -53,11 +54,18 @@ const settingsKey = { kind: "settings", identifier: ConfigurationEntityId.make("
 export const saveSupervisor = async (supervisor: SupervisorDraft) => {
   const entity = await api((client) => client.configurationEntity({ params: settingsKey }));
   const value = objectValue(entity.value);
+  const settings = objectValue(value.settings);
   return api((client) =>
     client.replaceConfigurationEntity({
       params: settingsKey,
       payload: {
-        value: { ...value, settings: { ...objectValue(value.settings), supervisor } },
+        value: {
+          ...value,
+          settings: {
+            ...settings,
+            supervisor: withBrain(objectValue(settings.supervisor), supervisor),
+          },
+        },
         expected: entity.number,
         message: supervisorCopy.saveMessage,
       },

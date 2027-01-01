@@ -6,7 +6,7 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    ConfigProjectView, ConfigurationCapabilitiesView, ConfigurationEntityKey,
+    BrainOptionView, ConfigProjectView, ConfigurationCapabilitiesView, ConfigurationEntityKey,
     ConfigurationEntityView, ConfigurationView, GitHubIdentityView, HarnessPresentationView,
     InstanceSettingsView, ProviderAccepts, ProviderEntryView, ProviderLoginView,
     ProviderStatusView, ProviderTargetView, RepositoryConfigView, SupervisorSettingsView,
@@ -143,7 +143,7 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             supervisor: Some(SupervisorSettingsView {
                 harness: "harness-a".to_owned(),
                 model: "model-alpha".to_owned(),
-                effort: "high".to_owned(),
+                options: vec![BrainOptionView::effort("high", "High")],
                 own_tools: Some("keeps built-in file tools".to_owned()),
                 unavailable: None,
             }),
@@ -704,21 +704,6 @@ fn saved_supervisor(
     replacement.value.expect("settings")["settings"]["supervisor"].clone()
 }
 
-/// The server rejects a blank effort, so a save must not keep the stored effort instead.
-#[test]
-fn a_blank_supervisor_effort_is_sent_blank_and_a_padded_one_is_trimmed() {
-    for (typed, sent) in [("   ", ""), ("  persistent  ", "persistent")] {
-        let (state, mut rx) = make_instance_state();
-        let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-        replace_text(&mut rt, "instance-field-settings.supervisor.effort", typed);
-        assert_eq!(
-            saved_supervisor(&mut rt, &mut rx),
-            json!({ "harness": "harness-a", "model": "model-alpha", "effort": sent })
-        );
-    }
-}
-
 /// A supervisor that is disabled and enabled again starts from the defaults, not from the text
 /// typed for the one before.
 #[test]
@@ -737,7 +722,7 @@ fn enabling_the_supervisor_again_drops_its_unsaved_effort() {
     }
     assert_eq!(
         saved_supervisor(&mut rt, &mut rx),
-        json!({ "harness": "harness-a", "model": "", "effort": "medium" })
+        json!({ "harness": "harness-a", "model": "" })
     );
 }
 

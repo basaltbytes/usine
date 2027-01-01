@@ -97,7 +97,7 @@ fn a_pending_deletion_locks_the_form_and_the_source() {
         ("agent-persona-textarea-coding-agent", false),
         ("entity-source-textarea-agent-coding-agent", true),
     ] {
-        let (mut rt, mut rx) = mount_scene("agent-detail", (1360.0, 1200.0), |_| {});
+        let (mut rt, mut rx) = mount_scene("agent-detail", (1360.0, 1300.0), |_| {});
         rt.state.entity_editor.text_mode = text_mode;
         refresh(&mut rt);
         click(&mut rt, "entity-delete-arm-agent-coding-agent");
@@ -363,7 +363,7 @@ fn an_open_source_takes_no_form_edits_that_saving_would_drop() {
 
 #[test]
 fn used_by_names_the_project_and_opens_the_loop() {
-    let (mut rt, _rx) = build_scene_runtime("agent-detail");
+    let (mut rt, _rx) = mount_scene("agent-detail", (1360.0, 1000.0), |_| {});
     let texts = collect_visible_text(&rt);
     assert!(texts.iter().any(|t| t == "Core / implement"), "{texts:?}");
     click(&mut rt, "agent-ref-loop-coding-agent-0");

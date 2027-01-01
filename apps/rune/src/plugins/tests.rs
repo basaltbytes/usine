@@ -7,6 +7,7 @@ mod display;
 mod guide;
 mod inspectors;
 mod limits;
+mod pages;
 mod requests;
 mod sections;
 mod versions;
@@ -215,9 +216,9 @@ fn opens(id: &str, key: &str, code: &str) -> ScriptFiles {
     plugin(id, &name, contributes, code)
 }
 
-/// The plugin `builds` for the contract 0.5.
+/// The plugin `builds` for the contract 0.6.
 fn newer(code: &str) -> ScriptFiles {
-    for_contract("0.5", code)
+    for_contract("0.6", code)
 }
 
 /// The plugin `builds` for the contract `version`.
@@ -554,7 +555,7 @@ fn a_plugin_that_is_off_gives_back_what_it_covered() {
 /// before.
 #[test]
 fn a_plugin_for_another_contract_is_not_started() {
-    for contract in ["0.3", "0.5"] {
+    for contract in ["0.4", "0.6"] {
         let other = for_contract(contract, &code("nav.board", "Builds"));
         let (mut rt, _sent) = mount(vec![other], &[]);
         assert_eq!(status(&rt, "builds"), Status::NotCompatible, "{contract}");
@@ -563,7 +564,7 @@ fn a_plugin_for_another_contract_is_not_started() {
             state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
         });
         frame(&mut rt);
-        let words = format!("Builds requires contract {contract}. This version of usine has 0.4.");
+        let words = format!("Builds requires contract {contract}. This version of usine has 0.5.");
         let mut shown = rt.elements().into_iter().filter_map(|e| e.text);
         assert!(shown.any(|text| text == words), "{contract}");
     }
@@ -602,7 +603,8 @@ fn every_slot_has_a_row_in_the_contract() {
         .iter()
         .filter(|(_, slot_use)| *slot_use == SlotUse::Shape("view"));
     let mut views: Vec<&str> = views.map(|(name, _)| *name).collect();
-    let mut drawn = CardSlot::ALL.map(CardSlot::name);
+    let slots = CardSlot::ALL.iter().filter(|slot| **slot != CardSlot::Page);
+    let mut drawn: Vec<&str> = slots.map(|slot| slot.name()).collect();
     views.sort_unstable();
     drawn.sort_unstable();
     assert_eq!(views, drawn);

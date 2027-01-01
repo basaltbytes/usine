@@ -139,7 +139,10 @@ return (host) => {
     "inspector.agent": place("draw", "agent section", "sections in the inspector of an agent"),
     "inspector.worker": place("draw", "worker section", "sections in the inspector of a worker"),
     overview: place("draw", "card", "cards"),
+    // No slot of the contract: `addPage` and `pages` of a plugin fill it.
+    page: place("draw", "page", "pages"),
   };
+  const isText = (value) => typeof value === "string" && value.trim() !== "";
   // The chords in the order of the calls. A later one goes before an earlier one.
   const keys = [];
   // Runs code of the script for a command or a control. `title` names it in the toast about an error.
@@ -177,9 +180,25 @@ return (host) => {
     return true;
   };
   const MOST_ENTRIES = 32;
-  // A section of an inspector counts as a card. A card that takes the ID of another one gets a
-  // number of its own, and so none of its rows.
+  // A section of an inspector and a page count as cards. A card that takes the ID of another one gets
+  // a number of its own, and so none of its rows.
   let lastCard = 0;
+  // Adds `own` to a place of the window, and returns what removes it again.
+  const put = ({ added, handler, many }, own) => {
+    const { id } = own;
+    if (!added.has(id) && isFull(added.size, MOST_ENTRIES, many)) return () => {};
+    if (handler === "draw") {
+      lastCard += 1;
+      own.number = lastCard;
+    }
+    added.set(id, own);
+    host.changed();
+    return () => {
+      if (added.get(id) !== own) return;
+      added.delete(id);
+      host.changed();
+    };
+  };
   const MOST_LISTENERS = 64;
   const listeners = { overview: new Map(), projects: new Map(), route: new Map() };
   let lastListener = 0;
@@ -243,9 +262,7 @@ return (host) => {
     addCommand(command) {
       const { id, title, key, run } = command ?? {};
       check("id", id);
-      if (typeof title !== "string" || title.trim() === "") {
-        throw new TypeError(`The command ${id} needs a title`);
-      }
+      if (!isText(title)) throw new TypeError(`The command ${id} needs a title`);
       callable(run, `run of the command ${id}`);
       const chord = key === undefined || key === null ? null : check("chord", key);
       const old = commands.get(id);
@@ -270,30 +287,26 @@ return (host) => {
       check("slot", slot);
       const { id, position, title } = entry ?? {};
       check("id", id);
-      const { added, one, many, handler } = slots[slot];
-      if (slot !== "status_bar" && (typeof title !== "string" || title.trim() === "")) {
+      const { one, handler } = slots[slot];
+      if (slot !== "status_bar" && !isText(title)) {
         throw new TypeError(`The ${one} ${id} needs a title`);
       }
       callable(entry[handler], `${handler} of the ${one} ${id}`);
       if (position !== undefined && position !== null) check("position", position);
-      if (!added.has(id) && isFull(added.size, MOST_ENTRIES, many)) return () => {};
-      const own = {
+      return put(slots[slot], {
         id,
         title,
         position: position ?? null,
         [handler]: (...args) => entry[handler](...args),
-      };
-      if (handler === "draw") {
-        lastCard += 1;
-        own.number = lastCard;
-      }
-      added.set(id, own);
-      host.changed();
-      return () => {
-        if (added.get(id) !== own) return;
-        added.delete(id);
-        host.changed();
-      };
+      });
+    },
+    addPage(page) {
+      const { id, title, icon, draw } = page ?? {};
+      check("id", id);
+      if (!isText(title)) throw new TypeError(`The page ${id} needs a title`);
+      check("icon", icon);
+      callable(draw, `draw of the page ${id}`);
+      return put(slots.page, { id, title, icon, position: null, draw: () => page.draw() });
     },
     bindKey(chord, command) {
       check("chord", chord);
@@ -342,9 +355,8 @@ return (host) => {
     };
     pair("command", declared.commands, plugin.commands, (id, run) => commands.set(id, { run }));
     for (const [slot, { added, one, handler }] of Object.entries(slots)) {
-      pair(one, declared.slots[slot], plugin.slots?.[slot], (id, fn) =>
-        added.set(id, { [handler]: fn }),
-      );
+      const given = slot === "page" ? plugin.pages : plugin.slots?.[slot];
+      pair(one, declared.slots[slot], given, (id, fn) => added.set(id, { [handler]: fn }));
     }
   };
 
@@ -387,10 +399,11 @@ return (host) => {
       cards: Object.entries(slots)
         .filter(([, { handler }]) => handler === "draw")
         .flatMap(([slot, { added }]) =>
-          [...added.values()].map(({ id, title, position, number }) => ({
+          [...added.values()].map(({ id, title, icon, position, number }) => ({
             slot,
             id,
             title,
+            icon,
             position,
             number,
           })),
@@ -401,10 +414,10 @@ return (host) => {
     run: (id, title) => attempt(id, title, () => commands.get(id)?.run()),
     show: (slot, id) => slots[slot].added.get(id)?.show(),
     // `draws` changes with each draw, and `data` with one that has other data. `shown` is what the
-    // page on screen shows, and `null` on Overview, whose cards get no argument. The engine comes
-    // first with a value that the contract doesn't have.
+    // page on screen shows. It is `null` on Overview and on a page of a script, whose functions get no
+    // argument. The engine comes first with a value that the contract doesn't have.
     draw: (_engine, slot, id, title, number, draws, data, shown) =>
-      ui.draw({ id, title, number, draws, data }, () => {
+      ui.draw({ id, title, number, draws, data, isPage: slot === "page" }, () => {
         const card = slots[slot].added.get(id);
         return shown === null ? card?.draw() : card?.draw(shown);
       }),

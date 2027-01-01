@@ -4,7 +4,7 @@
 use chrono::{DateTime, Local, TimeZone};
 use serde_json::Value;
 
-use crate::api::types::BrainSpecView;
+use crate::api::types::AgentBrain;
 
 const MARKERS: [(&str, Option<AnswerMarker>); 4] = [
     ("[usine:blocked]", Some(AnswerMarker::Blocked)),
@@ -327,12 +327,10 @@ pub fn retries_label(retries: u64) -> String {
 }
 
 /// Formats a brain specification using `harness_label_fn`.
-pub(crate) fn brain_line(
-    brain: &BrainSpecView,
-    harness_label_fn: &dyn Fn(&str) -> String,
-) -> String {
+pub(crate) fn brain_line(brain: &AgentBrain, harness_label_fn: &dyn Fn(&str) -> String) -> String {
     let harness = harness_label_fn(&brain.harness);
-    format!("{harness} · {} · {}", brain.model, brain.effort)
+    let parts = std::iter::once(harness.as_str()).chain(brain.parts());
+    parts.collect::<Vec<_>>().join(" · ")
 }
 
 fn parse_hunk_header(line: &str) -> Option<(u64, u64)> {

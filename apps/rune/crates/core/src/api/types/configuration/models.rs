@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::api::types::Effort;
+use crate::api::types::EFFORT_OPTION;
 
 /// A value that an option suggests.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -80,20 +80,21 @@ impl ModelCatalog {
         let listed = entry.models.iter().find(|entry| entry.id == model.trim());
         let options = listed.map_or(&entry.options, |model| &model.options);
         let efforts = options.iter().find_map(|option| match option {
-            ModelOption::Select { id, choices } if id == "effort" => Some(choices.as_slice()),
+            ModelOption::Select { id, choices } if id == EFFORT_OPTION => Some(choices.as_slice()),
             _ => None,
         });
         efforts.unwrap_or_default()
     }
+}
 
-    /// Returns the default effort of `model`, or `medium` if the catalog doesn't name one.
-    pub fn default_effort(&self, harness: &str, model: &str) -> Effort {
-        let mut choices = self.effort_choices(harness, model).iter();
-        let choice = choices.find(|choice| choice.default);
-        choice
-            .and_then(|choice| Effort::new(&choice.id))
-            .unwrap_or_default()
-    }
+/// Returns the label of the choice that leaves the effort to the harness, such as `Default (Low)`,
+/// or `Default` if `choices` don't name the one that the harness uses then.
+pub fn default_label(choices: &[ModelOptionChoice]) -> String {
+    let default = choices.iter().find(|choice| choice.default);
+    default.map_or_else(
+        || "Default".to_owned(),
+        |choice| format!("Default ({})", choice.label),
+    )
 }
 
 /// Returns the label of `effort` among `choices`, or `effort` as it is if they don't list it.
@@ -106,7 +107,7 @@ pub fn effort_label<'a>(choices: &'a [ModelOptionChoice], effort: &'a str) -> &'
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{ModelCatalog, effort_label};
+    use super::{ModelCatalog, default_label, effort_label};
 
     const CASES: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -124,19 +125,21 @@ mod tests {
         assert!(!controls.is_empty());
         for case in controls {
             let name = &case["name"];
-            let [harness, model, effort] =
-                ["harness", "model", "effort"].map(|field| text(&case["brain"][field]));
+            let [harness, model] = ["harness", "model"].map(|field| text(&case["brain"][field]));
             let models = catalog.models(&harness).iter();
             let models: Vec<_> = models.map(|model| model.id.as_str()).collect();
             assert_eq!(json!(models), case["models"], "{name}");
             let choices = catalog.effort_choices(&harness, &model);
-            assert_eq!(effort_label(choices, &effort), case["shown"], "{name}");
+            let default = default_label(choices);
+            assert_eq!(json!(default), case["default"], "{name}");
+            let effort = case["brain"]["effort"].as_str();
+            let shown = effort.map_or(&*default, |effort| effort_label(choices, effort));
+            assert_eq!(json!(shown), case["shown"], "{name}");
             let choices = choices.iter().map(|choice| {
                 json!({
                     "id": choice.id,
                     "label": choice.label,
                     "description": choice.description,
-                    "default": choice.default,
                 })
             });
             assert_eq!(Value::Array(choices.collect()), case["choices"], "{name}");

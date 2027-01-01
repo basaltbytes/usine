@@ -1,3 +1,4 @@
+import { brainView } from "@usine/api/brain";
 import { PluginName } from "@usine/core/plugin";
 import { adminAccess } from "~/lib/testing/access";
 import { coreAction } from "~/lib/display/fixture";
@@ -88,7 +89,7 @@ const attempt = (number: number, message: string | null) =>
     number: AttemptNumber.make(number),
     worker: WorkerName.make("local"),
     workerAccess: LocalWorkerAccess.make(),
-    brain,
+    brain: brainView(brain),
     startedAt: `2026-09-01T12:00:0${number}.000Z`,
     outcome:
       message === null
@@ -118,7 +119,7 @@ const issueLink = (number: number, title: string) =>
 
 const runOnItem = (state: "Failed" | "Succeeded", attempts: ReadonlyArray<AttemptSummaryView>) =>
   RunSummaryView.make({
-    agentBrain: brain,
+    agentBrain: brainView(brain),
     id: RunId.make("run-33"),
     itemKey,
     loop: LoopName.make("review"),

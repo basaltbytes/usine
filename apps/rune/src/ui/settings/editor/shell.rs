@@ -18,7 +18,6 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{loading_skeleton_panel, nested_standard_card, standard_card};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::brain::refresh_effort;
 
 pub(in crate::ui::settings) fn source_language(kind: &str) -> &'static str {
     match kind {
@@ -141,7 +140,6 @@ pub(super) fn reload_entity_from_latest(state: &mut AppState, config: &EntityEdi
         ed.source_input = TextEdit::new(latest.text.clone());
         ed.form_value = latest.value.clone();
         ed.form_inputs.clear();
-        ed.effort_follows_model = false;
         ed.entity = Some(latest);
         ed.load_error = None;
     } else {
@@ -160,7 +158,6 @@ pub(super) fn discard_edits(state: &mut AppState, slot: EditorSlot) {
     if let Some(entity) = ed.entity.clone() {
         ed.source_input = TextEdit::new(entity.text);
         ed.form_value = entity.value;
-        ed.effort_follows_model = false;
     } else {
         ed.restore_template();
     }
@@ -170,7 +167,6 @@ pub(super) fn discard_edits(state: &mut AppState, slot: EditorSlot) {
     ed.write_error = None;
     ed.conflict_latest = None;
     ed.conflict_deleted = false;
-    refresh_effort(state, slot);
 }
 
 /// Discards the edits and shows the stored entity read-only again.
@@ -422,9 +418,9 @@ pub fn entity_editor_shell(
                     .rows(14)
                     .max_height(460.0)
                     .scroll_bar_styled(theme.scroll_bar())
-                    .read_only(ed.is_writing() || ed.is_rewriting())
+                    .read_only(ed.is_writing())
                     .on_edit(move |s: &mut AppState| &mut s.editor_mut(slot).source_input)
-                    .on_change(move |s: &mut AppState, _| s.editor_mut(slot).source_changed())
+                    .on_change(move |s: &mut AppState, _| s.editor_mut(slot).changed())
                     .build(&theme.detail_kit())
                     .key(format!("entity-source-textarea-{safe_id}")),
                 theme,
@@ -452,9 +448,8 @@ pub fn entity_editor_shell(
             "Save changes"
         };
         let replace = replace.filter(|_| !ed.creating);
-        let held = ed.saving || state.save_waits(slot);
-        let takes = page::takes(ids::EDITOR_SAVE, save_title, held, replace);
-        let save = save_action(config, on_save);
+        let takes = page::takes(ids::EDITOR_SAVE, save_title, ed.saving, replace);
+        let save = save_action(state, config, on_save);
         if takes == Takes::Yes {
             root = before_fields(root, [ids::EDITOR_SAVE]);
         }

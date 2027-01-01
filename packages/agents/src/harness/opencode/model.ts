@@ -70,9 +70,9 @@ export const listedModel = (listed: ListedModels, choice: ModelChoice) =>
 
 /**
  * Checks `brain` against `listed`, the models that OpenCode lists for `choice`'s provider. Returns
- * the session's model with the brain's effort as its variant ID, which OpenCode interprets. Fails
- * with `UnknownModelError` for a model that OpenCode doesn't list, and `PoolUnavailableError` for one
- * that it turned off.
+ * the session's model with the brain's effort, if it has one, as its variant ID, which OpenCode
+ * interprets. Fails with `UnknownModelError` for a model that OpenCode doesn't list, and
+ * `PoolUnavailableError` for one that it turned off.
  */
 export const checkListedModel = Effect.fn("OpenCode.checkListedModel")(function* (
   listed: ListedModels,
@@ -80,7 +80,8 @@ export const checkListedModel = Effect.fn("OpenCode.checkListedModel")(function*
   choice: ModelChoice,
 ) {
   const provider = choice.provider.id;
-  yield* Effect.annotateCurrentSpan({ model: brain.model, effort: brain.options.effort, provider });
+  const { effort } = brain.options;
+  yield* Effect.annotateCurrentSpan({ model: brain.model, effort, provider });
   const model = listedModel(listed, choice);
   if (model === undefined) {
     yield* Effect.logError("OpenCode has no model for the brain", {
@@ -106,7 +107,11 @@ export const checkListedModel = Effect.fn("OpenCode.checkListedModel")(function*
       message: `OpenCode on the worker lists the model "${choice.model}" for the ${provider} provider but turned it off. Check the worker's OpenCode configuration and the provider's credential.`,
     });
   }
-  return { providerID: provider, id: choice.model, variant: brain.options.effort };
+  return {
+    providerID: provider,
+    id: choice.model,
+    ...(effort !== undefined && { variant: effort }),
+  };
 });
 
 /** Checks `brain` as `checkListedModel` does, against the models that OpenCode lists in `cwd`. */

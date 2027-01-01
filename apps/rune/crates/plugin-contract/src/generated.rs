@@ -1,16 +1,16 @@
-//! Generated from `contract.json` and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
+//! Generated from `contract.json`, `manifest.json`, and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
 
 use serde::Deserialize;
 
 use crate::{Declaration, DeclaredField, Field, Kind, Module, Shape, SlotUse};
 
 /// The version of the contract.
-pub const VERSION: &str = "0.4";
+pub const VERSION: &str = "0.5";
 
 pub const MODULES: &[Module] = &[
     Module { name: "@usine/desktop", functions: &["definePlugin", "commands.run", "data.overview", "data.projects", "data.onChange", "toast", "app.route", "app.onRoute", "app.connection", "format.relativeTime", "format.duration", "format.number"] },
     Module { name: "@usine/desktop/ui", functions: &["row", "col", "box", "spacer", "text", "rich", "each", "virtualList", "icon", "pill", "status", "heading", "callout", "empty", "button", "iconButton", "link"] },
-    Module { name: "@usine/desktop/init", functions: &["addCommand", "addEntry", "bindKey"] },
+    Module { name: "@usine/desktop/init", functions: &["addCommand", "addEntry", "addPage", "bindKey"] },
 ];
 
 pub const SHAPES: &[Shape] = &[
@@ -161,6 +161,7 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             Field { name: "commands", optional: true },
             Field { name: "slots", optional: true },
+            Field { name: "pages", optional: true },
         ],
     },
     Shape {
@@ -213,6 +214,15 @@ pub const SHAPES: &[Shape] = &[
             Field { name: "id", optional: false },
             Field { name: "title", optional: false },
             Field { name: "position", optional: true },
+            Field { name: "draw", optional: false },
+        ],
+    },
+    Shape {
+        name: "InitPage",
+        fields: &[
+            Field { name: "id", optional: false },
+            Field { name: "title", optional: false },
+            Field { name: "icon", optional: false },
             Field { name: "draw", optional: false },
         ],
     },
@@ -579,6 +589,24 @@ pub static COMMAND_DECLARATION: Declaration = Declaration {
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct PageDeclaration {
+    /// The page's name, which the app puts after the plugin's own. `page.open:<plugin>.<id>` opens the page.
+    pub id: String,
+    /// The heading of the page.
+    pub title: String,
+    /// The icon in the palette and on the tab. The names are those of `ui.icon`.
+    pub icon: String,
+}
+
+pub static PAGE_DECLARATION: Declaration = Declaration {
+    fields: &[
+        DeclaredField { name: "id", kind: Kind::Id, optional: false },
+        DeclaredField { name: "title", kind: Kind::Text, optional: false },
+        DeclaredField { name: "icon", kind: Kind::Icon, optional: false },
+    ],
+};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Contributes {
     /// The commands that the plugin adds to the palette.
     #[serde(default)]
@@ -586,12 +614,16 @@ pub struct Contributes {
     /// What the plugin adds to each place of the window.
     #[serde(default)]
     pub slots: SlotDeclarations,
+    /// The pages that the plugin adds to the app. At most 32.
+    #[serde(default)]
+    pub pages: Vec<PageDeclaration>,
 }
 
 pub static CONTRIBUTES: Declaration = Declaration {
     fields: &[
         DeclaredField { name: "commands", kind: Kind::List(&COMMAND_DECLARATION), optional: true },
         DeclaredField { name: "slots", kind: Kind::Object(&SLOT_DECLARATIONS), optional: true },
+        DeclaredField { name: "pages", kind: Kind::List(&PAGE_DECLARATION), optional: true },
     ],
 };
 

@@ -57,23 +57,21 @@ const offered = () =>
     .map((option) => option.textContent);
 
 // The desktop app builds its control from the same cases, so both offer the same.
-it.each(cases.controls)("shows $name", async ({ brain, models, shown, choices }) => {
-  mount(brain);
-  await page.getByRole("combobox", { name: "Supervisor model" }).click();
-  await expect.poll(offered).toEqual(models.map((id) => labels.get(id)));
-  await userEvent.keyboard("{Escape}");
-  const effort = page.getByRole("combobox", { name: "Supervisor effort" });
-  await expect.element(effort).toHaveTextContent(shown);
-  await effort.click();
-  await expect
-    .poll(offered)
-    .toEqual(
-      choices.map(
-        ({ label, description, default: isDefault }) =>
-          `${label}${isDefault ? "Default" : ""}${description ?? ""}`,
-      ),
-    );
-});
+it.each(cases.controls)(
+  "shows $name",
+  async ({ brain, models, shown, default: unset, choices }) => {
+    mount({ ...brain, effort: brain.effort ?? undefined });
+    await page.getByRole("combobox", { name: "Supervisor model" }).click();
+    await expect.poll(offered).toEqual(models.map((id) => labels.get(id)));
+    await userEvent.keyboard("{Escape}");
+    const effort = page.getByRole("combobox", { name: "Supervisor effort" });
+    await expect.element(effort).toHaveTextContent(shown);
+    await effort.click();
+    await expect
+      .poll(offered)
+      .toEqual([unset, ...choices.map(({ label, description }) => `${label}${description ?? ""}`)]);
+  },
+);
 
 // Catches a search that doesn't narrow the list, or that offers a listed effort again as a text.
 it("narrows the efforts to the typed text, and offers that text unless it's one of them", async () => {
@@ -82,6 +80,11 @@ it("narrows the efforts to the typed text, and offers that text unless it's one 
   const search = page.getByRole("combobox", { name: "Search or enter an effort" });
   await search.fill("Pers");
   await expect.poll(offered).toEqual(["Persistent", 'Use "Pers"']);
+  // The default, whose label names the effort of the model, isn't the effort itself.
+  await search.fill("low");
+  await expect.poll(offered).toEqual(["LowFast answers"]);
+  await search.fill("def");
+  await expect.poll(offered).toEqual(["Default (Low)", 'Use "def"']);
   await search.fill("persistent");
   await expect.poll(offered).toEqual(["Persistent"]);
   await search.fill("a".repeat(65));

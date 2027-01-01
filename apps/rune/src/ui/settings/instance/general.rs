@@ -558,7 +558,6 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
         .first()
         .cloned()
         .unwrap_or_default();
-    let default_effort = state.model_catalog.default_effort(&default_harness, "");
     let form = supervisor_brain();
 
     let mut supervisor_body = col().w_full().gap(12.0).child(field_row(
@@ -577,13 +576,11 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                         json!({
                             "harness": default_harness,
                             "model": "",
-                            "effort": default_effort.as_str(),
                         }),
                     );
                 }
                 let effort = supervisor_brain().input_key(BrainField::Effort);
                 s.entity_editor.form_inputs.remove(&effort);
-                s.entity_editor.effort_follows_model = !supervisor_enabled;
                 s.entity_editor.changed();
             })
             .build(theme)

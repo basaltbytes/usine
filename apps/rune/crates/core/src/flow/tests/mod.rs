@@ -768,7 +768,7 @@ fn configuration_view_deserialization() {
             "file": "agents/developer.md",
             "harness": "default",
             "model": "primary",
-            "effort": "high",
+            "options": [],
             "persona": "Build changes",
             "loops": ["usine/start-dev"]
         }],

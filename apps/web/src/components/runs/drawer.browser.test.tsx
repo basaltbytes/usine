@@ -1,4 +1,6 @@
 // @module-tag timing
+import { sessionPayload } from "~/lib/runs/transcript/fixture";
+import { brainView } from "@usine/api/brain";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
@@ -7,7 +9,6 @@ import { completion } from "~/lib/needs-you/fixture";
 import { coreAction } from "~/lib/display/fixture";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { AgentSessionId, ParentSession, TextOutput } from "@usine/core/agent/session";
-import { SessionEvent } from "@usine/core/attempt/channel";
 import { TranscriptSequence, AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
 import { DeskView } from "@usine/api/desk";
@@ -103,13 +104,14 @@ const issueRef = (key: ItemKey, repository: string, number: number) =>
     label: `${repository}#${number}`,
     url: Option.some(new URL(`https://github.com/${repository}/issues/${number}`)),
   });
+const brain = BrainSpec.make({
+  harness: Harness.make("codex"),
+  model: ModelId.make("test-model"),
+  options: { effort: Effort.make("high") },
+});
 const run = RunView.make({
   item: issueRef(ItemKey.make("github:resolution/project:1"), repository, 1),
-  agentBrain: BrainSpec.make({
-    harness: Harness.make("codex"),
-    model: ModelId.make("test-model"),
-    options: { effort: Effort.make("high") },
-  }),
+  agentBrain: brainView(brain),
   id: runId,
   itemKey: ItemKey.make("github:resolution/project:1"),
   repository,
@@ -126,11 +128,13 @@ const run = RunView.make({
       number: AttemptNumber.make(1),
       worker: WorkerName.make("local"),
       workerAccess: LocalWorkerAccess.make(),
-      brain: BrainSpec.make({
-        harness: Harness.make("codex"),
-        model: ModelId.make("test"),
-        options: { effort: Effort.make("high") },
-      }),
+      brain: brainView(
+        BrainSpec.make({
+          harness: Harness.make("codex"),
+          model: ModelId.make("test"),
+          options: { effort: Effort.make("high") },
+        }),
+      ),
       task: AttemptTask.make("Complete the issue"),
       agent,
       operatorIntervened: false,
@@ -585,7 +589,7 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
   const parent = ParentSession.make({
     id: AgentSessionId.make("loader-parent"),
     agent,
-    brain: run.agentBrain,
+    brain,
   });
   const message = (sequence: number) =>
     TranscriptEventView.make({
@@ -593,9 +597,9 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
       attemptId,
       receivedAt: "2026-09-17T00:10:00Z",
       direction: "outbound",
-      payload: SessionEvent.make({
-        event: TextOutput.make({ session: parent, text: `Transcript message ${sequence}` }),
-      }),
+      payload: sessionPayload(
+        TextOutput.make({ session: parent, text: `Transcript message ${sequence}` }),
+      ),
     });
   const detail = (sequences: ReadonlyArray<number>, before: number | null) =>
     RunDetailView.make({
@@ -756,7 +760,7 @@ it("links the tasks that a run's outcome and transcript name, in the drawer and 
   const parent = ParentSession.make({
     id: AgentSessionId.make("references-parent"),
     agent,
-    brain: run.agentBrain,
+    brain,
   });
   const overview = taskOverview();
   const queryClient = new QueryClient({
@@ -781,9 +785,7 @@ it("links the tasks that a run's outcome and transcript name, in the drawer and 
           attemptId,
           receivedAt: "2026-09-17T00:10:00Z",
           direction: "outbound",
-          payload: SessionEvent.make({
-            event: TextOutput.make({ session: parent, text: "Planned in #40." }),
-          }),
+          payload: sessionPayload(TextOutput.make({ session: parent, text: "Planned in #40." })),
         }),
       ],
       sessionState: [],
@@ -870,7 +872,7 @@ const openDrawer = async (view: RunView) => {
   const parent = ParentSession.make({
     id: AgentSessionId.make(`${view.id}-parent`),
     agent,
-    brain: run.agentBrain,
+    brain,
   });
   const overview = taskOverview();
   const queryClient = new QueryClient({
@@ -901,9 +903,9 @@ const openDrawer = async (view: RunView) => {
           attemptId,
           receivedAt: "2026-09-17T00:10:00Z",
           direction: "outbound",
-          payload: SessionEvent.make({
-            event: TextOutput.make({ session: parent, text: "Reading the budget docs." }),
-          }),
+          payload: sessionPayload(
+            TextOutput.make({ session: parent, text: "Reading the budget docs." }),
+          ),
         }),
       ],
       sessionState: [],

@@ -13,7 +13,7 @@ use crate::registry::Owner;
 use crate::slots::Entry;
 use crate::state::AppState;
 
-/// The longest title of a command, a section, or a card that the app shows whole.
+/// The longest title of a command, a section, a card, or a page that the app shows whole.
 pub(super) const MAX_TITLE: usize = 100;
 
 /// A command of a script, for the details in **Desktop plugins**.
@@ -54,13 +54,15 @@ pub(super) struct AddedSection {
     pub position: Option<u16>,
 }
 
-/// What a script draws from `ui` nodes: a card on Overview, or a section of an inspector.
+/// What a script draws from `ui` nodes: a card on Overview, a section of an inspector, or a page.
 #[derive(Clone)]
 pub(super) struct AddedCard {
     pub slot: CardSlot,
     /// The ID that the script uses.
     pub id: String,
     pub title: String,
+    /// Only a page has one.
+    pub icon: Option<String>,
     pub position: Option<u16>,
     /// Tells the card from the others of its script.
     pub number: u64,
@@ -83,6 +85,11 @@ impl HostedScript {
             }),
             ScriptState::Off | ScriptState::Refused(_) => None,
         }
+    }
+
+    /// Whether the app can show what the script adds, if only the error of one that stopped.
+    pub(super) fn adds(&self) -> bool {
+        !matches!(self.state, ScriptState::Off | ScriptState::Refused(_))
     }
 
     /// What its manifest declares, or what `init.js` registered.
@@ -118,6 +125,7 @@ impl HostedScript {
                     slot: card.slot,
                     id: card.id.to_owned(),
                     title: one_line(card.title, MAX_TITLE),
+                    icon: card.icon.map(str::to_owned),
                     position: card.position,
                     number,
                 })
@@ -144,6 +152,7 @@ impl HostedScript {
                     slot: card.slot,
                     id: card.id.clone(),
                     title: one_line(&card.title, MAX_TITLE),
+                    icon: card.icon.clone(),
                     position: card.position,
                     number: card.number,
                 })
@@ -210,7 +219,7 @@ impl PluginHost {
         }
     }
 
-    /// A script's cards and inspector sections, each with its full ID.
+    /// A script's cards, inspector sections, and pages, each with its full ID.
     pub(super) fn cards_of(&self, id: &str) -> Vec<(AddedCard, String)> {
         let Some(added) = self.get(id).and_then(HostedScript::declared) else {
             return Vec::new();
@@ -345,6 +354,8 @@ impl AppState {
             let inspector = match card.slot {
                 CardSlot::AgentInspector => &mut self.slots.agent_inspector,
                 CardSlot::WorkerInspector => &mut self.slots.worker_inspector,
+                // The command `page.open` lists and opens the pages.
+                CardSlot::Page => continue,
                 CardSlot::Overview => {
                     let entry =
                         Entry::optional(full, move |state| state.script_card(of.as_str(), &card));

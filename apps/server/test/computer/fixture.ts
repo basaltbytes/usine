@@ -443,12 +443,15 @@ export const computer = Effect.gen(function* () {
     );
     return { code, stdout, stderr };
   }, Effect.scoped);
-  /** What the scripted Codex logged, without its passive checks. */
+  /**
+   * What the scripted Codex logged, without its passive checks. A read during a write can end within
+   * a line, so an entry counts once its line is complete.
+   */
   const log = Effect.gen(function* () {
     const file = `${home}/codex.log`;
     if (!(yield* fs.exists(file))) return [];
     const lines = yield* fs.readFileString(file);
-    return yield* Effect.forEach(lines.trim().split("\n"), (line) =>
+    return yield* Effect.forEach(lines.split("\n").slice(0, -1), (line) =>
       Schema.decodeEffect(LogEntry)(line),
     );
   });

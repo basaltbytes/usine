@@ -41,6 +41,14 @@ describe("the protocol version of a computer link", () => {
     );
     assert.strictEqual(Option.getOrThrow(protocolMismatch("{}")).update, "computer");
   });
+
+  // Catches a change of a message without a new protocol: a computer of version 1 refuses the
+  // `OpenSeat` of a brain without an effort.
+  it("asks a computer of version 1 to update", () => {
+    const first =
+      '{"_tag":"Hello","protocol":1,"version":"0.10.0","computer":"laptop","name":"ada-laptop","harnesses":[]}';
+    assert.strictEqual(Option.getOrThrow(protocolMismatch(first)).update, "computer");
+  });
 });
 
 describe("a frame of a computer link", () => {
@@ -59,6 +67,17 @@ describe("a frame of a computer link", () => {
       }
       const refused = yield* Effect.flip(openSeat(Array.from({ length: 1_024 }, () => file)));
       assert.strictEqual(refused._tag, "SchemaError");
+    }),
+  );
+
+  // Catches a turn of a member who left the effort unset, which the computer refuses.
+  it.effect("opens a turn whose brain has no effort", () =>
+    Effect.gen(function* () {
+      const opened = yield* decodeInstanceFrame(
+        '{"_tag":"OpenSeat","turn":"turn-1","conversation":"conversation-1","session":"session-1","brain":{"harness":"codex","model":"gpt-6-astra"},"saved":null,"sources":[],"attachments":[]}',
+      );
+      assert(opened._tag === "OpenSeat");
+      assert.deepStrictEqual(opened.brain.options, {});
     }),
   );
 

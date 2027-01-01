@@ -1,3 +1,4 @@
+import { brainView } from "@usine/api/brain";
 import { runCan } from "~/lib/testing/run-can";
 import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -34,11 +35,13 @@ const attempt = (outcome: AttemptView["outcome"]) =>
     number: AttemptNumber.make(1),
     worker: WorkerName.make("local"),
     workerAccess: LocalWorkerAccess.make(),
-    brain: BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("gpt-5"),
-      options: { effort: Effort.make("high") },
-    }),
+    brain: brainView(
+      BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-5"),
+        options: { effort: Effort.make("high") },
+      }),
+    ),
     task: AttemptTask.make("Fix issue 33."),
     agent: AgentName.make("developer"),
     operatorIntervened: false,
@@ -50,11 +53,13 @@ const attempt = (outcome: AttemptView["outcome"]) =>
 const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
   RunView.make({
     item: rawItemRef(ItemKey.make('["github","basaltbytes/usine",33]')),
-    agentBrain: BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("test-model"),
-      options: { effort: Effort.make("high") },
-    }),
+    agentBrain: brainView(
+      BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("test-model"),
+        options: { effort: Effort.make("high") },
+      }),
+    ),
     id: RunId.make("run-33"),
     itemKey: ItemKey.make('["github","basaltbytes/usine",33]'),
     loop: LoopName.make("start-dev"),

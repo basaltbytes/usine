@@ -76,7 +76,7 @@ pub use switch::Switch;
 pub(crate) use table::{Column, DataTable, data_table, table_content};
 pub(crate) use tabs::{page_tab, page_tabs, page_tabs_beside};
 pub use toasts::mount_toasts;
-pub use value_select::{TYPED_LABEL, TYPED_MODEL, TypedValue, ValueChoice, ValueSelect};
+pub use value_select::{TYPED_LABEL, TYPED_MODEL, TypedValue, UNSET, ValueChoice, ValueSelect};
 
 pub use link_routing::{InAppPage, open_external_url, open_markdown_link, resolve_in_app_route};
 pub(crate) use link_routing::{

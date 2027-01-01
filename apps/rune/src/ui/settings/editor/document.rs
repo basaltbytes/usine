@@ -118,7 +118,7 @@ pub(crate) fn entity_document(
     let safe_id = config.safe_id();
     let source = editable && ed.text_mode;
     let savable = editable && ed.dirty && !ed.confirm_delete;
-    let save = savable.then(|| save_action(&config, on_save));
+    let save = savable.then(|| save_action(state, &config, on_save));
 
     let path = config.path();
     let file_name = path.rsplit(['/', '›']).next().unwrap_or(&path).trim();
@@ -327,7 +327,7 @@ fn save_button(
         .page_action(
             ids::EDITOR_SAVE,
             "Save changes",
-            Takes::unless(saving || state.save_waits(config.slot), true),
+            Takes::unless(saving, true),
             move |s| save(s),
         )
         .build(&theme.kit)
@@ -378,9 +378,9 @@ fn source_editor(state: &AppState, config: &EntityEditorConfig, theme: &UsineThe
         .placeholder("Paste or edit configuration text…")
         .width(None)
         .rows(14)
-        .read_only(ed.is_writing() || ed.is_rewriting())
+        .read_only(ed.is_writing())
         .on_edit(move |s: &mut AppState| &mut s.editor_mut(slot).source_input)
-        .on_change(move |s: &mut AppState, _| s.editor_mut(slot).source_changed())
+        .on_change(move |s: &mut AppState, _| s.editor_mut(slot).changed())
         .build(&theme.detail_kit())
         .key(format!("entity-source-textarea-{}", config.safe_id()))
 }

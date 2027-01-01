@@ -69,6 +69,7 @@ import {
   taskOpenings,
   taskOpeningViews,
 } from "../../board/openings.ts";
+import { brainView } from "@usine/api/brain";
 import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
 import { labelPreflightFindings } from "../label-findings.ts";
@@ -540,7 +541,8 @@ const makeOverviewReader = Effect.gen(function* () {
     ];
     const loopBrain = (name: LoopName) => {
       const loop = instance.loops.find((loaded) => loaded.name === name);
-      return instance.agents.find((agent) => agent.name === loop?.agent)?.agent.brain ?? null;
+      const agent = instance.agents.find(({ name: agentName }) => agentName === loop?.agent);
+      return agent === undefined ? null : brainView(agent);
     };
     for (const ask of cycleAsks) {
       const item = yield* describeItem(itemReader, ask.itemKey);

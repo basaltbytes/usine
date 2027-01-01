@@ -1,9 +1,10 @@
 // @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReadyNavigationView } from "@usine/api/overview";
+import { SessionView, sessionView } from "@usine/api/session";
 import { TranscriptEventView } from "@usine/api/transcript";
 import { AgentName } from "@usine/core/agent";
-import { AgentSession, AgentSessionId, ChildSession } from "@usine/core/agent/session";
+import { type AgentSession, AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { RunId } from "@usine/core/run";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
@@ -37,7 +38,7 @@ type Entry = (typeof cases.cases)[number]["transcript"][number];
 
 /** The transcript of `agent`, which started, and then did what `entries` say. */
 const transcript = (entries: ReadonlyArray<Entry>, agent: AgentSession = reviewer) => {
-  const session = Schema.encodeSync(AgentSession)(agent);
+  const session = Schema.encodeSync(SessionView)(sessionView(agent));
   const started: Entry = { event: { _tag: "SessionStarted" } };
   return [started, ...entries].map((entry, index) =>
     Schema.decodeUnknownSync(TranscriptEventView)({

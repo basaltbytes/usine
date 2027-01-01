@@ -86,9 +86,7 @@ export const AgentFields = (fields: FormFieldsProps) => {
             brain={brain}
             aria-invalid={effortErrors.length > 0}
             aria-describedby={`${effort}-help`}
-            onChange={(next) =>
-              fields.onChange(withField(fields.value, "effort", next), "explicit")
-            }
+            onChange={(next) => fields.onChange(withField(fields.value, "effort", next))}
           />
         </LabeledField>
       </Fields>

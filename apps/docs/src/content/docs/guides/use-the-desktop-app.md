@@ -440,6 +440,8 @@ If a read keeps failing for more than a minute, the header shows the latest erro
 
 Select **Search** in the toolbar, or press **Command+K** on macOS or **Ctrl+K** on Windows and Linux, to open the command palette. **On this page** lists actions for the current page and the open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette. A command that has a [keyboard shortcut](#change-keyboard-shortcuts) shows it at the end of its row.
 
+**Destinations** also lists the pages of your [scripts](/guides/customize-the-desktop-app/#add-a-page), each with the name of its plugin. If `This page isn't available` shows in place of a page, its plugin is off or doesn't have the page. Select **Desktop plugins** to check.
+
 For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice, or for the number or title of the issue or pull request that an approval shows, to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
 
 Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page and in the run drawer, the heading is the issue that the work started from, and its facts appear below it. Actions that have no button are in the **⋯** menu.
@@ -589,6 +591,7 @@ These commands work on any page where they apply:
 | `binding.new[:<GitHub login>]` | Create a role binding of the instance, for a member if you name one | None |
 | `rule.open:<rule>`, `rule.new` | Open or create a supervisor rule | None |
 | `plugin.open:<plugin>` | Open the settings of a plugin | None |
+| `page.open:<plugin>.<page>`, such as `page.open:builds.history` | Open a page of a desktop plugin. For a page of `init.js`, use `user.<page>`. | None |
 | `conversation.open:<conversation ID>` | Open a conversation | None |
 | `supervisor.open:<conversation ID>` | Open a conversation in the supervisor panel | None |
 | `supervisor.open-page` | Open what the supervisor panel shows on **Conversations**. The palette lists it as **Open conversations page**. | None |
@@ -600,13 +603,13 @@ These commands work on any page where they apply:
 | `conversation.clear-filters` | Turn off every filter of the conversations | None |
 | `conversation.filter-project:all`, `conversation.filter-project:instance`, `conversation.filter-project:<project>` | List the conversations of every scope, of the instance, or of a project. For a project whose ID is `all` or `instance`, use `project:all` or `project:instance` as the target. | None |
 | `conversation.run-on:instance`, `conversation.run-on:computer:<computer ID>` | Choose [where the open conversation runs](#choose-where-a-conversation-runs) | None |
-| `conversation.set-agent:<agent>`, `conversation.set-model:<model>`, `conversation.set-effort:<effort>` | Choose the agent (`claude` or `codex`), model, or effort, such as `high`, of the open conversation on a computer | None |
+| `conversation.set-agent:<agent>`, `conversation.set-model:<model>`, `conversation.set-effort:<effort>` | Choose the agent (`claude` or `codex`), model, or effort, such as `high`, of the open conversation on a computer. The effort `default` leaves it to the agent. For an effort that is named `default`, use `effort:default`. | None |
 | `turn.run-on-instance[:<turn ID>]`, `turn.try-again[:<turn ID>]`, `turn.cancel[:<turn ID>]` | Run a message that waits or failed on the instance, send it again, or cancel one that waits. Without an ID, the command acts on the latest one. | None |
 | `computer.toggle` | Turn **Run conversations on this computer** on or off, and show **Supervisor** in **App settings**. If the page on screen has unsaved changes, the switch moves before the app asks about them. | None |
 | `computer.accept` | Answer **Use this computer** to the offer, which turns **Run conversations on this computer** on | None |
 | `computer.decline` | Answer **Not now** to the offer to use this computer | None |
 | `computer.check` | Check the agents on this computer again | None |
-| `computer.set-agent:<agent>`, `computer.set-model:<model>`, `computer.set-effort:<effort>` | Choose the defaults for new conversations on this computer | None |
+| `computer.set-agent:<agent>`, `computer.set-model:<model>`, `computer.set-effort:<effort>` | Choose the defaults for new conversations on this computer. The effort `default` leaves it to the agent. For an effort that is named `default`, use `effort:default`. | None |
 | `computer.save-name`, `computer.save-path:<agent>` | Save the name of this computer, or the path of an agent, that you typed in **App settings** | None |
 | `computer.sign-in:<agent>`, `computer.cancel-sign-in` | Sign in to an agent on this computer and show **Supervisor** in **App settings**, or cancel the sign-in. If the page on screen has unsaved changes, the sign-in starts before the app asks about them. | None |
 | `computer.install:<agent>`, `computer.terminal-sign-in:<agent>` | In **App settings**, show or hide the command that installs an agent or signs in to it | None |
@@ -834,7 +837,7 @@ The first time you start a conversation with a signed-in agent while the switch 
 
 - **Name** is what the instance and your other apps call this computer. It follows a rename in the web UI or in another app.
 - **Path** is the program to run for an agent. Leave it empty to use the one that your login shell finds, which the empty field shows. If a path that you enter has no program, the app says so. The app never runs another program instead.
-- **Agent**, **Model**, and **Effort** are the defaults for new conversations. The model list has the models that the agent reports, then the other ones of the [model catalog](/reference/configuration/models/), which also has the efforts. You can type another model or effort. Until you choose an effort, a new conversation has the default one of its model.
+- **Agent**, **Model**, and **Effort** are the defaults for new conversations. The model list has the models that the agent reports, then the other ones of the [model catalog](/reference/configuration/models/), which also has the efforts. You can type another model or effort. Until you choose an effort, the agent uses its own default for the model.
 - **Computers** lists all of your computers on this instance, with the agent and sign-in that a connected one uses, such as **Connected · Claude Code · Claude Max**, or the time that it was last seen. **Remove** takes a computer off the list and stops its connection. If you remove this computer, its switch turns off too.
 
 If you remove this computer in the web UI or in another app, the switch turns off, and **Supervisor** says that the instance removed it. The computer returns only when you turn the switch on again. It then has a new ID on that connection, and conversations that ran on it wait until you choose another place for them.
@@ -849,7 +852,7 @@ The app saves the switch, the name, and the defaults for each connection as `com
 
 ### Choose where a conversation runs
 
-Select **Runs on** below the message box, and choose **Instance**, **This computer**, or another of your computers. The line under each place names the agent and sign-in that it uses, or says why it can't run your message, such as **Not connected**. On a computer, you can also choose the agent, model, and effort. The **Model** list has the models that the agent reports, then the other ones of the [model catalog](/reference/configuration/models/). The **Effort** list has the efforts of the model. Both accept another value that you type.
+Select **Runs on** below the message box, and choose **Instance**, **This computer**, or another of your computers. The line under each place names the agent and sign-in that it uses, or says why it can't run your message, such as **Not connected**. On a computer, you can also choose the agent, model, and effort. The **Model** list has the models that the agent reports, then the other ones of the [model catalog](/reference/configuration/models/). The **Effort** list has **Default**, for the effort that the agent uses on its own, and the efforts of the model. Both accept another value that you type.
 
 A new conversation starts on **This computer** when the switch is on and an agent can run, also while the computer connects, and otherwise on **Instance**. After a start, the send button waits until the app has checked the agents, and the message box says **Checking this computer's agents…**. The first time that you turn on the switch, it also waits until this computer connects to the instance. To send sooner, choose another place. A conversation keeps its place until you choose another one. If you removed its computer, or if the instance can't run it, choose another place under **Runs on**.
 

@@ -51,7 +51,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
   const [files, setFiles] = useState<ReadonlyArray<File>>([]);
   const places = usePlaces();
   const [picked, setPicked] = useState<PlaceChoice>();
-  const place = picked ?? firstPlace(places.catalog, places.instance, places.computers);
+  const place = picked ?? firstPlace(places.instance, places.computers);
   const value =
     chosen ??
     choices.find((choice) => choice.value === project)?.value ??

@@ -1,5 +1,6 @@
 // @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { BrainOptions } from "@usine/core/agent/brain";
 import { type BrainDraft, modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
 import { Suspense } from "react";
 import { flushSync } from "react-dom";
@@ -12,6 +13,7 @@ import { configurationJson } from "~/lib/configuration/fixture";
 import { modelSelectCopy } from "~/lib/configuration/strings";
 import { AccessContext } from "~/lib/permissions";
 import { adminAccess, adminSessionJson } from "~/lib/testing/access";
+import { viewOfBrain } from "~/lib/testing/brain";
 import { enterEffort } from "~/lib/testing/effort";
 import { enterModel } from "~/lib/testing/model";
 import { SetupPage } from "./setup.page";
@@ -20,8 +22,8 @@ import "~/index.css";
 const settings = { ci_poll_interval: 60 };
 /** The settings that the page wrote. */
 let writes: Array<unknown>;
-/** The supervisor that the instance has. */
-let supervisor: BrainDraft | null;
+/** The supervisor that the instance has, as form JSON. */
+let supervisor: (BrainDraft & { readonly options?: BrainOptions }) | null;
 /** The number of reads of the model catalog. */
 let catalogReads: number;
 /** Answers a read of the model catalog. */
@@ -71,13 +73,18 @@ const answer = async (request: Request): Promise<Response> => {
         settings: {
           ...configurationJson.settings,
           supervisor:
-            supervisor === null ? null : { ...supervisor, ownTools: null, unavailable: null },
+            supervisor === null
+              ? null
+              : { ...viewOfBrain(supervisor), ownTools: null, unavailable: null },
         },
       });
     case "GET /api/configuration/entities/settings/instance":
       return Response.json({
         key: { kind: "settings", identifier: "instance" },
-        value: { version: 2, settings },
+        value: {
+          version: 2,
+          settings: { ...settings, ...(supervisor !== null && { supervisor }) },
+        },
         text: "version: 2\n",
         number: 4,
         can: {
@@ -143,12 +150,12 @@ const chooseHarness = async (name: string) => {
 const change = () => section().getByRole("button", { name: "Change supervisor", exact: true });
 const save = () => section().getByRole("button", { name: "Save", exact: true });
 
-// Catches a setup page that saves a supervisor without an agent to start from with another effort
-// than the default one of its model, or that replaces the effort that the member set.
+// Catches a setup page that saves a supervisor without an agent to start from with an effort that the
+// member didn't set, or that replaces the one that they set.
 it.each([
-  { chosen: undefined, model: "gpt-6-astra", effort: "low" },
-  { chosen: "experimental", model: "gpt-6-sol", effort: "experimental" },
-])("saves an empty supervisor with effort $effort", async ({ chosen, model, effort }) => {
+  { effort: undefined, model: "gpt-6-astra" },
+  { effort: "experimental", model: "gpt-6-sol" },
+])("saves an empty supervisor with effort $effort", async ({ effort, model }) => {
   await page.viewport(1280, 900);
   mount();
   await chooseHarness("Codex");
@@ -156,13 +163,14 @@ it.each([
     .element(control("Model"))
     .toHaveTextContent(suggestedModels(modelCatalog, "codex")[0]?.label ?? "");
   await enterModel(control("Model"), "gpt-6-astra");
-  await expect.element(control("Effort")).toHaveTextContent("Low");
-  if (chosen !== undefined) await enterEffort(control("Effort"), chosen);
+  await expect.element(control("Effort")).toHaveTextContent("Default (Low)");
+  if (effort !== undefined) await enterEffort(control("Effort"), effort);
   await enterModel(control("Model"), model);
   await save().click();
   await expect.poll(() => writes).toHaveLength(1);
-  expect(writes[0]).toMatchObject({
-    value: { settings: { ...settings, supervisor: { harness: "codex", model, effort } } },
+  expect(writes[0]).toHaveProperty("value.settings", {
+    ...settings,
+    supervisor: { harness: "codex", model, ...(effort !== undefined && { effort }) },
   });
 });
 
@@ -253,4 +261,21 @@ it("keeps the effort of a configured supervisor, and its harness during the save
   await expect.element(control("Model")).toHaveTextContent(model.label);
   release();
   await expect.element(change()).toBeVisible();
+});
+
+// Catches another option that the form takes for the effort, and a save that drops it.
+it("keeps the other options of a configured supervisor that has no effort", async () => {
+  await page.viewport(1280, 900);
+  supervisor = { harness: "codex", model: "gpt-6-astra", options: { tier: "flex" } };
+  mount();
+  await change().click();
+  await expect.element(control("Effort")).toHaveTextContent("Default (Low)");
+  await enterModel(control("Model"), "gpt-6-sol");
+  await save().click();
+  await expect.poll(() => writes).toHaveLength(1);
+  expect(writes[0]).toHaveProperty("value.settings.supervisor", {
+    harness: "codex",
+    model: "gpt-6-sol",
+    options: { tier: "flex" },
+  });
 });

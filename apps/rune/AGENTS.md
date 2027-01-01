@@ -10,7 +10,7 @@ Before you add a control to a view, find its component in the table in [Controls
 
 - **`apps/rune/` (`usine-rune`)** — Rune GPU desktop GUI (`src/main.rs`, `src/window.rs`, `src/state/`, `src/theme.rs`, `src/ui/`).
 - **`apps/rune/crates/core/` (`usine-rune-core`)** — Pure-Rust backend (server lifecycle, loopback HTTP client, SSE stream, Tokio actor, smoke test).
-- **`apps/rune/crates/plugin-contract/` (`usine-rune-plugin-contract`)** — What `init.js` and plugin folders can import, declare, and read. After a change to `contract.json` or `ui.json`, run `cargo run -p usine-rune-plugin-contract -- --write`.
+- **`apps/rune/crates/plugin-contract/` (`usine-rune-plugin-contract`)** — What `init.js` and plugin folders can import, declare, and read. After a change to `contract.json`, `manifest.json`, or `ui.json`, run `cargo run -p usine-rune-plugin-contract -- --write`.
 
 ## Verification
 
@@ -73,7 +73,7 @@ rm -rf "$SMOKE_DIR"
 - `imports.rs` finds files imported by a script. Only those files are compiled, and only changes to those files or `plugin.json` restart the script. The trial returns them because discovery requires the parser.
 - A save or a reload of a plugin that nothing needs yet only compiles it (`Cause::Checked`).
 - `ui.js` wraps the engine's nodes and lets only the properties of `ui.json` through. A node that looks like a control of the app goes in `nodes/` and builds the app's own component.
-- `Engine::card` draws a card while the view renders, and keeps it until its script runs or what it read changes. The page asks `AppState::script_card`, never the engine. A section of an inspector is a card in another slot: `script_inspector_section` draws it, and `Page` in `pages.rs` is part of what it read.
+- `Engine::card` draws a card while the view renders, and keeps it until its script runs or what it read changes. The page asks `AppState::script_card`, never the engine. A section of an inspector is a card in another slot: `script_inspector_section` draws it, and `Page` in `pages.rs` is part of what it read. A page is a card too, in `CardSlot::Page`, which is no slot of the contract: `script_page` draws it.
 - An idle frame enters no script, and neither does a hover. `Engine::calls_made` tells a test how many calls there were.
 - Read each command ID that a script gives with `read_call` in `api.rs`, which limits its length. `CommandCall::from` doesn't.
 - A command that only opens or arranges something needs `Command::open_to_plugins`. Without it, plugins can't run the command.

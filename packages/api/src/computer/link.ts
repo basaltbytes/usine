@@ -1,4 +1,4 @@
-import { BrainView } from "@usine/core/agent/brain";
+import { BrainRecord } from "@usine/core/agent/brain";
 import {
   AgentSessionEvent,
   AgentSessionId,
@@ -14,7 +14,7 @@ import { Option, Schema } from "effect";
  * The version of the messages on a computer link. Each side refuses a message with a field that it
  * doesn't know, so every change of a message adds one.
  */
-export const LINK_PROTOCOL = 1;
+export const LINK_PROTOCOL = 2;
 
 /** The path that a computer opens its link on, as a WebSocket, with its member's device token. */
 export const LINK_PATH = "/api/computers/link";
@@ -172,7 +172,7 @@ const OpenSeat = Schema.TaggedStruct("OpenSeat", {
   ...turn,
   conversation: ConversationId,
   session: AgentSessionId,
-  brain: BrainView,
+  brain: BrainRecord,
   /** The session that the conversation saved on this computer, or null. */
   saved: Schema.OptionFromNullOr(HarnessSession),
   sources: Schema.Array(Schema.Struct({ repository: RepositoryName, revision: CommitSha })),

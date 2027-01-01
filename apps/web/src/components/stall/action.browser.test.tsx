@@ -1,4 +1,5 @@
 // @module-tag timing
+import { brainView } from "@usine/api/brain";
 import { PluginName } from "@usine/core/plugin";
 import { adminAccess } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
@@ -57,7 +58,7 @@ const item = BoardItemLink.make({
   state: "issue-open",
 });
 const run = RunSummaryView.make({
-  agentBrain: brain,
+  agentBrain: brainView(brain),
   id: RunId.make("run-20"),
   itemKey: item.itemKey,
   loop: LoopName.make("start-dev"),
@@ -73,7 +74,7 @@ const run = RunSummaryView.make({
       number: AttemptNumber.make(1),
       worker: WorkerName.make("local"),
       workerAccess: LocalWorkerAccess.make(),
-      brain,
+      brain: brainView(brain),
       agent: AgentName.make("developer"),
       operatorIntervened: false,
       startedAt: "2026-09-01T12:00:00.000Z",

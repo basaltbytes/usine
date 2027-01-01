@@ -81,7 +81,7 @@ it.each([
     place: {
       _tag: "Computer",
       computer: "laptop",
-      brain: { harness: "claude", model: "claude-opus-5-6", effort: "medium" },
+      brain: { harness: "claude", model: "claude-opus-5-6" },
     },
   },
 ] as const)("starts a conversation about the run $where and opens it", async ({ state, place }) => {
@@ -96,15 +96,10 @@ it.each([
   const statusShown = new Promise<void>((resolve) => {
     showStatus = resolve;
   });
-  let showModels = () => {};
-  const modelsShown = new Promise<void>((resolve) => {
-    showModels = resolve;
-  });
   browser.intercept((next) => async (input, init) => {
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
     if (pathname === "/api/conversations/status") await statusShown;
-    if (pathname === "/api/configuration/models") await modelsShown;
     if (pathname !== "/api/conversations" || request.method !== "POST") return next(input, init);
     started.push(await request.json());
     server.conversations.set(record.conversation.id, record);
@@ -120,8 +115,6 @@ it.each([
   await expect
     .poll(() => browser.queryClient.getQueryData(conversationStatusQuery().queryKey))
     .toBeDefined();
-  await expect.element(send, { message: "no default effort is known yet" }).toBeDisabled();
-  showModels();
   await expect.element(send).toBeEnabled();
   await box.click();
   await userEvent.keyboard("{Enter}");

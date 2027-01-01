@@ -3,7 +3,7 @@
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::Value;
-use usine_rune_core::api::types::{GitHubIdentityView, InstanceSettingsView};
+use usine_rune_core::api::types::{GitHubIdentityView, InstanceSettingsView, brain_parts};
 use usine_rune_core::commands::AppCommand;
 
 use super::serialize::value_at;
@@ -100,9 +100,11 @@ pub(super) fn readonly_settings_body(state: &AppState, theme: &UsineTheme) -> El
     }
 
     if let Some(sup) = &settings.supervisor {
+        let mut brain = vec![sup.harness.as_str()];
+        brain.extend(brain_parts(&sup.model, &sup.options));
         body = body.child(field_divider(theme)).child(fact_row(
             "Supervisor",
-            mono_val(format!("{} · {} · {}", sup.harness, sup.model, sup.effort)),
+            mono_val(brain.join(" · ")),
             theme,
         ));
     }

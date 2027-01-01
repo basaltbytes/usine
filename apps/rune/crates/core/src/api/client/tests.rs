@@ -231,7 +231,7 @@ async fn sends_views_routes_without_view_header_strict_json_and_splits_loop_path
                     "loop": "main/work",
                     "repository": "acme/repo",
                     "agent": "builder",
-                    "agentBrain": { "harness": "h", "model": "m", "effort": "medium" },
+                    "agentBrain": { "harness": "h", "model": "m", "options": [] },
                     "state": {
                         "_tag": "Running",
                         "label": { "code": "run.state.running", "data": {}, "message": "Running" }
@@ -854,7 +854,7 @@ async fn agents_task_full_edit_retry_run_again_and_cycle_reset_match_wire_contra
                     "loop": "main/work",
                     "repository": "acme/repo",
                     "agent": "builder",
-                    "agentBrain": { "harness": "h1", "model": "m1", "effort": "medium" },
+                    "agentBrain": { "harness": "h1", "model": "m1", "options": [] },
                     "state": "Succeeded",
                     "openedAt": "2026-12-08T00:00:00Z"
                 }]

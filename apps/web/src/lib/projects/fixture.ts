@@ -1,3 +1,4 @@
+import { brainView } from "@usine/api/brain";
 import { runCan } from "~/lib/testing/run-can";
 import { coreAction } from "~/lib/display/fixture";
 import { cardRuns } from "~/lib/testing/card";
@@ -91,11 +92,13 @@ const attempt = (
     number: AttemptNumber.make(number),
     worker: WorkerName.make("local"),
     workerAccess: LocalWorkerAccess.make(),
-    brain: BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("gpt-5.6-sol"),
-      options: { effort: Effort.make("high") },
-    }),
+    brain: brainView(
+      BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-5.6-sol"),
+        options: { effort: Effort.make("high") },
+      }),
+    ),
     startedAt,
     outcome:
       failure === "running"
@@ -122,11 +125,13 @@ const run = (
   attempts: ReadonlyArray<AttemptView>,
 ) =>
   RunSummaryView.make({
-    agentBrain: BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("test-model"),
-      options: { effort: Effort.make("high") },
-    }),
+    agentBrain: brainView(
+      BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("test-model"),
+        options: { effort: Effort.make("high") },
+      }),
+    ),
     id: RunId.make(id),
     itemKey: item.itemKey,
     loop: LoopName.make(loop),

@@ -6,7 +6,7 @@ use crate::state::RunState;
 use crate::ui::scenes::detail::sample_run_detail;
 use crate::ui::tests::run;
 use crate::ui::tests_design::is_disabled;
-use usine_rune_core::api::types::RunCan;
+use usine_rune_core::api::types::{BrainOptionView, RunCan};
 
 /// The server's action for a stalled item.
 fn stall_action(label: &str, operation: &str, parameters: &[(&str, &str)]) -> Option<Action> {
@@ -212,7 +212,7 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
         &AgentBrain {
             harness: "custom-harness".to_owned(),
             model: "model-x".to_owned(),
-            effort: "medium".to_owned(),
+            options: vec![BrainOptionView::effort("medium", "Medium")],
         },
         &rt.state,
     );

@@ -9,8 +9,6 @@ use usine_rune_core::commands::{AppCommand, ConfigurationEntityProbe, Configurat
 use usine_rune_core::flow::LoopText;
 
 use crate::state::{AppState, CreateEntityStep, EditorSlot, Route, TabKey};
-use crate::ui::settings::brain::refresh_effort;
-use crate::ui::settings::editor::rewrite_source;
 
 impl AppState {
     pub(super) fn on_configuration_entity_loaded(
@@ -44,7 +42,6 @@ impl AppState {
                     ed.source_input = TextEdit::new(entity.text.clone());
                     ed.form_value = entity.value.clone();
                     ed.form_inputs.clear();
-                    ed.effort_follows_model = false;
                     ed.entity = Some(entity);
                     ed.load_error = None;
                     ed.conflict_latest = None;
@@ -118,10 +115,6 @@ impl AppState {
                 ed.create_probe_error = None;
                 ed.write_error = None;
                 ed.create_step = CreateEntityStep::Form;
-                refresh_effort(self, slot);
-                // The source can have the old name, or the effort from before a rewrite that the
-                // reset dropped.
-                self.rewrite_unedited_source(slot);
             }
             Ok(ConfigurationEntityProbe::Exists(_)) => {
                 let msg = format!("A {kind} named \"{identifier}\" already exists.");
@@ -294,37 +287,8 @@ impl AppState {
                             });
                         }
                     }
-                    // The save can have sent a form that is newer than the source on screen.
-                    self.rewrite_unedited_source(slot);
                 }
                 self.push_toast(format!("Save {kind}: {}", err.message()), true);
-            }
-        }
-    }
-
-    /// Writes the source that is open in `slot` again, unless someone edited it or its new text is
-    /// already on the way.
-    fn rewrite_unedited_source(&mut self, slot: EditorSlot) {
-        let ed = self.editor(slot);
-        if ed.text_mode && !ed.drafts_source() && !ed.is_rewriting() {
-            rewrite_source(self, slot);
-        }
-    }
-
-    /// Lets the agent forms be saved, and gives each new brain the default effort of its model. After
-    /// a failed first read, that is the one of an empty catalog.
-    pub(super) fn on_model_catalog_read(&mut self) {
-        self.model_catalog_pending = false;
-        for slot in EditorSlot::ALL {
-            refresh_effort(self, slot);
-        }
-    }
-
-    /// Writes each source again whose new text got lost with the previous server generation.
-    pub(super) fn resume_rewrites(&mut self) {
-        for slot in EditorSlot::ALL {
-            if self.editor(slot).is_rewriting() {
-                rewrite_source(self, slot);
             }
         }
     }

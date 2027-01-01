@@ -117,6 +117,19 @@ it("reports a change of the supervisor's other options, and no other change", ()
   expect(supervisorOptionsProblem("plugin", plain, Option.some(extra))).toEqual(Option.none());
 });
 
+// Catches an unset effort that a form gets as an empty one, and a text with a key for no options.
+it("leaves the options of a brain without any out of its form and of the configuration", () => {
+  const decision = { model: "gpt-6-astra" };
+  const unset = { ...agent, decision };
+  expect(
+    brainForm("agent", { ...agent, options: {}, decision: { ...decision, options: {} } }),
+  ).toEqual(unset);
+  expect(storedBrains("agent", { ...unset, options: {} })).toEqual(unset);
+  const stored = { ...agent, options: { effort: "high", fast: true } };
+  const kept = Option.getOrThrow(keepStoredOptions("agent", agent, stored));
+  expect(storedBrains("agent", kept)).toEqual({ ...agent, options: { fast: true } });
+});
+
 // A plugin's settings can have the same keys, and a half-edited form can miss any of them.
 it("leaves every value without a brain to move as it is", () => {
   const plugin = { settings: { supervisor: { harness: "claude", effort: "high" } } };
@@ -139,32 +152,16 @@ it("leaves every value without a brain to move as it is", () => {
 });
 
 it("returns the path that a problem of the effort has in the form", () => {
-  const form = { ...agent, effort: "", decision: { model: "gpt-6-astra", effort: "" } };
-  expect(brainFormPath("agent", form, ["options", "effort"])).toEqual(["effort"]);
-  expect(brainFormPath("agent", form, ["decision", "options", "effort"])).toEqual([
-    "decision",
-    "effort",
-  ]);
+  expect(brainFormPath("agent", ["options", "effort"])).toEqual(["effort"]);
+  expect(brainFormPath("agent", ["decision", "options", "effort"])).toEqual(["decision", "effort"]);
   const supervisor = ["settings", "supervisor"];
-  const settings = { settings: { supervisor: { harness: "claude", effort: "" } } };
-  expect(brainFormPath("settings", settings, [...supervisor, "options", "effort"])).toEqual([
+  expect(brainFormPath("settings", [...supervisor, "options", "effort"])).toEqual([
     ...supervisor,
     "effort",
   ]);
-  for (const path of [["model"], ["options", "fast"], ["optionseffort"]])
-    expect(brainFormPath("agent", form, path)).toEqual(path);
-  expect(brainFormPath("plugin", form, ["options", "effort"])).toEqual(["options", "effort"]);
-});
-
-// Catches a missing effort that is reported at `options`, where no form shows a problem.
-it("returns the path of the effort for the options that a form without an effort lacks", () => {
-  const form = { ...agent, decision: { model: "gpt-6-astra" } };
-  expect(brainFormPath("agent", form, ["options"])).toEqual(["effort"]);
-  expect(brainFormPath("agent", form, ["decision", "options"])).toEqual(["decision", "effort"]);
-  const malformed = { ...agent, options: null, decision: { model: "gpt-6-astra", options: "low" } };
-  for (const path of [["options"], ["decision", "options"]])
-    expect(brainFormPath("agent", malformed, path)).toEqual(path);
-  expect(brainFormPath("agent", agent, ["decision", "options"])).toEqual(["decision", "options"]);
+  for (const path of [["model"], ["options"], ["options", "fast"], ["optionseffort"]])
+    expect(brainFormPath("agent", path)).toEqual(path);
+  expect(brainFormPath("plugin", ["options", "effort"])).toEqual(["options", "effort"]);
 });
 
 it("names each brain that has the earlier key, with its place and the new form", () => {

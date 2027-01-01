@@ -1,5 +1,6 @@
 import { Option } from "effect";
-import type { AgentSession, AgentSessionEvent, HarnessSession } from "@usine/core/agent/session";
+import type { HarnessSession } from "@usine/core/agent/session";
+import type { SessionEventView, SessionView } from "@usine/api/session";
 import type { AttemptId } from "@usine/core/attempt";
 import type { TranscriptEventView } from "@usine/api/transcript";
 
@@ -17,7 +18,7 @@ interface RecordedSessionEvent {
   readonly sequence: TranscriptEventView["sequence"];
   readonly receivedAt: string;
   readonly event: Exclude<
-    AgentSessionEvent,
+    SessionEventView,
     {
       readonly _tag:
         | "PoolRateLimitsUpdated"
@@ -31,7 +32,7 @@ interface RecordedSessionEvent {
 /** One session's state and events; state comes from all session records, `events` only from the loaded page. */
 export interface SessionEvents {
   readonly attemptId: AttemptId;
-  readonly session: AgentSession;
+  readonly session: SessionView;
   readonly first: TranscriptEventView;
   harnessSession: Option.Option<HarnessSession>;
   prompt: Option.Option<string>;
@@ -67,7 +68,7 @@ export const indexSessions = (
   ].sort((a, b) => a.sequence - b.sequence);
   const groups = new Map<string, SessionEvents>();
   const parents = new Map<AttemptId, SessionEvents>();
-  const key = (attemptId: AttemptId, sessionId: AgentSession["id"]) =>
+  const key = (attemptId: AttemptId, sessionId: SessionView["id"]) =>
     JSON.stringify([attemptId, sessionId]);
   for (const record of records) {
     const payload = record.payload;

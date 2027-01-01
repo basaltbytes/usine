@@ -223,7 +223,7 @@ fn the_card_follows_the_pointer_from_row_to_row() {
     rest(&mut rt, "nav-run-run-2016", 0.3);
     let first = card(&rt);
     assert_eq!(first[1], "Reading apps/rune/src/state/run/actions.rs");
-    assert_eq!(first[2..4], ["review-pr", "gpt-5.6-sol high"]);
+    assert_eq!(first[2..4], ["review-pr", "gpt-5.6-sol High"]);
 
     rest(&mut rt, "nav-run-run-2017", 0.05);
     assert!(card(&rt)[0].contains("right-click"), "at once");

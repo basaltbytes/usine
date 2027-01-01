@@ -25,6 +25,10 @@
       "types": "./dist/activity.d.ts",
       "default": "./dist/activity.js"
     },
+    "./brain": {
+      "types": "./dist/brain.d.ts",
+      "default": "./dist/brain.js"
+    },
     "./changes": {
       "types": "./dist/changes.d.ts",
       "default": "./dist/changes.js"
@@ -128,6 +132,10 @@
     "./auth": {
       "types": "./dist/auth.d.ts",
       "default": "./dist/auth.js"
+    },
+    "./session": {
+      "types": "./dist/session.d.ts",
+      "default": "./dist/session.js"
     },
     "./setup": {
       "types": "./dist/setup.d.ts",

@@ -2,13 +2,13 @@ import { AgentModelWarnings } from "./model-warnings.ts";
 import { StreamName } from "@usine/core/plugin";
 import { InstancePath, ConfigurationEntityId } from "@usine/core/configuration";
 import { AgentName } from "@usine/core/agent";
-import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { LoopName, LoopApproval } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName, RegistryTag } from "@usine/core/repository";
 import { WorkerKind, WorkerName } from "@usine/core/worker";
 import { type Brand, Schema } from "effect";
 import { RemovedWorkerView, SettingsView, WorkerSlotsView } from "./view.ts";
+import { brainFields } from "../brain.ts";
 
 /** A Loop with the fields that identify it; its trigger condition and prompt are left out. */
 export class LoopSummaryView extends Schema.Class<
@@ -38,12 +38,7 @@ export class AgentSummaryView extends Schema.Class<
 >("@usine/orchestrator/AgentSummaryView")({
   /** The Agent name, which is its configuration identifier. */
   name: AgentName,
-  /** The harness that runs the Agent. */
-  harness: Harness,
-  /** The model of the Agent's sessions. */
-  model: ModelId,
-  /** The reasoning effort of the Agent's sessions. */
-  effort: Effort,
+  ...brainFields,
   modelWarnings: AgentModelWarnings,
 }) {}
 

@@ -16,7 +16,6 @@ import {
   parseConfigurationDraft,
 } from "@usine/config/folder-codec";
 import { writeYaml } from "@usine/config/yaml/writer";
-import { defaultEffort, modelCatalog } from "@usine/core/agent/model-catalog";
 import { Effect, Option, Schema } from "effect";
 
 const hasForm = Schema.is(ConfigurationFormKind);
@@ -79,7 +78,7 @@ export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(fun
       ? []
       : problemsOf(checked.failure).map((problem) => ({
           ...problem,
-          path: brainFormPath(key.kind, draft.value, problem.path),
+          path: brainFormPath(key.kind, problem.path),
         }));
   yield* Effect.logDebug("Read a configuration draft's value", {
     entity: key.key,
@@ -118,12 +117,10 @@ export const entityTemplate = (
       };
     case "binding":
       return { value: { name: identifier, role: "viewer" } };
-    case "agent": {
-      const brain = { harness: "codex", model: "gpt-6-astra" };
+    case "agent":
       return {
-        text: `---\n${writeYaml({ ...brain, options: { effort: defaultEffort(modelCatalog, brain) } })}---\n\nComplete one repository task at a time. Follow the repository instructions, run the required checks, and record any blocker on the issue or pull request.\n`,
+        text: `---\n${writeYaml({ harness: "codex", model: "gpt-6-astra" })}---\n\nComplete one repository task at a time. Follow the repository instructions, run the required checks, and record any blocker on the issue or pull request.\n`,
       };
-    }
     case "loop":
       return {
         text: `---\n${writeYaml({

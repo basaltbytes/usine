@@ -31,8 +31,9 @@ const decodeRpcRequest = Schema.decodeEffect(
   ),
 );
 
-it.effect.each(["persistent", "off"])(
-  "sends the effort %s as written for a session and a completion",
+// Catches an unset effort that Codex gets as an empty text or as an effort that nobody chose.
+it.effect.each(["persistent", "off", null])(
+  "sends the effort %s as it is for a session and a completion",
   (effort) => {
     const calls: Array<{ readonly method: string; readonly params: Schema.Json }> = [];
     const model = "gpt-5.6-terra";
@@ -42,7 +43,9 @@ it.effect.each(["persistent", "off"])(
       calls,
     );
     return Effect.gen(function* () {
-      const running = yield* (yield* ChildBackend).launch(request(model, Effort.make(effort)));
+      const running = yield* (yield* ChildBackend).launch(
+        request(model, effort === null ? null : Effort.make(effort)),
+      );
       yield* running.result;
       const appServer = yield* CodexAppServer;
       yield* codexCompletion(appServer)({
@@ -53,7 +56,9 @@ it.effect.each(["persistent", "off"])(
       });
       const turns = calls.filter(({ method }) => method === "turn/start");
       assert.deepStrictEqual(
-        turns.map(({ params }) => (isJsonObject(params) ? params.effort : undefined)),
+        turns.map(({ params }) =>
+          isJsonObject(params) && Object.hasOwn(params, "effort") ? params.effort : null,
+        ),
         [effort, effort],
       );
     }).pipe(Effect.scoped, Effect.provide(codexChild.pipe(Layer.provideMerge(server))));

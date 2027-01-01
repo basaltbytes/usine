@@ -1,3 +1,4 @@
+import { brainView } from "@usine/api/brain";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { PermissionGrant, ProjectScope } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
@@ -127,7 +128,7 @@ it.effect(
         assert(attempt !== undefined);
         assert.deepStrictEqual(
           [need.brain, need.worker, need.startedAt],
-          [attempt.brain, attempt.worker, DateTime.formatIso(attempt.startedAt)],
+          [brainView(attempt.brain), attempt.worker, DateTime.formatIso(attempt.startedAt)],
         );
         const viewer = {
           instance: yield* projectLoopsInstance,

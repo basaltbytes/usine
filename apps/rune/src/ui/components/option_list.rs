@@ -8,8 +8,6 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::markdown::sanitize_key_segment;
 
-use super::Pill;
-
 type Pick = Rc<dyn Fn(&mut AppState, &str)>;
 
 const MAX_HEIGHT: f32 = 190.0;
@@ -30,7 +28,6 @@ pub struct ListOption {
     value: String,
     label: String,
     description: Option<String>,
-    tag: Option<&'static str>,
     mark: Option<El>,
     mono: bool,
     selected: bool,
@@ -42,7 +39,6 @@ impl ListOption {
             value: value.into(),
             label: label.into(),
             description: None,
-            tag: None,
             mark: None,
             mono: false,
             selected: false,
@@ -60,12 +56,6 @@ impl ListOption {
     /// Adds a line below the label.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
-        self
-    }
-
-    /// Adds a word after the label.
-    pub fn tag(mut self, tag: &'static str) -> Self {
-        self.tag = Some(tag);
         self
     }
 
@@ -125,9 +115,8 @@ impl OptionList {
         let disabled = self.disabled;
         let items = self.options.into_iter().map(|option| {
             let selected = option.selected;
-            let words = [Some(option.label.as_str()), option.tag];
-            let words = words.into_iter().chain([option.description.as_deref()]);
-            let name = words.flatten().collect::<Vec<_>>().join(", ");
+            let words = [Some(option.label.as_str()), option.description.as_deref()];
+            let name = words.into_iter().flatten().collect::<Vec<_>>().join(", ");
             let id = sanitize_key_segment(&option.value);
             let visual = option_el(option, disabled, theme);
             ListboxItem::new(id, name)
@@ -179,12 +168,6 @@ fn option_el(option: ListOption, disabled: bool, theme: &UsineTheme) -> El {
         .font(font)
         .color(theme.colors.text)
         .truncate();
-    let tag = option.tag.map(|tag| {
-        Pill::new(tag)
-            .tone(theme.colors.text_secondary)
-            .compact()
-            .build(theme)
-    });
     let description = option.description.map(|description| {
         text(description)
             .font(theme.kit.ty.small)
@@ -217,7 +200,7 @@ fn option_el(option: ListOption, disabled: bool, theme: &UsineTheme) -> El {
                         .shrink()
                         .min_w(0.0)
                         .gap(2.0)
-                        .child(row().gap(6.0).center_y().child(label).children(tag))
+                        .child(label)
                         .children(description),
                 ),
         )

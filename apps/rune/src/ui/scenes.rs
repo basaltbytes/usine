@@ -25,10 +25,10 @@ mod tabs;
 
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneView, Can, CurrentCallView,
-    CycleBudgetAskView, DeskView, FactoryOverview, LastOutcomeView, LoopView, PollStatusView,
-    PreflightCheckView, ResumeCommandView, RunningAttemptView, StallReasonView, StalledItemView,
-    WorkerDeskView, WorkerSlots,
+    AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneView, BrainOptionView, Can,
+    CurrentCallView, CycleBudgetAskView, DeskView, FactoryOverview, LastOutcomeView, LoopView,
+    PollStatusView, PreflightCheckView, ResumeCommandView, RunningAttemptView, StallReasonView,
+    StalledItemView, WorkerDeskView, WorkerSlots,
 };
 
 use self::detail::{
@@ -377,6 +377,10 @@ static SCENES: &[SceneEntry] = &[
     ("agent-detail-efforts", full::scene_agent_efforts),
     ("agent-detail-models", full::selects::agent_models),
     (
+        "agent-detail-default-effort",
+        full::scene_agent_default_effort,
+    ),
+    (
         "agent-detail-unlisted-model",
         full::scene_agent_unlisted_model,
     ),
@@ -496,6 +500,11 @@ static SCENES: &[SceneEntry] = &[
     ("agent-plugin-section", plugins::agent_section),
     ("agent-plugin-section-error", plugins::agent_section_error),
     ("worker-plugin-section", plugins::worker_section),
+    ("plugin-page", plugins::page),
+    ("plugin-page-loading", plugins::page_loading),
+    ("plugin-page-error", plugins::page_error),
+    ("plugin-page-missing", plugins::page_missing),
+    ("plugin-page-palette", plugins::page_palette),
     ("desktop-plugins", plugins::dialog),
     ("desktop-plugins-detail", plugins::dialog_detail),
     ("desktop-plugins-detail-error", plugins::dialog_detail_error),
@@ -532,7 +541,7 @@ pub(crate) fn demo_brain() -> AgentBrain {
     AgentBrain {
         harness: "default".to_owned(),
         model: "primary-model".to_owned(),
-        effort: "medium".to_owned(),
+        options: vec![BrainOptionView::effort("medium", "Medium")],
     }
 }
 

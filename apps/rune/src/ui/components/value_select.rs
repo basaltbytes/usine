@@ -3,14 +3,15 @@
 use rune::{Color, Tx};
 use rune_kit::{Combobox, ComboboxOption, ComboboxState};
 
-use super::Pill;
 use super::pill::dot_mark;
 use crate::state::AppState;
-use crate::theme::UsineTheme;
 
 const LIST_MAX_H: f32 = 280.0;
 /// The ID of the entry for the text that the operator types. The others have their position.
 const TYPED: &str = "typed";
+
+/// The ID of the choice that leaves a field without a value, which then follows a default.
+pub const UNSET: &str = "";
 
 /// What a select accepts beside its choices.
 pub struct TypedValue {
@@ -44,7 +45,6 @@ pub struct ValueChoice {
     id: String,
     label: String,
     detail: String,
-    default: bool,
     dot: Option<Color>,
 }
 
@@ -54,7 +54,6 @@ impl ValueChoice {
             id: id.into(),
             label: label.into(),
             detail: String::new(),
-            default: false,
             dot: None,
         }
     }
@@ -62,12 +61,6 @@ impl ValueChoice {
     /// Adds a line below the label.
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = detail.into();
-        self
-    }
-
-    /// Tags the value that applies without a choice.
-    pub fn default(mut self, default: bool) -> Self {
-        self.default = default;
         self
     }
 
@@ -128,7 +121,6 @@ impl ValueSelect {
                 lists.entry(key.clone()).or_default()
             },
             pick,
-            &state.theme,
         )
     }
 
@@ -143,7 +135,6 @@ impl ValueSelect {
         list: Option<&ComboboxState>,
         of: impl for<'a> Fn(&'a mut AppState) -> &'a mut ComboboxState + 'static,
         pick: impl Fn(&mut AppState, &str, &mut Tx) + 'static,
-        theme: &UsineTheme,
     ) -> Combobox<AppState> {
         let list = list.cloned().unwrap_or_default();
         let choices = self.choices;
@@ -156,8 +147,16 @@ impl ValueSelect {
                 .any(|name| matches(&name.to_lowercase(), &query))
         };
         let found = choices.iter().enumerate();
+        // The unset choice answers only to the start of its label, so that `low` finds `Low` and not
+        // `Default (Low)`.
         let mut found: Vec<_> = found
-            .filter(|(_, choice)| named(choice, |name, query| name.contains(query)))
+            .filter(|(_, choice)| {
+                if choice.id == UNSET {
+                    choice.label.to_lowercase().starts_with(&query)
+                } else {
+                    named(choice, |name, query| name.contains(query))
+                }
+            })
             .collect();
         // Enter takes the first entry: the whole name of a choice goes before a part of another.
         found.sort_by_key(|(_, choice)| !named(choice, |name, query| name == query));
@@ -181,12 +180,6 @@ impl ValueSelect {
         let current = choices.iter().position(|choice| choice.id == self.chosen);
         let shown = current.map_or(self.chosen.as_str(), |index| &choices[index].label);
         let shown = (!shown.is_empty()).then_some(shown);
-        let default = choices.iter().position(|choice| choice.default);
-        let default = default.map(|index| index.to_string());
-        let tag = Pill::new("Default")
-            .tone(theme.colors.text_secondary)
-            .compact()
-            .build(theme);
         let dots: Vec<_> = choices.iter().map(|choice| choice.dot).collect();
         let select = Combobox::new(self.key, &list, &options, of)
             .label(self.name)
@@ -196,9 +189,6 @@ impl ValueSelect {
             .current(current.map(|index| index.to_string()).as_deref())
             .current_label(shown)
             .max_height(LIST_MAX_H)
-            .option_trailing(move |option, _| {
-                (Some(&option.id) == default.as_ref()).then(|| tag.clone())
-            })
             .on_choose(move |s, id, tx| {
                 let listed = id.parse().ok().and_then(|index: usize| choices.get(index));
                 if let Some(value) = listed.map(|choice| &choice.id).or(other.as_ref()) {

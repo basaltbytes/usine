@@ -5,29 +5,30 @@ use rune::{El, Tx, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, Combobox, ComboboxState, ControlSize, Menu, MenuItem, Placement,
 };
-use usine_rune_core::api::types::{BrainSpec, Effort, HarnessReport, ModelOptionChoice};
+use usine_rune_core::api::types::{
+    BrainSpec, Effort, HarnessReport, ModelOptionChoice, default_label,
+};
 use usine_rune_core::conversations::computers::{
     Sentence, agent_label, runnable_agents, suggested_models,
 };
 
-use crate::commands::{CommandId, ids};
+use crate::commands::{CommandCall, CommandId, effort_target, ids};
 use crate::state::{AppState, Composer, ControlHost, PlaceControl};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{Callout, TYPED_MODEL, TypedValue, ValueChoice, ValueSelect};
+use crate::ui::components::{Callout, TYPED_MODEL, TypedValue, UNSET, ValueChoice, ValueSelect};
 use crate::ui::markdown::sanitize_key_segment;
 
 const VALUE_MAX_W: f32 = 168.0;
 const MENU_MIN_W: f32 = 200.0;
 const VALUES_W: f32 = 480.0;
 
+#[derive(Clone)]
 struct Choice {
     id: String,
     label: String,
     /// The second line of the choice.
     detail: String,
     available: bool,
-    /// Whether this is the value that the harness uses without one.
-    default: bool,
 }
 
 impl Choice {
@@ -37,7 +38,6 @@ impl Choice {
             label: label.to_owned(),
             detail: String::new(),
             available: true,
-            default: false,
         }
     }
 }
@@ -46,7 +46,6 @@ impl From<&ModelOptionChoice> for Choice {
     fn from(choice: &ModelOptionChoice) -> Self {
         Self {
             detail: choice.description.clone().unwrap_or_default(),
-            default: choice.default,
             ..Self::new(&choice.id, &choice.label)
         }
     }
@@ -58,11 +57,12 @@ const TYPED_EFFORT: TypedValue = TypedValue {
     read: |text| Effort::new(text).map(|effort| effort.as_str().to_owned()),
 };
 
+#[derive(Clone)]
 struct Control {
     host: ControlHost,
     kind: PlaceControl,
     name: &'static str,
-    /// Runs on the ID of a choice.
+    /// Runs on a choice: see [`Control::call`].
     command: CommandId,
     chosen: String,
     choices: Vec<Choice>,
@@ -109,6 +109,14 @@ impl Control {
         chosen.map_or(&self.chosen, |choice| &choice.label)
     }
 
+    /// Returns what chooses `value`, the ID of a choice or a typed text.
+    fn call(&self, value: &str) -> CommandCall {
+        self.command.clone().on(match self.kind {
+            PlaceControl::Effort => effort_target(Effort::new(value).as_ref()),
+            _ => value.to_owned(),
+        })
+    }
+
     fn placement(&self) -> Placement {
         match self.host {
             ControlHost::Settings => Placement::BottomEnd,
@@ -125,12 +133,12 @@ impl Control {
     }
 
     fn values(&self, typed: &'static TypedValue, state: &AppState) -> Combobox<AppState> {
-        let (host, kind, command) = (self.host, self.kind, self.command.clone());
-        let choices = self.choices.iter().map(|choice| {
-            ValueChoice::new(&choice.id, &choice.label)
-                .detail(&choice.detail)
-                .default(choice.default)
-        });
+        let (host, kind) = (self.host, self.kind);
+        let choices = self
+            .choices
+            .iter()
+            .map(|choice| ValueChoice::new(&choice.id, &choice.label).detail(&choice.detail));
+        let control = self.clone();
         ValueSelect::new(self.key(), self.name, typed)
             .choices(choices)
             .chosen(&self.chosen)
@@ -138,9 +146,8 @@ impl Control {
                 state.computers.value_list(host, kind),
                 move |s: &mut AppState| s.computers.value_list_mut(host, kind),
                 move |s, value, tx| {
-                    s.run_command(command.clone().on(value), tx);
+                    s.run_command(control.call(value), tx);
                 },
-                &state.theme,
             )
             .placement(self.placement())
             .width(VALUES_W)
@@ -194,15 +201,14 @@ impl Control {
             return self.values(typed, state).mount(theme, overlays);
         }
         let menu = self.menu();
-        let (chosen, command) = (self.chosen, self.command);
-        let menu = self.choices.into_iter().fold(menu, |menu, choice| {
-            let call = command.clone().on(choice.id.clone());
-            let mut item = MenuItem::new(choice.label)
+        let menu = self.choices.iter().fold(menu, |menu, choice| {
+            let call = self.call(&choice.id);
+            let mut item = MenuItem::new(choice.label.clone())
                 .key(sanitize_key_segment(&choice.id))
-                .checked(choice.id == chosen)
+                .checked(choice.id == self.chosen)
                 .disabled(!choice.available);
             if !choice.detail.is_empty() {
-                item = item.description(choice.detail);
+                item = item.description(choice.detail.clone());
             }
             if let Some(chord) = state.chord(call.clone()) {
                 item = item.shortcut(chord.label());
@@ -264,8 +270,10 @@ fn brain_controls(
         PlaceControl::Effort,
         Sentence::Effort,
         set_effort,
-        brain.effort.as_str(),
-        efforts.iter().map(Choice::from).collect(),
+        brain.effort.as_ref().map_or(UNSET, Effort::as_str),
+        std::iter::once(Choice::new(UNSET, &default_label(efforts)))
+            .chain(efforts.iter().map(Choice::from))
+            .collect(),
     );
     vec![
         agent,
@@ -289,7 +297,6 @@ fn composer_controls(state: &AppState, host: ControlHost, composer: &Composer) -
             label: option.label,
             detail: option.detail.line,
             available: option.detail.available,
-            default: false,
         })
         .collect();
     if places.is_empty() {

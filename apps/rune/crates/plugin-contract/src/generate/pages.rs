@@ -77,7 +77,7 @@ pub(super) fn functions(contract: &Contract) -> Result<String, String> {
 pub(super) fn ui(contract: &Contract) -> Result<String, String> {
     let mut page = Page::new(
         "Desktop plugin nodes",
-        "The nodes of @usine/desktop/ui that draw a card or an inspector section, and their properties.",
+        "The nodes of @usine/desktop/ui that draw a card, an inspector section, or a page, and their properties.",
     );
     let module = contract
         .modules
@@ -181,7 +181,7 @@ impl Page {
             "---\ntitle: {title}\ndescription: {description}\n---\n"
         ));
         page.block(
-            "This page is generated from `contract.json` and `ui.json` in `apps/rune/crates/plugin-contract`.",
+            "This page is generated from `contract.json`, `manifest.json`, and `ui.json` in `apps/rune/crates/plugin-contract`.",
         );
         page
     }

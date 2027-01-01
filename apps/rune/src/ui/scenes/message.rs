@@ -44,7 +44,10 @@ pub(crate) fn session_event(
         "_tag": tag,
         "session": {
             "_tag": "ChildSession", "id": "child-1", "parentId": "parent-1", "agent": "reviewer",
-            "brain": { "harness": "codex", "model": "gpt-5.6-sol", "effort": "high" },
+            "brain": {
+                "harness": "codex", "model": "gpt-5.6-sol",
+                "options": [{ "id": "effort", "label": "Effort", "value": "high", "valueLabel": "High" }]
+            },
             "pool": "default"
         }
     });

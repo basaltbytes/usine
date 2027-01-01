@@ -1,18 +1,23 @@
 import type { ComputerView } from "@usine/api/computer";
 import type { AvailabilityView } from "@usine/api/computer/agents";
 import { sentence } from "@usine/api/computer/sentences";
-import type { ConversationStatusView, PlacePayload } from "@usine/api/conversation";
-import { BrainSpec, type Effort, type Harness, ModelId } from "@usine/core/agent/brain";
-import { defaultEffort, type ModelCatalog } from "@usine/core/agent/model-catalog";
+import type { ConversationStatusView, PlacePayload, PlaceView } from "@usine/api/conversation";
+import {
+  BrainSpec,
+  type Effort,
+  effortOptions,
+  type Harness,
+  ModelId,
+} from "@usine/core/agent/brain";
 import {
   type ComputerId,
   type ComputerPlace,
   instancePlace,
   type InstancePlace,
-  type Place,
 } from "@usine/core/computer";
 import type { TurnMember, Waiting } from "@usine/core/conversation";
 import { DateTime, Option } from "effect";
+import { effortOf } from "~/lib/configuration/brain";
 import { agoLabel, dayLabel } from "~/lib/strings";
 import type { Turn } from "./timeline";
 
@@ -20,10 +25,7 @@ export type Computer = typeof ComputerView.Type;
 /** Where a message runs. A computer keeps its name, which outlives its place in the list. */
 export type PlaceChoice =
   | InstancePlace
-  | (Pick<ComputerPlace, "_tag" | "computer" | "name" | "brain"> & {
-      /** Whether the effort is the default one of the model, because the member didn't set it. */
-      readonly effortUnset?: boolean;
-    });
+  | Pick<ComputerPlace, "_tag" | "computer" | "name" | "brain">;
 type SupervisorStatus = typeof ConversationStatusView.Type;
 
 /** Returns the agents of `computer` that can run a turn. The server decides which ones can. */
@@ -63,7 +65,8 @@ export const instanceDetail = (status: SupervisorStatus | undefined): PlaceDetai
 export type BrainChoice = {
   readonly harness?: string;
   readonly model?: string;
-  readonly effort?: Effort;
+  /** Without an effort, the harness chooses it. */
+  readonly effort?: Effort | undefined;
 };
 
 /**
@@ -72,11 +75,11 @@ export type BrainChoice = {
  */
 export const changedBrain = (place: PlaceChoice, change: BrainChoice): BrainChoice => {
   if (place._tag === "Instance") return change;
-  const { harness, model, effort } = place.brain;
+  const { harness, model, options } = place.brain;
   return {
     harness,
     ...((change.harness ?? harness) === harness && { model }),
-    ...(place.effortUnset !== true && { effort }),
+    effort: options.effort,
     ...change,
   };
 };
@@ -84,14 +87,9 @@ export const changedBrain = (place: PlaceChoice, change: BrainChoice): BrainChoi
 /**
  * Returns `brain` as far as `computer` can run it. Its agent stays when it can run there, with any
  * model, since an agent can run one that its report doesn't list. Otherwise, it's the first agent
- * that can run, with a model that it reports. Without an effort, `brain` gets the default one of
- * the model in `catalog`. Returns `undefined` when no agent there can run.
+ * that can run, with a model that it reports. Returns `undefined` when no agent there can run.
  */
-const brainOn = (
-  catalog: ModelCatalog,
-  computer: Computer,
-  brain: BrainChoice,
-): BrainSpec | undefined => {
+const brainOn = (computer: Computer, brain: BrainChoice): BrainSpec | undefined => {
   const agents = runnableAgents(computer);
   const chosen = agents.find(({ harness }) => harness === brain.harness);
   const agent = chosen ?? agents[0];
@@ -103,7 +101,7 @@ const brainOn = (
   return BrainSpec.make({
     harness,
     model: ModelId.make(model),
-    options: { effort: brain.effort ?? defaultEffort(catalog, { harness, model }) },
+    options: effortOptions(brain.effort),
   });
 };
 
@@ -112,18 +110,16 @@ const brainOn = (
  * there can run.
  */
 export const onComputer = (
-  catalog: ModelCatalog,
   computer: Computer,
   chosen: BrainChoice = {},
 ): PlaceChoice | undefined => {
-  const brain = brainOn(catalog, computer, chosen);
+  const brain = brainOn(computer, chosen);
   return (
     brain && {
       _tag: "Computer",
       computer: computer.id,
       name: computer.name,
       brain,
-      effortUnset: chosen.effort === undefined,
     }
   );
 };
@@ -134,19 +130,26 @@ export const placePayload = (place: PlaceChoice): typeof PlacePayload.Type =>
     ? { _tag: "Computer", computer: place.computer, brain: place.brain }
     : place;
 
+/** Returns the choice that runs a message at `place`. */
+export const placeChoice = (place: PlaceView): PlaceChoice => {
+  if (place._tag === "Instance") return instancePlace;
+  const { harness, model } = place.brain;
+  const options = effortOptions(effortOf(place.brain));
+  return { ...place, brain: BrainSpec.make({ harness, model, options }) };
+};
+
 /** Returns where a message of `member` runs in a conversation at `place`, without a choice. */
-export const placeOf = (place: Place, member: TurnMember | undefined): PlaceChoice =>
-  place._tag === "Computer" && place.member === member?.id ? place : instancePlace;
+export const placeOf = (place: PlaceView, member: TurnMember | undefined): PlaceChoice =>
+  place._tag === "Computer" && place.member === member?.id ? placeChoice(place) : instancePlace;
 
 /** Returns where a new conversation runs: the instance, or a computer when only that can run it. */
 export const firstPlace = (
-  catalog: ModelCatalog,
   instance: PlaceDetail,
   computers: ReadonlyArray<Computer>,
 ): PlaceChoice => {
   if (instance.available) return instancePlace;
   for (const computer of computers) {
-    const place = computer.available ? onComputer(catalog, computer) : undefined;
+    const place = computer.available ? onComputer(computer) : undefined;
     if (place !== undefined) return place;
   }
   return instancePlace;

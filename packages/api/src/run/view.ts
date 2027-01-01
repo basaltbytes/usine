@@ -2,7 +2,6 @@ import { SettledItemState } from "@usine/core/project";
 import { UpgradeWait } from "@usine/core/upgrade";
 import { CiHandoff, WorkflowRunId } from "@usine/core/ci";
 import { AgentName } from "@usine/core/agent";
-import { BrainView } from "@usine/core/agent/brain";
 import { TokenCount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask, ProviderRetry } from "@usine/core/attempt";
 import { OperatorAction, SessionTarget } from "@usine/core/attempt/channel";
@@ -24,6 +23,7 @@ import { MachineView, MachineQuotaWait } from "../workers.ts";
 import { TranscriptEventView, TranscriptPageCursor } from "../transcript.ts";
 import { RunUsageView } from "./usage.ts";
 import { openUnion } from "../open-union.ts";
+import { BrainView } from "../brain.ts";
 
 /** The stored Run lifecycle state as shown in operator views. */
 export const RunStateTag = Schema.Literals(RunState.STATE_TAGS);

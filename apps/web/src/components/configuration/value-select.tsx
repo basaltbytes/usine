@@ -1,7 +1,6 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import type { ModelOptionChoice } from "@usine/core/agent/model-catalog";
 import { type ReactNode, useId, useState } from "react";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Combobox,
@@ -19,9 +18,17 @@ export type SelectChoice = ModelOptionChoice & {
   readonly leading?: ReactNode;
 };
 
-/** Whether `choice` answers to `text`, by its label or its value. */
+/** The value of a control that has no value. */
+export const UNSET = "";
+
+/**
+ * Whether `choice` answers to `text`, by its label or its value. The choice of no value answers only
+ * to the start of its label, so that `low` finds `Low` and not `Default (Low)`.
+ */
 const matches = ({ id, label }: ModelOptionChoice, text: string) =>
-  [id, label].some((name) => name.toLowerCase().includes(text.toLowerCase()));
+  id === UNSET
+    ? label.toLowerCase().startsWith(text.toLowerCase())
+    : [id, label].some((name) => name.toLowerCase().includes(text.toLowerCase()));
 
 /** Whether `text` is the whole label or value of `choice`, which then comes first. */
 const matchesExactly = ({ id, label }: ModelOptionChoice, text: string) =>
@@ -34,7 +41,6 @@ const ValueChoice = ({ choice }: ValueChoiceProps) => (
     <span className="flex items-center gap-1.5">
       {choice.leading}
       <span className="min-w-0 truncate">{choice.label}</span>
-      {choice.default === true && <Badge variant="secondary">{valueSelectCopy.default}</Badge>}
     </span>
     {choice.description !== undefined && (
       <span className="text-muted-foreground">{choice.description}</span>
@@ -43,6 +49,8 @@ const ValueChoice = ({ choice }: ValueChoiceProps) => (
 );
 
 export type ValueSelectProps = {
+  /** The label of the first choice, which is no value, for a control that can have none. */
+  readonly unset?: string;
   readonly choices: ReadonlyArray<SelectChoice>;
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -64,7 +72,8 @@ export type ValueSelectProps = {
 
 /** Chooses one of `choices`, or any other text. A value that `choices` don't list shows as it is. */
 export const ValueSelect = ({
-  choices,
+  unset,
+  choices: values,
   value,
   onChange,
   search,
@@ -73,6 +82,9 @@ export const ValueSelect = ({
   size = "field",
   ...trigger
 }: ValueSelectProps) => {
+  const choices: ReadonlyArray<SelectChoice> =
+    unset === undefined ? values : [{ id: UNSET, label: unset }, ...values];
+  const empty = value === UNSET && unset === undefined;
   const [query, setQuery] = useState("");
   const refusalId = useId();
   const typed = query.trim();
@@ -89,7 +101,7 @@ export const ValueSelect = ({
       items={choices.map(({ id }) => id)}
       filteredItems={typed === "" || listed || refused !== undefined ? found : [...found, typed]}
       autoHighlight
-      value={value === "" ? null : value}
+      value={empty ? null : value}
       itemToStringLabel={labelOf}
       disabled={disabled}
       inputValue={query}
@@ -120,7 +132,7 @@ export const ValueSelect = ({
             <PlusIcon />
             {trigger["aria-label"]}
           </>
-        ) : value === "" ? (
+        ) : empty ? (
           <span className="truncate text-muted-foreground">{chooseLabel}</span>
         ) : (
           <span className="truncate">{labelOf(value)}</span>

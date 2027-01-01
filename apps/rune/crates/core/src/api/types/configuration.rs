@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    ConfigurationEntityCan, ConfigurationRevisionCan, LoopCan, MachineView, Message,
-    PermissionScope, PreflightCheckView, ProvisioningPauseView, WorkerCan, WorkerSlots,
+    BrainOptionView, ConfigurationEntityCan, ConfigurationRevisionCan, LoopCan, MachineView,
+    Message, PermissionScope, PreflightCheckView, ProvisioningPauseView, WorkerCan, WorkerSlots,
 };
 
 /// The parsed instance configuration and runtime pause state from `GET /api/configuration`.
@@ -234,7 +234,8 @@ pub struct WorkerPreflightView {
 pub struct SupervisorSettingsView {
     pub harness: String,
     pub model: String,
-    pub effort: String,
+    #[serde(default)]
+    pub options: Vec<BrainOptionView>,
     #[serde(default)]
     pub own_tools: Option<String>,
     #[serde(default)]
@@ -463,7 +464,8 @@ pub struct AgentConfigSummary {
     pub file: String,
     pub harness: String,
     pub model: String,
-    pub effort: String,
+    #[serde(default)]
+    pub options: Vec<BrainOptionView>,
     #[serde(default)]
     pub persona: String,
     #[serde(default)]
@@ -812,7 +814,7 @@ mod tests {
                 "supervisor": {
                     "harness": "harness-a",
                     "model": "model-1",
-                    "effort": "high",
+                    "options": [],
                     "ownTools": "sandbox limits tools",
                     "unavailable": null
                 },

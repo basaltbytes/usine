@@ -1,4 +1,4 @@
-import { BrainView, Harness, ModelId } from "@usine/core/agent/brain";
+import { Harness, ModelId } from "@usine/core/agent/brain";
 import { ChildSessionBudget, ChildSessionCount } from "@usine/core/agent/session";
 import { AttemptNumber, AttemptId, AttemptTask, OutOfMemoryKills } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
@@ -8,6 +8,7 @@ import { AttemptStart } from "@usine/core/attempt/start";
 import { MachineProvider, SshDestination, SshPort, WorkerName } from "@usine/core/worker";
 import { type Brand, Effect, Schema, Struct } from "effect";
 import { OutcomeName } from "@usine/core/loop";
+import { BrainView } from "../brain.ts";
 
 /** A GitHub push refusal with its repository, ref, and token scope in the message. */
 export class GitHubPushFailureView extends Schema.TaggedClass<
@@ -271,7 +272,7 @@ export class AttemptView extends Schema.Class<
   worker: WorkerName,
   /** How the operator accesses `worker`, or null if `usine.yaml` no longer declares it. */
   workerAccess: Schema.NullOr(WorkerAccess),
-  /** The effective harness, model, and reasoning effort used for the attempt. */
+  /** The effective harness, model, and options used for the attempt. */
   brain: BrainView,
   /** The task text supplied when this attempt started. */
   task: AttemptTask,

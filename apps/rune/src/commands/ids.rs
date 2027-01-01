@@ -115,6 +115,7 @@ ids! {
     SUPERVISOR_OPEN = "supervisor.open";
     SUPERVISOR_OPEN_PAGE = "supervisor.open-page";
     PROJECT_NEW = "project.new";
+    PAGE_OPEN = "page.open";
 
     TAB_NEW = "tab.new";
     TAB_OPEN = "tab.open";

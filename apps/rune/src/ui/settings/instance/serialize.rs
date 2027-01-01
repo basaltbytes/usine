@@ -85,7 +85,12 @@ pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, Te
         .and_then(Value::as_object_mut)
         && let Some(edit) = inputs.get("settings.supervisor.effort")
     {
-        supervisor.insert("effort".into(), Value::from(edit.text.trim()));
+        let effort = edit.text.trim();
+        set_optional(
+            supervisor,
+            "effort",
+            (!effort.is_empty()).then(|| Value::from(effort)),
+        );
     }
     if let Some(edit) = inputs.get("settings.supervisor_persona") {
         set_optional(

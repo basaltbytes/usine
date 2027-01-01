@@ -5,7 +5,7 @@ description: The models and efforts that the web and desktop apps suggest for ea
 
 The model catalog lists the models of each harness and the options of each model, such as its reasoning efforts. The web and desktop apps read it to suggest a model and an effort for an agent, the supervisor, and a conversation on your computer.
 
-The catalog only suggests. usine checks no value against it: an agent can have any model and [effort](/reference/configuration/agents/#reasoning-effort), and usine passes both to the harness as written. The apps show a stored value that the catalog doesn't list as it is.
+The catalog only suggests. usine checks no value against it: an agent can have any model and [effort](/reference/configuration/agents/#reasoning-effort), and usine passes both to the harness as written. The apps show a stored value that the catalog doesn't list as it is. The API returns the labels of the catalog with each [brain](/reference/operator-api/#brains).
 
 ## Where the catalog is
 
@@ -91,7 +91,6 @@ The catalog has one entry for each harness ID. This example has one model and le
 
 - The model control lists the models of the harness. You can enter any other model ID.
 - If you change the harness of an agent or the supervisor, and the model is empty or one that the catalog lists for the previous harness, the model becomes the first one of the new harness. It becomes empty if the catalog lists no models for the new harness. A model that the catalog doesn't list for the previous harness stays. You can't change the harness while the app loads the catalog.
-- The effort control lists the choices of the model. It shows a description and marks the default one with **Default** where the catalog has them. For a model that the catalog doesn't list, it has the choices of the harness. You can enter any other effort.
-- A new agent has the default effort of its model, or `medium` if the catalog doesn't name one. The effort follows the model until you set it or edit the agent as text. After that, a change of the model keeps your effort.
-- You can't save an agent while the app loads the catalog. If the catalog doesn't load, a new agent has the effort `medium` until you set another one.
+- The first choice of the effort control is **Default**, which sets no effort, so the harness uses its own. If the catalog marks that effort, the choice names it, such as **Default (Low)**. The other choices are those of the model, with their descriptions, or those of the harness for a model that the catalog doesn't list. You can enter any other effort.
+- A new agent has no effort until you set one. A change of the model or the harness keeps the effort as it is, set or not.
 - In a conversation on your computer, the model control lists the models that the computer's agent reports, then the other ones of the catalog, and accepts any other model ID. If you choose another agent, the conversation gets a model that this agent reports.

@@ -1,5 +1,6 @@
 import type { EffectMoment } from "@usine/core/effect";
-import type { BrainSpec, Harness } from "@usine/core/agent/brain";
+import type { BrainView } from "@usine/api/brain";
+import type { Harness } from "@usine/core/agent/brain";
 import type { StatisticsWindow } from "@usine/api/statistics";
 import type { StreamView } from "@usine/api/configuration";
 
@@ -9,11 +10,15 @@ export const pauseKeys = { key: ".", shown: "⌘. / Ctrl+.", aria: "Meta+. Contr
 export const composerHint = "Enter to send, Shift+Enter for a new line";
 export const composerPlaceholder = (prompt: string) => `${prompt}. ${composerHint}`;
 
-/** Returns a brain as text: its harness's label, model, and effort, separated by " · ". */
-export const brainLine = (
-  brain: Pick<BrainSpec, "harness" | "model" | "effort">,
-  harnessLabel: (id: Harness) => string,
-): string => `${harnessLabel(brain.harness)} · ${brain.model} · ${brain.effort}`;
+/** Returns the model of `brain` and the label of each option that it sets, separated by `separator`. */
+export const modelLine = (
+  { model, options }: Pick<BrainView, "model" | "options">,
+  separator = " · ",
+): string => [model, ...options.map(({ valueLabel }) => valueLabel)].join(separator);
+
+/** Returns a brain as text: its harness's label, model, and options, separated by " · ". */
+export const brainLine = (brain: BrainView, harnessLabel: (id: Harness) => string): string =>
+  `${harnessLabel(brain.harness)} · ${modelLine(brain)}`;
 
 /** Returns the name of a kind of item, as Board cards show it. */
 export const itemKindLabel = (kind: "issue" | "pr"): string => (kind === "pr" ? "PR" : "Issue");

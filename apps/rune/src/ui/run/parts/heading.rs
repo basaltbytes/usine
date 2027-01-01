@@ -11,7 +11,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Pill, brand_mark_el, external_pill, state_dot};
 
-use super::{RunTarget, harness_label_for};
+use super::{RunTarget, harness_label_for, model_label};
 
 // ---------------------------------------------------------------------------
 // Task heading resolution (parity with apps/web/src/lib/runs/item.ts)
@@ -277,7 +277,7 @@ pub fn run_verdict_el(verdict: &RunVerdict, theme: &UsineTheme) -> El {
 }
 
 /// Renders the dynamic harness brand mark (from `state.capabilities`), agent name, and mono
-/// model + effort summary.
+/// model + options summary.
 pub fn run_who_el(agent: &str, brain: &AgentBrain, state: &AppState, theme: &UsineTheme) -> El {
     let harness_pres = state.capabilities.harness(&brain.harness);
     let label = harness_label_for(state, &brain.harness);
@@ -300,15 +300,7 @@ pub fn run_who_el(agent: &str, brain: &AgentBrain, state: &AppState, theme: &Usi
         None
     };
 
-    let spec = match (
-        brain.model.trim().is_empty(),
-        brain.effort.trim().is_empty(),
-    ) {
-        (false, false) => Some(format!("– {} {}", brain.model, brain.effort)),
-        (false, true) => Some(format!("– {}", brain.model)),
-        (true, false) => Some(format!("– {}", brain.effort)),
-        (true, true) => None,
-    };
+    let spec = model_label(brain).map(|label| format!("– {label}"));
 
     row()
         .gap(6.0)

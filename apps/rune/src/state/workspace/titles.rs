@@ -54,6 +54,10 @@ impl AppState {
             }
             Route::RunDetail { .. } => &icons::PLAY,
             Route::Conversations => &icons::CONVERSATIONS,
+            Route::PluginPage { id } => self
+                .desktop_plugins
+                .page(id)
+                .map_or(&icons::PLUG, |page| page.icon),
             _ => &icons::GEAR,
         }
     }
@@ -119,6 +123,7 @@ impl AppState {
             Route::ProjectBinding { binding, .. } | Route::InstanceBinding { binding } => {
                 own(binding)
             }
+            Route::PluginPage { id } => Some(self.desktop_plugins.page(id)?.title),
             Route::AgentDetail { agent } => own(agent),
             Route::WorkerDetail { worker } => own(worker),
             Route::PluginDetail { name } => own(name),
@@ -136,6 +141,7 @@ impl AppState {
             Some(Route::RunDetail { run_id, .. }) => {
                 format!("Run {}", run_id.chars().take(8).collect::<String>())
             }
+            Some(Route::PluginPage { id }) => id.to_string(),
             _ => "Conversations".to_owned(),
         }
     }

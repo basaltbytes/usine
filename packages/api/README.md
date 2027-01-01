@@ -49,7 +49,7 @@ const generated = operatorOpenApi("0.1.0");
 
 ## Exports
 
-`@usine/api` provides a root export alongside 35 subpath exports for API groups, view schemas, errors, and generated artifacts.
+`@usine/api` provides a root export alongside 37 subpath exports for API groups, view schemas, errors, and generated artifacts.
 
 | Subpaths | Description |
 | --- | --- |
@@ -57,7 +57,7 @@ const generated = operatorOpenApi("0.1.0");
 | `./openapi`, `./openapi.json` | `operatorOpenApi`, `PERMISSION_EXTENSION`, `STALE_ON_EXTENSION`, and the prebuilt OpenAPI 3.1 JSON document. |
 | `./versions`, `./auth`, `./setup`, `./providers`, `./permissions` | `VersionsApi`, `ApiVersionHeader`, sign-in, setup, provider configuration contracts, and operation permission maps. |
 | `./operator`, `./operations`, `./catalog` | `OperatorApi` endpoints, plugin and core operation endpoints, and the operation catalog. |
-| `./overview`, `./board`, `./desk`, `./task`, `./run`, `./transcript`, `./activity`, `./statistics`, `./needs` | Operator read view schemas for overviews, boards, desk state, tasks, runs, transcripts, activity, statistics, and attention needs. |
+| `./overview`, `./board`, `./desk`, `./task`, `./run`, `./transcript`, `./session`, `./brain`, `./activity`, `./statistics`, `./needs` | Operator read view schemas for overviews, boards, desk state, tasks, runs, transcripts, agent sessions and their events, brains with labeled options, activity, statistics, and attention needs. |
 | `./configuration`, `./workers`, `./github`, `./upgrade` | Configuration revisions and capabilities, worker preflight views, GitHub identity and access views, and upgrade status schemas. |
 | `./conversation`, `./computer`, `./computer/*` (`agents`, `sentences`, `link`) | Supervisor conversation schemas and linked-computer protocol contracts. |
 | `./errors`, `./messages`, `./messages/en.json` | Typed wire errors (`ApiError` subclasses), core ICU message catalog, and the English message JSON bundle. |

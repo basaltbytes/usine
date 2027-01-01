@@ -189,7 +189,7 @@ fn website_failure() -> NeedView {
         json!({ "failure": { "_tag": "AgentFailure", "message": "The agent stopped" } }),
     );
     failure.raw["repository"] = json!("acme/website");
-    failure.raw["brain"] = json!(brain(BLOSSOM, "gpt-5.6-sol", "high"));
+    failure.raw["brain"] = json!(brain(BLOSSOM, "gpt-5.6-sol", "High"));
     failure
 }
 

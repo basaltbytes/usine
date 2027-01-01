@@ -6,7 +6,7 @@ use rune::{Env, Runtime};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    AgentBrain, AgentSessionView, AttemptOutcomeView, AttemptView, BrandMark, Can,
+    AgentBrain, AgentSessionView, AttemptOutcomeView, AttemptView, BrainOptionView, BrandMark, Can,
     ConfigurationCapabilitiesView, CostView, FailureView, HarnessPresentationView, MarkDarkVariant,
     MarkDrawing, MarkFill, MarkPath, RunDetailView, RunDurationView, RunPoolUsageView,
     RunUsageView, RunView, SessionUsageView, TranscriptEventView,
@@ -44,7 +44,7 @@ fn sample_detail(id: &str, state_name: &str) -> RunDetailView {
     let brain = AgentBrain {
         harness: "default".to_owned(),
         model: "primary-model".to_owned(),
-        effort: "medium".to_owned(),
+        options: vec![BrainOptionView::effort("medium", "Medium")],
     };
     let outcome = match state_name {
         "Failed" => Some(AttemptOutcomeView::Failed {

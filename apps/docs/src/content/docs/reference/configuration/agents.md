@@ -14,7 +14,7 @@ Supported harness IDs in the catalog are `antigravity`, `claude`, `codex`, `open
 | name | kebab-case string | required | Unique instance-level agent name. |
 | `harness` | `antigravity`, `claude`, `codex`, `opencode`, or `pi` | required | Coding-agent harness used for child sessions. |
 | `model` | non-blank string | required | Model ID for the harness (`provider/model` for Pi, such as `google/gemini-4-neon`, and for non-OpenAI OpenCode providers; see [OpenCode children](#opencode-children)). Unsupported models fail after one attempt; see [Unsupported models](/guides/retry-a-run/#unsupported-models). |
-| `options` | map of option ID to text, `true`, or `false` | required, with `effort` | Options for the harness and the model. See [Options](#options). |
+| `options` | map of option ID to text, `true`, or `false` | none | Options for the harness and the model. See [Options](#options). |
 | `decision` | `{ model, options }` | omitted | Optional decision brain on the same harness for evaluating child reports. See [Coordinator](#coordinator). |
 | `workers` | non-empty unique list of worker names | all configured workers | Optional subset of configured workers eligible to run this agent. A loop's `workers` restrict its runs further. See [Worker targeting](/reference/configuration/loops/#worker-targeting). |
 | persona | non-blank Markdown | required | Standing instructions sent with every child prompt. |
@@ -36,7 +36,9 @@ options:
   effort: medium
 ```
 
-`options.effort` is required. Its value is text of 1 to 64 characters. See [Reasoning effort](#reasoning-effort).
+Every option is optional. An option that you leave out has the default of the harness: usine sends nothing for it.
+
+`options.effort` is text of 1 to 64 characters. See [Reasoning effort](#reasoning-effort).
 
 usine keeps any other option and doesn't check it against the [model catalog](/reference/configuration/models/). No harness uses another option yet: usine ignores it, and logs one line that names the option and the harness when a session starts.
 
@@ -47,6 +49,8 @@ Versions before 0.11 had `effort` in place of `options`. usine moved the stored 
 ### Reasoning effort
 
 usine passes `options.effort` and `decision.options.effort` to the harness as written, without a list of allowed values. The values that work depend on the harness, its version, and the model, so a level that a new harness version adds works without a usine upgrade. The web and desktop apps suggest the values that the [model catalog](/reference/configuration/models/) lists for the model, and accept any other.
+
+Without `options.effort`, usine sends no effort, and the harness uses its own default for the model. That default can change with the harness version or the model. A new agent has no effort. usine doesn't add one to a stored agent, or remove the one it has.
 
 usine gives one value a meaning: `off` turns thinking off for Claude Code.
 
