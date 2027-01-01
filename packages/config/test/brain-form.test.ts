@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Effect, Option, type Schema } from "effect";
 import {
   brainForm,
   brainFormPath,
@@ -10,6 +10,8 @@ import {
   RETIRED_EFFORT_MESSAGE,
   retiredEffort,
   storedBrains,
+  SUPERVISOR_OPTIONS_MESSAGE,
+  supervisorOptionsProblem,
 } from "../src/brain-form.ts";
 import { validateConfigurationForm } from "../src/configuration/forms.ts";
 import { ConfigurationEntityId, ConfigurationEntityKey } from "../src/configuration/model.ts";
@@ -82,6 +84,37 @@ it("keeps the stored options of a brain only for a form that leaves them out", (
   const plain = { ...agent, options: { effort: "low" } };
   expect(keepStoredOptions("agent", form, plain)).toEqual(Option.none());
   expect(markRemovedOptions("agent", form, plain)).toBe(form);
+});
+
+// Catches a text whose change of the options the settings form would undo, and a refusal of a text
+// that the form can show.
+it("reports a change of the supervisor's other options, and no other change", () => {
+  const settings = (options: Schema.JsonObject) => ({
+    settings: { supervisor: { harness: "claude", model: "opus", options } },
+  });
+  const extra = settings({ effort: "high", fast: true, tier: "flex" });
+  const plain = settings({ effort: "high" });
+  const problem = Option.some({
+    path: ["settings", "supervisor", "options"],
+    message: SUPERVISOR_OPTIONS_MESSAGE,
+  });
+  const none = { settings: {} };
+  for (const [text, stored] of [
+    [plain, Option.some(extra)],
+    [settings({ effort: "high", fast: false, tier: "flex" }), Option.some(extra)],
+    [extra, Option.some(plain)],
+    [extra, Option.some(none)],
+    [extra, Option.none()],
+  ] as const)
+    expect(supervisorOptionsProblem("settings", text, stored)).toEqual(problem);
+  for (const [text, stored] of [
+    [settings({ tier: "flex", fast: true, effort: "low" }), Option.some(extra)],
+    [plain, Option.none()],
+    [none, Option.some(extra)],
+  ] as const)
+    expect(supervisorOptionsProblem("settings", text, stored)).toEqual(Option.none());
+  // The settings of a plugin can have the same keys.
+  expect(supervisorOptionsProblem("plugin", plain, Option.some(extra))).toEqual(Option.none());
 });
 
 // A plugin's settings can have the same keys, and a half-edited form can miss any of them.

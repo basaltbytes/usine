@@ -81,7 +81,7 @@ The supervisor observes and operates the factory for a member and inspects repos
 | --- | --- | --- | --- |
 | `harness` | `antigravity`, `claude`, `codex`, or `pi` | required | Harness that runs supervisor turns. |
 | `model` | string | required | Model ID for the selected harness. |
-| `options` | map of option ID to text, `true`, or `false` | required, with `effort` | Options for the harness and the model, as in an agent. `options.effort` is the reasoning effort of supervisor turns. See [Options](/reference/configuration/agents/#options). |
+| `options` | map of option ID to text, `true`, or `false` | required, with `effort` | Options for the harness and the model, as in an agent. `options.effort` is the reasoning effort of supervisor turns. The settings form shows only the effort: change the other options as text, and save before you switch to the form. See [Options](/reference/configuration/agents/#options). |
 
 ```yaml
 version: 2

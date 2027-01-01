@@ -4,6 +4,9 @@ import { Array as Arr, Equal, Option, Schema } from "effect";
 import type { ConfigFileError, InstancePath } from "./file.ts";
 import { type Problem, problemsError } from "./problems.ts";
 
+/** The path of the supervisor's brain in `usine.yaml`. */
+const SUPERVISOR = ["settings", "supervisor"] as const;
+
 /**
  * The brains in the JSON of an entity, by its kind. An agent file has those of `agent`, and
  * `usine.yaml` those of `settings`.
@@ -14,7 +17,7 @@ const BRAINS: ReadonlyArray<{
 }> = [
   { kind: "agent", path: [] },
   { kind: "agent", path: ["decision"] },
-  { kind: "settings", path: ["settings", "supervisor"] },
+  { kind: "settings", path: SUPERVISOR },
 ];
 
 const brainPaths = (kind: ConfigurationEntityKind) =>
@@ -37,6 +40,16 @@ const objectAt = (
 /** Returns the options of `brain`, empty if it has no such key, or `None` if they aren't a map. */
 const optionsOf = (brain: Schema.JsonObject): Option.Option<Schema.JsonObject> =>
   Object.hasOwn(brain, OPTIONS) ? jsonObject(brain[OPTIONS]) : Option.some({});
+
+/** Returns the options other than the effort of the brain at `path`, or `None` if it has no map. */
+const otherOptions = (
+  value: Schema.Json,
+  path: ReadonlyArray<string>,
+): Option.Option<Schema.JsonObject> =>
+  objectAt(value, path).pipe(
+    Option.flatMap(optionsOf),
+    Option.map(({ [EFFORT_OPTION]: _effort, ...others }) => others),
+  );
 
 /** Returns `value` with `change` applied to the object at `path`, or `None` if it stays. */
 const changeAt = (
@@ -155,9 +168,7 @@ const withMissingOptions = (
 ): Option.Option<Schema.JsonObject> =>
   changeBrains(kind, form, (brain, path) => {
     if (Object.hasOwn(brain, OPTIONS)) return Option.none();
-    return objectAt(stored, path).pipe(
-      Option.flatMap(optionsOf),
-      Option.map(({ [EFFORT_OPTION]: _effort, ...others }) => others),
+    return otherOptions(stored, path).pipe(
       Option.filter((others) => Object.keys(others).length > 0),
       Option.map((others) => ({ ...brain, [OPTIONS]: options(others) })),
     );
@@ -188,6 +199,31 @@ export const markRemovedOptions = <Form extends Schema.Json>(
     withMissingOptions(kind, form, stored, () => ({})),
     (): Form | Schema.JsonObject => form,
   );
+
+/** The problem of a text that changes options of the supervisor that its form would lose. */
+export const SUPERVISOR_OPTIONS_MESSAGE =
+  "The form can't keep this change to the options. Save it as text first.";
+
+/**
+ * Returns the problem that keeps `value`, which the text of an entity of `kind` has in place of
+ * `stored`, out of the form, or `None`. The settings form sends a supervisor without `options`,
+ * and a save then keeps the stored ones, so the form would undo a change of them in the text.
+ */
+export const supervisorOptionsProblem = (
+  kind: ConfigurationEntityKind,
+  value: Schema.Json,
+  stored: Option.Option<Schema.Json>,
+): Option.Option<Problem> => {
+  if (kind !== "settings") return Option.none();
+  const before = stored.pipe(
+    Option.flatMap((settings) => otherOptions(settings, SUPERVISOR)),
+    Option.getOrElse((): Schema.JsonObject => ({})),
+  );
+  return otherOptions(value, SUPERVISOR).pipe(
+    Option.filter((options) => !Equal.equals(options, before)),
+    Option.map(() => ({ path: [...SUPERVISOR, OPTIONS], message: SUPERVISOR_OPTIONS_MESSAGE })),
+  );
+};
 
 /**
  * Returns the `path` of a problem in the stored value of `form`, the form JSON of an entity of

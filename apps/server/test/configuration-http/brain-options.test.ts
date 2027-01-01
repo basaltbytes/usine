@@ -244,7 +244,8 @@ it("refuses a brain without an effort, without a map of options, or with an unkn
   ));
 
 // Catches a change of the supervisor's effort that deletes the options that the settings form
-// doesn't show, in a save or in the text of the form, and a removal that comes back.
+// doesn't show, in a save or in the text of the form, and a switch to the form that undoes a change
+// of them in the text.
 it("keeps the supervisor's other options when the settings form sends only its effort", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -294,22 +295,95 @@ it("keeps the supervisor's other options when the settings form sends only its e
         options: others,
       });
 
-      // A text without the options removes them, also after a switch to the form.
-      const text = reloaded.text.replace(/\n\s+fast: true\n\s+tier: flex/, "");
-      expect(text).not.toBe(reloaded.text);
-      const switched = yield* request("POST", `${path}/draft`, { text });
-      const { value } = yield* Schema.decodeUnknownEffect(Schema.Struct({ value: Settings }))(
-        switched.body,
-      );
-      const removed = { ...supervisor, effort: "persistent" };
-      const fromForm = yield* request("PUT", path, { expected: 3, value });
-      expect(fromForm.status).toBe(200);
-      expect((yield* read()).value.settings.supervisor).toEqual(removed);
+      // The form would send the supervisor without the options that a text changes, and a save would
+      // bring the stored ones back. Such a text stays a text, which a save stores as written.
+      const optionsText = /\n\s+fast: true\n\s+tier: flex/;
+      const removal = reloaded.text.replace(optionsText, "");
+      const replacement = reloaded.text
+        .replace("fast: true", "fast: false")
+        .replace("tier: flex", "tier: pro");
+      const changes = [
+        { before: reloaded.text, text: removal, options: {} },
+        {
+          before: reloaded.text,
+          text: replacement,
+          options: { options: { fast: false, tier: "pro" } },
+        },
+        { before: removal, text: reloaded.text, options: { options: others } },
+      ];
+      let expected = 3;
+      const save = Effect.fnUntraced(function* (text: string) {
+        const written = yield* request("PUT", path, { expected, text });
+        expect(written.status).toBe(200);
+        expected += 1;
+      });
+      for (const { before, text, options } of changes) {
+        yield* save(before);
+        const refused = yield* request("POST", `${path}/draft`, { text });
+        expect(refused).toMatchObject({
+          status: 200,
+          body: {
+            value: null,
+            text,
+            problems: [
+              {
+                path: ["settings", "supervisor", "options"],
+                message: expect.stringContaining("as text"),
+              },
+            ],
+          },
+        });
+        yield* save(text);
+        expect((yield* read()).value.settings.supervisor).toEqual({
+          ...supervisor,
+          effort: "persistent",
+          ...options,
+        });
+      }
 
-      const restored = yield* request("PUT", path, { expected: 4, text: reloaded.text });
-      expect(restored.status).toBe(200);
-      const fromText = yield* request("PUT", path, { expected: 5, text });
-      expect(fromText.status).toBe(200);
-      expect((yield* read()).value.settings.supervisor).toEqual(removed);
+      // A text that changes only the effort, or removes the supervisor, still opens in the form.
+      const effortOnly = reloaded.text.replace("effort: persistent", "effort: low");
+      const changedEffort = yield* request("POST", `${path}/draft`, { text: effortOnly });
+      expect(changedEffort).toMatchObject({
+        status: 200,
+        body: {
+          value: withSupervisor({ ...supervisor, effort: "low", options: others }),
+          problems: [],
+        },
+      });
+      const unsupervised = yield* request("POST", `${path}/draft`, { text: initial.text });
+      expect(unsupervised).toMatchObject({
+        status: 200,
+        body: { value: initial.value, problems: [] },
+      });
+    }).pipe(Effect.scoped),
+  ));
+
+// Catches a switch from text to form that brings back the options that the text of an agent
+// removes. Its form keeps the options that it gets.
+it("removes the options of an agent that its text removes, after a switch to the form", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request } = yield* harness(undefined, undefined, "sqlite");
+      const path = "/entities/agent/developer";
+      const text = (options: string) =>
+        `---\nharness: codex\nmodel: gpt-6-sol\noptions: ${options}\n---\n\nWork.\n`;
+      const first = yield* request("PUT", path, {
+        expected: 1,
+        text: text("{ effort: high, fast: true }"),
+      });
+      expect(first.status).toBe(200);
+      const switched = yield* request("POST", `${path}/draft`, { text: text("{ effort: high }") });
+      const { value } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ value: Schema.JsonObject }),
+      )(switched.body);
+      const saved = yield* request("PUT", path, {
+        expected: 2,
+        value: { ...value, effort: "low" },
+      });
+      expect(saved.status).toBe(200);
+      const read = yield* request("GET", path);
+      expect(read).toMatchObject({ body: { value: { effort: "low" } } });
+      expect(read.body).not.toHaveProperty("value.options");
     }).pipe(Effect.scoped),
   ));

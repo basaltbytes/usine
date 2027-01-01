@@ -6,6 +6,7 @@ import {
   keepStoredOptions,
   markRemovedOptions,
   storedBrains,
+  supervisorOptionsProblem,
 } from "@usine/config/brain-form";
 import type { ConfigFileError } from "@usine/config/file";
 import {
@@ -29,7 +30,8 @@ const problemsOf = (error: ConfigFileError) =>
  * schema refuses still gets its text, so that a half-edited form can switch to text. Form JSON and
  * the problems of a draft sent as form JSON have the `effort` of a brain where the forms show it.
  * `stored` is the value that the draft replaces, whose options the text of a form keeps, or `None`
- * for a new entity.
+ * for a new entity. A text that changes the options of the supervisor has a problem and no form
+ * JSON, because the settings form would undo the change.
  */
 export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(function* (
   key: ConfigurationEntityKey,
@@ -39,7 +41,16 @@ export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(fun
   const form = hasForm(key.kind);
   if (draft.text !== undefined) {
     const parsed = yield* Effect.result(parseConfigurationDraft(key, draft.text));
-    const problems = parsed._tag === "Success" ? [] : problemsOf(parsed.failure);
+    const unshown =
+      parsed._tag === "Success"
+        ? supervisorOptionsProblem(key.kind, parsed.success, stored)
+        : Option.none();
+    if (Option.isSome(unshown))
+      yield* Effect.logInfo("Kept a draft as text, because its form would undo changed options", {
+        entity: key.key,
+      });
+    const problems =
+      parsed._tag === "Success" ? Option.toArray(unshown) : problemsOf(parsed.failure);
     yield* Effect.logDebug("Read a configuration draft's text", {
       entity: key.key,
       problems: problems.length,
@@ -51,7 +62,8 @@ export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(fun
       });
     return ConfigurationDraftView.make({
       key,
-      value: parsed._tag === "Success" && form ? shown(parsed.success) : null,
+      value:
+        parsed._tag === "Success" && form && Option.isNone(unshown) ? shown(parsed.success) : null,
       text: draft.text,
       problems,
     });
