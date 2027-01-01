@@ -200,12 +200,25 @@ impl BrainForm {
         state.entity_editor.changed();
     }
 
-    /// Changes `field` to a value that the operator picked, and shows it in the text field, if any.
-    pub fn pick(&self, state: &mut AppState, field: BrainField, value: &str) {
-        if field != BrainField::Harness {
-            self.owner.show(&mut state.entity_editor, field, value);
-        }
+    /// Changes `field` to a value that the operator picked, and shows it in its text field.
+    fn pick(&self, state: &mut AppState, field: BrainField, value: &str) {
+        self.owner.show(&mut state.entity_editor, field, value);
         self.typed(state, field, value.to_owned());
+    }
+
+    /// Changes the harness, and with it a model that the catalog lists for the previous one.
+    pub fn pick_harness(&self, state: &mut AppState, harness: String) {
+        (self.start)(state);
+        let editor = &mut state.entity_editor;
+        let previous = self.owner.read(editor, BrainField::Harness);
+        let model = self.owner.read(editor, BrainField::Model);
+        let catalog = &state.model_catalog;
+        if let Some(model) = catalog.replacement_model(previous, &harness, model) {
+            self.owner.show(editor, BrainField::Model, model);
+            self.owner
+                .write(editor, BrainField::Model, model.to_owned());
+        }
+        self.typed(state, BrainField::Harness, harness);
     }
 
     fn text_field(
