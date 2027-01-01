@@ -204,6 +204,22 @@ it.each([
   });
 });
 
+// Catches a change of the harness that replaces the effort that the member set.
+it("keeps the effort that the member set when the harness of a new agent changes", async () => {
+  await startAgent();
+  await model().fill("gpt-6-sol");
+  await effort().click();
+  await page.getByRole("option", { name: /^Extra high/u }).click();
+  await chooseClaudeCode();
+  expect(await savedPayload()).toMatchObject({
+    value: {
+      harness: "claude",
+      model: suggestedModels(modelCatalog, "claude")[0]?.id,
+      effort: "xhigh",
+    },
+  });
+});
+
 // Catches a look at the text that counts as a choice of the effort, and an edit of it that doesn't.
 it("keeps the effort of a new agent on its model's default until the member edits its text", async () => {
   await startAgent();

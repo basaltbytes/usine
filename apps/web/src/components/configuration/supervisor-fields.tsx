@@ -56,7 +56,7 @@ type SupervisorFieldsProps = {
    * two columns, with full labels and the descriptions on screen.
    */
   readonly layout?: "grid" | "row";
-  /** Receives the harness choice's trigger. */
+  /** Receives the harness choice's trigger once the read of the model catalog ends. */
   readonly harnessRef?: Ref<HTMLButtonElement> | undefined;
 };
 
@@ -115,6 +115,8 @@ export const SupervisorFields = ({
           errors={errors("harness")}
         >
           <ChoiceSelect
+            // Base UI enables a mounted trigger only after its ref is set, too late for the focus.
+            key={loadingCatalog ? "loading" : "loaded"}
             id={ids.harness}
             value={value.harness}
             choices={harnessChoices(data?.harnessDetails, data?.supervisorHarnesses ?? [])}
@@ -122,7 +124,7 @@ export const SupervisorFields = ({
             disabled={disabled === true || loadingCatalog}
             invalid={errors("harness").length > 0}
             onChange={(harness) => onChange(withHarness(catalog, value, harness))}
-            triggerRef={harnessRef}
+            triggerRef={loadingCatalog ? undefined : harnessRef}
           />
         </LabeledField>
         <LabeledField id={ids.model} label={labels.model} errors={errors("model")}>

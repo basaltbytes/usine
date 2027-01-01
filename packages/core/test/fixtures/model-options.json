@@ -245,6 +245,12 @@
       "model": "gpt-next"
     },
     {
+      "name": "a typed model keeps the spaces around it",
+      "brain": { "harness": "codex", "model": "  my-gateway-model  ", "effort": "medium" },
+      "harness": "claude",
+      "model": "  my-gateway-model  "
+    },
+    {
       "name": "a model that only the new harness lists stays",
       "brain": { "harness": "codex", "model": "claude-small", "effort": "medium" },
       "harness": "claude",

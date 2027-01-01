@@ -23,7 +23,6 @@ import { runtimeQuery } from "~/features/setup/queries";
 import { supervisorCopy } from "~/features/setup/strings";
 import { rejectionMessage } from "~/lib/api";
 import { capabilitiesQuery, useHarnessShown } from "~/lib/configuration/capabilities";
-import { useSettledCatalog } from "~/lib/configuration/model-catalog";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 
@@ -125,14 +124,13 @@ type SupervisorChoiceProps = {
 /** The configured supervisor with its status and its change action, or the fields that set it. */
 const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) => {
   const [editing, setEditing] = useState(false);
-  const catalog = useSettledCatalog();
-  // The control that takes the focus when it mounts: the harness after Change, and Change after
-  // Cancel or a save.
+  // The control that takes the focus once it can: the harness after Change, and Change after Cancel
+  // or a save. The member can move to another field while the harness is disabled, and stays there.
   const pendingFocus = useRef<"harness" | "change" | null>(null);
-  const focusOnMount = (target: "harness" | "change") => (node: HTMLElement | null) => {
+  const focusWhenUsable = (target: "harness" | "change") => (node: HTMLElement | null) => {
     if (node === null || pendingFocus.current !== target) return;
     pendingFocus.current = null;
-    node.focus();
+    if (document.activeElement === document.body) node.focus();
   };
   const close = () => {
     pendingFocus.current = "change";
@@ -141,8 +139,7 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
   const configured = configuration.settings.supervisor;
   if (configured === null)
     return <SupervisorForm {...startingBrain(configuration, harnesses)} saved={close} />;
-  // The harness choice is disabled until the catalog loads, and couldn't take the focus.
-  if (editing && catalog !== undefined)
+  if (editing)
     return (
       <SupervisorForm
         initial={{
@@ -152,7 +149,7 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
         }}
         saved={close}
         cancel={close}
-        harnessRef={focusOnMount("harness")}
+        harnessRef={focusWhenUsable("harness")}
       />
     );
   return (
@@ -160,7 +157,7 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
       brain={configured}
       change={
         <IconAction
-          ref={focusOnMount("change")}
+          ref={focusWhenUsable("change")}
           label={supervisorCopy.change}
           onClick={() => {
             pendingFocus.current = "harness";
