@@ -26,7 +26,7 @@ const check = Effect.fn("PiRuntime.check")(function* (brain: BrainSpec, target: 
         hostTools: [],
         model: brain.model,
         signal,
-        thinkingLevel: brain.effort,
+        thinkingLevel: brain.options.effort,
       }),
     (cause) =>
       SessionOperationError.make({

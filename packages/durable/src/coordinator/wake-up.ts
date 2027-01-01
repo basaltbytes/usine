@@ -1,5 +1,5 @@
 import { CredentialRoute } from "@usine/agents/harness";
-import { BrainSpec } from "@usine/core/agent/brain";
+import { StoredBrain } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import { type SessionTokensUpdated, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
@@ -32,7 +32,7 @@ export class HandlerSession extends Schema.Class<
   HandlerSession,
   Brand.Brand<"@usine/durable/coordinator/wake-up/HandlerSession">
 >("@usine/durable/HandlerSession")({
-  brain: BrainSpec,
+  brain: StoredBrain,
   route: CredentialRoute,
   pool: BillingPool,
   usage: HandlerUsage,

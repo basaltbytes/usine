@@ -50,13 +50,18 @@ const loadsQuickstart = (root: InstanceDirectory, route: QuickstartRoute) =>
       { name: "local", kind: "local" },
     ]);
     expect(
-      instance.agents.map(({ name, harness, model, effort }) => ({ name, harness, model, effort })),
+      instance.agents.map(({ name, harness, model, options }) => ({
+        name,
+        harness,
+        model,
+        options,
+      })),
     ).toEqual([
       {
         name: "developer",
         harness: Harness.make(route.harness),
         model: route.model,
-        effort: "medium",
+        options: { effort: "medium" },
       },
     ]);
     expect(instance.loops.map(({ name, agent, approval }) => ({ name, agent, approval }))).toEqual([

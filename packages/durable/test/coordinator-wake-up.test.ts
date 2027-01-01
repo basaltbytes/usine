@@ -9,7 +9,7 @@ const codec = Schema.toCodecJson(RecordedDecision);
 const encode = Schema.encodeEffect(codec);
 const decode = Schema.decodeEffect(codec);
 
-/** The stored JSON of `handlerSession`. */
+/** The JSON of `handlerSession` that an earlier version stored, with the effort beside the model. */
 const storedSession = {
   brain: { harness: "claude", model: "claude-haiku-4-5", effort: "low" },
   route: "host-login",
@@ -51,7 +51,19 @@ describe("recorded decision", () => {
           session: Option.some(handlerSession),
         }),
       );
-      assert.deepStrictEqual(encoded, stored);
+      assert.deepStrictEqual(encoded, {
+        ...stored,
+        session: {
+          ...storedSession,
+          brain: {
+            harness: "claude",
+            model: "claude-haiku-4-5",
+            options: { effort: "low" },
+          },
+        },
+      });
+      const again = yield* decode(encoded);
+      assert.deepStrictEqual(again, decoded);
     }),
   );
 

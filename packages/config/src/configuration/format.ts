@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from "effect";
+import { effortToOptions } from "../brain-form.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import {
   type ConfigParser,
@@ -11,6 +12,7 @@ import { parseYamlDocument } from "../yaml/document.ts";
 import { writeYaml } from "../yaml/writer.ts";
 import { AgentJson, LoopJson } from "./entities.ts";
 import { ConfigurationEntity, ConfigurationEntityKey, ConfigurationInvalid } from "./model.ts";
+import { formatConfigurationForm } from "./forms.ts";
 import { withoutRemovedKeys } from "./upgrade.ts";
 
 /**
@@ -40,10 +42,23 @@ export const formatConfigurationEntity = (
 };
 
 /**
+ * Returns the file of an agent that an earlier version stored with the `effort` of its brains, with
+ * that key as stored, or `None` for any other value.
+ */
+const formatEarlierAgent = ({ key, value }: ConfigurationEntity): Option.Option<string> =>
+  Option.gen(function* () {
+    yield* Option.flatMap(effortToOptions(key.kind, value), Schema.decodeUnknownOption(AgentJson));
+    const stored = yield* Schema.decodeUnknownOption(Schema.JsonObject)(
+      withoutRemovedKeys(key.kind, value),
+    );
+    return formatConfigurationForm(key, stored);
+  });
+
+/**
  * Formats `entity` from a stored revision like `formatConfigurationEntity`. Writes an agent or loop
  * value that the current rules reject as YAML of its stored JSON.
  */
-export const formatRevisionEntity = (entity: ConfigurationEntity): Effect.Effect<string> =>
+const formatStoredEntity = (entity: ConfigurationEntity): Effect.Effect<string> =>
   formatConfigurationEntity(entity).pipe(
     Effect.catchTag("ConfigurationInvalid", ({ problems }) =>
       Effect.logDebug("Stored configuration value no longer decodes; showing its stored JSON", {
@@ -52,6 +67,16 @@ export const formatRevisionEntity = (entity: ConfigurationEntity): Effect.Effect
       }).pipe(Effect.as(writeYaml(entity.value))),
     ),
   );
+
+/**
+ * Formats `entity` from a stored revision as its text then: an agent of an earlier version as its
+ * file with the keys of that version, and any other value like `formatStoredEntity`.
+ */
+export const formatRevisionEntity = (entity: ConfigurationEntity): Effect.Effect<string> =>
+  Option.match(formatEarlierAgent(entity), {
+    onSome: Effect.succeed,
+    onNone: () => formatStoredEntity(entity),
+  });
 
 /**
  * Formats the stored value of a quarantined loop as its loop file, without the rules that

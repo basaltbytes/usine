@@ -333,8 +333,8 @@ export const runtimeLayer = (
         instanceDirectory,
         instanceId,
         startup.config,
-        startup.agents.map(({ harness, model, effort }) =>
-          BrainSpec.make({ harness, model, effort }),
+        startup.agents.map(({ harness, model, options }) =>
+          BrainSpec.make({ harness, model, options }),
         ),
         Option.map(app, ({ id }) => id),
         database,

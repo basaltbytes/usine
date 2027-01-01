@@ -80,7 +80,7 @@ export const checkListedModel = Effect.fn("OpenCode.checkListedModel")(function*
   choice: ModelChoice,
 ) {
   const provider = choice.provider.id;
-  yield* Effect.annotateCurrentSpan({ model: brain.model, effort: brain.effort, provider });
+  yield* Effect.annotateCurrentSpan({ model: brain.model, effort: brain.options.effort, provider });
   const model = listedModel(listed, choice);
   if (model === undefined) {
     yield* Effect.logError("OpenCode has no model for the brain", {
@@ -106,7 +106,7 @@ export const checkListedModel = Effect.fn("OpenCode.checkListedModel")(function*
       message: `OpenCode on the worker lists the model "${choice.model}" for the ${provider} provider but turned it off. Check the worker's OpenCode configuration and the provider's credential.`,
     });
   }
-  return { providerID: provider, id: choice.model, variant: brain.effort };
+  return { providerID: provider, id: choice.model, variant: brain.options.effort };
 });
 
 /** Checks `brain` as `checkListedModel` does, against the models that OpenCode lists in `cwd`. */

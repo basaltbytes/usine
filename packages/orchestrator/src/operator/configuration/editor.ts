@@ -6,6 +6,7 @@ import {
   permits,
   requirePermission,
 } from "@usine/core/access";
+import { brainForm, brainFormPath, storedBrains } from "@usine/config/brain-form";
 import { ConfigFileError, InstancePath } from "@usine/config/file";
 import {
   changePermission,
@@ -167,6 +168,31 @@ const entitiesOf = (configuration: Configuration) =>
     onNone: () => [],
     onSome: storedEntities,
   });
+
+/** Returns form JSON that a client sent for `key` as the configuration stores it. */
+const storedValue = (key: ConfigurationEntityKey, value: Schema.Json) =>
+  qualifyLoopValue(
+    key,
+    Schema.is(Schema.JsonObject)(value) ? storedBrains(key.kind, value) : value,
+  );
+
+/** Returns `invalid`, the refusal of a write of form JSON, with the paths of that form JSON. */
+const formProblems = (kind: string, { problems }: ConfigurationInvalid) => {
+  const [first, ...rest] = problems;
+  const shown = (problem: ConfigFileError) =>
+    problem.details === undefined
+      ? problem
+      : ConfigFileError.make({
+          ...problem,
+          // An error's message isn't among its own enumerable properties.
+          message: problem.message,
+          details: problem.details.map((detail) => ({
+            ...detail,
+            path: brainFormPath(kind, detail.path),
+          })),
+        });
+  return ConfigurationInvalid.make({ problems: [shown(first), ...rest.map(shown)] });
+};
 
 /** What an entity's state allows before any member's permission: no state refuses a write. */
 const entityStateCan = {
@@ -480,6 +506,7 @@ export class ConfigurationEditor extends Context.Service<
 
           return ConfigurationEntityView.make({
             ...entity,
+            value: brainForm(key.kind, entity.value),
             text: yield* formatConfigurationEntity(entity),
             number: snapshot.number,
             can: entityStateCan,
@@ -564,7 +591,7 @@ export class ConfigurationEditor extends Context.Service<
           const parsed =
             input.text !== undefined
               ? yield* parseConfigurationEntity(parser, key, input.text)
-              : ConfigurationEntity.make({ key, value: qualifyLoopValue(key, input.value) });
+              : ConfigurationEntity.make({ key, value: storedValue(key, input.value) });
           const { entity, changes } = yield* repositoryEditorChanges(snapshot, parsed);
           const entities = entitiesOf(snapshot);
           const before = entities.find((entry) => entry.key.key === key.key);
@@ -578,7 +605,11 @@ export class ConfigurationEditor extends Context.Service<
             ConfigurationChange.make(
               input.position === undefined ? change : { ...change, position: input.position },
             ),
-          ]);
+          ]).pipe(
+            Effect.catchTag("ConfigurationInvalid", (invalid) =>
+              Effect.fail(input.text === undefined ? formProblems(key.kind, invalid) : invalid),
+            ),
+          );
         }),
         remove: Effect.fn("ConfigurationEditor.remove")(function* (request, input) {
           const snapshot = yield* snapshotFor(input.expected);

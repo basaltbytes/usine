@@ -1,8 +1,9 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Effect, Equal, FileSystem, Layer, Logger, Option } from "effect";
+import { Effect, Equal, FileSystem, Layer, Option } from "effect";
 import { LoadedInstance } from "../../src/instance/instance.ts";
+import { RETIRED_EFFORT_MESSAGE } from "../../src/brain-form.ts";
 import { INSTANCE_LABELS_MESSAGE } from "../../src/parser.ts";
 import { testParserLayer } from "../support/streams.ts";
 import { ConfigurationFolder } from "../../src/configuration/folder.ts";
@@ -78,72 +79,74 @@ it.effect(
     ),
 );
 
-it.effect("imports the efforts that earlier versions sent, and any other effort as written", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const folder = yield* ConfigurationFolder;
-    const directory = yield* fs.makeTempDirectoryScoped();
-    const root = InstanceDirectory.make(directory);
-    const instance = yield* fixture;
-    yield* folder.export(root, instance);
-    const agent = (harness: string, effort: string, decision: string) =>
-      `---\nharness: ${harness}\nmodel: openai/gpt-test\neffort: ${effort}\ndecision: { model: openai/gpt-test, effort: ${decision} }\n---\nWork.\n`;
-    yield* fs.writeFileString(`${root}/agents/claude.md`, agent("claude", "off", "minimal"));
-    yield* fs.writeFileString(`${root}/agents/codex.md`, agent("codex", "off", "persistent"));
-    yield* fs.writeFileString(`${root}/agents/pi.md`, agent("pi", "off", "minimal"));
-    const source = yield* fs.readFileString(`${root}/usine.yaml`);
-    const writeSupervisor = (effort: string) =>
-      fs.writeFileString(
-        `${root}/usine.yaml`,
-        source.replace(
-          /^settings:$/mu,
-          `settings:\n  supervisor: { harness: claude, model: claude-sonnet-5-5, effort: ${effort} }`,
-        ),
-      );
-    const warnings: Array<unknown> = [];
-    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-      if (logLevel === "Warn") warnings.push(message);
-    });
-    yield* writeSupervisor("minimal");
-    const { agents, config } = yield* folder.load(root).pipe(Effect.withLogger(logger));
-    expect(Option.map(config.settings.supervisor, ({ effort }) => effort)).toEqual(
-      Option.some("low"),
-    );
-    // The folder loads its files concurrently, so the order of the warnings can change.
-    const replaced =
-      "Imported the effort that earlier versions sent to the harness; write it in the file";
-    expect(new Set(warnings)).toEqual(
-      new Set([
-        [replaced, { file: "usine.yaml", effort: "minimal", sent: "low" }],
-        [replaced, { file: "agents/claude.md", effort: "minimal", sent: "low" }],
-        [replaced, { file: "agents/codex.md", effort: "off", sent: "none" }],
-      ]),
-    );
-    expect(
-      agents.map(({ name, effort, decision }) => [
-        name,
-        effort,
-        ...Option.toArray(Option.map(decision, (brain) => brain.effort)),
-      ]),
-    ).toEqual([
-      ["claude", "off", "low"],
-      ["codex", "none", "persistent"],
-      ["developer", "persistent"],
-      ["pi", "off", "minimal"],
-    ]);
+const inFolder = ConfigurationFolder.layer.pipe(
+  Layer.provide(testParserLayer),
+  Layer.provideMerge(NodeServices.layer),
+);
 
-    yield* writeSupervisor("persistent");
-    const written = yield* folder.load(root);
-    expect(Option.map(written.config.settings.supervisor, ({ effort }) => effort)).toEqual(
-      Option.some("persistent"),
-    );
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      ConfigurationFolder.layer.pipe(
-        Layer.provide(testParserLayer),
-        Layer.provideMerge(NodeServices.layer),
-      ),
+/** Writes the fixture to a folder, with an agent and a supervisor whose brains have `options`. */
+const brainFolder = Effect.fnUntraced(function* (options: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const folder = yield* ConfigurationFolder;
+  const directory = yield* fs.makeTempDirectoryScoped();
+  const root = InstanceDirectory.make(directory);
+  const instance = yield* fixture;
+  yield* folder.export(root, instance);
+  yield* fs.writeFileString(
+    `${root}/agents/claude.md`,
+    `---\nharness: claude\nmodel: claude-opus-5-5\n${options}\ndecision: { model: claude-haiku-5-5, ${options} }\n---\nWork.\n`,
+  );
+  const source = yield* fs.readFileString(`${root}/usine.yaml`);
+  yield* fs.writeFileString(
+    `${root}/usine.yaml`,
+    source.replace(
+      /^settings:$/mu,
+      `settings:\n  supervisor: { harness: claude, model: claude-sonnet-5-5, ${options} }`,
     ),
-  ),
+  );
+  return { root, folder };
+});
+
+// Catches a codec that drops an effort or an option that the catalog doesn't list.
+it.effect("imports and exports the options of an agent, its decisions, and the supervisor", () =>
+  Effect.gen(function* () {
+    const { root, folder } = yield* brainFolder(
+      "options: { effort: persistent, fast: true, tier: flex }",
+    );
+    const options = { effort: "persistent", fast: true, tier: "flex" };
+    for (let pass = 0; pass < 2; pass += 1) {
+      const loaded = yield* folder.load(root);
+      const agent = loaded.agents.find(({ name }) => name === "claude");
+      expect(agent?.options).toEqual(options);
+      expect(Option.map(agent?.decision ?? Option.none(), (brain) => brain.options)).toEqual(
+        Option.some(options),
+      );
+      expect(Option.map(loaded.config.settings.supervisor, (brain) => brain.options)).toEqual(
+        Option.some(options),
+      );
+      yield* folder.export(root, loaded);
+    }
+  }).pipe(Effect.scoped, Effect.provide(inFolder)),
+);
+
+// Catches an import that takes the key of earlier versions, or a refusal that doesn't say what to write.
+it.effect("refuses a folder whose brains have the effort key of earlier versions", () =>
+  Effect.gen(function* () {
+    const { root, folder } = yield* brainFolder("effort: high");
+    const { problems } = yield* folder.load(root).pipe(Effect.flip);
+    expect(problems.map(({ file, details }) => [file, details])).toEqual([
+      [
+        "usine.yaml",
+        [{ path: ["settings", "supervisor", "effort"], message: RETIRED_EFFORT_MESSAGE }],
+      ],
+      [
+        "agents/claude.md",
+        [
+          { path: ["effort"], message: RETIRED_EFFORT_MESSAGE },
+          { path: ["decision", "effort"], message: RETIRED_EFFORT_MESSAGE },
+        ],
+      ],
+    ]);
+    expect(RETIRED_EFFORT_MESSAGE).toContain("options: { effort: high }");
+  }).pipe(Effect.scoped, Effect.provide(inFolder)),
 );

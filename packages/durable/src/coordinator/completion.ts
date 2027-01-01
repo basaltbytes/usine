@@ -187,7 +187,7 @@ const make = Effect.gen(function* () {
     const brain = BrainSpec.make({
       harness: agent.brain.harness,
       model: agent.decision.value.model,
-      effort: agent.decision.value.effort,
+      options: agent.decision.value.options,
     });
     const request = yield* attempt.request;
     const gatewayCredential = yield* request.gatewayCredential;

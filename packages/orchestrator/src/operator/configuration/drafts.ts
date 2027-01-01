@@ -1,5 +1,6 @@
 import { ConfigurationDraftView, type ConfigurationDraft } from "@usine/api/configuration";
 import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/config/configuration";
+import { brainForm, brainFormPath, storedBrains } from "@usine/config/brain-form";
 import type { ConfigFileError } from "@usine/config/file";
 import {
   checkConfigurationDraft,
@@ -19,7 +20,8 @@ const problemsOf = (error: ConfigFileError) =>
 /**
  * Reads `draft`, a draft of the entity `key` as text or as form JSON, and returns it in both forms
  * with the problems that its schema finds, before CEL and reference checks. A value that its
- * schema refuses still gets its text, so that a half-edited form can switch to text.
+ * schema refuses still gets its text, so that a half-edited form can switch to text. Form JSON and
+ * the problems of a draft sent as form JSON have the `effort` of a brain where the forms show it.
  */
 export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(function* (
   key: ConfigurationEntityKey,
@@ -35,13 +37,20 @@ export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(fun
     });
     return ConfigurationDraftView.make({
       key,
-      value: parsed._tag === "Success" && form ? parsed.success : null,
+      value: parsed._tag === "Success" && form ? brainForm(key.kind, parsed.success) : null,
       text: draft.text,
       problems,
     });
   }
-  const checked = yield* Effect.result(checkConfigurationDraft(key, draft.value));
-  const problems = checked._tag === "Success" ? [] : problemsOf(checked.failure);
+  const value = storedBrains(key.kind, draft.value);
+  const checked = yield* Effect.result(checkConfigurationDraft(key, value));
+  const problems =
+    checked._tag === "Success"
+      ? []
+      : problemsOf(checked.failure).map((problem) => ({
+          ...problem,
+          path: brainFormPath(key.kind, problem.path),
+        }));
   yield* Effect.logDebug("Read a configuration draft's value", {
     entity: key.key,
     problems: problems.length,
@@ -49,7 +58,7 @@ export const configurationDraft = Effect.fn("ConfigurationEditor.draftView")(fun
   return ConfigurationDraftView.make({
     key,
     value: form ? draft.value : null,
-    text: formatConfigurationForm(key, draft.value),
+    text: formatConfigurationForm(key, value),
     problems,
   });
 });
@@ -81,7 +90,7 @@ export const entityTemplate = (
     case "agent": {
       const brain = { harness: "codex", model: "gpt-6-astra" };
       return {
-        text: `---\n${writeYaml({ ...brain, effort: defaultEffort(modelCatalog, brain) })}---\n\nComplete one repository task at a time. Follow the repository instructions, run the required checks, and record any blocker on the issue or pull request.\n`,
+        text: `---\n${writeYaml({ ...brain, options: { effort: defaultEffort(modelCatalog, brain) } })}---\n\nComplete one repository task at a time. Follow the repository instructions, run the required checks, and record any blocker on the issue or pull request.\n`,
       };
     }
     case "loop":

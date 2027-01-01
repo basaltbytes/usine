@@ -1,3 +1,4 @@
+import { retiredEffort } from "../brain-form.ts";
 import { RoleBinding } from "@usine/core/access";
 import { DeclaredLabel } from "@usine/core/label";
 import { RepositoryName } from "@usine/core/repository";
@@ -62,6 +63,8 @@ export const validateConfigurationForm = (
         message: "Use the text editor for this configuration entity.",
       }),
     );
+  const retired = retiredEffort(InstancePath.make(key.key), key.kind, value);
+  if (Option.isSome(retired)) return Effect.fail(retired.value);
   const schema = formSchemas[key.kind];
   return Schema.decodeEffect(schema)(value, {
     onExcessProperty: "error",

@@ -161,7 +161,7 @@ export const configureAntigravitySession = Effect.fn("AntigravityRuntime.configu
     yield* Effect.annotateCurrentSpan({
       harness: brain.harness,
       model: brain.model,
-      effort: brain.effort,
+      effort: brain.options.effort,
       nativeTools,
     });
     const resolved = yield* resolveAntigravityModel(session, brain);
@@ -183,7 +183,7 @@ export const configureAntigravitySession = Effect.fn("AntigravityRuntime.configu
       const thoughtOption = findOption(configOptions, "thought_level");
       if (Option.isSome(thoughtOption)) {
         const supportedLevels = (thoughtOption.value.options ?? []).map(({ value }) => value);
-        const level = selectThoughtLevel(brain.effort, supportedLevels);
+        const level = selectThoughtLevel(brain.options.effort, supportedLevels);
         if (Option.isSome(level) && thoughtOption.value.currentValue !== level.value) {
           yield* connection.request("launch", "session/set_config_option", {
             sessionId: session.sessionId,

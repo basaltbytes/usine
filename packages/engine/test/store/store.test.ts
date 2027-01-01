@@ -110,4 +110,37 @@ describe("run store", () => {
       }),
     ),
   );
+
+  // Catches a start that can't read the runs of earlier versions, or that shows them without effort.
+  it.live("reads the effort of a run and an attempt that an earlier version stored", () =>
+    withRunStore(
+      Effect.gen(function* () {
+        const store = yield* RunStore;
+        const sql = yield* SqlClient.SqlClient;
+        const runId = RunId.make("effort-rows");
+        yield* store.recordAndClaim(lifecycleSubmission, runId);
+        const started = yield* store.beginAttempt(
+          runId,
+          WorkerName.make("local"),
+          "local",
+          Option.none(),
+        );
+        assert(started._tag === "AttemptStarted");
+        const before = yield* store.snapshot(runId);
+        const earlier = `{"harness":"claude","model":"claude-sonnet-4-6","effort":"high"}`;
+        yield* sql`UPDATE usine_attempts SET brain_json = ${earlier}`;
+        yield* sql`UPDATE usine_runs SET agent_json = json_set(agent_json, '$.brain', json(${earlier}))`;
+        yield* sql`UPDATE usine_trigger_events SET agent_json = json_set(agent_json, '$.brain', json(${earlier}))`;
+
+        const snapshot = yield* store.snapshot(runId);
+        assert.deepStrictEqual(snapshot, before);
+        assert.deepStrictEqual(
+          snapshot.attempts.map(({ brain }) => brain.effort),
+          ["high"],
+        );
+        const submitted = yield* store.submission(runId);
+        assert.deepStrictEqual(submitted.agent, lifecycleSubmission.agent);
+      }),
+    ),
+  );
 });

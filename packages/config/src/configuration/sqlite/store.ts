@@ -12,6 +12,8 @@ import {
   EFFORT_UPGRADE_MESSAGE,
   effortUpgrade,
   mergedChanges,
+  OPTIONS_UPGRADE_MESSAGE,
+  optionsUpgrade,
   projectLabelMessage,
   projectLabelUpgrade,
   type ProjectLabelUpgrade,
@@ -132,38 +134,60 @@ export const sqliteConfigurationLayer = Layer.effect(
       }
     });
 
-    // Runs once per database, unlike the upgrade below: a later save keeps an effort as written.
+    /** Records the changes that `upgrade` makes to the stored brains in one revision. */
     // Stryker disable next-line StringLiteral: The span name only labels traces of the upgrade.
-    const upgradeEfforts = Effect.fn("ConfigurationStore.upgradeEfforts")(function* () {
+    const upgradeBrains = Effect.fn("ConfigurationStore.upgradeBrains")(function* (upgrade: {
+      /** What the upgrade rewrites, as the log names it. */
+      readonly name: string;
+      readonly changes: typeof optionsUpgrade;
+      readonly message: string;
+    }) {
+      const skipped = "Skipping a one-time upgrade of stored brains";
       const latest = yield* latestRevision;
       if (Option.isNone(latest))
-        return yield* Effect.logInfo("Skipping the one-time upgrade of stored efforts", {
+        return yield* Effect.logInfo(skipped, {
+          upgrade: upgrade.name,
           reason: "the store has no configuration",
         });
       const entities = yield* readEntities;
-      const changes = effortUpgrade(entities);
+      const changes = upgrade.changes(entities);
       if (changes.length === 0)
-        return yield* Effect.logInfo("Skipping the one-time upgrade of stored efforts", {
-          reason: "no stored effort needs a replacement",
+        return yield* Effect.logInfo(skipped, {
+          upgrade: upgrade.name,
+          reason: "no stored brain needs it",
           revision: latest.value,
         });
       const revision = ConfigurationRevision.make({
         number: ConfigurationRevisionNumber.make(latest.value + 1),
         actor: Option.none(),
         time: yield* DateTime.now,
-        message: Option.some(EFFORT_UPGRADE_MESSAGE),
+        message: Option.some(upgrade.message),
         changes,
       });
       yield* recordUpgrade(revision);
-      yield* Effect.logInfo("Replaced stored efforts with the values that usine sent", {
+      yield* Effect.logInfo("Upgraded the stored brains", {
+        upgrade: upgrade.name,
         revision: revision.number,
         entities: changes.map(({ key }) => key.key),
       });
     });
+    // Each step runs once per database, unlike the upgrade below: a later save keeps an effort as
+    // written.
     yield* Migrator.make({})({
       table: "usine_configuration_upgrades",
-      loader: Migrator.fromRecord({ "1_efforts": upgradeEfforts() }),
-    }).pipe(Effect.mapError(failure("upgrade stored efforts")));
+      loader: Migrator.fromRecord({
+        "1_efforts": upgradeBrains({
+          name: "sent efforts",
+          changes: effortUpgrade,
+          message: EFFORT_UPGRADE_MESSAGE,
+        }),
+        "2_options": upgradeBrains({
+          name: "options",
+          changes: optionsUpgrade,
+          message: OPTIONS_UPGRADE_MESSAGE,
+        }),
+      }),
+    }).pipe(Effect.mapError(failure("upgrade stored brains")));
 
     // Rewrites stored values that the current rules reject or ignore, in one recorded revision.
     yield* Effect.gen(function* () {
