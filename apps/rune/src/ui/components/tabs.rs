@@ -1,9 +1,20 @@
 use crate::theme::UsineTheme;
-use rune::{Cursor, El, row, text};
+use rune::{Cursor, El, el, row, text};
+
+const HEIGHT: f32 = 38.0;
+/// The part of a tab that lights under the pointer, between the line and the content above.
+const FACE_H: f32 = 28.0;
+/// The space on each side of a label. The row starts this much to the left, so that the first label
+/// starts where the page does.
+const PADDING: f32 = 8.0;
 
 /// Tabs with a line under them that spans the page.
-pub(crate) fn page_tabs(key: impl Into<String>, theme: &UsineTheme) -> El {
-    page_tab_line(tab_list(key), theme)
+pub(crate) fn page_tabs(
+    key: impl Into<String>,
+    tabs: impl IntoIterator<Item = El>,
+    theme: &UsineTheme,
+) -> El {
+    page_tabs_beside(key, tabs, None, theme)
 }
 
 /// Tabs that share their row with `trailing`. The row has the line, so it spans both.
@@ -13,28 +24,22 @@ pub(crate) fn page_tabs_beside(
     trailing: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let bar = row()
+    let list = row()
+        .key(key.into())
+        .role("tablist")
+        .h(HEIGHT)
+        .ml(-PADDING)
+        .gap(4.0)
+        .children(tabs);
+    row()
+        .w_full()
         .center_y()
         .justify_between()
         .gap(12.0)
         .flex_wrap()
-        .child(tab_list(key).children(tabs))
-        .children(trailing);
-    page_tab_line(bar, theme)
-}
-
-fn tab_list(key: impl Into<String>) -> El {
-    row()
-        .key(key.into())
-        .role("tablist")
-        .h(38.0)
-        .gap(20.0)
-        .center_y()
-}
-
-fn page_tab_line(bar: El, theme: &UsineTheme) -> El {
-    bar.w_full()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .child(list)
+        .children(trailing)
 }
 
 pub(crate) fn page_tab(
@@ -43,32 +48,36 @@ pub(crate) fn page_tab(
     active: bool,
     theme: &UsineTheme,
 ) -> El {
-    let mut tab = row()
+    let colors = &theme.colors;
+    let label = text(label.to_owned()).font(theme.kit.ty.ui_medium).nowrap();
+    let face = row()
+        .h(FACE_H)
+        .px(PADDING)
+        .center_y()
+        .radius(theme.kit.radius.sm);
+    let face = if active {
+        face.child(label.color(colors.text))
+    } else {
+        face.group_fill(colors.hover_subtle)
+            .child(label.color(colors.text_muted).group_color(colors.text))
+    };
+    let line = active.then(|| {
+        el().h(2.0)
+            .pin(Some(PADDING), None, Some(PADDING), Some(0.0))
+            .fill(colors.accent)
+            .inert()
+            .a11y_hidden()
+    });
+    row()
         .key(key.into())
         .role("tab")
         .a11y_selected(active)
-        .h(38.0)
+        .h(HEIGHT)
         .center_y()
+        .shrink_by(0.0)
         .cursor(Cursor::Pointer)
         .focusable(true)
-        .child(
-            text(label.to_owned())
-                .font(if active {
-                    theme.kit.ty.ui_medium
-                } else {
-                    theme.kit.ty.ui
-                })
-                .color(if active {
-                    theme.colors.text
-                } else {
-                    theme.colors.text_muted
-                }),
-        );
-
-    if active {
-        tab = tab.border_sides([0.0, 0.0, 2.0, 0.0], theme.colors.accent);
-    } else {
-        tab = tab.hover_fill(theme.colors.hover_subtle);
-    }
-    tab
+        .hover_group()
+        .child(theme.kit.focus_ring(face, 2.0, -2.0))
+        .children(line)
 }
