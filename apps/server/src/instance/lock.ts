@@ -1,6 +1,16 @@
 import { DatabaseSync } from "node:sqlite";
 import type { InstanceDirectory } from "@usine/core/instance";
-import { type Brand, DateTime, Effect, FileSystem, Option, Ref, Schedule, Schema } from "effect";
+import {
+  type Brand,
+  DateTime,
+  Duration,
+  Effect,
+  FileSystem,
+  Option,
+  Ref,
+  Schedule,
+  Schema,
+} from "effect";
 import { holdFileLock, isSqliteBusy } from "../file-lock.ts";
 import {
   type InstanceFiles,
@@ -196,10 +206,28 @@ export const holdInstance = Effect.fn("Server.holdInstance")(function* (
       catch: (cause) =>
         InstanceRecordWriteError.make({ path: files.record, reason: reasonOf(cause) }),
     }).pipe(
-      Effect.tapError(({ path, reason }) =>
-        Effect.logWarning("Could not record that the instance answers", { path, reason }),
+      Effect.retry(($) =>
+        $(Schedule.spaced(RECORD_RETRY_INTERVAL)).pipe(
+          Schedule.upTo({ times: RECORD_RETRIES }),
+          Schedule.tap(({ input, attempt: retry, duration }) =>
+            Effect.logInfo("Could not record that the instance answers; trying again", {
+              instanceDirectory: directory,
+              path: input.path,
+              reason: input.reason,
+              retry,
+              retries: RECORD_RETRIES,
+              delayMs: Duration.toMillis(duration),
+            }),
+          ),
+        ),
       ),
-      Effect.retry({ times: RECORD_RETRIES, schedule: Schedule.spaced(RECORD_RETRY_INTERVAL) }),
+      Effect.tapError(({ path, reason }) =>
+        Effect.logWarning("Could not record that the instance answers; not trying again", {
+          instanceDirectory: directory,
+          path,
+          reason,
+        }),
+      ),
     );
     yield* Ref.set(answering, true);
   });

@@ -228,7 +228,7 @@ export const startWithInput = Effect.fn("test.startWithInput")(function* (
 });
 
 /** Returns the environment for a CLI that finds the fake commands in `bin` first. */
-const environmentWith = (bin: string) =>
+const environmentWith = (bin: string): NodeJS.ProcessEnv =>
   // @effect-diagnostics-next-line processEnv:off -- CLI subprocesses inherit the host environment.
   ({ ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` });
 
@@ -245,25 +245,26 @@ export const slowLsof = (directory: InstanceDirectory, holder: ProcessId) => {
 };
 
 /**
- * Returns the environment for a CLI whose `usine up` fails the first `times` synchronous renames to
- * its instance record with `EBUSY`, as when another program has the file open.
+ * Gives the instance a personal GitHub identity, whose `gh` fails, so that `usine up` serves setup
+ * mode. `usine up` runs `gh` once it holds the instance and before it answers. `gh` then puts a
+ * folder where `usine up` stages its next record, so every later write of the record fails. Returns
+ * the environment for the CLI.
  */
-export const refuseRecordRenames = (directory: InstanceDirectory, times: number) => {
-  const preload = join(directory, "refuse-renames.cjs");
+export const blockRecordUpdates = (directory: InstanceDirectory) => {
+  const bin = join(directory, "bin");
+  for (const folder of [bin, join(directory, "agents"), join(directory, "loops")])
+    mkdirSync(folder);
   writeFileSync(
-    preload,
-    `const fs = require("node:fs");
-const { renameSync } = fs;
-let left = ${times};
-fs.renameSync = (from, to) => {
-  if (String(to).endsWith("instance.json") && left-- > 0)
-    throw Object.assign(new Error("EBUSY: resource busy or locked, rename"), { code: "EBUSY" });
-  renameSync(from, to);
-};
-require("node:module").syncBuiltinESMExports();
-`,
+    join(directory, "usine.yaml"),
+    "version: 1\nrepos: []\ngithub:\n  identity: personal\n",
   );
-  return { ...process.env, NODE_OPTIONS: `--require ${preload}` };
+  writeFileSync(
+    join(bin, "gh"),
+    '#!/bin/sh\nmkdir -p ".usine/instance.json.$(cat .usine/instance.pid)"\nexit 1\n',
+    { mode: 0o755 },
+  );
+  const { USINE_GITHUB_TOKEN: _, ...environment } = environmentWith(bin);
+  return environment;
 };
 
 export const UNIT = "usine-test.service";

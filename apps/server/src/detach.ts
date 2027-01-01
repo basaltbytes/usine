@@ -392,14 +392,13 @@ const cancelPendingRestart = Effect.fn("Cli.cancelPendingRestart")(
 );
 
 /**
- * Starts a supervised instance and waits for a different process to own its lock and start, as
- * `startDetached` does. Cancels pending supervisor retries when startup fails. A timeout leaves a
- * running service up.
+ * Starts a supervised instance whose previous process has exited, and waits for a process to own
+ * its lock and start, as `startDetached` does. Cancels pending supervisor retries when startup
+ * fails. A timeout leaves a running service up.
  */
 export const startUnit = Effect.fn("Cli.startUnit")(function* (
   directory: InstanceDirectory,
   unit: ServiceUnit,
-  previous: ProcessId,
   timeout: Duration.Duration,
 ) {
   yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, unit });
@@ -410,7 +409,7 @@ export const startUnit = Effect.fn("Cli.startUnit")(function* (
   const listening = Effect.gen(function* () {
     while (true) {
       const state = yield* probeInstance(directory);
-      if (state._tag === "Running" && state.record.pid !== previous) {
+      if (state._tag === "Running") {
         const { pid, launch } = state.record;
         if (!mayAnswer(state.record)) {
           if (!Option.contains(deferred, pid)) {
@@ -460,19 +459,16 @@ export const startUnit = Effect.fn("Cli.startUnit")(function* (
   return yield* ServiceStartError.make({ unit, outcome: "silent", state: last, timeout });
 });
 
-/**
- * Starts the instance after `previous` stops, using its supervisor or a detached process.
- */
+/** Starts an instance whose process has exited, using its supervisor or a detached process. */
 export const startAgain = Effect.fn("Cli.startAgain")(function* (
   directory: InstanceDirectory,
   launch: InstanceLaunch,
   unit: Option.Option<ServiceUnit>,
-  previous: ProcessId,
   timeout: Duration.Duration,
 ) {
   return yield* Option.match(unit, {
     onNone: () => startDetached(directory, launch, timeout),
-    onSome: (service) => startUnit(directory, service, previous, timeout),
+    onSome: (service) => startUnit(directory, service, timeout),
   });
 });
 
@@ -494,7 +490,6 @@ export const upDetached = Effect.fn("Cli.upDetached")(function* (
     directory,
     launch,
     service,
-    ProcessId.make(process.pid),
     Duration.seconds(DEFAULT_START_TIMEOUT_SECONDS),
   );
   yield* Console.log(startedMessage(started));

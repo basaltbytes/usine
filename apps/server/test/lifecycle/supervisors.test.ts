@@ -1,6 +1,5 @@
 // @module-tag timing
-import { Config, Duration, Effect, Option, Schema } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { Config, Effect, Option, Schema } from "effect";
 import {
   existsSync,
   readFileSync,
@@ -12,11 +11,9 @@ import {
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
 import { assert, describe, it } from "@effect/vitest";
-import { startUnit } from "../../src/detach.ts";
 import { LaunchdService } from "../../src/instance/launchd.ts";
 import { instanceFiles } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
-import { SystemdUnit } from "../../src/instance/systemd.ts";
 import {
   alive,
   fakeLaunchctl,
@@ -64,14 +61,12 @@ describe("instance service supervisors", { timeout: SCENARIO_TIMEOUT_MS }, () =>
           restarted,
           new RegExp(`Stopping usine \\(pid ${first.pid}\\) with systemctl stop ${UNIT}`, "u"),
         );
-        assert.match(
-          restarted,
-          new RegExp(`usine is running at .+ \\(pid \\d+\\) in ${UNIT}`, "u"),
-        );
         const state = yield* probeInstance(directory).pipe(Effect.provide(services));
         assert(state._tag === "Running");
         pids.add(state.record.pid);
-        assert.notStrictEqual(state.record.pid, first.pid);
+        const servicePid = readFileSync(join(directory, "systemctl-started"), "utf8");
+        assert.include(restarted, `(pid ${servicePid}) in ${UNIT}`);
+        assert.strictEqual(String(state.record.pid), servicePid);
         assert.isFalse(alive(first.pid));
         assert.deepStrictEqual(Option.getOrUndefined(state.record.systemdUnit), UNIT);
 
@@ -199,33 +194,6 @@ describe("instance service supervisors", { timeout: SCENARIO_TIMEOUT_MS }, () =>
         "fixture reconciled checkout 4\n",
       );
     }),
-  );
-
-  it.live("doesn't take the previous process for the one that the service starts", () =>
-    Effect.gen(function* () {
-      const directory = instanceFolder();
-      const previous = yield* startFixture(directory);
-      // The previous process still holds the folder, so the new one exits.
-      const environment = fakeSystemctl(directory, previous.launch);
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const error = yield* startUnit(
-        directory,
-        SystemdUnit.make(UNIT),
-        previous.pid,
-        Duration.seconds(20),
-      ).pipe(
-        Effect.provideService(
-          ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make((command) =>
-            spawner.spawn(ChildProcess.setEnv(command, environment)),
-          ),
-        ),
-        Effect.flip,
-      );
-      assert(error._tag === "ServiceStartError", error._tag);
-      assert.strictEqual(error.outcome, "failed");
-      assert.isTrue(alive(previous.pid));
-    }).pipe(Effect.provide(services)),
   );
 
   it.live(

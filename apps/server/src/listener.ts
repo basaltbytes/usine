@@ -14,6 +14,7 @@ import { ApiVersionHeader } from "@usine/api/versions";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createServer } from "node:http";
 import { type Port, portInUse, serverStartError } from "./cli.ts";
+import type { InstanceRecordWriteError } from "./instance/lock.ts";
 
 type HttpHandler = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
@@ -83,6 +84,25 @@ export const startupListener = Effect.fnUntraced(function* (version: string) {
 });
 
 export type StartupListener = Effect.Success<ReturnType<typeof startupListener>>;
+
+/** A startup listener that answers only once `.usine/instance.json` records that it does. */
+export interface InstanceListener extends Omit<StartupListener, "started"> {
+  /** Writes the record. Run it before output that says that usine runs, because it can fail. */
+  readonly markAnswering: Effect.Effect<void, InstanceRecordWriteError>;
+  /** Runs `markAnswering`, then the `started` of the startup listener. */
+  readonly started: Effect.Effect<void, InstanceRecordWriteError>;
+}
+
+/** Returns `startup` with a `started` that runs `markAnswering` first. */
+export const instanceListener = (
+  startup: StartupListener,
+  markAnswering: InstanceListener["markAnswering"],
+): InstanceListener => ({
+  ...startup,
+  markAnswering,
+  // The record comes first, so HTTP 200 never comes from a process that doesn't record it.
+  started: Effect.andThen(markAnswering, startup.started),
+});
 
 /** The server's only WebSockets are the links of members' computers. */
 export const webSocketLimits = { maxPayload: LINK_MAX_FRAME_BYTES };

@@ -155,6 +155,6 @@ export const restart = Effect.fn("Cli.restart")(function* (
     );
   }
   yield* stopProcess("restart", pid, record, unit, options, directory);
-  const started = yield* startAgain(directory, launch, unit, pid, startTimeout(options));
+  const started = yield* startAgain(directory, launch, unit, startTimeout(options));
   yield* Console.log(startedMessage(started));
 });

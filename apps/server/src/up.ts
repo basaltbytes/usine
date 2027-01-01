@@ -11,7 +11,7 @@ import type { StepOutputStore } from "@usine/engine/step-outputs";
 import { changeBusLayer } from "@usine/core/changes";
 import { catalog } from "@usine/agents/harness";
 import { BillingPools } from "@usine/core/agent/pool";
-import { listenForStartup, type StartupListener } from "./listener.ts";
+import { type InstanceListener, instanceListener, listenForStartup } from "./listener.ts";
 import { memberAccessLayer } from "./auth/access.ts";
 import { Setup } from "./setup/control.ts";
 import { webhookEndpoint } from "./webhooks.ts";
@@ -99,7 +99,7 @@ import {
 import { serverLayer } from "./http.ts";
 import { admitInstanceDirectory } from "./instance/admission.ts";
 import { instanceIdOf } from "./instance/id.ts";
-import { holdInstance, type InstanceRecordWriteError } from "./instance/lock.ts";
+import { holdInstance } from "./instance/lock.ts";
 import { InstanceRecord, ProcessId, currentLaunch, instanceFiles } from "./instance/record.ts";
 import { configuredLaunchdService, supervisingLaunchdService } from "./instance/launchd.ts";
 import { currentSystemService } from "./instance/systemd.ts";
@@ -113,11 +113,6 @@ import { heldRuntime } from "./upgrade/hold.ts";
 import { warnIfSystemSleeps } from "./system-sleep.ts";
 import { tracingLayer } from "./tracing.ts";
 import { monitorEventLoop } from "./event-loop.ts";
-
-/** A startup listener whose `started` also records in `.usine/instance.json` that it answers. */
-type InstanceListener = Omit<StartupListener, "started"> & {
-  readonly started: Effect.Effect<void, InstanceRecordWriteError>;
-};
 
 // Untraced: a span around a server that never returns would parent every request span.
 const serve = Effect.fnUntraced(function* (options: {
@@ -161,6 +156,8 @@ const serve = Effect.fnUntraced(function* (options: {
     ),
   );
   yield* options.upgrades.polling.pipe(Effect.forkScoped);
+  // Before the output, so that a start that can't write its record never says that usine runs.
+  yield* options.listener.markAnswering;
   yield* Console.log(
     options.openSetupPage
       ? `usine is running in setup mode at ${options.url}`
@@ -565,11 +562,7 @@ export const up = (command: UpCommand) =>
         yield* takeStopRequests;
         const instanceId = yield* instanceIdOf(instanceFiles(directory));
         const startup = yield* listenForStartup(port, record.version, host);
-        const listener: InstanceListener = {
-          ...startup,
-          // The record comes first, so HTTP 200 never comes from a process that doesn't record it.
-          started: Effect.andThen(markAnswering(), startup.started),
-        };
+        const listener = instanceListener(startup, markAnswering());
         if (process.platform === "darwin") yield* warnIfSystemSleeps();
         const databaseContext = yield* Layer.build(localSqliteLayer(directory));
         const database = Layer.succeedContext(databaseContext);

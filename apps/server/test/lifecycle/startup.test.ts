@@ -28,13 +28,13 @@ import { stop } from "../../src/stop.ts";
 import {
   alive,
   appEnvironment,
+  blockRecordUpdates,
   FIXTURE,
   fixtureLaunch,
   instanceFolder,
   options,
   pids,
   recordedOnly,
-  refuseRecordRenames,
   registerLifecycleCleanup,
   run,
   runCli,
@@ -312,24 +312,21 @@ describe("usine up --detach and usine restart", { timeout: SCENARIO_TIMEOUT_MS }
     }),
   );
 
-  it.live("retry a record that usine up can't write once, and fail when it never can", () =>
+  it.live("fail without announcing a start when usine up can't record that it answers", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
       const port = yield* freePort;
-      const args = ["up", "--detach", "--port", String(port), "--allow-volatile-instance"];
-      yield* runCli(directory, args, refuseRecordRenames(directory, 1));
-      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
-      assert(state._tag === "Running");
-      pids.add(state.record.pid);
-      assert.isTrue(state.record.answering);
-      yield* runCli(directory, ["stop"]);
-
-      const failed = yield* runCli(directory, args, refuseRecordRenames(directory, 1000)).pipe(
-        Effect.flip,
-      );
+      const failed = yield* runCli(
+        directory,
+        ["up", "--detach", "--port", String(port), "--allow-volatile-instance"],
+        blockRecordUpdates(directory),
+      ).pipe(Effect.flip);
       assert.include(failed.message, "before it finished starting");
       assert.include(failed.message, `could not write ${realpathSync(directory)}/.usine/`);
-      assert.include(failed.message, "EBUSY");
+      const log = readFileSync(instanceFiles(directory).log, "utf8");
+      assert.include(log, "setup mode serves");
+      assert.notInclude(log, "usine is running");
+      assert.notInclude(log, "usine sign-in-link");
     }),
   );
 
