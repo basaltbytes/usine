@@ -40,6 +40,8 @@ Issues are in GitHub Issues on `basaltbytes/usine`; use the `gh` CLI. See `docs/
 
 Write all prose in the [Google developer documentation style](https://developers.google.com/style): code comments, docs, changesets, and PR text. For doc comments, follow [API reference code comments](https://developers.google.com/style/api-reference-comments).
 
+App text (labels, messages, errors, status lines, CLI output): write less. Use short, simple sentences, as an app writes them: the fact, then the action if there is one. A software part, a workflow, or an object never acts like a person. Apply the `anti-slop-writing` skill to app text and prose.
+
 Route documentation updates by audience:
 
 - **Public install, CLI, usage, or `package.json` `exports`:** update `<package>/README.md`. Keep it under ~120 lines as a public npm landing page (overview, install, minimal usage example, exported subpaths, links to `docs.usine.dev`, contributing, license).
