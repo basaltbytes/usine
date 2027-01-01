@@ -438,6 +438,8 @@ If a read keeps failing for more than a minute, the header shows the latest erro
 
 Select **Search** in the toolbar, or press **Command+K** on macOS or **Ctrl+K** on Windows and Linux, to open the command palette. **On this page** lists actions for the current page and the open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette. A command that has a [keyboard shortcut](#change-keyboard-shortcuts) shows it at the end of its row.
 
+**Destinations** also lists the pages of your [scripts](/guides/customize-the-desktop-app/#add-a-page), each with the name of its plugin. If `This page isn't available` shows in place of a page, its plugin is off or doesn't have the page. Select **Desktop plugins** to check.
+
 For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice, or for the number or title of the issue or pull request that an approval shows, to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
 
 Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page and in the run drawer, the heading is the issue that the work started from, and its facts appear below it. Actions that have no button are in the **⋯** menu.
@@ -587,6 +589,7 @@ These commands work on any page where they apply:
 | `binding.new[:<GitHub login>]` | Create a role binding of the instance, for a member if you name one | None |
 | `rule.open:<rule>`, `rule.new` | Open or create a supervisor rule | None |
 | `plugin.open:<plugin>` | Open the settings of a plugin | None |
+| `page.open:<plugin>.<page>`, such as `page.open:builds.history` | Open a page of a desktop plugin. For a page of `init.js`, use `user.<page>`. | None |
 | `conversation.open:<conversation ID>` | Open a conversation | None |
 | `supervisor.open:<conversation ID>` | Open a conversation in the supervisor panel | None |
 | `supervisor.open-page` | Open what the supervisor panel shows on **Conversations**. The palette lists it as **Open conversations page**. | None |
