@@ -2,8 +2,15 @@
 import { createRequire } from "node:module";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
+import { jsonKey } from "@usine/core/json-key";
+import { PluginName } from "@usine/core/plugin";
 import { Effect, FileSystem, Option, Path } from "effect";
-import { npmReason, preparePlugins } from "../../src/plugins/folder.ts";
+import {
+  npmReason,
+  preparePlugins,
+  readPluginsManifest,
+  stagePlugins,
+} from "../../src/plugins/folder.ts";
 import { realPackage } from "../../src/plugins/loader.ts";
 
 describe("npmReason", () => {
@@ -64,4 +71,105 @@ describe("preparePlugins", () => {
       assert.sameMembers(installs, ["current", "in-progress"]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+});
+
+const echo = "usine-plugin-echo";
+const names = { [echo]: PluginName.make("echo") };
+const manifest = {
+  private: true,
+  dependencies: { [echo]: "1.2.3" },
+  overrides: { semver: "7.0.0" },
+  usine: { plugins: names },
+};
+
+/** Creates an instance whose `plugins` folder has `manifest` and an install that isn't a link. */
+const pluginsFixture = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usine-plugins-" });
+  const plugins = path.join(directory, "plugins");
+  yield* fileSystem.makeDirectory(path.join(plugins, "node_modules", echo), { recursive: true });
+  yield* fileSystem.writeFileString(path.join(plugins, "package.json"), jsonKey(manifest));
+  yield* fileSystem.writeFileString(path.join(plugins, "package-lock.json"), "{}");
+  return { directory, plugins };
+});
+
+describe("stagePlugins", () => {
+  it.live(
+    "puts the folder back when the step after the switch fails, from a folder or a link",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { directory, plugins } = yield* pluginsFixture;
+        const modules = path.join(plugins, "node_modules");
+        const commit = (last: Effect.Effect<void, string>) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const staged = yield* stagePlugins(directory);
+              yield* staged.commit(names, last);
+            }),
+          );
+        const state = Effect.gen(function* () {
+          return {
+            entries: yield* fileSystem.readDirectory(plugins, { recursive: true }),
+            manifest: yield* fileSystem.readFileString(path.join(plugins, "package.json")),
+            modules: yield* fileSystem.realPath(modules),
+          };
+        });
+
+        const first = yield* state;
+        const failure = yield* commit(Effect.fail("the store refused")).pipe(Effect.flip);
+        assert.strictEqual(failure, "the store refused");
+        const restored = yield* state;
+        assert.deepStrictEqual(restored, first);
+
+        yield* commit(Effect.void);
+        const linked = yield* state;
+        assert.notStrictEqual(linked.modules, first.modules);
+        yield* commit(Effect.fail("the store refused")).pipe(Effect.flip);
+        const relinked = yield* state;
+        assert.deepStrictEqual(relinked, linked);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("keeps the fields of npm, and the change of another command", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { directory, plugins } = yield* pluginsFixture;
+      const staged = yield* stagePlugins(directory);
+      const other = yield* stagePlugins(directory);
+      yield* staged.commit(names, Effect.void);
+      const written = yield* readPluginsManifest(directory);
+      assert.deepStrictEqual(written.overrides, manifest.overrides);
+
+      const before = yield* fileSystem.readFileString(path.join(plugins, "package.json"));
+      const error = yield* other.commit({}, Effect.void).pipe(Effect.flip);
+      assert.strictEqual(error.reason, "another command changed it");
+      const after = yield* fileSystem.readFileString(path.join(plugins, "package.json"));
+      assert.strictEqual(after, before);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("readPluginsManifest", () => {
+  for (const [problem, changed] of [
+    ["a key that isn't a package name", { dependencies: { "not a package name": "1.0.0" } }],
+    ["a misspelled key of usine", { usine: { plugins: names, plguins: {} } }],
+  ] as const) {
+    it.live(`refuses ${problem}`, () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { directory, plugins } = yield* pluginsFixture;
+        yield* fileSystem.writeFileString(
+          path.join(plugins, "package.json"),
+          jsonKey({ ...manifest, ...changed }),
+        );
+        const error = yield* readPluginsManifest(directory).pipe(Effect.flip);
+        assert.strictEqual(error._tag, "PluginsFolderError");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+  }
 });

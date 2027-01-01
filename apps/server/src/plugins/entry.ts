@@ -16,18 +16,13 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import { jsonKey } from "@usine/core/json-key";
 import { localActor } from "@usine/core/operator";
 import type { PluginName } from "@usine/core/plugin";
-import { localSqliteLayer } from "@usine/engine/local-sqlite";
-import { LoadedPlugins, type PluginLoad } from "@usine/orchestrator/plugins/loaded";
 import type { AnyPlugin } from "@usine/orchestrator/plugins/registry";
-import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
 import { manifestJson } from "@usine/plugin/manifest";
-import { changeBusLayer } from "@usine/core/changes";
-import { Effect, Layer, Option, Predicate, Schema } from "effect";
-import { configurationLayer, initializeConfiguration } from "../configuration/runtime.ts";
-import { instancePlugins } from "./plugins.ts";
-
-/** An installed plugin that the loader took, with its manifest. */
-export type InstalledPlugin = Extract<PluginLoad, { readonly _tag: "Loaded" }>;
+import { Effect, Option, Predicate, Schema } from "effect";
+import { initializeConfiguration } from "../configuration/runtime.ts";
+import { withStoredConfiguration } from "../configuration/stored.ts";
+import { PluginCommandError } from "./command.ts";
+import type { InstalledPlugin } from "./loader.ts";
 
 const SettingsSchema = Schema.Struct({
   properties: Schema.Record(Schema.String, Schema.Json).pipe(Schema.optionalKey),
@@ -97,58 +92,6 @@ export const entryTemplate = Effect.fn("PluginEntry.template")(function* (
 const entryKey = (name: PluginName) =>
   ConfigurationEntityKey.make({ kind: "plugin", identifier: ConfigurationEntityId.make(name) });
 
-/**
- * Provides the configuration store and parser of the instance in `directory`, which know the
- * plugins that it declares and the manifest of `undeclared`. The server checks the settings of a
- * plugin that it hasn't loaded against the plugin's tool at the next start, once its secrets are
- * set, so a commit checks only the manifest.
- */
-const pluginConfiguration = (
-  directory: InstanceDirectory,
-  undeclared: Option.Option<InstalledPlugin>,
-) => {
-  const database = localSqliteLayer(directory);
-  const plugins = Layer.effect(
-    LoadedPlugins,
-    Effect.gen(function* () {
-      const context = yield* instancePlugins(directory).pipe(Effect.flatMap(Layer.build));
-      const { loads } = yield* LoadedPlugins.pipe(Effect.provideContext(context));
-      return {
-        loads: [
-          ...loads,
-          ...Option.toArray(undeclared).map(({ origin, plugin }): PluginLoad => ({
-            _tag: "Failed",
-            origin,
-            reason: "it loads at the next start",
-            plugin: Option.some(plugin),
-          })),
-        ],
-      };
-    }),
-  );
-  return configurationLayer.pipe(
-    Layer.provide(
-      Layer.merge(plugins, SourceFailures.layer).pipe(
-        Layer.provide(database),
-        Layer.provide(changeBusLayer),
-      ),
-    ),
-    Layer.provide(database),
-  );
-};
-
-/** Runs `effect` with {@link pluginConfiguration}, and closes its database at the end. */
-const withConfiguration = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-  directory: InstanceDirectory,
-  undeclared: Option.Option<InstalledPlugin>,
-) =>
-  pluginConfiguration(directory, undeclared).pipe(
-    Layer.build,
-    Effect.flatMap((context) => Effect.provideContext(effect, context)),
-    Effect.scoped,
-  );
-
 const commit = Effect.fn("PluginEntry.commit")(function* (
   expected: Parameters<ConfigurationStore["Service"]["commit"]>[0]["expected"],
   changes: ReadonlyArray<ConfigurationChange>,
@@ -163,19 +106,38 @@ const commit = Effect.fn("PluginEntry.commit")(function* (
   });
 });
 
+const entitiesOf = (instance: LoadedInstance, key: ConfigurationEntityKey) =>
+  configurationEntities(instance).filter((entity) => entity.key.key === key.key);
+
 /**
- * Stores `text`, the entry of `undeclared` as YAML, as a configuration revision, and returns the
- * entry. Fills in `package` when `text` has none. Fails without a revision when the entry doesn't
- * match the plugin's manifest or names another package.
+ * Stores the entry of `undeclared` that `write` returns as YAML, as a configuration revision, and
+ * returns the entry. Stores nothing when `write` returns `None`. Fills in `package` when the text
+ * has none. Fails without a revision when the plugin has an entry, when the configuration changes
+ * while `write` runs, and when the entry doesn't match the plugin's manifest or names another
+ * package.
  */
 export const declarePlugin = Effect.fn("PluginEntry.declare")(
-  function* (directory: InstanceDirectory, undeclared: InstalledPlugin, text: string) {
+  function* <E, R>(
+    directory: InstanceDirectory,
+    undeclared: InstalledPlugin,
+    write: Effect.Effect<Option.Option<string>, E, R>,
+  ) {
     const { origin } = undeclared;
     yield* Effect.annotateCurrentSpan({ plugin: origin.name, package: origin.package });
     const { instance, number } = yield* initializeConfiguration(directory);
-    const parser = yield* ConfigParser;
     const key = entryKey(origin.name);
-    const parsed = yield* parseConfigurationEntity(parser, key, text);
+    if (entitiesOf(instance, key).length > 0) {
+      return yield* PluginCommandError.make({
+        message: `${origin.name} already has an entry. It is unchanged.`,
+      });
+    }
+    const text = yield* write;
+    if (Option.isNone(text)) {
+      yield* Effect.logInfo("The entry of a plugin wasn't saved", { plugin: origin.name });
+      return Option.none<Schema.JsonObject>();
+    }
+    const parser = yield* ConfigParser;
+    const parsed = yield* parseConfigurationEntity(parser, key, text.value);
     const invalid = (message: string) =>
       ConfigurationInvalid.make({
         problems: [
@@ -194,40 +156,50 @@ export const declarePlugin = Effect.fn("PluginEntry.declare")(
       return yield* invalid(`Expected package: ${origin.package}.`);
     }
     const value = { package: origin.package, ...fields };
-    const before = configurationEntities(instance);
     yield* commit(
       number,
-      configurationDiff(
-        before.filter((entity) => entity.key.key === key.key),
-        [ConfigurationEntity.make({ key, value })],
-      ),
+      configurationDiff([], [ConfigurationEntity.make({ key, value })]),
       `Declared the plugin ${origin.name}`,
     );
-    return value;
+    return Option.some<Schema.JsonObject>(value);
   },
-  (effect, directory, undeclared) => withConfiguration(effect, directory, Option.some(undeclared)),
+  (effect, directory, undeclared) =>
+    withStoredConfiguration(directory, Option.some(undeclared), effect),
 );
 
-const removeEntry = Effect.fn("PluginEntry.undeclare")(function* <E, R>(
+/** Removes an entry in one transaction. */
+type EntryRemoval = Effect.Effect<
+  void,
+  Effect.Error<ReturnType<ConfigurationStore["Service"]["commit"]>>
+>;
+
+const removeEntry = Effect.fn("PluginEntry.undeclare")(function* <E, R, E2, R2>(
   directory: InstanceDirectory,
   name: PluginName,
   check: (instance: LoadedInstance, declared: boolean) => Effect.Effect<void, E, R>,
+  publish: (removal: EntryRemoval) => Effect.Effect<void, E2, R2>,
 ) {
   yield* Effect.annotateCurrentSpan({ plugin: name });
+  const store = yield* ConfigurationStore;
   const { instance, number } = yield* initializeConfiguration(directory);
-  const key = entryKey(name);
-  const before = configurationEntities(instance).filter((entity) => entity.key.key === key.key);
+  const before = entitiesOf(instance, entryKey(name));
   yield* check(instance, before.length > 0);
-  if (before.length === 0) return;
-  yield* commit(number, configurationDiff(before, []), `Removed the plugin ${name}`);
+  const removal = commit(number, configurationDiff(before, []), `Removed the plugin ${name}`).pipe(
+    Effect.provideService(ConfigurationStore, store),
+    Effect.asVoid,
+  );
+  yield* publish(before.length === 0 ? Effect.void : removal);
 });
 
 /**
  * Removes the entry of the plugin `name`, if it has one, as a configuration revision. Runs
- * `check` on the stored configuration first, and removes nothing when it fails.
+ * `check` on the stored configuration first, and removes nothing when it fails. `publish` runs the
+ * removal together with the changes that belong to it.
  */
-export const undeclarePlugin = <E, R>(
+export const undeclarePlugin = <E, R, E2, R2>(
   directory: InstanceDirectory,
   name: PluginName,
   check: (instance: LoadedInstance, declared: boolean) => Effect.Effect<void, E, R>,
-) => withConfiguration(removeEntry(directory, name, check), directory, Option.none());
+  publish: (removal: EntryRemoval) => Effect.Effect<void, E2, R2>,
+) =>
+  withStoredConfiguration(directory, Option.none(), removeEntry(directory, name, check, publish));

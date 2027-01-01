@@ -45,7 +45,7 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
     });
   }
   const installed = named.find(({ place }) => place === "plugins");
-  const removeEntry = undeclarePlugin(directory, name, (instance, declared) => {
+  const check = (instance: LoadedInstance, declared: boolean) => {
     const loops = listeningLoops(instance, name);
     if (loops.length > 0) {
       return Effect.fail(
@@ -57,16 +57,18 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
     return declared || named.length > 0
       ? Effect.void
       : Effect.fail(PluginNotRemovedError.make({ message: `No plugin is named ${name}.` }));
-  });
-  if (installed === undefined) yield* removeEntry;
-  else {
+  };
+  if (installed === undefined) {
+    yield* undeclarePlugin(directory, name, check, (removal) => removal);
+  } else {
     yield* Effect.scoped(
       Effect.gen(function* () {
         const staged = yield* stagePlugins(directory);
         yield* staged.uninstall(installed.package);
-        yield* removeEntry;
-        const { [installed.package]: _removed, ...names } = staged.installed.usine.plugins;
-        yield* staged.commit(names);
+        const installedNames: Readonly<Record<string, PluginName>> = staged.installed.usine.plugins;
+        const { [installed.package]: _removed, ...names } = installedNames;
+        // The entry goes last: if the process is killed before that, the same command removes it.
+        yield* undeclarePlugin(directory, name, check, (removal) => staged.commit(names, removal));
       }),
     );
   }

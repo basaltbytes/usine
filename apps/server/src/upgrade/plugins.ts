@@ -1,4 +1,3 @@
-import { createRequire } from "node:module";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { FIRST_ADAPTING_MAJOR } from "@usine/orchestrator/plugins/adapters";
 import {
@@ -22,11 +21,10 @@ import {
   contractRange,
   declaredPackage,
   installedContractRange,
-  packageParent,
   pluginHome,
-  pluginsFolder,
 } from "../plugins/loader.ts";
 import { bundledPluginPackages, readDeclaredPlugins } from "../plugins/plugins.ts";
+import { addCommand, isGitSpec } from "../plugins/source.ts";
 import { type PackageLookupError, dependenciesOf, resolveVersion } from "../registry.ts";
 
 /**
@@ -315,12 +313,29 @@ export const planPlugins = Effect.fn("Upgrade.planPlugins")(function* (
   const verdicts: Array<PluginVerdict> = [];
   if (Option.isSome(contract)) {
     for (const plugin of declared) {
-      const home = Option.getOrElse(pluginHome({ directory }, plugin.package), () => directory);
-      const require = createRequire(packageParent(home));
-      const range = yield* Option.match(installedContractRange(require, plugin.package), {
+      const managed = Option.filter(
+        pluginHome({ directory }, plugin.package),
+        (home) => home.managed,
+      );
+      const installed = installedContractRange(directory, plugin.package);
+      const spec = Option.match(managed, {
+        onNone: () => specOf(manifest, plugin.package),
+        onSome: (home) => home.spec,
+      });
+      if (Option.isNone(installed) && Option.isSome(managed) && isGitSpec(spec)) {
+        // npm has another package at the name of a plugin that comes from a Git repository.
+        const missing: PluginVerdict = {
+          _tag: "Refused",
+          plugin,
+          reason: `it isn't installed; run ${addCommand(plugin.package, spec)}`,
+        };
+        verdicts.push(missing);
+        yield* logVerdict(missing, contract.value);
+        continue;
+      }
+      const range = yield* Option.match(installed, {
         onSome: Effect.succeed,
-        onNone: () =>
-          sources.publishedRange(directory, plugin.package, specOf(manifest, plugin.package)),
+        onNone: () => sources.publishedRange(directory, plugin.package, spec),
       }).pipe(Effect.result);
       const verdict = Result.match(range, {
         onFailure: ({ packageName, spec, reason }): PluginVerdict => ({
@@ -337,7 +352,7 @@ export const planPlugins = Effect.fn("Upgrade.planPlugins")(function* (
   // npm in the instance folder doesn't install the plugins of the `plugins` folder.
   const adapted = verdicts.flatMap((verdict) =>
     verdict._tag === "Adapted" &&
-    !Option.contains(pluginHome({ directory }, verdict.plugin.package), pluginsFolder(directory))
+    !Option.exists(pluginHome({ directory }, verdict.plugin.package), ({ managed }) => managed)
       ? [verdict.plugin.package]
       : [],
   );

@@ -4,8 +4,8 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { PluginEntryFromYaml, type KnownPlugin, pluginEntryProblems } from "@usine/config/plugin";
 import { PluginName } from "@usine/core/plugin";
 import { FIRST_ADAPTING_MAJOR, type PluginAdapter } from "@usine/orchestrator/plugins/adapters";
@@ -19,7 +19,7 @@ import { manifestJson } from "@usine/plugin/manifest";
 import { Cause, Duration, Effect, Layer, Option, Predicate, Result, Schema } from "effect";
 import { resolve as resolveImport } from "import-meta-resolve";
 import semver from "semver";
-import { isGitSpec } from "./source.ts";
+import { addCommand } from "./source.ts";
 
 /** The package of the plugin contract, whose version is the contract's level. */
 export const CONTRACT_PACKAGE = "@usine/plugin";
@@ -89,6 +89,9 @@ interface FoundPackage {
   /** The URL of the file that the package's main export resolves to for `import()`. */
   readonly entry: string;
 }
+
+/** An installed plugin that the loader took, with its manifest. */
+export type InstalledPlugin = Extract<PluginLoad, { readonly _tag: "Loaded" }>;
 
 /** How a step of the loader ended for one plugin: the next value, or the plugin's load. */
 type Step<A> = Result.Result<A, PluginLoad>;
@@ -190,29 +193,28 @@ const readJson = <A>(
 const readPackage = (folder: string): Result.Result<PackageManifest, string> =>
   readJson(folder, decodeManifest);
 
+/** Where a plugin package is installed. */
+interface PackageLocation {
+  /** The URL of the module that the package resolves from. */
+  readonly parent: string;
+  /** The package's own folder. */
+  readonly directory: string;
+}
+
 /**
- * Finds the package `name` from the module at the URL `parent`, and checks it before any of its
- * code runs: it is installed, its `package.json` reads, it resolves no second copy of a package
- * that it must share with the server, and its main export resolves with the conditions of
- * `import()`.
+ * Checks the package of `origin` at `location` before any of its code runs: its `package.json`
+ * reads, it resolves no second copy of a package that it must share with the server, and its main
+ * export resolves with the conditions of `import()`.
  */
 const findPackage = (
   origin: PluginOrigin,
-  parent: string,
+  { parent, directory }: PackageLocation,
   serverRequire: NodeJS.Require,
   shared: ReadonlyArray<string>,
 ): Step<FoundPackage> => {
-  const folder = packageDirectory(createRequire(parent), origin.package);
-  if (Option.isNone(folder)) {
-    const spec = listedDependencies(dirname(fileURLToPath(parent)))[origin.package] ?? "";
-    const source = isGitSpec(spec) ? spec : origin.package;
-    return Result.fail(
-      refused(origin, `${origin.package} isn't installed; run usine plugin add ${source}`),
-    );
-  }
-  const manifest = readPackage(folder.value);
+  const manifest = readPackage(directory);
   if (Result.isFailure(manifest)) return Result.fail(refused(origin, manifest.failure));
-  const pluginRequire = createRequire(join(folder.value, "package.json"));
+  const pluginRequire = createRequire(join(directory, "package.json"));
   for (const name of shared) {
     const own = realPackage(pluginRequire, name);
     const server = realPackage(serverRequire, name);
@@ -231,7 +233,7 @@ const findPackage = (
   });
   if (Result.isFailure(entry)) return Result.fail(refused(origin, entry.failure));
   return Result.succeed({
-    directory: folder.value,
+    directory,
     manifest: manifest.success,
     entry: entry.success,
   });
@@ -351,20 +353,19 @@ const pluginExport = (value: unknown): Result.Result<AnyPlugin, string> => {
 const IMPORT_TIMEOUT = Duration.seconds(30);
 
 /**
- * Loads the plugin of one package, resolved from the module at the URL `parent`: finds the
- * package, checks its contract range and its shared packages before any of its code runs, imports
+ * Loads the plugin of the package at `location`: checks its contract range and its shared packages before any of its code runs, imports
  * it, takes its default export through the adapter its range needs, and checks it against its
  * package. Doesn't check the plugin's name or its entry.
  */
 const loadPackage = Effect.fn("PluginLoader.loadPackage")(function* (
   origin: PluginOrigin,
-  parent: string,
+  location: PackageLocation,
   input: LoaderInput,
 ) {
   yield* Effect.annotateCurrentSpan({ plugin: origin.name, package: origin.package });
   const found = findPackage(
     origin,
-    parent,
+    location,
     createRequire(input.server),
     sharedPackages(input.hostServices),
   );
@@ -456,18 +457,21 @@ const isolated = (
 /** Loads the plugin that `origin` names, and checks it against its entry. */
 const loadDeclared = (
   origin: PluginOrigin,
-  parent: string,
+  location: PackageLocation,
   entry: Schema.Json,
   input: LoaderInput,
 ): Effect.Effect<PluginLoad> =>
   isolated(
     origin,
-    loadPackage(origin, parent, input).pipe(Effect.map((load) => checkDeclaration(load, entry))),
+    loadPackage(origin, location, input).pipe(Effect.map((load) => checkDeclaration(load, entry))),
   );
 
-/** Returns the plugin name that `packageName` ends with, such as `sentry` for `@usine/plugin-sentry`. */
+/**
+ * Returns the plugin name that `packageName` ends with, such as `sentry` for
+ * `@usine/plugin-sentry`, or `packageName` when it doesn't have that form.
+ */
 export const bundledPluginName = (packageName: string): string =>
-  packageName.slice(packageName.lastIndexOf("plugin-") + "plugin-".length);
+  /^.*plugin-(.+)$/u.exec(packageName)?.[1] ?? packageName;
 
 /** Returns the dependencies that the `package.json` in `folder` lists, or none without one. */
 export const listedDependencies = (folder: string): Readonly<Record<string, string>> =>
@@ -477,22 +481,61 @@ export const listedDependencies = (folder: string): Readonly<Record<string, stri
   });
 
 /** The URL of the `package.json` in `folder`, from which that folder's packages resolve. */
-export const packageParent = (folder: string): string =>
-  pathToFileURL(join(folder, "package.json")).href;
+const packageParent = (folder: string): string => pathToFileURL(join(folder, "package.json")).href;
+
+/** The folder whose `package.json` lists a plugin package. */
+export interface PluginHome {
+  readonly folder: string;
+  /** Whether it is the folder that usine installs plugins in. */
+  readonly managed: boolean;
+  /** The package's spec in the `package.json`. */
+  readonly spec: string;
+  /** The package's own folder, or `None` when the package isn't installed. */
+  readonly package: Option.Option<string>;
+}
 
 /**
- * Returns the folder that installs the plugin package `name`: the one that usine installs plugins
- * in, or else the instance folder, when its own `package.json` lists the package.
+ * Returns where the plugin package `name` is listed: in the folder that usine installs plugins in,
+ * or else in the instance's own `package.json`. In the first one, the package must be in the
+ * folder's own `node_modules`: Node's search would go on to the instance's packages.
  */
 export const pluginHome = (
-  { directory, plugins }: Pick<LoaderInput, "directory" | "plugins">,
+  { directory, plugins = pluginsFolder(directory) }: Pick<LoaderInput, "directory" | "plugins">,
   name: string,
-): Option.Option<string> =>
-  Option.fromUndefinedOr(
-    [plugins ?? pluginsFolder(directory), directory].find((folder) =>
-      Object.hasOwn(listedDependencies(folder), name),
-    ),
+): Option.Option<PluginHome> => {
+  const managedSpec = listedDependencies(plugins)[name];
+  if (managedSpec !== undefined) {
+    const own = join(plugins, "node_modules", name);
+    return Option.some({
+      folder: plugins,
+      managed: true,
+      spec: managedSpec,
+      package: existsSync(join(own, "package.json")) ? Option.some(own) : Option.none(),
+    });
+  }
+  const spec = listedDependencies(directory)[name];
+  return spec === undefined
+    ? Option.none()
+    : Option.some({
+        folder: directory,
+        managed: false,
+        spec,
+        package: packageDirectory(createRequire(packageParent(directory)), name),
+      });
+};
+
+/** Returns where the plugin package `name` is installed, or why it can't load. */
+const locatePlugin = (input: LoaderInput, name: string): Result.Result<PackageLocation, string> => {
+  const home = pluginHome(input, name);
+  const location = Option.flatMap(home, ({ folder, package: installed }) =>
+    Option.map(installed, (directory) => ({ parent: packageParent(folder), directory })),
   );
+  const spec = Option.match(home, { onNone: () => "", onSome: (found) => found.spec });
+  return Result.fromOption(
+    location,
+    () => `${name} isn't installed; run ${addCommand(name, spec)}`,
+  );
+};
 
 const PackageOfEntry = Schema.Struct({ package: Schema.optionalKey(Schema.String) });
 
@@ -523,7 +566,8 @@ export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: Load
       loads.push(refused(origin, `${bundledPackage} isn't installed beside the server`));
       continue;
     }
-    const load = yield* loadDeclared(origin, input.server, entries.get(name) ?? {}, input);
+    const location = { parent: input.server, directory: folder.value };
+    const load = yield* loadDeclared(origin, location, entries.get(name) ?? {}, input);
     loads.push(load);
   }
   const bundledNames = new Set(loads.map(({ origin }) => origin.name));
@@ -551,17 +595,12 @@ export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: Load
       continue;
     }
     const origin = originOf(name, false, packageName.value);
-    const home = pluginHome(input, packageName.value);
-    if (Option.isNone(home)) {
-      loads.push(
-        refused(
-          origin,
-          `${packageName.value} isn't installed; run usine plugin add ${packageName.value}`,
-        ),
-      );
+    const location = locatePlugin(input, packageName.value);
+    if (Result.isFailure(location)) {
+      loads.push(refused(origin, location.failure));
       continue;
     }
-    const load = yield* loadDeclared(origin, packageParent(home.value), entry, input);
+    const load = yield* loadDeclared(origin, location.success, entry, input);
     loads.push(load);
   }
   // The registry's checks: names, contributions, and streams that another plugin declares.
@@ -599,12 +638,10 @@ export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: Load
 });
 
 /**
- * Loads the plugin of the package `packageName`, which the folder `input.plugins` or the instance
- * folder installs, without an entry: with the checks of {@link loadPlugins} except those of the
- * entry, and beside the plugins that `input` loads, whose names it can't take. The load has the
- * name of the plugin's manifest.
+ * Loads the plugin of the package `packageName` on its own, without an entry. The load has the name
+ * of the plugin's manifest.
  */
-export const loadCandidate = Effect.fn("PluginLoader.loadCandidate")(function* (
+export const loadUndeclared = Effect.fn("PluginLoader.loadUndeclared")(function* (
   input: LoaderInput,
   packageName: string,
 ) {
@@ -615,14 +652,26 @@ export const loadCandidate = Effect.fn("PluginLoader.loadCandidate")(function* (
     false,
     packageName,
   );
-  const home = pluginHome(input, packageName);
-  if (Option.isNone(home)) return refused(provisional, `${packageName} isn't installed`);
-  const load = yield* isolated(
-    provisional,
-    loadPackage(provisional, packageParent(home.value), input),
-  );
+  const location = locatePlugin(input, packageName);
+  if (Result.isFailure(location)) return refused(provisional, location.failure);
+  const load = yield* isolated(provisional, loadPackage(provisional, location.success, input));
+  return load._tag === "Loaded"
+    ? { ...load, origin: { ...load.origin, name: load.plugin.name } }
+    : load;
+});
+
+/**
+ * Loads the plugin of the package `packageName`, which the folder `input.plugins` or the instance
+ * folder installs, without an entry: with the checks of {@link loadPlugins} except those of the
+ * entry, and beside the plugins that `input` loads, whose names it can't take. The load has the
+ * name of the plugin's manifest.
+ */
+export const loadCandidate = Effect.fn("PluginLoader.loadCandidate")(function* (
+  input: LoaderInput,
+  packageName: string,
+) {
+  const load = yield* loadUndeclared(input, packageName);
   if (load._tag !== "Loaded") return load;
-  const named = { ...load, origin: { ...load.origin, name: load.plugin.name } };
   const others = yield* loadPlugins({
     ...input,
     declared: input.declared.filter(
@@ -635,8 +684,8 @@ export const loadCandidate = Effect.fn("PluginLoader.loadCandidate")(function* (
   );
   const refusal = unadmitted.find(({ plugin }) => plugin === load.plugin);
   return refusal === undefined
-    ? named
-    : failed(named.origin, refusal.message, Option.some(load.plugin));
+    ? load
+    : failed(load.origin, refusal.message, Option.some(load.plugin));
 });
 
 /** Returns the version of `name` that `require` resolves, read from its `package.json`. */
@@ -647,27 +696,36 @@ export const installedVersion = (require: NodeJS.Require, name: string): Option.
     ),
   );
 
+/** Returns the `package.json` of the plugin package that `home` installs, if it reads. */
+const homeManifest = (home: PluginHome): Option.Option<PackageManifest> =>
+  Option.flatMap(home.package, (folder) => Result.getSuccess(readPackage(folder)));
+
+/** Returns the version of the plugin package that `home` installs, or `None`. */
+export const homeVersion = (home: PluginHome): Option.Option<string> =>
+  Option.flatMap(homeManifest(home), ({ version }) => Option.fromUndefinedOr(version));
+
 /**
- * Returns the range on `@usine/plugin` that the package `name`, as `require` resolves it,
- * declares, without importing it: `None` inside when it declares none. `None` outside when it
- * isn't installed or its `package.json` doesn't read.
+ * Returns the range on `@usine/plugin` that the plugin package `name` of the instance in
+ * `directory` declares, without importing it: `None` inside when it declares none. `None` outside
+ * when it isn't installed or its `package.json` doesn't read.
  */
 export const installedContractRange = (
-  require: NodeJS.Require,
+  directory: string,
   name: string,
 ): Option.Option<Option.Option<string>> =>
   Option.map(
-    Option.flatMap(packageDirectory(require, name), (folder) =>
-      Result.getSuccess(readPackage(folder)),
-    ),
+    Option.match(pluginHome({ directory }, name), {
+      onNone: () =>
+        Option.flatMap(packageDirectory(createRequire(packageParent(directory)), name), (folder) =>
+          Result.getSuccess(readPackage(folder)),
+        ),
+      onSome: homeManifest,
+    }),
     contractRange,
   );
 
-/** Whether the package `name` that `folder` installs has a peer range on `@usine/plugin`. */
-export const hasContractPeer = (folder: string, name: string): boolean =>
-  Option.exists(
-    Option.flatMap(packageDirectory(createRequire(packageParent(folder)), name), (directory) =>
-      Result.getSuccess(readPackage(directory)),
-    ),
-    ({ peerDependencies = {} }) => Object.hasOwn(peerDependencies, CONTRACT_PACKAGE),
+/** Whether the plugin package that `home` installs has a peer range on `@usine/plugin`. */
+export const hasContractPeer = (home: PluginHome): boolean =>
+  Option.exists(homeManifest(home), ({ peerDependencies = {} }) =>
+    Object.hasOwn(peerDependencies, CONTRACT_PACKAGE),
   );

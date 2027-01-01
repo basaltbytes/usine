@@ -6,6 +6,7 @@ describe("parsePluginSource", () => {
   const taken: ReadonlyArray<readonly [string, "Npm" | "Git", string]> = [
     ["usine-plugin-echo", "Npm", "usine-plugin-echo"],
     ["@usine/plugin-sentry@next", "Npm", "@usine/plugin-sentry@next"],
+    ["usine-plugin-echo@2026-next", "Npm", "usine-plugin-echo@2026-next"],
     ["@usine/plugin-sentry@^1.2.0", "Npm", "@usine/plugin-sentry@^1.2.0"],
     ["github:acme/x", "Git", "github:acme/x"],
     ["github:acme/x#v1.0.0", "Git", "github:acme/x#v1.0.0"],
@@ -38,6 +39,9 @@ describe("parsePluginSource", () => {
     "github:acme/x#",
     "usine-plugin-echo@file:../echo",
     "usine-plugin-echo@npm:other",
+    "usine-plugin-echo@../echo",
+    "usine-plugin-echo@echo.tgz",
+    "usine-plugin-echo@https://example.com/echo.tgz",
   ];
   for (const text of refused) {
     it(`refuses ${text === "" ? "an empty source" : text}`, () => {

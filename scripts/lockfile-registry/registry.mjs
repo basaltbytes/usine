@@ -169,7 +169,8 @@ const packedVersion = (tarball) => {
  *
  * Returns the `environment` that npm must run in, without the settings that pnpm passes to the
  * scripts it starts and without the user's and the host's npm configuration, `publish`, which adds
- * the package version of a packed tarball and tags it `latest`, and `close`.
+ * the package version of a packed tarball and tags it `latest`, and `close`. `publish` can add
+ * several versions of one tarball: `changes` has the fields that each one's record replaces.
  */
 export const startLockfileRegistry = async ({ members, tools, root = repository }) => {
   const documents = lockedDocuments({
@@ -197,7 +198,12 @@ export const startLockfileRegistry = async ({ members, tools, root = repository 
       npm_config_userconfig: join(import.meta.dirname, "no-user.npmrc"),
       npm_config_globalconfig: join(import.meta.dirname, "no-global.npmrc"),
     },
-    publish: (tarball) => worker.postMessage(packedVersion(tarball)),
+    publish: (tarball, changes = [{}]) => {
+      const packed = packedVersion(tarball);
+      for (const change of changes) {
+        worker.postMessage({ ...packed, manifest: { ...packed.manifest, ...change } });
+      }
+    },
     close: () => worker.terminate(),
   };
 };

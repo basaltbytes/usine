@@ -9,9 +9,9 @@ import {
   PluginCommandError,
   type PluginRemoveCommand,
 } from "./command.ts";
-import { declarePlugin, entryTemplate, type InstalledPlugin } from "./entry.ts";
-import { type ListedPlugin, pluginName, readPlugins, sourceLabel } from "./list.ts";
-import { loadCandidate } from "./loader.ts";
+import { declarePlugin, entryTemplate } from "./entry.ts";
+import { installCommand, type ListedPlugin, pluginName, readPlugins, sourceLabel } from "./list.ts";
+import { type InstalledPlugin, loadCandidate } from "./loader.ts";
 import { loaderInput, readDeclaredPlugins } from "./plugins.ts";
 import { removePlugin } from "./remove.ts";
 import { parsePluginSource } from "./source.ts";
@@ -64,9 +64,11 @@ const add = Effect.fn("Cli.pluginAdd")(function* (
     "Installing runs the package's install scripts, and the plugin runs inside the server.",
   );
   const interactive = process.stdin.isTTY && process.stdout.isTTY;
-  const { plugin, kept, entry } = yield* addPlugin(directory, source.value, (installed) =>
-    Option.isSome(given) || !interactive ? Effect.succeed(given) : editEntry(installed),
-  );
+  const writeEntry = Option.match(given, {
+    onNone: () => (interactive ? Option.some(editEntry) : Option.none()),
+    onSome: (text) => Option.some(() => Effect.succeedSome(text)),
+  });
+  const { plugin, kept, entry } = yield* addPlugin(directory, source.value, writeEntry);
   const { name, version } = plugin.origin;
   yield* Console.log(`Installed ${[name, ...Option.toArray(version)].join(" ")}.`);
   if (Result.isFailure(entry)) {
@@ -106,7 +108,10 @@ const list = Effect.fn("Cli.pluginList")(function* (directory: InstanceDirectory
     plugin.declared ? "yes" : "no",
   ];
   const lines = table([["NAME", "PACKAGE", "VERSION", "SOURCE", "DECLARED"], ...plugins.map(row)]);
-  yield* Effect.forEach(lines, (line) => Console.log(line), { discard: true });
+  const missing = plugins
+    .filter(({ installed }) => !installed)
+    .map((plugin) => `${plugin.name} isn't installed. Run ${installCommand(plugin)}.`);
+  yield* Effect.forEach([...lines, ...missing], (line) => Console.log(line), { discard: true });
 });
 
 const remove = Effect.fn("Cli.pluginRemove")(function* (
@@ -164,14 +169,13 @@ export const declareInEditor = Effect.fn("Cli.declarePlugin")(function* (
   if (load._tag !== "Loaded") {
     return yield* PluginCommandError.make({ message: `${name} doesn't load: ${load.reason}.` });
   }
-  const text = yield* editEntry(load);
-  if (Option.isNone(text)) {
+  const entry = yield* declarePlugin(directory, load, editEntry(load));
+  if (Option.isNone(entry)) {
     yield* Console.log("No configuration changes.");
     return true;
   }
-  const entry = yield* declarePlugin(directory, load, text.value);
   yield* Console.log(`Declared ${load.origin.name}.`);
-  yield* printUnsetVariables(entry);
+  yield* printUnsetVariables(entry.value);
   yield* Console.log(RESTART_TO_LOAD);
   return true;
 });

@@ -24,7 +24,16 @@ const GITHUB = [
   new RegExp(`^(?:git\\+)?https://github\\.com/${OWNER_AND_NAME}$`, "u"),
   new RegExp(`^(?:git\\+ssh://)?git@github\\.com[:/]${OWNER_AND_NAME}$`, "u"),
 ];
-const TAG = /^[A-Za-z][A-Za-z0-9._-]*$/u;
+
+/**
+ * Whether npm reads `spec` as a version, a range, or a tag of a package. npm takes as a tag any text
+ * that a URL holds as it is, unless it reads as a path or a tarball.
+ */
+const isRegistrySpec = (spec: string): boolean =>
+  semver.validRange(spec) !== null ||
+  (encodeURIComponent(spec) === spec &&
+    !spec.startsWith(".") &&
+    !/\.(?:tgz|tar\.gz|tar)$/iu.test(spec));
 
 const isPackageName = Schema.is(PluginPackageName);
 
@@ -37,11 +46,7 @@ export const parsePluginSource = (text: string): Option.Option<PluginSource> => 
   const npm = NPM.exec(text);
   const name = npm?.[1];
   const spec = npm?.[2];
-  if (
-    name !== undefined &&
-    isPackageName(name) &&
-    (spec === undefined || semver.validRange(spec) !== null || TAG.test(spec))
-  ) {
+  if (name !== undefined && isPackageName(name) && (spec === undefined || isRegistrySpec(spec))) {
     return Option.some({ _tag: "Npm", name, spec: Option.fromUndefinedOr(spec) });
   }
   const hash = text.indexOf("#");
@@ -69,5 +74,19 @@ export const sourceText = (source: PluginSource): string =>
 export const isFromRepository = (spec: string, repository: string): boolean =>
   spec.split("#")[0]?.toLowerCase() === repository.toLowerCase();
 
+/** Whether the dependency spec `spec` names the repository of `source`, at the same ref. */
+export const isSameRef = (
+  spec: string,
+  source: Extract<PluginSource, { readonly _tag: "Git" }>,
+): boolean =>
+  isFromRepository(spec, source.repository) &&
+  Option.getOrElse(source.ref, () => "") === spec.split("#").slice(1).join("#");
+
 /** Whether the dependency spec `spec` of a `package.json` names a Git repository. */
 export const isGitSpec = (spec: string): boolean => /^(?:github:|git\+|git:)/u.test(spec);
+
+/** Returns the command that installs the plugin package `name` from `spec`, its version or Git spec. */
+export const addCommand = (name: string, spec: string): string => {
+  if (isGitSpec(spec)) return `usine plugin add ${spec}`;
+  return `usine plugin add ${semver.valid(spec) === null ? name : `${name}@${spec}`}`;
+};

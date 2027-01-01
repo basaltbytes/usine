@@ -1,19 +1,26 @@
 import { createRequire } from "node:module";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { PluginName } from "@usine/core/plugin";
-import { Effect, Option, Path, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { pluginDependencies, readPluginsManifest } from "./folder.ts";
 import {
   bundledPluginName,
   declaredPackage,
   type DeclaredPlugin,
   hasContractPeer,
+  homeVersion,
   installedVersion,
   listedDependencies,
-  pluginsFolder,
+  loadUndeclared,
+  pluginHome,
 } from "./loader.ts";
-import { bundledPluginPackages, readDeclaredPlugins, serverModule } from "./plugins.ts";
-import { isGitSpec } from "./source.ts";
+import {
+  bundledPluginPackages,
+  loaderInput,
+  readDeclaredPlugins,
+  serverModule,
+} from "./plugins.ts";
+import { addCommand, isGitSpec } from "./source.ts";
 
 /** What installed a plugin. */
 type PluginPlace = "server" | "plugins" | "instance";
@@ -23,6 +30,8 @@ export interface ListedPlugin {
   readonly name: string;
   readonly package: string;
   readonly version: Option.Option<string>;
+  /** Whether the package is on disk. A `package.json` can list one that isn't. */
+  readonly installed: boolean;
   readonly place: PluginPlace;
   /** The package's spec in the `package.json` that lists it, or `None` for a bundled plugin. */
   readonly spec: Option.Option<string>;
@@ -37,29 +46,31 @@ export const sourceLabel = ({ place, spec }: ListedPlugin): string => {
 };
 
 /** Returns the command that installs `plugin` in the `plugins` folder at the version it has. */
-const addCommand = (plugin: ListedPlugin): string =>
-  `usine plugin add ${Option.getOrElse(Option.filter(plugin.spec, isGitSpec), () =>
-    [plugin.package, ...Option.toArray(plugin.version)].join("@"),
-  )}`;
+export const installCommand = (plugin: ListedPlugin): string =>
+  addCommand(
+    plugin.package,
+    Option.filter(plugin.spec, isGitSpec).pipe(
+      Option.orElse(() => plugin.version),
+      Option.orElse(() => plugin.spec),
+      Option.getOrElse(() => ""),
+    ),
+  );
 
 /**
  * Returns the plugins that ship with the server, those that usine installed, and those that the
  * instance's own `package.json` lists, for an instance that declares `declared`. Reads no plugin
- * code: an undeclared package of the instance's `package.json` has the name that its package name
- * ends with.
+ * code: an undeclared package of the instance's `package.json` has its package name as its name.
  */
 const listPlugins = Effect.fn("Plugins.list")(function* (
   directory: InstanceDirectory,
   declared: ReadonlyArray<DeclaredPlugin>,
 ) {
-  const path = yield* Path.Path;
   const manifest = yield* readPluginsManifest(directory);
+  const names: Readonly<Record<string, PluginName>> = manifest.usine.plugins;
   const declaredNames = new Set(declared.map(({ name }) => name));
   const declaredName = (packageName: string) =>
     declared.find(({ entry }) => Option.contains(declaredPackage(entry), packageName))?.name;
   const serverRequire = createRequire(serverModule);
-  const pluginsRequire = createRequire(path.join(pluginsFolder(directory), "package.json"));
-  const instanceRequire = createRequire(path.join(directory, "package.json"));
 
   const bundled = bundledPluginPackages.map((packageName): ListedPlugin => {
     const name = bundledPluginName(packageName);
@@ -67,6 +78,7 @@ const listPlugins = Effect.fn("Plugins.list")(function* (
       name,
       package: packageName,
       version: installedVersion(serverRequire, packageName),
+      installed: true,
       place: "server",
       spec: Option.none(),
       declared: declaredNames.has(name),
@@ -74,11 +86,13 @@ const listPlugins = Effect.fn("Plugins.list")(function* (
   });
   const installed = Object.entries(pluginDependencies(manifest)).map(
     ([packageName, spec]): ListedPlugin => {
-      const name = manifest.usine.plugins[packageName] ?? bundledPluginName(packageName);
+      const name = names[packageName] ?? packageName;
+      const home = pluginHome({ directory }, packageName);
       return {
         name,
         package: packageName,
-        version: installedVersion(pluginsRequire, packageName),
+        version: Option.flatMap(home, homeVersion),
+        installed: Option.exists(home, (found) => Option.isSome(found.package)),
         place: "plugins",
         spec: Option.some(spec),
         declared: declaredNames.has(name),
@@ -90,12 +104,14 @@ const listPlugins = Effect.fn("Plugins.list")(function* (
     ([packageName, spec]): ReadonlyArray<ListedPlugin> => {
       const entryName = declaredName(packageName);
       if (known.has(packageName)) return [];
-      if (entryName === undefined && !hasContractPeer(directory, packageName)) return [];
+      const home = pluginHome({ directory }, packageName);
+      if (entryName === undefined && !Option.exists(home, hasContractPeer)) return [];
       return [
         {
-          name: entryName ?? bundledPluginName(packageName),
+          name: entryName ?? packageName,
           package: packageName,
-          version: installedVersion(instanceRequire, packageName),
+          version: Option.flatMap(home, homeVersion),
+          installed: Option.exists(home, (found) => Option.isSome(found.package)),
           place: "instance",
           spec: Option.some(spec),
           declared: entryName !== undefined,
@@ -106,19 +122,38 @@ const listPlugins = Effect.fn("Plugins.list")(function* (
   return [...bundled, ...installed, ...own];
 });
 
-/** Returns {@link listPlugins} for what the instance in `directory` declares. */
+/**
+ * Returns {@link listPlugins} for what the instance in `directory` declares. Imports each undeclared
+ * package of the instance's `package.json` for the name in its manifest: nothing else records it.
+ * A package that doesn't load keeps its package name.
+ */
 export const readPlugins = Effect.fn("Plugins.read")(function* (directory: InstanceDirectory) {
   const declared = yield* readDeclaredPlugins(directory);
-  return yield* listPlugins(directory, declared);
+  const plugins = yield* listPlugins(directory, declared);
+  const input = yield* loaderInput(directory, declared);
+  return yield* Effect.forEach(
+    plugins,
+    Effect.fnUntraced(function* (plugin) {
+      if (plugin.place !== "instance" || plugin.declared) return plugin;
+      const load = yield* loadUndeclared(input, plugin.package);
+      if (load._tag === "Loaded") return { ...plugin, name: load.origin.name };
+      yield* Effect.logInfo("An undeclared plugin doesn't load; its package names it", {
+        package: plugin.package,
+        reason: load.reason,
+      });
+      return plugin;
+    }),
+  );
 });
 
 /** Logs, for each declared plugin of the instance's own `package.json`, the command that moves it. */
 export const logInstancePackages = Effect.fn("Plugins.logInstancePackages")(
   function* (directory: InstanceDirectory) {
-    for (const plugin of yield* readPlugins(directory)) {
+    const declared = yield* readDeclaredPlugins(directory);
+    for (const plugin of yield* listPlugins(directory, declared)) {
       if (plugin.place !== "instance" || !plugin.declared) continue;
       yield* Effect.logInfo(
-        `The plugin ${plugin.name} loads from the instance's package.json. To move it, run ${addCommand(plugin)}`,
+        `The plugin ${plugin.name} loads from the instance's package.json. To move it, run ${installCommand(plugin)}`,
       );
     }
   },

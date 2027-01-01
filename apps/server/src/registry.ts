@@ -97,10 +97,15 @@ const PublishedManifests = Schema.fromJsonString(
 );
 
 /** How many versions of a package one `npm view` reads, which bounds its command line. */
-const READ_VERSIONS = 500;
+export const MANIFESTS_PER_READ = 500;
 
-/** Returns the 500 newest published versions of `name`, newest first. */
-export const newestVersions = Effect.fn("Registry.newestVersions")(function* (
+/** Orders versions by preference: releases before prereleases, and newest first. */
+const byPreference = (left: string, right: string): number =>
+  Number(semver.prerelease(left) !== null) - Number(semver.prerelease(right) !== null) ||
+  semver.rcompare(left, right);
+
+/** Returns the published versions of `name`: releases before prereleases, each newest first. */
+export const publishedVersions = Effect.fn("Registry.publishedVersions")(function* (
   directory: string,
   name: string,
 ) {
@@ -111,12 +116,13 @@ export const newestVersions = Effect.fn("Registry.newestVersions")(function* (
       PackageLookupError.make({ packageName: name, spec: "*", reason: error.message }),
     ),
   );
-  return semver
-    .rsort(Schema.is(Schema.String)(versions) ? [versions] : [...versions])
-    .slice(0, READ_VERSIONS);
+  return (Schema.is(Schema.String)(versions) ? [versions] : [...versions]).sort(byPreference);
 });
 
-/** Returns the manifests of the published `versions` of `name`, newest first. */
+/**
+ * Returns the manifests of the published `versions` of `name`, at most {@link MANIFESTS_PER_READ},
+ * in the order of {@link publishedVersions}.
+ */
 export const publishedManifests = Effect.fn("Registry.publishedManifests")(function* (
   directory: string,
   name: string,
@@ -132,6 +138,6 @@ export const publishedManifests = Effect.fn("Registry.publishedManifests")(funct
     ),
   );
   return (Schema.is(PublishedManifest)(manifests) ? [manifests] : [...manifests]).sort(
-    (left, right) => semver.rcompare(left.version, right.version),
+    (left, right) => byPreference(left.version, right.version),
   );
 });

@@ -15,11 +15,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { run } from "../packed-workspace.mjs";
+import { freePort } from "./free-port.mjs";
 
 const ECHO = "usine-plugin-echo";
 const SERVER = "@usine/server";
@@ -41,16 +41,6 @@ const unreachableApp = () => {
   });
   return { USINE_GITHUB_APP_ID: "1", USINE_GITHUB_PRIVATE_KEY: privateKey };
 };
-
-const freePort = () =>
-  new Promise((done, failed) => {
-    const listener = createServer();
-    listener.once("error", failed);
-    listener.listen(0, "127.0.0.1", () => {
-      const { port } = listener.address();
-      listener.close(() => done(port));
-    });
-  });
 
 /** Writes the configuration of an instance whose worker passes its preflight and runs no agent. */
 const writeConfiguration = (folder) => {
@@ -129,8 +119,11 @@ export const checkPluginCommands = async ({ scratch, packed, echo, registry }) =
   };
   const npm = (args, cwd) => run("npm", ["--no-audit", "--no-fund", ...args], cwd, environment);
 
-  /** Packs a copy of the package in `source` after `change` edits it, and publishes it. */
-  const publish = (source, change) => {
+  /**
+   * Packs a copy of the package in `source` after `change` edits it, and publishes it, as each of
+   * `versions` when they are given.
+   */
+  const publish = (source, change, versions) => {
     const copy = join(folder, "package");
     rmSync(copy, { recursive: true, force: true });
     cpSync(source, copy, { recursive: true, filter: (path) => !path.includes("node_modules") });
@@ -139,7 +132,7 @@ export const checkPluginCommands = async ({ scratch, packed, echo, registry }) =
     writeFileSync(join(copy, "package.json"), JSON.stringify(manifest));
     npm(["pack", "--ignore-scripts", "--pack-destination", tarballs], copy);
     const name = `${manifest.name.replace(/^@/u, "").replace("/", "-")}-${manifest.version}.tgz`;
-    registry.publish(join(tarballs, name));
+    registry.publish(join(tarballs, name), versions);
   };
   const editPlugin = (copy, before, after) => {
     const file = join(copy, "dist", "plugin.js");
@@ -152,6 +145,19 @@ export const checkPluginCommands = async ({ scratch, packed, echo, registry }) =
       manifest.version = version;
       change(manifest, copy);
     });
+  /** Makes the plugin read a file of its package at each delivery, and refuse another content. */
+  const readAtDelivery = (content) => (_manifest, copy) => {
+    writeFileSync(join(copy, "dist", "content.txt"), content);
+    const before = "const text = new TextDecoder().decode(delivery.body);";
+    editPlugin(
+      copy,
+      before,
+      `if (readFileSync(new URL("./content.txt", import.meta.url), "utf8") !== ${JSON.stringify(content)}) throw new Error("another content");
+${before}`,
+    );
+    const file = join(copy, "dist", "plugin.js");
+    writeFileSync(file, `import { readFileSync } from "node:fs";\n${readFileSync(file, "utf8")}`);
+  };
   const noPlugin = (_manifest, copy) =>
     writeFileSync(join(copy, "dist", "plugin.js"), "export default { broken: true };\n");
 
@@ -162,7 +168,21 @@ export const checkPluginCommands = async ({ scratch, packed, echo, registry }) =
   const { version } = readJson(join(unpacked, "package", "package.json"));
   const nextVersion = `${version}-next.check`.replace(/^(\d+)\.(\d+)\.\d+/u, "$1.$2.99");
 
-  publishEcho("0.1.0");
+  publishEcho("0.1.0", readAtDelivery("0.1.0"));
+  // Only the oldest version accepts the server, behind more versions than one npm view reads.
+  publish(
+    echo,
+    (manifest) => {
+      Object.assign(manifest, { name: "usine-plugin-many", version: "0.1.0" });
+    },
+    [
+      {},
+      ...Array.from({ length: 501 }, (_, index) => ({
+        version: `0.1.${index + 1}`,
+        peerDependencies: { "@usine/plugin": "^9.0.0" },
+      })),
+    ],
+  );
   publish(echo, (manifest) => {
     Object.assign(manifest, { name: "usine-plugin-future", version: "1.0.0" });
     manifest.peerDependencies["@usine/plugin"] = "^9.0.0";
@@ -178,21 +198,47 @@ export const checkPluginCommands = async ({ scratch, packed, echo, registry }) =
 
   /** Returns how to run the CLI at `entryPoint` in the instance folder `directory`. */
   const instanceOf = (directory, entryPoint) => {
-    const command = (args) =>
+    const command = (args, env = {}) =>
       spawnSync(process.execPath, [entryPoint, ...args], {
         cwd: directory,
-        env: environment,
+        env: { ...environment, ...env },
         encoding: "utf8",
       });
-    const usine = (...args) => {
-      const { status, stdout, stderr } = command(args);
+    const succeeded = (args, { status, stdout, stderr }) => {
       assert.equal(status, 0, `usine ${args.join(" ")} failed:\n${stdout}${stderr}`);
       return stdout;
     };
-    const refused = (...args) => {
-      const { status, stdout, stderr } = command(args);
+    const failed = (args, { status, stdout, stderr }) => {
       assert.notEqual(status, 0, `usine ${args.join(" ")} succeeded:\n${stdout}`);
       return stdout + stderr;
+    };
+    const usine = (...args) => succeeded(args, command(args));
+    const refused = (...args) => failed(args, command(args));
+    const edit = ["config", "edit", "plugin", "echo"];
+    /** Runs `usine config edit plugin echo` with the shell command `editor` as the editor. */
+    const edited = (editor) => succeeded(edit, command(edit, { EDITOR: editor }));
+    const editRefused = (editor) => failed(edit, command(edit, { EDITOR: editor }));
+    /** Returns an editor that runs `before` and then saves `text` as the entry. */
+    const saving = (text, before = "true") => {
+      const saved = join(folder, `saved-${createHash("sha256").update(text).digest("hex")}.yaml`);
+      writeFileSync(saved, text);
+      return `${before} && cp ${JSON.stringify(saved)}`;
+    };
+    /** The shell command that runs the CLI with `editor` on the same entry. */
+    const inOtherTerminal = (editor) => {
+      const script = join(folder, "other-terminal.sh");
+      writeFileSync(
+        script,
+        `EDITOR=${JSON.stringify(editor).replaceAll("$", "\\$")} exec ${JSON.stringify(process.execPath)} ${JSON.stringify(entryPoint)} ${edit.join(" ")} >/dev/null\n`,
+      );
+      return `sh ${JSON.stringify(script)}`;
+    };
+    /** Returns the stored configuration as `usine.yaml`. */
+    const exported = () => {
+      const target = join(folder, "exported");
+      rmSync(target, { recursive: true, force: true });
+      usine("config", "export", target);
+      return readFileSync(join(target, "usine.yaml"), "utf8");
     };
     /** Starts the server, calls `check` with its origin and the loads of its plugins, and stops it. */
     const started = async (check = async () => {}) => {
@@ -252,7 +298,20 @@ export const checkPluginCommands = async ({ scratch, packed, echo, registry }) =
         .map((line) => line.split(/ {2,}/u))
         .find(([first]) => first === name);
     const plugins = join(directory, "plugins");
-    return { directory, plugins, usine, refused, started, echoLoads, listed };
+    return {
+      directory,
+      plugins,
+      usine,
+      refused,
+      edited,
+      editRefused,
+      saving,
+      inOtherTerminal,
+      exported,
+      started,
+      echoLoads,
+      listed,
+    };
   };
 
   const entry = join(folder, "echo.yaml");
@@ -319,7 +378,10 @@ export const checkPluginCommands = async ({ scratch, packed, echo, registry }) =
     passed("the plugin loads after the server moves to another version with the same contract");
 
     const [header, nextHeader] = ["x-echo-signature", "x-echo-signature-2"];
-    publishEcho("0.2.0", (_manifest, copy) => editPlugin(copy, `"${header}"`, `"${nextHeader}"`));
+    publishEcho("0.2.0", (manifest, copy) => {
+      editPlugin(copy, `"${header}"`, `"${nextHeader}"`);
+      readAtDelivery("0.2.0")(manifest, copy);
+    });
     publishEcho("0.3.0", noPlugin);
     await next.started(async ({ origin }) => {
       assert.equal(await deliver(origin, header), 204);
@@ -339,6 +401,16 @@ export const checkPluginCommands = async ({ scratch, packed, echo, registry }) =
     assert.equal(contentsOf(next.plugins), installed);
     await next.echoLoads("0.2.0");
     passed("a version that fails its trial load leaves the installed one");
+
+    publishEcho("0.4.0", (_manifest, copy) =>
+      editPlugin(copy, "greeting: Schema.NonEmptyString", "greeting: Schema.Finite"),
+    );
+    assert.match(
+      next.refused("plugin", "add", `${ECHO}@0.4.0`),
+      /its entry doesn't fit: plugins\.echo\.greeting/u,
+    );
+    assert.equal(contentsOf(next.plugins), installed);
+    passed("a version that the entry doesn't fit leaves the installed one");
 
     const configuration = join(folder, "configuration");
     next.usine("config", "export", configuration);
@@ -386,10 +458,26 @@ Answer the ping {{ item.ping.id }}.
     assert(lockfile().includes(`#${git("rev-parse", "HEAD")}`), "The lockfile has no commit");
     assert.equal(next.listed("echo")[3], source);
     await next.echoLoads("0.1.0");
+    const recorded = git("rev-parse", "HEAD");
     git("commit", "--quiet", "--allow-empty", "--message", "Move the branch");
     next.usine("plugin", "add", source);
-    assert(lockfile().includes(`#${git("rev-parse", "HEAD")}`), "The lockfile has the old commit");
-    passed("a plugin that its repository's prepare script builds loads at the recorded commit");
+    assert(lockfile().includes(`#${recorded}`), "The same source moved the recorded commit");
+    // As in a fresh checkout of the instance's repository.
+    rmSync(join(next.plugins, "node_modules"));
+    rmSync(join(next.plugins, ".installs"), { recursive: true });
+    assert(
+      next
+        .usine("plugin", "list")
+        .includes(`echo isn't installed. Run usine plugin add ${source}.`),
+    );
+    next.usine("plugin", "add", source);
+    assert(lockfile().includes(`#${recorded}`), "The restore moved the recorded commit");
+    await next.echoLoads("0.1.0");
+    next.usine("plugin", "add", `${source}#main`);
+    assert(lockfile().includes(`#${git("rev-parse", "HEAD")}`), "Another ref kept the old commit");
+    passed(
+      "a plugin that its repository's prepare script builds stays at its commit until another ref",
+    );
 
     // Sentry checks its settings with its token, which the admin sets after the command.
     const sentryEntry = join(folder, "sentry.yaml");
@@ -412,11 +500,41 @@ projects: [api]
     mkdirSync(empty);
     const undeclared = instanceOf(empty, entryPoint);
     assert.match(
-      undeclared.usine("plugin", "add", `${ECHO}@0.1.0`),
+      undeclared.usine("plugin", "add", "usine-plugin-many"),
       /Run usine config edit plugin echo to declare it\./u,
     );
+    assert.deepEqual(undeclared.listed("echo"), [
+      "echo",
+      "usine-plugin-many",
+      "0.1.0",
+      "npm",
+      "no",
+    ]);
+    passed("the newest version that the server accepts installs, and stays without an entry");
+
+    publish(echo, (manifest) => {
+      Object.assign(manifest, { name: "usine-plugin-other-echo", version: "1.0.0" });
+    });
+    assert.match(
+      undeclared.refused("plugin", "add", "usine-plugin-other-echo"),
+      /usine-plugin-many is already the plugin echo\. Run usine plugin remove echo\./u,
+    );
+    assert.equal(undeclared.listed("echo")[1], "usine-plugin-many");
+    passed("a package can't take the name of an installed plugin");
+
+    assert.match(undeclared.edited("true"), /No configuration changes\./u);
+    assert.match(
+      undeclared.editRefused(undeclared.saving(`package: ${ECHO}\n${ENTRY}`)),
+      /Expected package: usine-plugin-many\./u,
+    );
     assert.equal(undeclared.listed("echo")[4], "no");
-    passed("a plugin that the admin doesn't declare stays installed");
+    const theirs = undeclared.saving(ENTRY.replace("hello", "theirs"));
+    assert.match(
+      undeclared.editRefused(undeclared.saving(ENTRY, undeclared.inOtherTerminal(theirs))),
+      /No revision was written\./u,
+    );
+    assert.match(undeclared.exported(), /greeting: theirs/u);
+    passed("the editor stores a saved entry that fits, and never replaces another admin's");
   };
 
   /** Scaffolds an instance with the packed create-usine, as `manager` does. */

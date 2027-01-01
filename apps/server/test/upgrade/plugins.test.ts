@@ -386,6 +386,29 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
     }),
   );
 
+  // The instance's copy and the npm package of the same name are other packages.
+  it.live("refuses a release while a plugin from a Git repository isn't installed", () =>
+    Effect.gen(function* () {
+      const manifest = { name: "factory", dependencies: { "@usine/server": "1.4.0" } };
+      const directory = instance(manifest, { fixture: "fixture-plugin" });
+      installFixture(directory, "^2.0.0");
+      const plugins = join(directory, "plugins");
+      mkdirSync(plugins);
+      writeFileSync(
+        join(plugins, "package.json"),
+        jsonKey({ private: true, dependencies: { "fixture-plugin": "github:acme/fixture#v1" } }),
+      );
+
+      const refused = yield* upgrade(directory, upgradeTo("2.0.0")).pipe(
+        Effect.flip,
+        Effect.provide(sources("2.0.0", { "fixture-plugin": "^2.0.0" })),
+      );
+
+      assert(refused._tag === "PluginRefusedError");
+      assert.include(failureMessage(refused), "run usine plugin add github:acme/fixture#v1.");
+    }),
+  );
+
   for (const npm of ["npm 11", "npm 12"]) {
     it.live(`moves the packages of the server with ${npm}, and no plugin package`, () =>
       Effect.gen(function* () {

@@ -1,8 +1,12 @@
 import type { PluginName } from "@usine/core/plugin";
 import type { InstanceDirectory } from "@usine/core/instance";
-import { type Brand, Effect, Option, Predicate, Result, Schema } from "effect";
-import semver from "semver";
-import { newestVersions, publishedManifests, resolveVersion } from "../registry.ts";
+import { Array as Arr, type Brand, Effect, Option, Predicate, Result, Schema } from "effect";
+import {
+  MANIFESTS_PER_READ,
+  publishedManifests,
+  publishedVersions,
+  resolveVersion,
+} from "../registry.ts";
 import {
   bundledPluginName,
   compatibility,
@@ -12,13 +16,15 @@ import {
   type DeclaredPlugin,
   entryRefusal,
   hasContractPeer,
+  type InstalledPlugin,
   loadCandidate,
   type LoaderInput,
+  pluginHome,
 } from "./loader.ts";
-import { declarePlugin, type InstalledPlugin } from "./entry.ts";
+import { declarePlugin } from "./entry.ts";
 import { type StagedPlugins, stagePlugins } from "./folder.ts";
 import { bundledPluginPackages, loaderInput, readDeclaredPlugins } from "./plugins.ts";
-import { isFromRepository, type PluginSource, sourceText } from "./source.ts";
+import { isFromRepository, isSameRef, type PluginSource, sourceText } from "./source.ts";
 
 /** A plugin wasn't installed, and the instance is as it was. */
 export class PluginNotInstalledError extends Schema.TaggedError<
@@ -43,30 +49,28 @@ const chooseVersion = Effect.fn("PluginAdd.chooseVersion")(function* (
   { contract, adapters }: LoaderInput,
 ) {
   const versions = yield* Option.match(source.spec, {
-    onNone: () => newestVersions(folder, source.name),
+    onNone: () => publishedVersions(folder, source.name),
     onSome: (spec) => resolveVersion(folder, source.name, spec).pipe(Effect.map(Array.of)),
   });
-  const manifests = yield* publishedManifests(folder, source.name, versions);
-  const isRelease = ({ version }: { readonly version: string }) =>
-    semver.prerelease(version) === null;
-  const preferred = [
-    ...manifests.filter(isRelease),
-    ...manifests.filter((manifest) => !isRelease(manifest)),
-  ];
-  const served = preferred.find((manifest) =>
-    Option.exists(
-      contractRange(manifest),
-      (range) => compatibility(range, contract, adapters)._tag !== "Incompatible",
-    ),
-  );
-  yield* Effect.logInfo("Chose the version of a plugin", {
-    package: source.name,
-    contract,
-    versions: manifests.length,
-    chosen: served?.version,
-  });
-  if (served !== undefined) return served.version;
-  const newest = preferred[0];
+  let newest: (Parameters<typeof contractRange>[0] & { readonly version: string }) | undefined;
+  for (const batch of Arr.chunksOf(versions, MANIFESTS_PER_READ)) {
+    const manifests = yield* publishedManifests(folder, source.name, batch);
+    newest ??= manifests[0];
+    const served = manifests.find((manifest) =>
+      Option.exists(
+        contractRange(manifest),
+        (range) => compatibility(range, contract, adapters)._tag !== "Incompatible",
+      ),
+    );
+    yield* Effect.logInfo("Looked for a version of a plugin that the server accepts", {
+      package: source.name,
+      contract,
+      published: versions.length,
+      read: manifests.length,
+      chosen: served?.version,
+    });
+    if (served !== undefined) return served.version;
+  }
   return yield* PluginNotInstalledError.make({
     source: sourceText(source),
     reason: Option.match(newest === undefined ? Option.none() : contractRange(newest), {
@@ -94,27 +98,37 @@ const installSource = Effect.fn("PluginAdd.installSource")(function* (
   }
   const fromRepository = (specs: Readonly<Record<string, string>>) =>
     Object.keys(specs).filter((name) => isFromRepository(specs[name] ?? "", source.repository));
-  // npm keeps the commit of a repository that it has in the lockfile, unless it is a new dependency.
-  const installed = yield* staged
-    .install({
-      spec: sourceText(source),
-      scripts: source.repository,
-      without: fromRepository(staged.installed.dependencies),
-    })
-    .pipe(
-      Effect.catchTag("NpmError", (error) => {
-        const reason = error.reason.includes("unknown git error")
-          ? UNREADABLE
-          : error.reason.includes("package.json")
-            ? NO_PLUGIN
-            : undefined;
-        return Effect.fail(
-          reason === undefined
-            ? error
-            : PluginNotInstalledError.make({ source: sourceText(source), reason }),
-        );
-      }),
-    );
+  const known = Object.values(staged.installed.dependencies).some((spec) =>
+    isSameRef(spec, source),
+  );
+  if (known) {
+    yield* Effect.logInfo("Installing the commit in the lockfile: the ref is the same", {
+      source: sourceText(source),
+    });
+  }
+  // npm reads the ref again for a source that it is given, so the same one comes from the lockfile.
+  const installed = yield* (
+    known
+      ? staged.restore
+      : staged.install({
+          spec: sourceText(source),
+          scripts: source.repository,
+          without: fromRepository(staged.installed.dependencies),
+        })
+  ).pipe(
+    Effect.catchTag("NpmError", (error) => {
+      const reason = error.reason.includes("unknown git error")
+        ? UNREADABLE
+        : error.reason.includes("package.json")
+          ? NO_PLUGIN
+          : undefined;
+      return Effect.fail(
+        reason === undefined
+          ? error
+          : PluginNotInstalledError.make({ source: sourceText(source), reason }),
+      );
+    }),
+  );
   const [name] = fromRepository(installed);
   if (name === undefined) {
     return yield* PluginNotInstalledError.make({
@@ -172,8 +186,9 @@ const sentence = (text: string) => `${text.trim().replace(/\.$/u, "")}.`;
  * loader's checks, and declares it. Before the checks pass, the installed plugins don't change, and
  * a running server isn't affected at any time.
  *
- * `entry` returns the entry of a plugin that has none, as YAML, or `None` to leave it undeclared.
- * It runs once the plugin is installed, so its failure leaves the plugin installed.
+ * `entry` returns the entry of a plugin that has none, as YAML, or `None` to leave it undeclared,
+ * as without an `entry`. It runs once the plugin is installed, so its failure leaves the plugin
+ * installed.
  *
  * Returns the installed plugin, whether it kept an earlier entry, and its entry: `None` when it has
  * none yet, or the failure of `entry` or of storing it.
@@ -181,7 +196,7 @@ const sentence = (text: string) => `${text.trim().replace(/\.$/u, "")}.`;
 export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
   directory: InstanceDirectory,
   source: PluginSource,
-  entry: (plugin: InstalledPlugin) => Effect.Effect<Option.Option<string>, E, R>,
+  entry: Option.Option<(plugin: InstalledPlugin) => Effect.Effect<Option.Option<string>, E, R>>,
 ) {
   yield* Effect.annotateCurrentSpan({ source: sourceText(source) });
   const declared = yield* readDeclaredPlugins(directory);
@@ -200,17 +215,20 @@ export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
           reason: load.reason,
         });
         return yield* refuse(
-          source._tag === "Git" && !hasContractPeer(staged.directory, packageName)
+          source._tag === "Git" && !Option.exists(pluginHome(input, packageName), hasContractPeer)
             ? NO_PLUGIN
             : load.reason,
         );
       }
       const problem = conflict(load, staged.installed.usine.plugins, declared);
       if (Option.isSome(problem)) return yield* refuse(problem.value);
-      yield* staged.commit({
-        ...staged.installed.usine.plugins,
-        [packageName]: load.origin.name,
-      });
+      yield* staged.commit(
+        {
+          ...staged.installed.usine.plugins,
+          [packageName]: load.origin.name,
+        },
+        Effect.void,
+      );
       return load;
     }),
   );
@@ -219,15 +237,10 @@ export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
     const kept = Schema.decodeUnknownOption(Schema.JsonObject)(existing.entry);
     return { plugin, kept: true, entry: Result.succeed(kept) };
   }
-  const stored = yield* entry(plugin).pipe(
-    Effect.flatMap(
-      Option.match({
-        onNone: () => Effect.succeedNone,
-        onSome: (text) => declarePlugin(directory, plugin, text).pipe(Effect.asSome),
-      }),
-    ),
-    Effect.result,
-  );
+  const stored = yield* Option.match(entry, {
+    onNone: () => Effect.succeedNone,
+    onSome: (write) => declarePlugin(directory, plugin, write(plugin)),
+  }).pipe(Effect.result);
   return { plugin, kept: false, entry: stored };
 });
 

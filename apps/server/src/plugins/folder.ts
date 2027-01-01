@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { PluginPackageName } from "@usine/config/plugin";
 import { PluginName } from "@usine/core/plugin";
 import { hostServicePackages } from "@usine/orchestrator/runtime";
 import {
@@ -6,6 +7,7 @@ import {
   DateTime,
   Duration,
   Effect,
+  Exit,
   FileSystem,
   Option,
   Path,
@@ -48,18 +50,22 @@ export class NpmError extends Schema.TaggedError<
 >("@usine/server/NpmError")("NpmError", { reason: Schema.String }) {}
 
 /** The `package.json` of the `plugins` folder, which usine and npm write. */
-const PluginsManifest = Schema.Struct({
-  private: Schema.Literal(true),
-  dependencies: Schema.Record(Schema.String, Schema.String).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed({})),
-  ),
-  /** The packages whose install scripts npm runs, from npm 12. */
-  allowScripts: Schema.Record(Schema.String, Schema.Boolean).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed({})),
-  ),
-  /** The name of the plugin that each package holds, which its manifest gives. */
-  usine: Schema.Struct({ plugins: Schema.Record(Schema.String, PluginName) }),
-});
+const PluginsManifest = Schema.StructWithRest(
+  Schema.Struct({
+    private: Schema.Literal(true),
+    dependencies: Schema.Record(PluginPackageName, Schema.String).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({})),
+    ),
+    /** The packages whose install scripts npm runs, from npm 12. */
+    allowScripts: Schema.Record(Schema.String, Schema.Boolean).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({})),
+    ),
+    /** The name of the plugin that each package holds, which its manifest gives. */
+    usine: Schema.Struct({ plugins: Schema.Record(PluginPackageName, PluginName) }),
+  }),
+  // npm's other fields, such as `overrides`, which a change keeps.
+  [Schema.Record(Schema.String, Schema.Json)],
+);
 export type PluginsManifest = typeof PluginsManifest.Type;
 
 const PluginsManifestText = Schema.String.pipe(
@@ -107,7 +113,9 @@ const readText = Effect.fn("PluginsFolder.readText")(function* (path: string) {
 });
 
 const parseManifest = (path: string, text: string) =>
-  Schema.decodeEffect(PluginsManifestText)(text).pipe(Effect.mapError(folderError(path)));
+  Schema.decodeEffect(PluginsManifestText)(text, { onExcessProperty: "error" }).pipe(
+    Effect.mapError(folderError(path)),
+  );
 
 /** Reads the `package.json` of the `plugins` folder of `directory`, or an empty one. */
 export const readPluginsManifest = Effect.fn("PluginsFolder.readManifest")(function* (
@@ -157,19 +165,34 @@ const NPM_OPTIONS = [
 const npm = Effect.fn("PluginsFolder.npm")(function* (
   folder: string,
   command: "install" | "uninstall",
-  target: string,
+  ...targets: ReadonlyArray<string>
 ) {
-  yield* Effect.annotateCurrentSpan({ command, target });
+  yield* Effect.annotateCurrentSpan({ command, targets });
   const { exitCode, stderr } = yield* captureCommand(
     "npm",
-    [command, ...NPM_OPTIONS, "--", target],
+    [command, ...NPM_OPTIONS, "--", ...targets],
     folder,
     INSTALL_TIMEOUT,
   ).pipe(Effect.mapError(({ reason }) => NpmError.make({ reason })));
   if (exitCode === 0) return;
   const reason = npmReason(stderr, exitCode);
-  yield* Effect.logWarning("npm failed in the plugins folder", { command, target, reason });
+  yield* Effect.logWarning("npm failed in the plugins folder", { command, targets, reason });
   return yield* NpmError.make({ reason });
+});
+
+const InvalidArgument = Schema.Struct({ code: Schema.Literal("EINVAL") });
+
+/** Returns where the link at `file` leads, or `None` when it is missing or isn't a link. */
+const linkTarget = Effect.fn("PluginsFolder.linkTarget")(function* (file: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  return yield* fileSystem.readLink(file).pipe(
+    Effect.asSome,
+    Effect.catchIf(
+      // Reading a file or a folder as a link fails with EINVAL.
+      ({ reason }) => reason._tag === "NotFound" || Schema.is(InvalidArgument)(reason.cause),
+      () => Effect.succeedNone,
+    ),
+  );
 });
 
 /**
@@ -183,9 +206,20 @@ const linkShared = Effect.fn("PluginsFolder.linkShared")(function* (modules: str
   const linked: Array<string> = [];
   for (const name of sharedPackages(hostServicePackages)) {
     const target = realPackage(serverRequire, name);
-    if (Option.isNone(target)) continue;
+    if (Option.isNone(target)) {
+      yield* Effect.logInfo("The server doesn't have a package that plugins share; not linked", {
+        package: name,
+      });
+      continue;
+    }
     const link = path.join(modules, name);
-    const current = yield* fileSystem.realPath(link).pipe(Effect.option);
+    const current = yield* fileSystem.realPath(link).pipe(
+      Effect.asSome,
+      Effect.catchIf(
+        ({ reason }) => reason._tag === "NotFound",
+        () => Effect.succeedNone,
+      ),
+    );
     if (Option.contains(current, target.value)) continue;
     yield* fileSystem.makeDirectory(path.dirname(link), { recursive: true });
     yield* fileSystem.remove(link, { recursive: true, force: true });
@@ -206,25 +240,29 @@ export interface StagedPlugins {
     readonly spec: string;
     /** What npm 12 needs to name in `allowScripts` to run the package's install scripts. */
     readonly scripts: string;
-    /** The packages that the install replaces under another name. */
+    /** The installed packages that the install replaces. */
     readonly without: ReadonlyArray<string>;
   }) => Effect.Effect<Readonly<Record<string, string>>, NpmError | PluginsFolderError, Services>;
+  /** Installs what the lockfile records, and returns the same as `install`. */
+  readonly restore: Effect.Effect<
+    Readonly<Record<string, string>>,
+    NpmError | PluginsFolderError,
+    Services
+  >;
   readonly uninstall: (
     packageName: string,
   ) => Effect.Effect<void, NpmError | PluginsFolderError, Services>;
-  /** Replaces the installed plugins, whose names are then `names`, by package. */
-  readonly commit: (
+  /**
+   * Replaces the installed plugins, whose names are then `names`, by package, and then runs `last`.
+   * When either one fails, the `plugins` folder is as it was. Can't be interrupted.
+   */
+  readonly commit: <E, R>(
     names: Readonly<Record<string, PluginName>>,
-  ) => Effect.Effect<void, PluginsFolderError, Services>;
+    last: Effect.Effect<void, E, R>,
+  ) => Effect.Effect<void, PluginsFolderError | E, Services | R>;
 }
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner;
-
-const withoutKeys = <A>(
-  record: Readonly<Record<string, A>>,
-  keys: ReadonlyArray<string>,
-): Readonly<Record<string, A>> =>
-  Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key)));
 
 /** Writes `text` to `file` in one step, so that a reader never gets a part of it. */
 const replaceFile = Effect.fn("PluginsFolder.replaceFile")(function* (file: string, text: string) {
@@ -232,6 +270,22 @@ const replaceFile = Effect.fn("PluginsFolder.replaceFile")(function* (file: stri
   yield* fileSystem.writeFileString(`${file}.new`, text);
   yield* fileSystem.rename(`${file}.new`, file);
 });
+
+/** Runs `change`, then `undo` if the scope closes with a failure. */
+const undoable = <A, R, R2>(
+  change: Effect.Effect<A, PlatformError.PlatformError, R>,
+  undo: Effect.Effect<void, PlatformError.PlatformError, R2>,
+) =>
+  Effect.acquireRelease(change, (_, exit) =>
+    Exit.isSuccess(exit)
+      ? Effect.void
+      : undo.pipe(
+          Effect.tapError((error) =>
+            Effect.logError("Could not restore the plugins folder", { message: error.message }),
+          ),
+          Effect.ignore,
+        ),
+  );
 
 /**
  * Copies the installed plugins of the instance in `directory` for a change. Without a commit, the
@@ -354,22 +408,27 @@ export const stagePlugins: (
     },
   });
 
+  const finishInstall = Effect.gen(function* () {
+    yield* inFolder(linkShared(stagedModules));
+    const written = yield* readStaged;
+    return pluginDependencies(written);
+  });
   const install: StagedPlugins["install"] = Effect.fn("PluginsFolder.install")(function* ({
     spec,
     scripts,
     without,
   }) {
+    // Without this step, npm 12 refuses to replace the commit of a Git package in the lockfile.
+    if (without.length > 0) yield* npm(staged, "uninstall", ...without);
     const manifest = yield* readStaged;
     yield* writeStaged({
       ...manifest,
-      dependencies: withoutKeys(manifest.dependencies, without),
       allowScripts: { ...manifest.allowScripts, [scripts]: true },
     });
     yield* npm(staged, "install", spec);
-    yield* inFolder(linkShared(stagedModules));
-    const written = yield* readStaged;
-    return pluginDependencies(written);
+    return yield* finishInstall;
   });
+  const restore = npm(staged, "install").pipe(Effect.andThen(finishInstall));
 
   const uninstall: StagedPlugins["uninstall"] = Effect.fn("PluginsFolder.uninstall")(
     function* (packageName) {
@@ -378,24 +437,50 @@ export const stagePlugins: (
     },
   );
 
-  const restore = Effect.gen(function* () {
-    for (const [file, text] of [
-      [manifestFile, before.manifest],
-      [lockfile, before.lockfile],
-    ] as const) {
-      yield* Option.match(text, {
-        onNone: () => fileSystem.remove(file, { force: true }),
-        onSome: (previous) => replaceFile(file, previous),
-      });
-    }
-  }).pipe(
-    Effect.tapError((error) =>
-      Effect.logError("Could not restore the plugins folder", { message: error.message }),
-    ),
-    Effect.ignore,
-  );
+  /** Makes `node_modules` a link to `target`, in one step. */
+  const pointTo = Effect.fnUntraced(function* (target: string) {
+    const next = path.join(staged, "link");
+    yield* fileSystem.symlink(target, next);
+    yield* fileSystem.rename(next, modules);
+  });
 
-  const commit: StagedPlugins["commit"] = Effect.fn("PluginsFolder.commit")(function* (names) {
+  /** Puts the staged files and packages in place, and back if the scope closes with a failure. */
+  const publish = Effect.gen(function* () {
+    const ignore = path.join(plugins, ".gitignore");
+    if (!(yield* fileSystem.exists(ignore))) {
+      yield* undoable(
+        fileSystem.writeFileString(ignore, `${INSTALLS}/\nnode_modules\n`),
+        fileSystem.remove(ignore, { force: true }),
+      );
+    }
+    for (const [file, stagedFile, previous] of [
+      [lockfile, stagedLockfile, before.lockfile],
+      [manifestFile, stagedManifest, before.manifest],
+    ] as const) {
+      const next = yield* fileSystem.readFileString(stagedFile);
+      yield* undoable(
+        replaceFile(file, next),
+        Option.match(previous, {
+          onNone: () => fileSystem.remove(file, { force: true }),
+          onSome: (text) => replaceFile(file, text),
+        }),
+      );
+    }
+    const link = yield* linkTarget(modules);
+    if (Option.isNone(link) && (yield* fileSystem.exists(modules))) {
+      const replaced = path.join(staged, "replaced_modules");
+      yield* undoable(fileSystem.rename(modules, replaced), fileSystem.rename(replaced, modules));
+    }
+    yield* undoable(
+      pointTo(path.join(INSTALLS, path.basename(staged), "node_modules")),
+      Option.match(link, { onNone: () => fileSystem.remove(modules), onSome: pointTo }),
+    );
+  });
+
+  const commit: StagedPlugins["commit"] = Effect.fn("PluginsFolder.commit")(function* (
+    names,
+    last,
+  ) {
     const current = yield* readText(manifestFile);
     if (Option.getOrNull(current) !== Option.getOrNull(before.manifest)) {
       return yield* PluginsFolderError.make({
@@ -409,30 +494,12 @@ export const stagePlugins: (
       allowScripts: scriptsOf(manifest),
       usine: { plugins: names },
     });
-    yield* inFolder(
-      Effect.gen(function* () {
-        const ignore = path.join(plugins, ".gitignore");
-        if (!(yield* fileSystem.exists(ignore))) {
-          yield* fileSystem.writeFileString(ignore, `${INSTALLS}/\nnode_modules\n`);
-        }
-        const nextLockfile = yield* fileSystem.readFileString(stagedLockfile);
-        yield* replaceFile(lockfile, nextLockfile);
-        const nextManifest = yield* fileSystem.readFileString(stagedManifest);
-        yield* replaceFile(manifestFile, nextManifest);
-        const link = yield* fileSystem.readLink(modules).pipe(Effect.option);
-        if (Option.isNone(link) && (yield* fileSystem.exists(modules))) {
-          yield* fileSystem.rename(modules, path.join(staged, "replaced_modules"));
-        }
-        const next = path.join(staged, "link");
-        yield* fileSystem.symlink(path.join(INSTALLS, path.basename(staged), "node_modules"), next);
-        yield* fileSystem.rename(next, modules);
-      }),
-    ).pipe(Effect.tapError(() => restore));
+    yield* inFolder(publish).pipe(Effect.andThen(last), Effect.scoped);
     yield* Ref.set(committed, true);
     yield* Effect.logInfo("Installed the plugins", { install: staged, plugins: names });
   }, Effect.uninterruptible);
 
-  return { directory: staged, installed, install, uninstall, commit };
+  return { directory: staged, installed, install, restore, uninstall, commit };
 });
 
 /** Removes the installs of `plugins` that no start uses and that aren't in progress. */
@@ -453,7 +520,10 @@ const removeOldInstalls = Effect.fn("PluginsFolder.removeOldInstalls")(function*
       onNone: () => Infinity,
       onSome: (modified) => DateTime.toEpochMillis(now) - modified.getTime(),
     });
-    if (age < Duration.toMillis(IN_PROGRESS)) continue;
+    if (age < Duration.toMillis(IN_PROGRESS)) {
+      yield* Effect.logInfo("Kept a recent plugin install, which can be in progress", { folder });
+      continue;
+    }
     yield* fileSystem.remove(folder, { recursive: true, force: true });
     yield* Effect.logInfo("Removed a plugin install that was replaced", { folder });
   }

@@ -24,7 +24,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -39,6 +38,7 @@ import {
   run,
 } from "./packed-workspace.mjs";
 import { checkPluginCommands } from "./plugin-install/commands.mjs";
+import { freePort } from "./plugin-install/free-port.mjs";
 
 const scratch = resolve(process.argv[2] ?? mkdtempSync(join(tmpdir(), "usine-plugin-install-")));
 const tarballs = join(scratch, "tarballs");
@@ -195,16 +195,6 @@ for (const shared of ["effect", "@usine/plugin"]) {
   const copies = installedCopies(shared);
   if (copies.length !== 1) failures.push(`The instance has ${copies.length} copies of ${shared}.`);
 }
-
-const freePort = () =>
-  new Promise((done, failed) => {
-    const listener = createServer();
-    listener.once("error", failed);
-    listener.listen(0, "127.0.0.1", () => {
-      const { port } = listener.address();
-      listener.close(() => done(port));
-    });
-  });
 
 // A GitHub App that usine never reaches: the runtime, which serves plugin webhooks, needs App
 // credentials to start, and GitHub requests fail without stopping it.

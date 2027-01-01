@@ -20,15 +20,12 @@ import {
 } from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
 import { InstanceDirectory } from "@usine/core/instance";
-import { localSqliteLayer } from "@usine/engine/local-sqlite";
-import { Console, DateTime, Effect, Layer, Option, Path } from "effect";
+import { Console, DateTime, Effect, Option, Path } from "effect";
 import { ConfigCommand, ConfigCommandError } from "./command.ts";
 import { editText } from "./editor.ts";
-import { configurationLayer, initializeConfiguration } from "./runtime.ts";
-import { changeBusLayer } from "@usine/core/changes";
-import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
+import { initializeConfiguration } from "./runtime.ts";
+import { withStoredConfiguration } from "./stored.ts";
 import { declareInEditor } from "../plugins/cli.ts";
-import { instancePluginsLayer } from "../plugins/plugins.ts";
 
 /** Runs `command` on the configuration store. */
 export const runConfigCommand = Effect.fn("Cli.config")(
@@ -163,27 +160,15 @@ export const runConfigCommand = Effect.fn("Cli.config")(
   ),
 );
 
-export const configCommand = (directory: InstanceDirectory, command: ConfigCommand) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      if (
-        command._tag === "ConfigEditCommand" &&
-        command.entity.kind === "plugin" &&
-        (yield* declareInEditor(directory, command.entity.identifier))
-      )
-        return;
-      const database = localSqliteLayer(directory);
-      const context = yield* Layer.build(
-        configurationLayer.pipe(
-          Layer.provide(
-            Layer.merge(instancePluginsLayer(directory), SourceFailures.layer).pipe(
-              Layer.provide(database),
-              Layer.provide(changeBusLayer),
-            ),
-          ),
-          Layer.provide(database),
-        ),
-      );
-      return yield* runConfigCommand(directory, command).pipe(Effect.provideContext(context));
-    }),
-  );
+export const configCommand = Effect.fn("Cli.configCommand")(function* (
+  directory: InstanceDirectory,
+  command: ConfigCommand,
+) {
+  if (
+    command._tag === "ConfigEditCommand" &&
+    command.entity.kind === "plugin" &&
+    (yield* declareInEditor(directory, command.entity.identifier))
+  )
+    return;
+  yield* withStoredConfiguration(directory, Option.none(), runConfigCommand(directory, command));
+});

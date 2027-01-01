@@ -143,7 +143,7 @@ When usine opens a stored configuration that holds `settings.poll_interval` or `
 | `.npmrc` | Your npm settings for the plugins, such as a private registry. You create it. Don't commit it with a token. |
 | `node_modules`, `.installs` | The installed packages. |
 
-On another machine with these two files, run `usine plugin add <package>@<version>` for one of the plugins. It installs them all.
+On another machine with these two files, run the `usine plugin add` command that `usine plugin list` prints for one of the plugins. It installs them all, at the same versions and commits. Until then, usine loads none of them, even when the instance's own `node_modules` has a copy.
 
 At each start, usine makes the installed plugins use its own copies of `effect`, `@usine/plugin`, and `@usine/github`, so they keep loading after a server upgrade that they accept. Before any plugin code runs, usine refuses a plugin when:
 

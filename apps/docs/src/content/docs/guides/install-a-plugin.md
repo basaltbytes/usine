@@ -122,6 +122,8 @@ usine plugin add usine-plugin-echo@1.3.0
 usine restart
 ```
 
+A plugin from GitHub stays at the commit that you installed, also when its branch moves. To change it, give another tag, branch, or commit.
+
 `usine plugin list` shows the plugins that are installed, with their versions.
 
 To remove a plugin, first remove the loops on its streams, or change their triggers. Then run:

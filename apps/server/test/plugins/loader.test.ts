@@ -4,18 +4,15 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
   // The fixture packages are written synchronously before the loader reads them.
   // @effect-diagnostics-next-line nodeBuiltinImport:off
 } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform's path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 import { type AnyPlugin } from "@usine/orchestrator/plugins/registry";
 import type { PluginAdapter } from "@usine/orchestrator/plugins/adapters";
@@ -27,96 +24,29 @@ import { Effect, Fiber, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { type DeclaredPlugin, loadPlugins } from "../../src/plugins/loader.ts";
 import { bundledPluginPackages } from "../../src/plugins/plugins.ts";
-
-/** A file of the server, from which the bundled plugins and the shared packages resolve. */
-const server = new URL("../../src/plugins/plugins.ts", import.meta.url).href;
-const serverRequire = createRequire(server);
-
-/** The real folder of the package `name` as the server resolves it. */
-const serverPackage = (name: string) =>
-  realpathSync(
-    (serverRequire.resolve.paths(name) ?? [])
-      .map((folder) => join(folder, name))
-      .find((folder) => existsSync(join(folder, "package.json"))) ?? name,
-  );
-
-const contract = "0.1.0";
+import {
+  contract,
+  type FixtureOptions,
+  linkServerPackages,
+  server,
+  writePlugin,
+} from "./fixture.ts";
 
 let directory = "";
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "usine-loader-"));
   // The instance resolves the packages that it shares with the server to the server's own copy.
-  for (const name of ["effect", "@usine/plugin"]) {
-    const link = join(directory, "node_modules", name);
-    mkdirSync(dirname(link), { recursive: true });
-    symlinkSync(serverPackage(name), link);
-  }
+  linkServerPackages(join(directory, "node_modules"));
 });
 
 afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-interface FixtureOptions {
-  /** The plugin's name in its manifest. */
-  readonly name?: string;
-  /** The range on `@usine/plugin` that the package declares as a peer. */
-  readonly range?: string;
-  /** More fields of the package's `package.json`. */
-  readonly manifest?: Schema.JsonObject;
-  /** The fields of the settings schema, as JavaScript. */
-  readonly settings?: string;
-  /** The `uses` of the manifest, as JavaScript. */
-  readonly uses?: string;
-  /** JavaScript that runs when the package is imported, before its default export. */
-  readonly prelude?: string;
-  /** The fields of the manifest to leave out of the default export. */
-  readonly without?: ReadonlyArray<string>;
-}
-
-/** Writes the plugin package `name` into the instance's `node_modules`, and lists it. */
-const fixture = (packageName: string, options: FixtureOptions = {}) => {
-  const folder = join(directory, "node_modules", packageName);
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(
-    join(folder, "package.json"),
-    jsonKey({
-      name: packageName,
-      version: "1.2.3",
-      type: "module",
-      main: "index.js",
-      peerDependencies: { "@usine/plugin": options.range ?? `^${contract}`, effect: "^4.1.0" },
-      ...options.manifest,
-    }),
-  );
-  writeFileSync(
-    join(folder, "index.js"),
-    `import { definePlugin } from "@usine/plugin";
-import { Operations } from "@usine/plugin/operation";
-import { Sources } from "@usine/plugin/source";
-import { Layer, Option, Schema } from "effect";
-${options.prelude ?? ""}
-const manifest = {
-  name: ${jsonKey(options.name ?? "echo")},
-  settings: Schema.Struct({ ${options.settings ?? "greeting: Schema.optionalKey(Schema.String)"} }),
-  secrets: [],
-  egress: [],
-  uses: ${options.uses ?? "[]"},
-  streams: [],
-  factoryEvents: [],
-  messages: [],
-  webhook: Option.none(),
-  operations: [],
-  checkSettings: Option.none(),
-  layer: Layer.merge(Sources.none, Operations.none),
-};
-for (const field of ${jsonKey(options.without ?? [])}) delete manifest[field];
-export default definePlugin(manifest);
-`,
-  );
-  return folder;
-};
+/** Writes the plugin package `packageName` into the instance's `node_modules`. */
+const fixture = (packageName: string, options: FixtureOptions = {}) =>
+  writePlugin(join(directory, "node_modules"), packageName, options);
 
 /** Writes a copy of the package `name` into the plugin package at `folder`, beside the server's. */
 const ownCopy = (folder: string, name: string) => {
@@ -362,9 +292,12 @@ await new Promise(() => {});`,
     }),
   );
 
-  // npm has another package at the name of a plugin that comes from a Git repository.
-  it.effect("names the repository of a missing plugin that was added from Git", () =>
+  // Node's own search goes on from the plugins folder to the packages of the instance. npm has
+  // another package at the name of a plugin that comes from a Git repository.
+  it.effect("names the repository of a missing plugin, and loads no copy of the instance", () =>
     Effect.gen(function* () {
+      fixture("usine-plugin-echo");
+      instancePackage([]);
       const plugins = join(directory, "plugins");
       mkdirSync(plugins);
       writeFileSync(
@@ -372,7 +305,13 @@ await new Promise(() => {});`,
         jsonKey({ dependencies: { "usine-plugin-echo": "github:acme/echo#v1.0.0" } }),
       );
       const loads = yield* load([echo()]);
-      assert.include(outcomes(loads)[0]?.[2], "; run usine plugin add github:acme/echo#v1.0.0");
+      assert.deepStrictEqual(outcomes(loads), [
+        [
+          "echo",
+          "Refused",
+          "usine-plugin-echo isn't installed; run usine plugin add github:acme/echo#v1.0.0",
+        ],
+      ]);
     }),
   );
 

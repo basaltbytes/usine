@@ -337,7 +337,7 @@ usine plugin add @usine/plugin-sentry
 usine plugin add github:acme/usine-plugin-foo#v1.0.0
 ```
 
-Installs the plugin in the `plugins` folder with npm, loads it once, and stores its settings. It doesn't change the instance's `package.json`. Without a version, it takes the newest release whose range on `@usine/plugin` accepts the server's version, or the newest prerelease when no release does. When the plugin has an entry, the command replaces its version and keeps the entry.
+Installs the plugin in the `plugins` folder with npm, loads it once, and stores its settings. It doesn't change the instance's `package.json`. Without a version, it takes the newest release whose range on `@usine/plugin` accepts the server's version, or the newest prerelease when no release does. When the plugin has an entry, the command replaces its version and keeps the entry. For the same repository and ref, it installs the commit in the lockfile again. Another ref replaces the commit.
 
 When the command refuses the plugin, the installed plugins stay as they were. When you leave the editor without saving, or the settings are invalid, the plugin is installed without an entry. `usine config edit plugin <name>` then adds one.
 
@@ -351,7 +351,7 @@ webhook   @usine/plugin-webhook   0.0.0    bundled  no
 echo      usine-plugin-echo       0.1.0    npm      yes
 ```
 
-`SOURCE` is `bundled`, `npm`, the repository that the plugin comes from, or `instance package.json` for a plugin that you installed in the instance folder with your package manager. `DECLARED` is `yes` when the configuration has an entry for the plugin. The server loads a bundled plugin without one.
+`SOURCE` is `bundled`, `npm`, the repository that the plugin comes from, or `instance package.json` for a plugin that you installed in the instance folder with your package manager. `DECLARED` is `yes` when the configuration has an entry for the plugin. The server loads a bundled plugin without one. When the package of a plugin is missing, `VERSION` is `-`, and the command prints the `usine plugin add` command that installs it. To read the name of a plugin that only the instance's `package.json` lists, the command loads the plugin.
 
 ### usine plugin remove
 
