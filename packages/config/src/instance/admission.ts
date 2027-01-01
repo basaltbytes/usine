@@ -8,7 +8,7 @@ import {
   type HarnessCatalog,
   type MachineCredentials,
 } from "@usine/agents/harness";
-import { BrainSpec, Effort, type Harness, ModelId } from "@usine/core/agent/brain";
+import { BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
 import { Array as Arr, Option, Result } from "effect";
 import type { AgentFile } from "../agent.ts";
 import type { UsineConfig, Worker } from "../factory.ts";
@@ -141,14 +141,7 @@ export const supervisorHarnesses = (harnesses: HarnessCatalog = catalog): Array<
   harnesses.ids.filter((harness) =>
     Result.isSuccess(
       // The check's gateway route reaches every provider, and a bare model ID names a listed one.
-      admitInstanceSupervisor(
-        harnesses,
-        BrainSpec.make({
-          harness,
-          model: ModelId.make("any"),
-          options: { effort: Effort.make("medium") },
-        }),
-      ),
+      admitInstanceSupervisor(harnesses, BrainSpec.make({ harness, model: ModelId.make("any") })),
     ),
   );
 

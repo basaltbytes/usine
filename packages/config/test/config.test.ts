@@ -24,6 +24,7 @@ import {
   INSTANCE_LABELS_MESSAGE,
   RETIRED_OUTCOME_LABELS_MESSAGE,
   VERSION_1_LABELS_MESSAGE,
+  formatAgent,
 } from "../src/parser.ts";
 import { makeExpressionEngine } from "@usine/expression/marcbachmann-cel";
 import { makeStreamCatalog } from "../src/stream/catalog.ts";
@@ -1371,6 +1372,20 @@ workers:
     }).pipe(Effect.provide(testParserLayer)),
   );
 
+  // Catches a parser that needs the key, or an export that writes one for no options.
+  it.effect("reads an agent without options, and writes it without the key", () =>
+    Effect.gen(function* () {
+      const { parseAgentFile } = yield* ConfigParser;
+      const text =
+        "---\nharness: codex\nmodel: gpt-6.1-sol\ndecision:\n  model: gpt-6.1-sol\n---\nPersona body.";
+      for (const source of [text, text.replace("\ndecision:", "\noptions: {}\ndecision:")]) {
+        const agent = yield* parseAgentFile(InstancePath.make("agents/developer.md"), source);
+        expect(agent.agent.brain.options).toEqual({});
+        expect(formatAgent(agent)).toBe(text);
+      }
+    }).pipe(Effect.provide(testParserLayer)),
+  );
+
   it.effect("accepts any effort of 1 to 64 characters in an agent and its decision brain", () =>
     Effect.gen(function* () {
       const { parseAgentFile } = yield* ConfigParser;
@@ -1380,12 +1395,12 @@ workers:
           `---\nharness: codex\nmodel: gpt-6.1-sol\noptions: { effort: ${effort} }\ndecision: { model: gpt-6.1-sol, options: { effort: ${decision} } }\n---\nPersona body.`,
         );
       const agent = yield* parse("persistent", "'  ultra '");
-      expect(agent.agent.brain.effort).toBe("persistent");
+      expect(agent.agent.brain.options.effort).toBe("persistent");
       expect(Option.map(agent.decision, ({ options }) => options.effort)).toEqual(
         Option.some("ultra"),
       );
       const longest = yield* parse("x".repeat(64), "😀".repeat(64));
-      expect(longest.agent.brain.effort).toHaveLength(64);
+      expect(longest.agent.brain.options.effort).toHaveLength(64);
       for (const effort of ["''", "' '", "x".repeat(65), "😀".repeat(65)]) {
         const own = yield* parse(effort, "low").pipe(Effect.flip);
         expect(own.details?.map(({ path }) => path)).toEqual([["options", "effort"]]);
@@ -2238,7 +2253,7 @@ describe("InstanceFolder", () => {
       expect(warnings).toContainEqual([
         "Agent file left out of the roster; Loops that use it are quarantined",
         {
-          file: "agents/unset-effort.md",
+          file: "agents/blank-effort.md",
           stage: "schema",
           message: expect.stringContaining("Expected a non-empty effort"),
         },
@@ -2268,15 +2283,15 @@ describe("InstanceFolder", () => {
         "start-dev",
       ]);
       expect(loaded.quarantinedLoops.map(({ file }) => file)).toEqual([
+        "loops/blank-effort.md",
         "loops/broken-loop.md",
         "loops/unknown-agent.md",
-        "loops/unset-effort.md",
       ]);
-      expect(loaded.quarantinedLoops[0]?.error.message).toContain("No such key: nmae");
-      expect(Option.getOrNull(loaded.quarantinedLoops[0]?.error.expression ?? Option.none())).toBe(
+      expect(loaded.quarantinedLoops[1]?.error.message).toContain("No such key: nmae");
+      expect(Option.getOrNull(loaded.quarantinedLoops[1]?.error.expression ?? Option.none())).toBe(
         'item.labels.nodes.exists(label, label.nmae == "ready")',
       );
-      expect(loaded.quarantinedLoops[1]?.error.message).toBe(
+      expect(loaded.quarantinedLoops[2]?.error.message).toBe(
         'Unknown agent "ghost": agents/ghost.md is missing or invalid. Fix the agent file, or set agent to an existing agent.',
       );
       expect(loaded.agents.map(({ name, options }) => [name, options.effort])).toEqual([
@@ -2285,10 +2300,10 @@ describe("InstanceFolder", () => {
         ["reviewer", "xhigh"],
       ]);
       expect(loaded.invalidAgents.map(({ file, error }) => [file, error.stage])).toEqual([
-        ["agents/unset-effort.md", "schema"],
+        ["agents/blank-effort.md", "schema"],
       ]);
-      expect(loaded.quarantinedLoops[2]?.error.message).toBe(
-        'Unknown agent "unset-effort": agents/unset-effort.md is missing or invalid. Fix the agent file, or set agent to an existing agent.',
+      expect(loaded.quarantinedLoops[0]?.error.message).toBe(
+        'Unknown agent "blank-effort": agents/blank-effort.md is missing or invalid. Fix the agent file, or set agent to an existing agent.',
       );
     }).pipe(Effect.provide(instanceFolderLayer)),
   );

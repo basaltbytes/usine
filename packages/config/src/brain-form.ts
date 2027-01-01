@@ -129,7 +129,7 @@ export const effortToOptions = (
 
 /**
  * Returns the stored `value` of an entity of `kind` as form JSON, which clients read and send: each
- * brain has its `effort` beside its model, and `options` only for the other ones.
+ * brain has its `effort`, if it has one, beside its model, and `options` only for the other ones.
  */
 export const brainForm = <Value extends Schema.Json>(
   kind: ConfigurationEntityKind,
@@ -138,22 +138,38 @@ export const brainForm = <Value extends Schema.Json>(
   Option.getOrElse(
     changeBrains(kind, value, (brain) =>
       Option.flatMap(jsonObject(brain[OPTIONS]), ({ [EFFORT_OPTION]: effort, ...others }) => {
-        if (effort === undefined) return Option.none();
-        const form = { [EFFORT_OPTION]: effort };
         const kept = Object.keys(others).length > 0;
+        // Nothing to move: the form has the options as they are stored.
+        if (effort === undefined && kept) return Option.none();
         return Option.some(
-          replaceKey(brain, OPTIONS, kept ? { ...form, [OPTIONS]: others } : form),
+          replaceKey(brain, OPTIONS, {
+            ...(effort === undefined ? {} : { [EFFORT_OPTION]: effort }),
+            ...(kept ? { [OPTIONS]: others } : {}),
+          }),
         );
       }),
     ),
     (): Value | Schema.JsonObject => value,
   );
 
-/** Returns form JSON of an entity of `kind` as the configuration stores it. */
+/**
+ * Returns form JSON of an entity of `kind` as the configuration stores it: without the `options` of
+ * a brain that has none.
+ */
 export const storedBrains = (
   kind: ConfigurationEntityKind,
   value: Schema.JsonObject,
-): Schema.JsonObject => Option.getOrElse(effortToOptions(kind, value), () => value);
+): Schema.JsonObject => {
+  const moved = Option.getOrElse(effortToOptions(kind, value), () => value);
+  return Option.getOrElse(
+    changeBrains(kind, moved, (brain) =>
+      Option.exists(jsonObject(brain[OPTIONS]), (options) => Object.keys(options).length === 0)
+        ? Option.some(replaceKey(brain, OPTIONS, {}))
+        : Option.none(),
+    ),
+    () => moved,
+  );
+};
 
 /**
  * Returns `form`, the form JSON of an entity of `kind`, with `options` at each brain that lacks the
@@ -226,23 +242,16 @@ export const supervisorOptionsProblem = (
 };
 
 /**
- * Returns the `path` of a problem in the stored value of `form`, the form JSON of an entity of
- * `kind`, as the path in `form`. A brain of a form without `effort` and `options` is stored without
- * `options`, so a problem of that key is one of its `effort`.
+ * Returns the `path` of a problem in the stored value of an entity of `kind` as the path in its form
+ * JSON, which has the effort of a brain beside its model.
  */
 export const brainFormPath = (
   kind: ConfigurationEntityKind,
-  form: Schema.Json,
   path: ReadonlyArray<string | number>,
 ): ReadonlyArray<string | number> => {
-  const brain = brainPaths(kind).find((candidate) => {
-    const options = [...candidate, OPTIONS];
-    return (
-      Equal.equals(path, [...options, EFFORT_OPTION]) ||
-      (Equal.equals(path, options) &&
-        Option.exists(objectAt(form, candidate), (fields) => !Object.hasOwn(fields, OPTIONS)))
-    );
-  });
+  const brain = brainPaths(kind).find((candidate) =>
+    Equal.equals(path, [...candidate, OPTIONS, EFFORT_OPTION]),
+  );
   return brain === undefined ? path : [...brain, EFFORT_OPTION];
 };
 
