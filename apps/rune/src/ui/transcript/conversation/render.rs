@@ -54,10 +54,11 @@ pub(super) fn render_virtual_item(
             if let ChapterParent::Model(model) = &chapter.parent_info {
                 model.hash(&mut hasher);
             }
+            for (agent, brain) in agent_brains(chapter) {
+                (agent, &brain.harness, brain.model_and_options()).hash(&mut hasher);
+            }
             if let Some(attempt) = &chapter.attempt {
-                let brain = &attempt.brain;
-                (&attempt.worker, &attempt.agent).hash(&mut hasher);
-                (&brain.harness, brain.model_and_options()).hash(&mut hasher);
+                attempt.worker.hash(&mut hasher);
                 attempt.start.as_ref().map(|s| s.label()).hash(&mut hasher);
                 attempt.reattached_at.hash(&mut hasher);
                 attempt.reattached_line.hash(&mut hasher);
