@@ -7,6 +7,7 @@ import { Effect, Fiber, FileSystem, Path } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { configCommand } from "../../src/configuration/cli.ts";
 import { parseConfigCommand } from "../../src/configuration/command.ts";
+import { preparePlugins } from "../../src/plugins/folder.ts";
 import { readDeclaredPlugins } from "../../src/plugins/plugins.ts";
 import { echoName, echoPackage, replaceEcho, undeclaredEcho } from "./echo.ts";
 
@@ -87,6 +88,59 @@ describe("usine config import", { timeout: 60_000 }, () => {
       const refused = yield* readDeclaredPlugins(directory);
       assert.deepStrictEqual(refused, []);
 
+      yield* fileSystem.writeFileString(file, declaringEcho("hello"));
+      yield* config(directory, "import", incoming);
+      const declared = yield* readDeclaredPlugins(directory);
+      assert.deepStrictEqual(declared, [{ name: echoName, entry: echoEntry("hello") }]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // The import stored an entry without a check, and after the next start repaired the links, no
+  // command could read the configuration.
+  it.live("stores no entry of an installed plugin that doesn't load", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { directory, plugins } = yield* undeclaredEcho;
+      yield* config(directory, "log");
+      // The server moved, and hasn't started since.
+      const oldEffect = path.join(directory, "old-server", "effect");
+      yield* fileSystem.makeDirectory(oldEffect, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(oldEffect, "package.json"),
+        jsonKey({ name: "effect", version: "4.0.0" }),
+      );
+      const link = path.join(plugins, "node_modules", "effect");
+      yield* fileSystem.remove(link);
+      yield* fileSystem.symlink(oldEffect, link);
+
+      const incoming = path.join(directory, "incoming");
+      const file = yield* configurationFile(incoming);
+      yield* fileSystem.writeFileString(file, declaringEcho(17));
+      const error = yield* config(directory, "import", incoming).pipe(Effect.flip);
+      assert(error._tag === "PluginCommandError");
+      assert.include(error.message, "it would load a second copy of effect");
+
+      yield* preparePlugins(directory);
+      yield* config(directory, "export", path.join(directory, "exported"));
+      const refused = yield* readDeclaredPlugins(directory);
+      assert.deepStrictEqual(refused, []);
+
+      yield* fileSystem.writeFileString(file, declaringEcho("hello"));
+      yield* config(directory, "import", incoming);
+      const declared = yield* readDeclaredPlugins(directory);
+      assert.deepStrictEqual(declared, [{ name: echoName, entry: echoEntry("hello") }]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("stores the entry of a plugin whose package is missing", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { directory, plugins } = yield* undeclaredEcho;
+      yield* fileSystem.remove(path.join(plugins, "node_modules"), { recursive: true });
+      const incoming = path.join(directory, "incoming");
+      const file = yield* configurationFile(incoming);
       yield* fileSystem.writeFileString(file, declaringEcho("hello"));
       yield* config(directory, "import", incoming);
       const declared = yield* readDeclaredPlugins(directory);

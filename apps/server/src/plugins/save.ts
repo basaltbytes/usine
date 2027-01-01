@@ -17,6 +17,7 @@ import {
   declaredPackage,
   type DeclaredPlugin,
   loadUndeclared,
+  pluginHome,
 } from "./loader.ts";
 import { bundledPluginPackages, loaderInput, readDeclaredPlugins } from "./plugins.ts";
 
@@ -63,12 +64,14 @@ const entryProblems = (
 /**
  * Commits `request`. Each plugin entry that it adds or changes is checked against the plugin that
  * is installed at the moment of the commit, while no other command changes the plugins. An entry
- * whose package isn't installed is kept as written. `installations` has the installs from before
- * the command loaded their manifests.
+ * whose package isn't installed is kept as written, and so is one whose package only the
+ * instance's own `package.json` lists and that has no readable manifest. `installations` has the
+ * installs from before the command loaded their manifests.
  *
- * Fails, and stores nothing, when an entry doesn't match the manifest of its plugin, or when the
- * install of its plugin changed since the command read it. Can't be interrupted once it has the
- * lock on the plugins.
+ * Fails, and stores nothing, when an entry doesn't match the manifest of its plugin, when its
+ * package is in the `plugins` folder and its manifest can't be read, or when the install of its
+ * plugin changed since the command read it. Can't be interrupted once it has the lock on the
+ * plugins.
  */
 export const commitEntries = Effect.fn("PluginSave.commit")(function* (
   directory: InstanceDirectory,
@@ -90,15 +93,29 @@ export const commitEntries = Effect.fn("PluginSave.commit")(function* (
     Effect.fnUntraced(function* (declared) {
       const packageName = declaredPackage(declared.entry);
       if (Option.isNone(packageName)) {
-        return { declared, unchanged: Effect.succeed(true), plugin: Option.none<AnyPlugin>() };
+        return {
+          declared,
+          unchanged: Effect.succeed(true),
+          plugin: Option.none<AnyPlugin>(),
+          unreadable: Option.none<string>(),
+        };
       }
       const current = readInstallation(directory, packageName.value);
       const installation = installations.get(packageName.value) ?? (yield* current);
+      const installed = Option.exists(
+        pluginHome(input, packageName.value),
+        (home) => home.managed && Option.isSome(home.package),
+      );
       const load = yield* loadUndeclared(input, packageName.value);
+      const plugin = importedPlugin(load);
       return {
         declared,
         unchanged: Effect.map(current, (latest) => Equal.equals(latest, installation)),
-        plugin: importedPlugin(load),
+        plugin,
+        unreadable:
+          installed && load._tag !== "Loaded" && Option.isNone(plugin)
+            ? Option.some(load.reason)
+            : Option.none<string>(),
       };
     }),
   );
@@ -111,6 +128,17 @@ export const commitEntries = Effect.fn("PluginSave.commit")(function* (
       });
       return yield* PluginCommandError.make({
         message: `Another command changed ${name}. Its entry wasn't saved.`,
+      });
+    }
+    for (const { declared, unreadable } of read) {
+      if (Option.isNone(unreadable)) continue;
+      const { name } = declared;
+      yield* Effect.logInfo("Refused an entry: the installed plugin doesn't load", {
+        plugin: name,
+        reason: unreadable.value,
+      });
+      return yield* PluginCommandError.make({
+        message: `The entry of ${name} wasn't saved. The installed plugin doesn't load: ${unreadable.value}`,
       });
     }
     const problems = read.flatMap(({ declared, plugin }) => entryProblems(declared, plugin));
