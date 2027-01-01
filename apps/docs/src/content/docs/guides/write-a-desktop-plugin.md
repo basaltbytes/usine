@@ -89,7 +89,7 @@ An entry needs a declaration in `plugin.json` and a function with the same ID in
      "id": "ci-builds",
      "name": "CI builds",
      "version": "0.1.0",
-     "contract": "0.5",
+     "contract": "0.6",
      "contributes": {
        "commands": [{ "id": "greet", "title": "Say hello" }],
        "slots": {
@@ -175,6 +175,35 @@ Both sections show nothing until the plugin has started. For a section on the pa
 
 To move or hide an entry or change a shortcut, use the full ID in `config.json`. It starts with the ID of the plugin, as in `ci-builds.card`.
 
+## Show a table
+
+`ui.table` draws rows in columns, like the tables of the app. The [`workers` example](https://github.com/basaltbytes/usine/tree/main/examples/desktop-plugins/workers) lists the workers on a card and on a page of its own. Both call this function:
+
+```js title="init.js"
+const workers = () => {
+  const overview = data.overview();
+  if (!overview) return null;
+  if (overview.workers.length === 0) return ui.empty("No workers");
+  return ui.table({
+    columns: [
+      { title: "Worker", grow: 1, w: 160 },
+      { title: "Slots in use", w: 104, align: "end" },
+      { title: "State", w: 96 },
+    ],
+    rows: overview.workers.map((worker) => ({
+      cells: [worker.name, `${worker.used} of ${worker.capacity}`, state(worker)],
+      onPress: () => commands.run("worker.open", worker.name),
+    })),
+  });
+};
+```
+
+- Each column has a title. Set `w` for a width in points, or `grow` for a share of the free space. With both, the column grows from `w`. To align a column to the right, set `align: "end"`.
+- Each row has `cells`, one for each column. A cell is a text, a number, or a node, such as the result of `state`, which is a `ui.pill`.
+- To make a row act like a button, give it `onPress`. In the example, it opens the worker.
+
+To try the example, copy its folder to the plugins folder. To show a report, a file, or a patch, use [`ui.markdown`](/reference/desktop-plugins/ui/#markdown), [`ui.code`](/reference/desktop-plugins/ui/#code), or [`ui.diff`](/reference/desktop-plugins/ui/#diff). Each of them, like `ui.text`, shows at most 200,000 characters. When a text is longer, the log of the plugin says so.
+
 ## Find an error
 
 When a version that you save has an error, the version before it keeps running. Read the error in one of these places:
@@ -191,7 +220,7 @@ These are the errors that you can meet first:
 | `init.js has no handler for the section to-check` | Add a function with this ID to `definePlugin`, in the same slot as in `plugin.json`. |
 | `plugin.json isn't JSON: …` | Correct the file at the line and column in the message. |
 | `contributes.commands[0].title is missing` | Add the field. The message names its place in `plugin.json`. |
-| `CI builds requires contract 0.4. This version of usine has 0.5.` | See [Contract version](#contract-version). |
+| `CI builds requires contract 0.5. This version of usine has 0.6.` | See [Contract version](#contract-version). |
 | `id can't be page, because usine uses it` | Rename the plugin. For the ID `page`, see [Contract version](#contract-version). |
 | `A plugin can't run run.retry` | Use a command that [plugins can run](#what-a-plugin-can-do). |
 
@@ -211,7 +240,7 @@ To split your code, import other files of the folder. Only `plugin.json` and the
 
 `contract` in `plugin.json` is the version of the functions that the plugin uses. The app runs a plugin only when it has the same version. The [manifest reference](/reference/desktop-plugins/manifest/) has the current one. When an update of the app changes the version, **Desktop plugins** shows the plugin as not compatible. Check what changed, then set `contract` to the new version.
 
-In contract `0.5`, a plugin can't have the ID `page`, because the app's command `page.open` starts with it. To keep such a plugin, give it another ID:
+Since contract `0.5`, a plugin can't have the ID `page`, because the app's command `page.open` starts with it. To keep such a plugin, give it another ID:
 
 1. Rename its folder, and set `id` in `plugin.json` to the new name.
 2. In your scripts and in `config.json`, replace `page.` with the new ID and a period in the IDs of its commands, entries, and sections. For example, `page.failed` becomes `my-page.failed`.

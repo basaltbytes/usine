@@ -1,4 +1,5 @@
-//! The examples of the guides "Customize the desktop app" and "Write a desktop plugin".
+//! The examples of the guides "Customize the desktop app" and "Write a desktop plugin", and the
+//! example `workers`.
 
 use super::display::{Shown, in_details};
 use super::*;
@@ -159,10 +160,13 @@ export default definePlugin({ pages: { runs: () => ui.text("No runs") } });"#;
 fn each_step_of_the_guide_changes_the_new_plugin() {
     let steps = blocks(WRITE);
     let files: Vec<&str> = steps.iter().map(|(file, _)| file.as_str()).collect();
-    assert_eq!(files, ["init.js", "plugin.json", "init.js"]);
-    let [(_, card), (_, manifest), (_, sections)] = &steps[..] else {
-        panic!("three steps");
+    assert_eq!(files, ["init.js", "plugin.json", "init.js", "init.js"]);
+    let [(_, card), (_, manifest), (_, sections), (_, table)] = &steps[..] else {
+        panic!("three steps and a table");
     };
+    let workers = include_str!("../../../../../examples/desktop-plugins/workers/init.js");
+    let workers: Vec<&str> = workers.lines().map(str::trim).collect();
+    assert!(workers.join("\n").contains(table.trim()), "{table}");
     let created = include_str!("../../../../../examples/desktop-plugins/hello/plugin.json");
     let created = created.replace("\"hello\"", "\"ci-builds\"");
     let created = created.replace("\"Hello\"", "\"CI builds\"");
@@ -209,4 +213,74 @@ fn each_step_of_the_guide_changes_the_new_plugin() {
         "{:?}",
         log(&rt, "ci-builds")
     );
+}
+
+/// Catches an example that doesn't start, a table without the workers, a page that the palette doesn't
+/// open, and a row that opens another worker.
+#[test]
+fn the_workers_example_opens_its_page_and_a_worker() {
+    let manifest = include_str!("../../../../../examples/desktop-plugins/workers/plugin.json");
+    let manifest = serde_json::from_str(manifest).expect("JSON");
+    let code = include_str!("../../../../../examples/desktop-plugins/workers/init.js");
+    let source = PluginSource::LaunchOption;
+    let scripts = vec![plugin_from(source, "workers", &manifest, code)];
+    let (mut rt, _sent) = mount(scripts, &[]);
+    let mut desk = desk(&rt, 0);
+    let worker = desk.workers.first().cloned().expect("a worker");
+    desk.workers = [("idle", 0, false), ("busy", 2, false), ("off", 0, true)]
+        .map(|(name, used, paused)| {
+            let mut worker = worker.clone();
+            (worker.name, worker.paused) = (name.to_owned(), paused);
+            (worker.slots.leased, worker.slots.capacity) = (used, 2);
+            worker
+        })
+        .to_vec();
+    apply(&mut rt, BackendEvent::DeskLoaded(desk));
+    let inside = |rt: &Runtime<AppState>, part: &str| {
+        let inside = rt.elements().into_iter();
+        let inside = inside.filter(|e| !e.exiting && e.path.contains(part));
+        inside.filter(|e| e.text.is_some()).collect::<Vec<_>>()
+    };
+    let table = [
+        "Worker",
+        "Slots in use",
+        "State",
+        "idle",
+        "0 of 2",
+        "Available",
+        "busy",
+        "2 of 2",
+        "Full",
+        "off",
+        "0 of 2",
+        "Paused",
+    ];
+    let texts = |shown: &[rune::ElementInfo]| -> Vec<String> {
+        shown.iter().filter_map(|e| e.text.clone()).collect()
+    };
+    let card = texts(&inside(&rt, "/plugin-card-workers.card/"));
+    assert_eq!(
+        (card[0].as_str(), &card[1..]),
+        ("Workers", &table.map(str::to_owned)[..])
+    );
+
+    rt.state.palette_open = true;
+    rt.state.palette_query = TextEdit::new("Worker slots");
+    rt.state.palette_query.focused = true;
+    frame(&mut rt);
+    press_key(&mut rt, Key::Enter);
+    frame(&mut rt);
+    assert_eq!(page(&rt), "page.open:workers.all");
+    let shown = inside(&rt, "/plugin-page");
+    assert_eq!(texts(&shown)[1..], table);
+    let problems = (problem(&rt, "workers"), log(&rt, "workers"));
+    assert_eq!(problems, (None, Vec::new()));
+
+    let busy = shown.iter().find(|e| e.text.as_deref() == Some("busy"));
+    let [x, y, _, h] = busy.expect("the row").rect;
+    rt.pointer_move(x, y + h / 2.0);
+    rt.pointer_down(x, y + h / 2.0);
+    rt.pointer_up(x, y + h / 2.0);
+    frame(&mut rt);
+    assert_eq!(page(&rt), "worker.open:busy");
 }
