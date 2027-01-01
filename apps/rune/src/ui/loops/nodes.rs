@@ -12,6 +12,7 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, ink_over, painted, tone_border};
+use crate::ui::components::plugin_mark_el;
 pub use crate::ui::components::{brand_mark_el, with_raised_shadow};
 use crate::ui::loops::state::{
     LoopsAccess, open_label_popover, open_loop_drawer, open_moment_popover, toggle_label_selection,
@@ -32,6 +33,23 @@ pub fn stream_icon(stream: &FlowStream) -> &'static Icon {
         FlowStream::Schedule => &icons::CLOCK,
         FlowStream::Plugin(_) => &icons::LOOPS,
     }
+}
+
+/// The mark of the plugin that `streams` are from, then the icon of each kind of item on them. A
+/// plugin without a mark has the icon of its stream.
+pub fn stream_marks(streams: &[FlowStream], color: Color) -> El {
+    let plugin = streams.first().map_or("", FlowStream::plugin);
+    let mark = plugin_mark_el(plugin, 12.0, color);
+    let marked = mark.is_some();
+    let kinds = streams
+        .iter()
+        .filter(|stream| !marked || stream.is_item_stream());
+    row()
+        .gap(4.0)
+        .center_y()
+        .shrink_by(0.0)
+        .children(mark)
+        .children(kinds.map(|stream| icon(stream_icon(stream), 12.0).color(color)))
 }
 
 pub fn stream_short_label(stream: &FlowStream) -> String {
@@ -170,11 +188,7 @@ pub fn label_node(
             .min_w(0.0),
     );
     if !label.items.is_empty() {
-        let mut kind_icons = row().gap(4.0).center_y();
-        for kind in &label.items {
-            kind_icons = kind_icons.child(icon(stream_icon(kind), 12.0).color(accent.alpha(0.70)));
-        }
-        top_row = top_row.child(kind_icons);
+        top_row = top_row.child(stream_marks(&label.items, accent.alpha(0.70)));
     }
 
     let (border_w, border_col) = if selected {
@@ -315,7 +329,10 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
             .gap(4.0)
             .center_y()
             .help(runs_on_tip)
-            .child(icon(stream_icon(&flow.stream), 12.0).color(theme.colors.text_muted))
+            .child(stream_marks(
+                std::slice::from_ref(&flow.stream),
+                theme.colors.text_muted,
+            ))
             .child(
                 text(stream_short_label(&flow.stream))
                     .font(theme.kit.ty.small)

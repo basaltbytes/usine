@@ -3,8 +3,9 @@ import { loopParams } from "~/lib/configuration/loops";
 import { Link } from "@tanstack/react-router";
 import { useId, type ReactNode } from "react";
 import { NotLoaded } from "~/features/configuration/components/section";
-import { shortName } from "~/features/configuration/lib/flow/model";
+import { shortName, type FlowLoop } from "~/features/configuration/lib/flow/model";
 import { flowCopy } from "~/features/configuration/strings";
+import { StreamMarks } from "./item-kind";
 
 type StripHeading = { readonly title: string; readonly description?: string };
 
@@ -29,7 +30,9 @@ const Strip = ({ title, description, children }: StripProps) => {
 
 type LoopStripProps = {
   readonly project: string;
-  readonly loops: ReadonlyArray<Pick<LoopFileView, "name" | "stream" | "paused">>;
+  readonly loops: ReadonlyArray<
+    Pick<FlowLoop, "name" | "stream" | "kind"> & Pick<LoopFileView, "paused">
+  >;
   /** What the loops have in common. Without it, each loop shows the name of its stream. */
   readonly heading?: StripHeading;
 };
@@ -38,8 +41,11 @@ type LoopStripProps = {
 export const LoopStrip = ({ project, loops, heading }: LoopStripProps) => {
   const list = (
     <ul className="flex flex-wrap gap-x-5 gap-y-1">
-      {loops.map(({ name, stream, paused }) => (
+      {loops.map(({ name, stream, kind, paused }) => (
         <li key={name} className="flex flex-wrap items-baseline gap-x-2 text-xs">
+          <span className="flex gap-1 self-center text-muted-foreground empty:hidden">
+            <StreamMarks stream={stream} kind={kind} />
+          </span>
           <Link
             to="/projects/$project/loops/$loop"
             params={loopParams(name, project)}

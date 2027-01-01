@@ -175,6 +175,33 @@ fn an_opened_issue_leads_from_the_plugin_loop_to_the_issue_loop() {
     }
 }
 
+/// Catches a node or a loop below the canvas without the mark of where its items come from, with
+/// the mark of another tool, or with one mark for each kind of item.
+#[test]
+fn flow_marks_where_the_items_of_each_node_come_from() {
+    let (rt, _rx) = build_loops_runtime("loops-flow-sources");
+    let elements = rt.elements();
+    for (key, mark) in [
+        ("flow-label-ready-for-agent", "GitHub"),
+        // This label is on issues and pull requests.
+        ("flow-label-agent-in-progress", "GitHub"),
+        ("flow-loop-node-core/start-dev", "GitHub"),
+        ("flow-loop-node-core/review-pr", "GitHub"),
+        ("flow-loop-node-core/triage-errors", "Sentry"),
+        ("flow-loop-node-core/weekly-audit", "Schedule"),
+        ("loop-strip-core/nightly-report", "Schedule"),
+        ("loop-strip-core/count-errors", "Sentry"),
+    ] {
+        let node = keyed(&elements, key);
+        let inside = elements.iter().filter(|e| e.path.starts_with(&node.path));
+        let marks: Vec<_> = inside
+            .filter(|e| e.role == "icon")
+            .filter_map(|e| e.label.as_deref())
+            .collect();
+        assert_eq!(marks, [mark], "{key}");
+    }
+}
+
 /// Catches an effect's row that opens the editor of the `labels` block, which doesn't have it.
 #[test]
 fn a_row_of_an_effect_opens_no_editor() {

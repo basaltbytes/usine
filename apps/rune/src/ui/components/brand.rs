@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rune::{
-    Area, Color, Cycle, El, FillRule, MotionIntent, Path, Shape, ShapeGradient, canvas, el, row,
-    text,
+    Area, Color, Cycle, El, FillRule, MotionIntent, Path, Shape, ShapeGradient, canvas, el, icon,
+    row, text,
 };
 use usine_rune_core::api::types::{BrandMark, MarkDrawing, MarkFill};
 use usine_rune_core::flow::parse_hex_rgb;
 
-use crate::theme::{MARK_CONTRAST, UsineTheme, contrast, ink_over, rgb};
+use crate::theme::{MARK_CONTRAST, UsineTheme, contrast, icons, ink_over, rgb};
 
 /// Exact 7-tile coordinates and static opacities on a 64x64 grid.
 pub(crate) const USINE_MARK_TILES: [(f32, f32, f32); 7] = [
@@ -302,6 +302,19 @@ pub fn brand_mark_el(mark: &BrandMark, theme: &UsineTheme) -> El {
             .fill(theme.colors.brand_tile_bg);
     }
     tile.cache().a11y_hidden()
+}
+
+/// Renders the mark of the tool that `plugin` connects to, in one color, with the tool's name for
+/// screen readers. Returns `None` for a plugin without a mark. The web app has the same marks in
+/// `apps/web/src/components/plugin-mark.tsx`.
+pub fn plugin_mark_el(plugin: &str, size: f32, color: Color) -> Option<El> {
+    let (name, glyph) = match plugin {
+        "github" => ("GitHub", &icons::GITHUB),
+        "schedule" => ("Schedule", &icons::CLOCK),
+        "sentry" => ("Sentry", &icons::SENTRY),
+        _ => return None,
+    };
+    Some(icon(glyph, size).color(color).label(name))
 }
 
 /// Renders a GitHub repository mark (`owner/repo`): a rounded `4px` avatar image when `pixels` is

@@ -1,3 +1,5 @@
+mod sources;
+
 use crate::state::{AppState, Route};
 use crate::ui::loops::{
     LoopsViewMode, nodes::label_anchor_key, open_label_popover, open_loop_drawer,
@@ -13,6 +15,8 @@ use usine_rune_core::api::types::{
     RoleBindingView, SupervisorSettingsView, WorkerConfigurationView, WorkerSlots,
 };
 use usine_rune_core::flow::{StoredEntity, read_flow_loop, same_label};
+
+pub(crate) use sources::scene_loops_flow_sources;
 
 /// The Loops page of a maintainer, who can change the project but can't delete it.
 pub(crate) fn scene_loops(state: &mut AppState) {

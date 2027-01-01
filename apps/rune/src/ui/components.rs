@@ -34,8 +34,8 @@ pub(crate) use brand::USINE_MARK_TILES;
 #[cfg(test)]
 pub(crate) use brand::cached_brand_mark_shape;
 pub use brand::{
-    brand_mark_el, repository_mark_el, repository_mark_with_pixels, usine_mark_badge,
-    usine_mark_el, usine_mark_running_el, usine_mark_working_el,
+    brand_mark_el, plugin_mark_el, repository_mark_el, repository_mark_with_pixels,
+    usine_mark_badge, usine_mark_el, usine_mark_running_el, usine_mark_working_el,
 };
 pub use callout::Callout;
 pub use cards::{

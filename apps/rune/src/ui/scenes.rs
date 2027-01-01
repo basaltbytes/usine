@@ -259,6 +259,7 @@ static SCENES: &[SceneEntry] = &[
         "loops-flow-opened-issue",
         detail::scene_loops_flow_opened_issue,
     ),
+    ("loops-flow-sources", detail::scene_loops_flow_sources),
     (
         "loops-drawer-opened-issue",
         detail::scene_loops_drawer_opened_issue,

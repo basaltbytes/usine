@@ -685,7 +685,10 @@ fn loop_strip(heading: Option<El>, loops: &[StripLoop<'_>], theme: &UsineTheme) 
                 .on_press(move |s: &mut AppState| {
                     state::open_loop_drawer(s, &name_click);
                 })
-                .child(icon(nodes::stream_icon(stream), 12.0).color(theme.colors.text_muted))
+                .child(nodes::stream_marks(
+                    std::slice::from_ref(stream),
+                    theme.colors.text_muted,
+                ))
                 .child(
                     text(short_name(id).to_owned())
                         .font(theme.mono_sm())

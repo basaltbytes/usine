@@ -139,7 +139,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
   const drawn = shown.filter(({ loop, changed }) => changed || drawsLabels(loop));
   const undrawn = stored
     .filter(({ loop }) => !drawn.some((entry) => entry.loop.name === loop.name))
-    .map(({ view }) => view);
+    .map(({ loop: { name, stream, kind }, view: { paused } }) => ({ name, stream, kind, paused }));
   const schedules = undrawn.filter(({ stream }) => stream === "schedule");
   const others = undrawn.filter(({ stream }) => stream !== "schedule");
   // The canvas is also where a project declares the first label of its issue loops.
