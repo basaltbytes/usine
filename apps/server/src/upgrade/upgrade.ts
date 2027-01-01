@@ -116,7 +116,10 @@ const backupStamp = (now: DateTime.Utc): string =>
     .replace(/[-:]/gu, "")
     .replace(/\.\d+Z$/u, "Z");
 
-/** Returns the versions for the pins: the server's dependency spec for each, or else `latest`. */
+/**
+ * Returns the versions for the pins that move with the server: the server's own, and that of each
+ * package that the release depends on. Another pin, such as a plugin's, keeps its version.
+ */
 const targetVersions = Effect.fn("Cli.upgradeTargets")(function* (
   directory: InstanceDirectory,
   manifest: InstanceManifest,
@@ -125,8 +128,8 @@ const targetVersions = Effect.fn("Cli.upgradeTargets")(function* (
   const serverDependencies = yield* dependenciesOf(directory, SERVER_PACKAGE, target);
   const versions = new Map<string, string>([[SERVER_PACKAGE, target]]);
   for (const { name } of manifest.pins) {
-    if (name === SERVER_PACKAGE) continue;
-    const spec = Option.getOrElse(Option.fromUndefinedOr(serverDependencies[name]), () => "latest");
+    const spec = serverDependencies[name];
+    if (name === SERVER_PACKAGE || spec === undefined) continue;
     const resolvedVersion = yield* resolveVersion(directory, name, spec);
     versions.set(name, resolvedVersion);
   }
@@ -257,8 +260,9 @@ const runningLine = (record: InstanceRecord, from: string) =>
   `running   ${SERVER_PACKAGE} ${record.version}${from}`;
 
 /**
- * Updates the instance's `@usine/*` pins to the requested release or the configured channel.
- * Refuses when a plugin doesn't accept the release's `@usine/plugin`. Writes the `overrides` entries of the plugins that an adapter serves, also when
+ * Updates the instance's pins of `@usine/server` and its dependencies to the requested release or
+ * the configured channel. Refuses when a plugin doesn't accept the release's `@usine/plugin`.
+ * Writes the `overrides` entries of the plugins that an adapter serves, also when
  * the pin is already at the release. Stops the instance, backs up the stores to
  * `.usine/backups/`, installs with the instance's package manager, commits the pin change, and starts the
  * instance again if it was running. Fails if the instance then runs another version.

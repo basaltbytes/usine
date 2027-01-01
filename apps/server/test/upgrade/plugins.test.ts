@@ -106,7 +106,10 @@ const overridesOf = (directory: string) =>
     readFileSync(join(directory, "package.json"), "utf8"),
   ).overrides;
 
-/** Installs a fake `fixture-plugin` package whose peer range on `@usine/plugin` is `range`. */
+/**
+ * Installs a fake `fixture-plugin` package whose peer range on `@usine/plugin` is `range` in the
+ * `node_modules` of `directory`, which is the instance or its `plugins` folder.
+ */
 const installFixture = (directory: string, range: string) => {
   const folder = join(directory, "node_modules", "fixture-plugin");
   mkdirSync(folder, { recursive: true });
@@ -348,6 +351,54 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
           "install\ninstall\n",
         );
       }),
+  );
+
+  // The instance's own npm installs neither: an overrides entry there would do nothing, and the copy
+  // in node_modules isn't the one that loads.
+  it.live("reads the range of a plugin of the plugins folder, and writes no overrides", () =>
+    Effect.gen(function* () {
+      const manifest = {
+        name: "factory",
+        dependencies: { "@usine/server": "1.4.0", "fixture-plugin": "1.0.0" },
+      };
+      const directory = instance(manifest, { fixture: "fixture-plugin" });
+      installFixture(directory, "^2.0.0");
+      const plugins = join(directory, "plugins");
+      installFixture(plugins, "^1.0.0");
+      writeFileSync(
+        join(plugins, "package.json"),
+        jsonKey({ private: true, dependencies: { "fixture-plugin": "1.0.0" } }),
+      );
+
+      const refused = yield* upgrade(directory, upgradeTo("3.0.0")).pipe(
+        Effect.flip,
+        Effect.provide(sources("3.0.0")),
+      );
+      assert(refused._tag === "PluginRefusedError");
+
+      yield* upgrade(directory, upgradeTo("2.0.0")).pipe(Effect.provide(sources("2.0.0")));
+      assert.isUndefined(overridesOf(directory));
+    }),
+  );
+
+  it.live("moves the packages of the server, and leaves the version of a plugin package", () =>
+    Effect.gen(function* () {
+      const manifest = {
+        name: "factory",
+        dependencies: {
+          "@usine/server": "1.4.0",
+          "@usine/plugin": "1.4.0",
+          "@usine/plugin-sentry": "0.3.0",
+        },
+      };
+      const directory = instance(manifest, {});
+
+      yield* upgrade(directory, upgradeTo("2.0.0")).pipe(Effect.provide(registrySources));
+
+      const text = readFileSync(join(directory, "package.json"), "utf8");
+      assert.include(text, '"@usine/plugin":"2.0.0"');
+      assert.include(text, '"@usine/plugin-sentry":"0.3.0"');
+    }),
   );
 
   it.live("reads the range of a declared plugin that isn't installed from the registry", () =>

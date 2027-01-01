@@ -1,16 +1,13 @@
 import { createRequire } from "node:module";
 import type { InstanceDirectory } from "@usine/core/instance";
-import { runtimeStoreReaderLayer } from "@usine/engine/local-sqlite";
 import { FIRST_ADAPTING_MAJOR } from "@usine/orchestrator/plugins/adapters";
 import {
   type Brand,
   Context,
   Effect,
-  FileSystem,
   Layer,
   Match,
   Option,
-  Path,
   Result,
   Schema,
   SchemaGetter,
@@ -25,8 +22,11 @@ import {
   contractRange,
   declaredPackage,
   installedContractRange,
+  packageParent,
+  pluginHome,
+  pluginsFolder,
 } from "../plugins/loader.ts";
-import { bundledPluginPackages, declaredPlugins, storedPlugins } from "../plugins/plugins.ts";
+import { bundledPluginPackages, readDeclaredPlugins } from "../plugins/plugins.ts";
 import { type PackageLookupError, dependenciesOf, resolveVersion } from "../registry.ts";
 
 /**
@@ -216,17 +216,7 @@ const pluginOverrides = (
 const declaredPackages = Effect.fn("Upgrade.declaredPackages")(function* (
   directory: InstanceDirectory,
 ) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const runtimeStore = path.join(directory, ".usine", "runtime.sqlite");
-  const stored = (yield* fileSystem.exists(runtimeStore))
-    ? yield* runtimeStoreReaderLayer(directory).pipe(
-        Layer.build,
-        Effect.flatMap((context) => storedPlugins.pipe(Effect.provideContext(context))),
-        Effect.scoped,
-      )
-    : Option.none();
-  const declared = yield* declaredPlugins(directory, stored);
+  const declared = yield* readDeclaredPlugins(directory);
   const bundled = new Set<string>(bundledPluginPackages.map(bundledPluginName));
   return declared.flatMap(({ name, entry }): Array<DeclaredPackage> =>
     bundled.has(name)
@@ -293,7 +283,8 @@ const logVerdict = (verdict: PluginVerdict, contract: string) => {
 
 /**
  * Reads how the release `target` serves each plugin that the instance in `directory` declares:
- * the plugin's peer range on `@usine/plugin` from its installed package, or from the npm registry
+ * the plugin's peer range on `@usine/plugin` from its installed package, in the `plugins` folder or
+ * the instance's own, or from the npm registry
  * when it isn't installed, against the `@usine/plugin` version that the release ships. Returns
  * the instance's `package.json` text with the `overrides` entries that let npm install the
  * plugins that an adapter serves, and without those of plugins that are current or no longer
@@ -307,7 +298,6 @@ export const planPlugins = Effect.fn("Upgrade.planPlugins")(function* (
 ) {
   yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, target });
   const sources = yield* PluginUpgradeSources;
-  const path = yield* Path.Path;
   const manifestError = (error: { readonly message: string }) =>
     InstanceManifestError.make({ path: manifestPath, reason: error.message });
   const manifest = yield* decodePackageJson(text).pipe(Effect.mapError(manifestError));
@@ -322,11 +312,12 @@ export const planPlugins = Effect.fn("Upgrade.planPlugins")(function* (
       { target, plugins: declared.map(({ name }) => name) },
     );
   }
-  const instanceRequire = createRequire(path.join(directory, "package.json"));
   const verdicts: Array<PluginVerdict> = [];
   if (Option.isSome(contract)) {
     for (const plugin of declared) {
-      const range = yield* Option.match(installedContractRange(instanceRequire, plugin.package), {
+      const home = Option.getOrElse(pluginHome({ directory }, plugin.package), () => directory);
+      const require = createRequire(packageParent(home));
+      const range = yield* Option.match(installedContractRange(require, plugin.package), {
         onSome: Effect.succeed,
         onNone: () =>
           sources.publishedRange(directory, plugin.package, specOf(manifest, plugin.package)),
@@ -343,8 +334,12 @@ export const planPlugins = Effect.fn("Upgrade.planPlugins")(function* (
       yield* logVerdict(verdict, contract.value);
     }
   }
+  // npm in the instance folder doesn't install the plugins of the `plugins` folder.
   const adapted = verdicts.flatMap((verdict) =>
-    verdict._tag === "Adapted" ? [verdict.plugin.package] : [],
+    verdict._tag === "Adapted" &&
+    !Option.contains(pluginHome({ directory }, verdict.plugin.package), pluginsFolder(directory))
+      ? [verdict.plugin.package]
+      : [],
   );
   const { overrides, written, removed } = pluginOverrides(manifest, adapted, contract);
   for (const packageName of written) {
