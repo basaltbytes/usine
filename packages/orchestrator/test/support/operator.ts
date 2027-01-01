@@ -160,7 +160,7 @@ export const agentFile = AgentFile.make({
   name: AgentName.make("developer"),
   harness: brain.harness,
   model: brain.model,
-  options: { effort: brain.effort },
+  options: brain.options,
   persona: AgentPersona.make("Review the issue."),
 });
 export const loop = LoopFile.make({

@@ -1,3 +1,5 @@
+import { RunView } from "@usine/api/run";
+import { brainView } from "@usine/api/brain";
 import { byId, known, withoutCan } from "./support/can.ts";
 import { noEffectApplications } from "./support/loop-labels.ts";
 import { Context, FileSystem } from "effect";
@@ -59,7 +61,7 @@ import {
 } from "@usine/core/cycle-budget";
 import { type BoardMoveRecord } from "@usine/engine/board-moves";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentName, Agent, AgentPersona } from "@usine/core/agent";
 import {
   AttemptId,
@@ -1450,7 +1452,7 @@ describe("Operator", () => {
           assert.deepStrictEqual(need.outOfMemory, outOfMemory);
           assert.deepStrictEqual(
             [need.brain, need.worker, need.startedAt],
-            [original.brain, original.worker, DateTime.formatIso(original.startedAt)],
+            [brainView(original.brain), original.worker, DateTime.formatIso(original.startedAt)],
           );
           if (Option.isSome(unfinishedCi)) {
             assert.strictEqual(need.unfinishedCiAttemptId, original.id);
@@ -2223,6 +2225,58 @@ describe("Operator", () => {
       }),
   );
 
+  // Catches a view that shows a default as if the attempt had set it, or that loses a stored value.
+  it.effect("shows the options that each attempt and session of a run recorded, with labels", () =>
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const [attempt] = snapshot.attempts;
+      assert(attempt !== undefined);
+      const model = ModelId.make("gpt-6.3-astra");
+      const recorded = [undefined, "persistent", "Very deep"].map((effort, index) =>
+        Attempt.make({
+          ...attempt,
+          id: AttemptId.make(`attempt-with-effort-${index}`),
+          number: AttemptNumber.make(index + 1),
+          brain: BrainSpec.make({
+            harness: Harness.make("codex"),
+            model,
+            options: effort === undefined ? {} : { effort: Effort.make(effort) },
+          }),
+        }),
+      );
+      const detail = yield* Effect.gen(function* () {
+        return yield* (yield* Operator).detail(runId, ColdTranscriptRequest.make());
+      }).pipe(
+        Effect.provide(
+          testLayer(
+            approved,
+            moved,
+            reads,
+            revision,
+            RunSnapshot.make({ ...snapshot, attempts: recorded }),
+          ).pipe(Layer.provide(fixedInstanceLayer(fixtureInstance))),
+        ),
+      );
+      const effort = { id: "effort", label: "Effort" };
+      const sent = yield* Schema.encodeEffect(RunView)(detail.run);
+      assert.deepStrictEqual(
+        sent.attempts.map(({ brain }) => brain.options),
+        [
+          [],
+          [{ ...effort, value: "persistent", valueLabel: "Persistent" }],
+          [{ ...effort, value: "Very deep", valueLabel: "Very deep" }],
+        ],
+      );
+      const payload = detail.transcript[0]?.payload;
+      assert(payload?._tag === "SessionEvent");
+      assert.deepStrictEqual(payload.event.session.brain, brainView(parent.brain));
+    }),
+  );
+
   it.effect("compares the loaded agent with the saved definition, including amendments", () =>
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -2256,7 +2310,7 @@ describe("Operator", () => {
             ),
           ),
         );
-        assert.deepStrictEqual(detail.run.agentBrain, saved.agent.brain);
+        assert.deepStrictEqual(detail.run.agentBrain, brainView(saved.agent.brain));
         assert.strictEqual(detail.agentDefinitionChanged, changed);
       }
     }),
@@ -2719,7 +2773,10 @@ describe("Operator", () => {
         assert(need?._tag === "CycleBudgetNeed");
         assert.deepStrictEqual(need.ask, ask);
         // The blocked loop's agent, since a budget has no run.
-        assert.deepStrictEqual([need.brain, need.worker, need.startedAt], [brain, null, null]);
+        assert.deepStrictEqual(
+          [need.brain, need.worker, need.startedAt],
+          [brainView(brain), null, null],
+        );
         // The item is an issue, whose payload reports no size.
         assert.deepStrictEqual([need.growth, need.latestReviewUrl], [null, null]);
         assert.strictEqual(overview.projects[0]?.status, "needs-you");

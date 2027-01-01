@@ -1,3 +1,4 @@
+import { sessionView } from "@usine/api/session";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { catalog } from "@usine/agents/harness";
 import { AttemptSummary } from "@usine/engine/run-reader";
@@ -7,7 +8,7 @@ import { WorkerStatus } from "../src/worker-status.ts";
 import { configurationLayer } from "./support/configuration.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { type BrainOptions, Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { BillingPool, PoolDescriptor } from "@usine/core/agent/pool";
 import { AgentSessionId, ParentSession, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import {
@@ -297,11 +298,13 @@ const session = (
 ) =>
   SessionUsageView.make({
     attemptId: AttemptId.make(attempt),
-    session: ParentSession.make({
-      id: AgentSessionId.make(`${attempt}/parent`),
-      agent: AgentName.make("developer"),
-      brain,
-    }),
+    session: sessionView(
+      ParentSession.make({
+        id: AgentSessionId.make(`${attempt}/parent`),
+        agent: AgentName.make("developer"),
+        brain,
+      }),
+    ),
     pool: BillingPool.make(pool),
     tokens: TokenCount.make(tokens),
     cost:
@@ -708,6 +711,56 @@ describe("Run statistics", () => {
         usage.pools.map(({ pool, label, tokens }) => [pool, label, tokens]),
       ),
       [[["testPlan", "Test plan", 100_000]]],
+    );
+  });
+
+  // Catches a group per order of the same options, and attempts that are counted with another effort.
+  it("groups the attempts by harness, model, and options, with one group for those without any", () => {
+    const withOptions = (options: BrainOptions) =>
+      agentOf("developer", BrainSpec.make({ ...gpt, options }));
+    const high = Effort.make("high");
+    const plans: ReadonlyArray<Agent> = [
+      withOptions({}),
+      withOptions({ effort: high, fast: true }),
+      withOptions({}),
+      withOptions({ fast: true, effort: high }),
+      withOptions({}),
+      withOptions({ effort: high }),
+    ];
+    const source = summary({
+      id: "options",
+      item: 829,
+      loop: startDev,
+      agent: developer,
+      state: RunState.Succeeded.make(),
+      openedAt: "25T08:00",
+      closedAt: "25T09:00",
+      attempts: plans.map((agent) => ({
+        agent,
+        worker: "w1",
+        startedAt: "25T08:01",
+        endedAt: "25T09:00",
+        outcome: succeeded,
+      })),
+    });
+    const { brains } = runStatisticsView({
+      window: "7d",
+      now,
+      runs: [source],
+      usage: new Map(),
+      workers,
+      pools: catalog.pools,
+    });
+    assert.deepStrictEqual(
+      brains.map(({ brain, outcomes }) => [
+        brain.options.map(({ valueLabel }) => valueLabel),
+        outcomes.succeeded,
+      ]),
+      [
+        [[], 3],
+        [["High", "true"], 2],
+        [["High"], 1],
+      ],
     );
   });
 

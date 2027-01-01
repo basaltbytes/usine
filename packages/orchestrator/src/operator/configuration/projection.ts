@@ -63,8 +63,8 @@ export const configurationSummary = (view: ConfigurationView): ConfigurationSumm
     quarantinedLoops: view.quarantinedLoops.map(({ name, file, error }) =>
       FileFailureView.make({ name, file, message: error.message }),
     ),
-    agents: view.agents.map(({ name, harness, model, effort, modelWarnings }) =>
-      AgentSummaryView.make({ name, harness, model, effort, modelWarnings }),
+    agents: view.agents.map(({ name, harness, model, options, modelWarnings }) =>
+      AgentSummaryView.make({ name, harness, model, options, modelWarnings }),
     ),
     invalidAgents: view.invalidAgents.map(({ name, file, error }) =>
       FileFailureView.make({ name, file, message: error.message }),

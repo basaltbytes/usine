@@ -1,3 +1,5 @@
+import { brainView } from "@usine/api/brain";
+import { sessionView } from "@usine/api/session";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { runCan, stateView } from "./support/can.ts";
 import { catalog } from "@usine/agents/harness";
@@ -130,11 +132,13 @@ const mergedPullRequest = ItemProjection.make({
 
 const runForBoard = (id: string, state: "Waiting" | "Running" | "Failed" | "Succeeded") =>
   RunSummaryView.make({
-    agentBrain: BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("test-model"),
-      options: { effort: Effort.make("high") },
-    }),
+    agentBrain: brainView(
+      BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("test-model"),
+        options: { effort: Effort.make("high") },
+      }),
+    ),
     id: RunId.make(id),
     itemKey,
     loop: LoopName.make(`loop-${id}`),
@@ -637,15 +641,17 @@ describe("Task usage", () => {
   ): SessionUsageView =>
     SessionUsageView.make({
       attemptId: AttemptId.make(attempt),
-      session: ParentSession.make({
-        id: AgentSessionId.make(`${attempt}-${pool}`),
-        agent: AgentName.make("developer"),
-        brain: BrainSpec.make({
-          harness: Harness.make(harnesses[pool]),
-          model: ModelId.make("model"),
-          options: { effort: Effort.make("high") },
+      session: sessionView(
+        ParentSession.make({
+          id: AgentSessionId.make(`${attempt}-${pool}`),
+          agent: AgentName.make("developer"),
+          brain: BrainSpec.make({
+            harness: Harness.make(harnesses[pool]),
+            model: ModelId.make("model"),
+            options: { effort: Effort.make("high") },
+          }),
         }),
-      }),
+      ),
       pool: BillingPool.make(pool),
       tokens: TokenCount.make(tokens),
       cost:

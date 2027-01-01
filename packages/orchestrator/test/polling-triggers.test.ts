@@ -1332,7 +1332,7 @@ describe("TestPolling", () => {
         assert.strictEqual(originalSnapshot.agent.name, "developer");
         assert.strictEqual(originalSnapshot.agent.brain.harness, "codex");
         assert.strictEqual(originalSnapshot.agent.brain.model, "gpt-5.6-sol");
-        assert.strictEqual(originalSnapshot.agent.brain.effort, "high");
+        assert.strictEqual(originalSnapshot.agent.brain.options.effort, "high");
         assert.strictEqual(originalSnapshot.agent.persona, "Implement the issue.");
         const projectedLabels = yield* firstLabels.get(watchedRepository);
         assert(Option.isSome(projectedLabels));
