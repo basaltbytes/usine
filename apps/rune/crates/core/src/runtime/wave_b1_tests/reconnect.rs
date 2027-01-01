@@ -64,6 +64,26 @@ pub(super) fn configure(
     (cfg, sink, store, tmp)
 }
 
+/// The requests that an attempt to connect with a saved sign-in sends at the same time.
+pub(super) const CONNECTION_READS: [&str; 3] =
+    ["/api/versions", "/api/auth/info", "/api/auth/session"];
+
+/// The requests that the app sends at the same time once its saved sign-in is accepted.
+pub(super) const INITIAL_READS: [&str; 12] = [
+    "/api/changes",
+    "/api/views/overview",
+    "/api/views/desk",
+    "/api/tokens",
+    "/api/configuration/capabilities",
+    "/api/configuration/models",
+    "/api/operations",
+    "/api/agents",
+    "/api/computers",
+    "/api/conversations/status",
+    "/api/conversations",
+    "/api/conversations/unread",
+];
+
 async fn expect_reads(requests: &mut mpsc::UnboundedReceiver<String>, paths: &[&str]) {
     let mut missing: HashSet<_> = paths.iter().copied().collect();
     let received = tokio::time::timeout(Duration::from_secs(30), async {
@@ -108,30 +128,9 @@ async fn saved_session_starts_all_initial_reads_before_overview_or_auth_info_ret
     .await;
 
     let app = reconnect(origin);
-    expect_reads(
-        &mut requests,
-        &["/api/versions", "/api/auth/info", "/api/auth/session"],
-    )
-    .await;
+    expect_reads(&mut requests, &CONNECTION_READS).await;
     versions.notify_one();
-    expect_reads(
-        &mut requests,
-        &[
-            "/api/changes",
-            "/api/views/overview",
-            "/api/views/desk",
-            "/api/tokens",
-            "/api/configuration/capabilities",
-            "/api/configuration/models",
-            "/api/operations",
-            "/api/agents",
-            "/api/computers",
-            "/api/conversations/status",
-            "/api/conversations",
-            "/api/conversations/unread",
-        ],
-    )
-    .await;
+    expect_reads(&mut requests, &INITIAL_READS).await;
     overview.notify_one();
     info.notify_one();
     app.sink
