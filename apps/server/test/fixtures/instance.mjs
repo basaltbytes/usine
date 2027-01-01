@@ -14,8 +14,11 @@
 // 1, as `usine up` does while it looks up the process that has the port. If
 // `fixture-unit` contains a systemd service name, it records that a service by that name runs it.
 // If `fixture-older` exists, it answers HTTP 404 for the views, leaves no count, and doesn't record
-// whether it answers, as a release from before them does.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// whether it answers, as a release from before them does. If `fixture-unrecorded` exists, it holds
+// the instance with only `.usine/instance.pid`, without a record. It reports the version in
+// `USINE_FIXTURE_VERSION`, which an entry point that imports it can set. If `fixture-version-answer`
+// exists, GET /api/version answers its content instead, while the record keeps the version.
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
@@ -31,8 +34,10 @@ import { withGracefulShutdown } from "../../src/shutdown.ts";
 import { takeStopRequests } from "../../src/input-requests.ts";
 
 const directory = process.cwd();
+const version = process.env.USINE_FIXTURE_VERSION ?? "0.0.0-fixture";
 const fixtureFile = (name) => join(directory, name);
 const older = () => existsSync(fixtureFile("fixture-older"));
+const unrecorded = () => existsSync(fixtureFile("fixture-unrecorded"));
 const runs = () =>
   existsSync(fixtureFile("fixture-runs.json"))
     ? JSON.parse(readFileSync(fixtureFile("fixture-runs.json"), "utf8"))
@@ -102,7 +107,11 @@ const listen = (port, started, answered) =>
         }
         if (request.url === "/api/version") {
           response.writeHead(200, { "content-type": "application/json" });
-          response.end(JSON.stringify("0.0.0-fixture"));
+          response.end(
+            existsSync(fixtureFile("fixture-version-answer"))
+              ? readFileSync(fixtureFile("fixture-version-answer"), "utf8")
+              : JSON.stringify(version),
+          );
           return;
         }
         if (request.headers.authorization !== `Bearer ${"l".repeat(43)}`) {
@@ -149,7 +158,7 @@ Effect.gen(function* () {
   const { port } = command;
   const fields = {
     pid: ProcessId.make(process.pid),
-    version: "0.0.0-fixture",
+    version,
     startedAt: yield* DateTime.now,
     launch: yield* currentLaunch(command),
     systemdUnit: systemdUnit(),
@@ -162,6 +171,7 @@ Effect.gen(function* () {
   if (!older()) fields.answering = false;
   const record = InstanceRecord.make(fields);
   const { markAnswering } = yield* holdInstance(directory, record);
+  if (unrecorded()) rmSync(join(directory, ".usine/instance.json"));
   yield* takeStopRequests;
   if (!older())
     yield* leaveUnfinished(directory, record.pid).pipe(Effect.provideService(RunReader, reader));
@@ -182,7 +192,7 @@ Effect.gen(function* () {
         Effect.suspend(() => (never("fixture-close") ? Effect.never : Effect.void)),
       );
       yield* Console.log(`fixture listening on ${port}`);
-      if (!older()) yield* markAnswering();
+      if (!older() && !unrecorded()) yield* markAnswering();
       started.value = true;
       return {
         running: Effect.never,

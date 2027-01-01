@@ -28,7 +28,7 @@ import { freePort } from "../support/port.ts";
 import { type ServerOrigin } from "../../src/deployment.ts";
 import { LifecycleOptions, type UpLogLevel } from "../../src/cli.ts";
 import { startDetached } from "../../src/detach.ts";
-import { hasStarted } from "../../src/instance/operator-api.ts";
+import { readStartAnswer } from "../../src/instance/operator-api.ts";
 import { InstanceLaunch, ProcessId } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
 
@@ -166,7 +166,9 @@ export const runCli = Effect.fn("test.runCli")(function* (
 export const started = Effect.fn("test.started")(function* (directory: InstanceDirectory) {
   const answers = yield* probeInstance(directory).pipe(
     Effect.flatMap((state) =>
-      state._tag === "Running" ? hasStarted(state.record.launch) : Effect.succeed(false),
+      state._tag === "Running"
+        ? Effect.map(readStartAnswer(state.record.launch), Option.isSome)
+        : Effect.succeed(false),
     ),
     Effect.repeat({
       schedule: Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "40 seconds" })),
@@ -278,10 +280,15 @@ export const UNIT = "usine-test.service";
  * starts nothing and `show` reports a service that waits to restart. With `systemctl-start-fails`,
  * `start` also fails, as for a `Type=exec` service whose command can't run. With
  * `systemctl-denied`, every verb but `show` fails as without the permission to manage the service.
- * Returns the environment for the CLI.
+ * Returns the environment for the CLI. The script is in `bin` under `parent`, which must be on a
+ * file system that allows execution: `/dev/shm` can be mounted with `noexec`.
  */
-export const fakeSystemctl = (directory: InstanceDirectory, launch: InstanceLaunch) => {
-  const bin = join(directory, "bin");
+export const fakeSystemctl = (
+  directory: InstanceDirectory,
+  launch: InstanceLaunch,
+  parent: string = directory,
+) => {
+  const bin = join(parent, "bin");
   mkdirSync(bin);
   const script = join(bin, "systemctl");
   writeFileSync(

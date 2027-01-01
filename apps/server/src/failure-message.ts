@@ -351,6 +351,11 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
           () =>
             `@usine/server ${failure.target} started, but ${failure.reason}. ${stillRuns(failure)}\n\n${rollback(failure)}`,
         ),
+        Match.when(
+          "version",
+          () =>
+            `Expected @usine/server ${failure.target}, but ${failure.reason}. Before you roll back, stop the instance with usine stop.\n\n${rollback(failure)}`,
+        ),
         Match.exhaustive,
       ),
   });

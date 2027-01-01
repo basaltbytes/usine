@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import type { InstanceDirectory } from "@usine/core/instance";
+import { ReleaseVersion } from "@usine/core/upgrade";
 import {
   type Brand,
   Console,
@@ -26,7 +27,7 @@ import {
   currentLaunch,
   instanceFiles,
 } from "./instance/record.ts";
-import { hasStarted } from "./instance/operator-api.ts";
+import { type StartAnswer, readStartAnswer } from "./instance/operator-api.ts";
 import { probeInstance } from "./instance/state.ts";
 import { configuredLaunchdService } from "./instance/launchd.ts";
 import {
@@ -137,6 +138,13 @@ export class StartedInstance extends Schema.Class<
   pid: ProcessId,
   host: Host.pipe(Schema.withConstructorDefault(Effect.succeed(DEFAULT_HOST))),
   port: Port,
+  /**
+   * The `@usine/server` version that the process answered, or else the one in its record. `None` if
+   * neither is a release version.
+   */
+  version: Schema.Option(ReleaseVersion),
+  /** The entry point in the process's record, or the one that was launched if it has no record. */
+  script: Schema.NonEmptyString,
   /** The service that started the process, whose manager captures its output. */
   unit: Schema.Option(ServiceUnit).pipe(
     Schema.withConstructorDefault(Effect.succeed(Option.none<ServiceUnit>())),
@@ -149,6 +157,12 @@ export class StartedInstance extends Schema.Class<
  * exits. Returns `true` for a usine version that doesn't record `answering`.
  */
 const mayAnswer = ({ answering }: InstanceRecord): boolean => answering !== false;
+
+/** A process that holds the instance folder, with its record if it writes one. */
+interface InstanceHolder {
+  readonly pid: ProcessId;
+  readonly record: Option.Option<InstanceRecord>;
+}
 
 /**
  * Returns the process that holds the instance folder, if an answer on its port can come from it. A
@@ -163,10 +177,27 @@ const answeringHolder = Effect.fn("Cli.answeringHolder")(function* (directory: I
     first._tag === "Unrecorded" && Option.isSome(first.pid)
       ? yield* probeInstance(directory)
       : first;
-  if (state._tag === "Running")
-    return mayAnswer(state.record) ? Option.some(state.record.pid) : Option.none<ProcessId>();
-  return state._tag === "Unrecorded" ? state.pid : Option.none<ProcessId>();
+  const none = Option.none<InstanceHolder>();
+  if (state._tag === "Stopped") return none;
+  if (state._tag === "Unrecorded")
+    return Option.map(state.pid, (pid): InstanceHolder => ({ pid, record: Option.none() }));
+  const { record } = state;
+  return mayAnswer(record)
+    ? Option.some<InstanceHolder>({ pid: record.pid, record: Option.some(record) })
+    : none;
 });
+
+/**
+ * Returns the release version that a started process answered, or else the one in its record. A
+ * version that isn't a release, from either source, counts as absent.
+ */
+const startedVersion = (
+  answer: StartAnswer,
+  record: Option.Option<InstanceRecord>,
+): Option.Option<ReleaseVersion> =>
+  Option.orElse(answer.version, () =>
+    Option.flatMap(record, ({ version }) => Schema.decodeOption(ReleaseVersion)(version)),
+  );
 
 type StartOutcome =
   | { readonly _tag: "Listening"; readonly started: StartedInstance }
@@ -241,13 +272,20 @@ export const startDetached = Effect.fn("Cli.startDetached")(function* (
   const listening = Effect.gen(function* () {
     let ignored = false;
     while (true) {
-      if (yield* hasStarted(launch)) {
+      const answer = yield* readStartAnswer(launch);
+      if (Option.isSome(answer)) {
         const holder = yield* answeringHolder(directory);
-        if (Option.isSome(pid) && Option.contains(holder, pid.value)) {
+        if (Option.isSome(pid) && Option.isSome(holder) && holder.value.pid === pid.value) {
+          const { record } = holder.value;
           const started = StartedInstance.make({
             pid: pid.value,
             host: launch.host,
             port: launch.port,
+            version: startedVersion(answer.value, record),
+            script: Option.match(record, {
+              onNone: () => launch.script,
+              onSome: (held) => held.launch.script,
+            }),
           });
           return { _tag: "Listening", started } satisfies StartOutcome;
         }
@@ -419,13 +457,18 @@ export const startUnit = Effect.fn("Cli.startUnit")(function* (
               { unit, pid, port: launch.port },
             );
           }
-        } else if (yield* hasStarted(launch)) {
-          return StartedInstance.make({
-            pid,
-            port: launch.port,
-            host: launch.host,
-            unit: Option.some(unit),
-          });
+        } else {
+          const answer = yield* readStartAnswer(launch);
+          if (Option.isSome(answer)) {
+            return StartedInstance.make({
+              pid,
+              port: launch.port,
+              host: launch.host,
+              version: startedVersion(answer.value, Option.some(state.record)),
+              script: launch.script,
+              unit: Option.some(unit),
+            });
+          }
         }
       }
       const { active, sub } = yield* serviceState(unit);
