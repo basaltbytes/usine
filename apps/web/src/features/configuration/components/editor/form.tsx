@@ -15,12 +15,8 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { EntityFields, hasEntityFields } from "~/features/configuration/components/forms/entity";
 import { LeaveGuard } from "~/features/configuration/components/leave-guard";
-import {
-  type EditorDraft,
-  draftPayload,
-  useDraftCheck,
-} from "~/features/configuration/hooks/entity-draft";
-import { withBrainEffort } from "~/features/configuration/lib/brain";
+import { type EditorDraft, useDraftCheck } from "~/features/configuration/hooks/entity-draft";
+import { useFollowedDraft } from "~/features/configuration/hooks/followed-draft";
 import type { FormProblem } from "~/features/configuration/lib/forms";
 import { sameJson } from "~/features/configuration/lib/flow/save";
 import {
@@ -31,7 +27,6 @@ import {
 import { editorCopy, formCopy } from "~/features/configuration/strings";
 import { rejectionMessage } from "~/lib/api";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
-import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
 import { Conflict } from "./conflict";
 import { WriteFailure } from "./failure";
 import { SaveProgress } from "./save-progress";
@@ -114,11 +109,7 @@ const EditorForm = ({
   const [edited, setEdited] = useState<EditorDraft>(() => startDraft(base));
   /** Who chooses the effort of the draft's brain. A stored entity has the one of its member. */
   const [effort, setEffort] = useState<EffortMode>(creating ? "automatic" : "explicit");
-  const catalog = useQuery(modelCatalogQuery()).data;
-  const editor: EditorDraft =
-    edited.mode === "form" && catalog !== undefined
-      ? { mode: "form", value: withBrainEffort(catalog, entity.kind, edited.value, effort) }
-      : edited;
+  const { shown: editor, payload: content, failure } = useFollowedDraft(entity, edited, effort);
   const [draft, setDraft] = useState<string | null>(null);
   /** The problems that stopped the last switch to the form. */
   const [switchProblems, setSwitchProblems] = useState<readonly FormProblem[]>([]);
@@ -132,22 +123,26 @@ const EditorForm = ({
     editor,
     hasForm && changed && !(editor.mode === "form" && entity.kind === "loop"),
   );
+  const textFailure = failure ?? typed.failure;
   const changeDraft = (next: EditorDraft) => {
     setEdited(next);
     setSwitchProblems([]);
     if (isApiError(write.error, "configuration.invalid")) write.reset();
     onEdit?.();
   };
-  const readDraft = (from: EditorDraft) =>
-    client.fetchQuery({ ...entityDraftQuery(entity, draftPayload(from)), staleTime: 0 });
+  const readDraft = () => client.fetchQuery({ ...entityDraftQuery(entity, content), staleTime: 0 });
   const failDraft = (cause: unknown) => setDraftFailure(rejectionMessage(cause));
   const switchMode = () => {
     setDraftFailure(null);
     setSwitchProblems([]);
-    return readDraft(editor).then((answer) => {
+    return readDraft().then((answer) => {
       if (editor.mode === "form") {
         // An unchanged value keeps the text that it was loaded with.
-        changeDraft({ mode: "text", text: changed ? answer.text : base.text });
+        changeDraft({
+          mode: "text",
+          text: changed ? answer.text : base.text,
+          source: editor.value,
+        });
       } else if (answer.value === null)
         setSwitchProblems(
           answer.problems.length > 0
@@ -176,10 +171,7 @@ const EditorForm = ({
         event.preventDefault();
         if (write.isPending || stale || (requireChange && !changed)) return;
         const save = newConfigurationSaveId();
-        const payload =
-          editor.mode === "text"
-            ? { text: editor.text, expected: base.number, message, save }
-            : { value: editor.value, expected: base.number, message, save };
+        const payload = { ...content, expected: base.number, message, save };
         write.mutate({ action: "save", key: entity, payload }, { onSuccess: onSaved });
       }}
     >
@@ -197,7 +189,7 @@ const EditorForm = ({
         </CommandButton>
       )}
       {draftFailure !== null && <ErrorAlert message={draftFailure} />}
-      {draftFailure === null && typed.failure !== null && <ErrorAlert message={typed.failure} />}
+      {draftFailure === null && textFailure !== null && <ErrorAlert message={textFailure} />}
       {editor.mode === "text" && problems.length > 0 && <Problems problems={problems} />}
       <fieldset disabled={write.isPending} className="min-w-0">
         {editor.mode === "text" ? (
@@ -236,8 +228,8 @@ const EditorForm = ({
                   hasForm && Schema.is(Schema.JsonObject)(current.value) ? current.value : null,
               };
               setDraftFailure(null);
-              if (editor.mode === "text") setDraft(editor.text);
-              else void readDraft(editor).then(({ text }) => setDraft(text), failDraft);
+              if ("text" in content) setDraft(content.text);
+              else void readDraft().then(({ text }) => setDraft(text), failDraft);
               setEdited(startDraft(next));
               setEffort("explicit");
               setBase(next);

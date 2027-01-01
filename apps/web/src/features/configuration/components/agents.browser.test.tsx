@@ -9,8 +9,8 @@ import { coreMessage } from "@usine/api/messages";
 import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, assert, beforeEach, expect, it } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { afterEach, assert, beforeEach, expect, it, onTestFinished } from "vitest";
+import { commands, page } from "vitest/browser";
 import { seedViews } from "~/features/projects/views-fixture";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
@@ -198,11 +198,8 @@ it("keeps the effort of a new agent on its model's default until the member edit
   await expect.element(effort()).toHaveTextContent("Medium");
 });
 
-// Catches a new agent that keeps the effort of another model when the catalog loads after an edit.
-it.each([
-  { chosen: undefined, shown: "Low", saved: "low" },
-  { chosen: "high", shown: "High", saved: "high" },
-])("shows $shown once the catalog loads", async ({ chosen, shown, saved }) => {
+/** Holds the model catalog until the returned function is called, which waits for its query. */
+const holdCatalog = () => {
   queryClient.removeQueries({ queryKey: modelCatalogQuery().queryKey });
   const { fetch } = globalThis;
   let release = () => {};
@@ -215,24 +212,79 @@ it.each([
     await held;
     return Response.json(modelCatalog);
   };
-  try {
-    await startAgent();
-    await model().fill("gpt-6-sol");
-    if (chosen !== undefined) await enterEffort(effort(), chosen);
-    await model().fill("gpt-6.3-astra");
+  onTestFinished(() => {
     release();
-    await effort().click();
-    await expect.element(page.getByRole("option", { name: /^Persistent/u })).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await expect.element(effort()).toHaveTextContent(shown);
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
-    expect((await commands.configurationEditorRequests())[0]?.payload).toMatchObject({
-      value: { model: "gpt-6.3-astra", effort: saved },
-    });
-  } finally {
     globalThis.fetch = fetch;
-  }
+  });
+  return async () => {
+    release();
+    await expect
+      .poll(() => queryClient.getQueryData(modelCatalogQuery().queryKey))
+      .toEqual(modelCatalog);
+  };
+};
+
+const savedPayload = async () => {
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
+  return (await commands.configurationEditorRequests())[0]?.payload;
+};
+
+// Catches a new agent that keeps the effort of the template's model when the catalog loads after an
+// edit, and a catalog that replaces the effort that the member set.
+it.each([
+  { chosen: undefined, shown: "Medium", saved: "medium" },
+  { chosen: "high", shown: "High", saved: "high" },
+])("shows $shown once the catalog loads", async ({ chosen, shown, saved }) => {
+  const loadCatalog = holdCatalog();
+  await startAgent();
+  await expect.element(effort()).toHaveTextContent("low");
+  if (chosen !== undefined) await enterEffort(effort(), chosen);
+  await model().fill("gpt-6-sol");
+  await loadCatalog();
+  await expect.element(effort()).toHaveTextContent(shown);
+  expect(await savedPayload()).toMatchObject({ value: { model: "gpt-6-sol", effort: saved } });
+});
+
+const source = () => page.getByRole("textbox", { name: "Configuration text" });
+
+/** Starts an agent with the model Sol while the catalog loads, and shows its text. */
+const startAsText = async () => {
+  await startAgent();
+  await model().fill("gpt-6-sol");
+  await page.getByRole("button", { name: "Edit as text" }).click();
+  await expect.element(source()).toHaveValue(expect.stringContaining("effort: low"));
+};
+
+// Catches a text that nobody edited and that shows or saves the effort of the template's model after
+// the catalog loaded.
+it.each(["text", "form"])(
+  "gives the unedited text of a new agent the default effort once the catalog loads, and saves it from the %s",
+  async (from) => {
+    const loadCatalog = holdCatalog();
+    await startAsText();
+    await loadCatalog();
+    await expect.element(source()).toHaveValue(expect.stringContaining("effort: medium"));
+    if (from === "form") {
+      await page.getByRole("button", { name: "Edit as form" }).click();
+      await expect.element(effort()).toHaveTextContent("Medium");
+    }
+    expect(await savedPayload()).toMatchObject({
+      value: { model: "gpt-6-sol", effort: "medium" },
+    });
+  },
+);
+
+// Catches a catalog that replaces the text that the member edits.
+it("keeps an edited text when the catalog loads", async () => {
+  const loadCatalog = holdCatalog();
+  await startAsText();
+  const element = source().element();
+  assert(element instanceof HTMLTextAreaElement);
+  const edited = `${element.value}description: Mine\n`;
+  await source().fill(edited);
+  await loadCatalog();
+  expect(await savedPayload()).toMatchObject({ text: edited });
 });
 
 // Catches a field that lost the models of the catalog or of the configured agents, or that offers

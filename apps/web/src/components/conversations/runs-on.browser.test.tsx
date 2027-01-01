@@ -130,6 +130,20 @@ it("sends a new conversation to the chosen computer with its agent, model, and e
   });
 });
 
+/** Holds the answers for `path` until the returned function is called. */
+const hold = (path: string) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  browser.intercept((next) => async (input, init) => {
+    const { pathname } = new URL(new Request(input, init).url);
+    if (pathname === path) await held;
+    return next(input, init);
+  });
+  return () => release();
+};
+
 const enterModel = async (text: string) => {
   await page.getByRole("combobox", { name: "Model" }).click();
   await page.getByRole("combobox", { name: "Search or enter a model" }).fill(text);
@@ -139,15 +153,8 @@ const enterModel = async (text: string) => {
 // Catches a composer that offers only the reported models, that sends another model than the entered
 // one, or that offers or posts before the catalog gives the default effort.
 it("sends the entered model and effort, once the catalog has loaded", async () => {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  browser.intercept((next) => async (input, init) => {
-    const { pathname } = new URL(new Request(input, init).url);
-    if (pathname === "/api/configuration/models") await held;
-    return next(input, init);
-  });
+  const loadComputers = hold("/api/computers");
+  const loadCatalog = hold("/api/configuration/models");
   const failures: Array<unknown> = [];
   const fail = (event: ErrorEvent) => {
     failures.push(event.message);
@@ -157,11 +164,14 @@ it("sends the entered model and effort, once the catalog has loaded", async () =
     browser.server.status = notSetUp;
     browser.server.computers = [computerView];
     await visit("/tokens?conversation=new");
-    await expect
-      .poll(() => browser.queryClient.getQueryData(computersQuery().queryKey))
-      .toBeDefined();
+    const setupReason = () => page.getByText(notSetUp.reason).elements();
+    await expect.poll(setupReason).not.toHaveLength(0);
+    loadComputers();
+    // The footer drops the reason in the render that could show the message box, because only the
+    // catalog is missing then.
+    await expect.poll(setupReason).toHaveLength(0);
     expect(page.getByRole("textbox", { name: "Message" }).elements()).toHaveLength(0);
-    release();
+    loadCatalog();
     const model = page.getByRole("combobox", { name: "Model" });
     await model.click();
     const options = page.getByRole("listbox").getByRole("option");

@@ -5,12 +5,11 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { type EffortMode, modelCatalog } from "@usine/core/agent/model-catalog";
+import { modelCatalog } from "@usine/core/agent/model-catalog";
 import type { Schema } from "effect";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { RuleFields } from "./rule";
 import { SettingsFields } from "~/features/configuration/components/forms/settings";
-import { withBrainEffort } from "~/features/configuration/lib/brain";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { modelCatalogQuery } from "~/lib/configuration/model-catalog";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
@@ -28,20 +27,16 @@ const renderSettings = (
   client.setQueryData(modelCatalogQuery().queryKey, modelCatalog);
   if (rule !== undefined)
     client.setQueryData(configurationQuery().queryKey, configurationFixture());
-  const kind = rule === undefined ? "settings" : "rule";
   const Fields = rule === undefined ? SettingsFields : RuleFields;
   const changes: Array<Schema.JsonObject> = [];
   const Form = () => {
     const [value, setValue] = useState<Schema.JsonObject>(rule ?? { settings });
-    const [effort, setEffort] = useState<EffortMode>("explicit");
     return (
       <Fields
         value={value}
-        onChange={(changed, mode = effort) => {
-          const next = withBrainEffort(modelCatalog, kind, changed, mode);
+        onChange={(next) => {
           changes.push(next);
           setValue(next);
-          setEffort(mode);
         }}
         problems={[]}
       />
@@ -85,7 +80,6 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
     await page
       .getByRole("combobox", { name: "Supervisor model", exact: true })
       .fill("claude-opus-5");
-    expect(changes.at(-1)).toMatchObject({ settings: { supervisor: { effort: "high" } } });
     const effort = page.getByRole("combobox", { name: "Supervisor effort", exact: true });
     await enterEffort(effort, "persistent");
     expect(changes.at(-1)).toStrictEqual({
@@ -93,12 +87,6 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
         ci_poll_interval: 60,
         supervisor: { harness: "claude", model: "claude-opus-5", effort: "persistent" },
       },
-    });
-    await page
-      .getByRole("combobox", { name: "Supervisor model", exact: true })
-      .fill("claude-opus-5-6");
-    expect(changes.at(-1)).toMatchObject({
-      settings: { supervisor: { model: "claude-opus-5-6", effort: "persistent" } },
     });
 
     await supervisor.click();
