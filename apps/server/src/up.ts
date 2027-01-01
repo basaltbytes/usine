@@ -10,6 +10,7 @@ import { providerLoginRunnerLayer } from "./providers/runner.ts";
 import type { StepOutputStore } from "@usine/engine/step-outputs";
 import { changeBusLayer } from "@usine/core/changes";
 import { catalog } from "@usine/agents/harness";
+import { installHttpDispatcher } from "@usine/agents/http-dispatcher";
 import { BillingPools } from "@usine/core/agent/pool";
 import { type InstanceListener, instanceListener, listenForStartup } from "./listener.ts";
 import { memberAccessLayer } from "./auth/access.ts";
@@ -560,6 +561,8 @@ export const up = (command: UpCommand) =>
         const { markAnswering } = yield* holdInstance(directory, record);
         // After the listener that records the first signal, which tells the parent that it arrived.
         yield* takeStopRequests;
+        // Installed for the process before anything is served, because setup mode also calls GitHub.
+        yield* installHttpDispatcher(directory);
         const instanceId = yield* instanceIdOf(instanceFiles(directory));
         const startup = yield* listenForStartup(port, record.version, host);
         const listener = instanceListener(startup, markAnswering());

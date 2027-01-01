@@ -1,4 +1,5 @@
 // @module-tag timing
+import { jsonKey } from "@usine/core/json-key";
 import { Duration, Effect, FileSystem, Option, Schedule, Schema } from "effect";
 import {
   existsSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import {
   createServer as createHttpServer, // The Node server adapter requires native HTTP server and connection types.
+  type Server,
   // @effect-diagnostics-next-line nodeBuiltinImport:off
 } from "node:http";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
@@ -60,6 +62,55 @@ const adminGet = (directory: InstanceDirectory, port: Port, path: string) =>
 /** Returns the status of `GET /api/setup` on `port` with the instance's admin token. */
 const setupStatus = (directory: InstanceDirectory, port: Port) =>
   Effect.map(adminGet(directory, port, "/api/setup"), ({ status }) => status);
+
+/** Listens with `server` on `port` of the server host until the scope closes. */
+const listening = (server: Server, port: Port) =>
+  Effect.acquireRelease(
+    Effect.callback<void>((resume) => {
+      server.listen({ host: SERVER_HOST, port }, () => resume(Effect.void));
+    }),
+    () =>
+      Effect.callback<void>((resume) => {
+        server.close(() => resume(Effect.void));
+        server.closeAllConnections();
+      }),
+  );
+
+/** An HTTP proxy that records each tunnel and refuses it, so that no request leaves the machine. */
+const stubProxy = Effect.gen(function* () {
+  const tunnels: Array<string | undefined> = [];
+  const server = createHttpServer();
+  server.on("connect", (request, socket) => {
+    tunnels.push(request.url);
+    socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+  });
+  const port = yield* freePort;
+  yield* listening(server, port);
+  return { url: `http://${SERVER_HOST}:${port}`, tunnels };
+});
+
+/**
+ * The environment of an instance in setup mode with a personal token, without the GitHub App and
+ * proxy variables of the test run. Writes `settings` as Pi's global settings in a new folder.
+ */
+const setupEnvironment = (settings: { readonly httpProxy?: string }) => {
+  const agentDirectory = instanceFolder();
+  writeFileSync(join(agentDirectory, "settings.json"), jsonKey(settings));
+  return {
+    ...process.env,
+    USINE_GITHUB_TOKEN: "test-token",
+    USINE_GITHUB_APP_ID: undefined,
+    USINE_GITHUB_PRIVATE_KEY: undefined,
+    PI_CODING_AGENT_DIR: agentDirectory,
+    HTTPS_PROXY: undefined,
+    https_proxy: undefined,
+    HTTP_PROXY: undefined,
+    http_proxy: undefined,
+    NO_PROXY: undefined,
+    no_proxy: undefined,
+    NODE_USE_ENV_PROXY: undefined,
+  };
+};
 
 const WorkersUnavailable = Schema.Struct({
   workers: Schema.Array(
@@ -251,6 +302,65 @@ describe("usine up", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         `usine up did not start: ${realpathSync(directory)} is inside`,
       );
       assert.isFalse(existsSync(instanceFiles(directory).folder), "usine up created .usine/");
+    }),
+  );
+
+  // Catches setup mode calling GitHub before the process's HTTP requests follow the proxy settings,
+  // and a proxy choice that differs from the documented precedence.
+  it.live.each([
+    {
+      name: "HTTPS_PROXY",
+      environment: (proxy: string) => ({ HTTPS_PROXY: proxy }),
+      settings: () => ({}),
+    },
+    {
+      name: "Pi's httpProxy setting instead of HTTP_PROXY",
+      environment: (_: string, other: string) => ({ HTTP_PROXY: other }),
+      settings: (proxy: string) => ({ httpProxy: proxy }),
+    },
+  ])("reads the account of a personal token in setup mode through $name", (scenario) =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const port = yield* freePort;
+      const proxy = yield* stubProxy;
+      const other = yield* stubProxy;
+      yield* runCli(
+        directory,
+        ["up", "--detach", "--port", String(port), "--allow-volatile-instance"],
+        {
+          ...setupEnvironment(scenario.settings(proxy.url)),
+          ...scenario.environment(proxy.url, other.url),
+        },
+      );
+      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+
+      const status = yield* run(setupStatus(directory, port));
+      assert.strictEqual(status, 200);
+      const log = readFileSync(instanceFiles(directory).log, "utf8");
+      assert.include(proxy.tunnels, "api.github.com:443", log);
+      assert.deepStrictEqual(other.tunnels, [], log);
+      yield* runCli(directory, ["stop"]);
+    }),
+  );
+
+  // Catches a listener that answers requests before the proxy settings are known to be valid.
+  it.live("reports an invalid proxy before it listens on its port", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const port = yield* freePort;
+      // With the port occupied, a start that listens first reports the port instead of the proxy.
+      yield* listening(createHttpServer(), port);
+      const failed = yield* runCli(
+        directory,
+        ["up", "--port", String(port), "--allow-volatile-instance"],
+        { ...setupEnvironment({}), HTTPS_PROXY: "invalid-proxy" },
+      ).pipe(Effect.flip);
+      assert.include(
+        failed.message,
+        "usine up did not start: could not install the HTTP dispatcher",
+      );
     }),
   );
 });
