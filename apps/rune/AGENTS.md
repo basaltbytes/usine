@@ -10,7 +10,7 @@ Before you add a control to a view, find its component in the table in [Controls
 
 - **`apps/rune/` (`usine-rune`)** — Rune GPU desktop GUI (`src/main.rs`, `src/window.rs`, `src/state/`, `src/theme.rs`, `src/ui/`).
 - **`apps/rune/crates/core/` (`usine-rune-core`)** — Pure-Rust backend (server lifecycle, loopback HTTP client, SSE stream, Tokio actor, smoke test).
-- **`apps/rune/crates/plugin-contract/` (`usine-rune-plugin-contract`)** — What `init.js` and plugin folders can import, declare, and read. After a change to `contract.json` or `ui.json`, run `cargo run -p usine-rune-plugin-contract -- --write`.
+- **`apps/rune/crates/plugin-contract/` (`usine-rune-plugin-contract`)** — What `init.js` and plugin folders can import, declare, and read. After a change to `contract.json`, `manifest.json`, or `ui.json`, run `cargo run -p usine-rune-plugin-contract -- --write`.
 
 ## Verification
 

@@ -1,4 +1,4 @@
-//! Generated from `contract.json` and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
+//! Generated from `contract.json`, `manifest.json`, and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
 
 use serde::Deserialize;
 

@@ -3,7 +3,7 @@ title: Desktop plugin manifest
 description: The fields of plugin.json, the slots of the window, and the names that desktop plugins can use.
 ---
 
-This page is generated from `contract.json` and `ui.json` in `apps/rune/crates/plugin-contract`.
+This page is generated from `contract.json`, `manifest.json`, and `ui.json` in `apps/rune/crates/plugin-contract`.
 
 ## Contract version
 

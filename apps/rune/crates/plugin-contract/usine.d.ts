@@ -1,5 +1,5 @@
 // What scripts of the usine desktop app can import.
-// Generated from contract.json and ui.json of usine-rune-plugin-contract.
+// Generated from contract.json, manifest.json, and ui.json of usine-rune-plugin-contract.
 
 /** Calls `fn` once. A delay under 50 ms counts as 50 ms. A script has at most 100 timers. */
 declare function setTimeout(fn: (...args: any[]) => void, milliseconds?: number, ...args: any[]): number;
@@ -942,7 +942,7 @@ declare module "@usine/desktop/ui" {
   export function rich(parts: readonly (string | number | RichPart)[], props?: TextProps | null): View;
   /** Draws a node for each item, and keeps the nodes whose `version` is the same. Use `virtualList` for more than 200 items. */
   export function each<T>(items: readonly T[], key: keyof T | ((item: T, index: number) => string | number), version: keyof T | ((item: T, index: number) => Version), draw: (item: T, index: number) => View): View[];
-  /** A list of any length, which draws only the rows on screen. A page that returns one keeps its header in place while the list scrolls, unless the list has `h` or `maxH`. */
+  /** A list of any length, which draws only the rows on screen. A page that returns one keeps its header in place, and the list scrolls in the room below it, whatever its `h`, `maxH`, and `grow`. */
   export function virtualList(props: ListProps): View;
   /** An icon of the app. */
   export function icon(name: Icon, props?: IconProps | null): View;

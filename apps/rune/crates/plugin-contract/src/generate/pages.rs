@@ -181,7 +181,7 @@ impl Page {
             "---\ntitle: {title}\ndescription: {description}\n---\n"
         ));
         page.block(
-            "This page is generated from `contract.json` and `ui.json` in `apps/rune/crates/plugin-contract`.",
+            "This page is generated from `contract.json`, `manifest.json`, and `ui.json` in `apps/rune/crates/plugin-contract`.",
         );
         page
     }

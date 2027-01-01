@@ -3,7 +3,7 @@ title: Desktop plugin functions
 description: The functions that init.js and desktop plugins can call, and the types of what they take and return.
 ---
 
-This page is generated from `contract.json` and `ui.json` in `apps/rune/crates/plugin-contract`.
+This page is generated from `contract.json`, `manifest.json`, and `ui.json` in `apps/rune/crates/plugin-contract`.
 
 ## `@usine/desktop`
 
@@ -169,7 +169,7 @@ Draws a node for each item, and keeps the nodes whose `version` is the same. Use
 virtualList(props: ListProps): View
 ```
 
-A list of any length, which draws only the rows on screen. A page that returns one keeps its header in place while the list scrolls, unless the list has `h` or `maxH`.
+A list of any length, which draws only the rows on screen. A page that returns one keeps its header in place, and the list scrolls in the room below it, whatever its `h`, `maxH`, and `grow`.
 
 ### `icon`
 

@@ -3,7 +3,7 @@ title: Desktop plugin nodes
 description: The nodes of @usine/desktop/ui that draw a card, an inspector section, or a page, and their properties.
 ---
 
-This page is generated from `contract.json` and `ui.json` in `apps/rune/crates/plugin-contract`.
+This page is generated from `contract.json`, `manifest.json`, and `ui.json` in `apps/rune/crates/plugin-contract`.
 
 The parts of a card, an inspector section, or a page, for the function that draws it.
 
@@ -227,7 +227,7 @@ Draws a node for each item, and keeps the nodes whose `version` is the same. Use
 virtualList(props: ListProps): View
 ```
 
-A list of any length, which draws only the rows on screen. A page that returns one keeps its header in place while the list scrolls, unless the list has `h` or `maxH`.
+A list of any length, which draws only the rows on screen. A page that returns one keeps its header in place, and the list scrolls in the room below it, whatever its `h`, `maxH`, and `grow`.
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
