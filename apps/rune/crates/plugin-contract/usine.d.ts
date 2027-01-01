@@ -417,6 +417,74 @@ declare module "@usine/desktop" {
     overview: InitCard;
   }
 
+  export interface ControlProps {
+    /** `regular` unless set. */
+    size?: "small" | "regular";
+    /** Shows the button as unavailable, and ignores presses. */
+    disabled?: boolean;
+  }
+
+  export interface FlexProps {
+    /** The share of the room that is left in the container. */
+    grow?: number;
+    /** Lets the node get narrower than its content. */
+    shrink?: boolean;
+  }
+
+  export interface IdentityProps {
+    /** Tells this node from its siblings when they change places. */
+    key?: string | number;
+  }
+
+  export interface MarginProps {
+    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
+    m?: number;
+    /** The room on the left and on the right. */
+    mx?: number;
+    /** The room at the top and at the bottom. */
+    my?: number;
+    /** The room at the top. */
+    mt?: number;
+    /** The room on the right. */
+    mr?: number;
+    /** The room at the bottom. */
+    mb?: number;
+    /** The room on the left. */
+    ml?: number;
+  }
+
+  export interface RevealProps {
+    /** Shows the node only while the pointer is over the nearest `hoverGroup`. */
+    revealOnHover?: boolean;
+  }
+
+  export interface SizeProps {
+    /** The width. */
+    w?: Size;
+    /** The height. */
+    h?: Size;
+    /** The smallest width, in points. */
+    minW?: number;
+    /** The smallest height, in points. */
+    minH?: number;
+    /** The largest width, in points. */
+    maxW?: number;
+    /** The largest height, in points. */
+    maxH?: number;
+  }
+
+  export interface SpokenProps {
+    /** What the node is to assistive technology. */
+    role?: Role;
+    /** What assistive technology reads. */
+    label?: string;
+  }
+
+  export interface TooltipProps {
+    /** The tooltip. */
+    help?: string;
+  }
+
   /** A node, which the functions of `@usine/desktop/ui` return while a card, an inspector section, or a page is drawn. */
   export type View = { readonly __view: never };
 
@@ -513,39 +581,7 @@ declare module "@usine/desktop" {
     | "table"
     | "text";
 
-  export interface BoxProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The width. */
-    w?: Size;
-    /** The height. */
-    h?: Size;
-    /** The smallest width, in points. */
-    minW?: number;
-    /** The smallest height, in points. */
-    minH?: number;
-    /** The largest width, in points. */
-    maxW?: number;
-    /** The largest height, in points. */
-    maxH?: number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
-    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
-    m?: number;
-    /** The room on the left and on the right. */
-    mx?: number;
-    /** The room at the top and at the bottom. */
-    my?: number;
-    /** The room at the top. */
-    mt?: number;
-    /** The room on the right. */
-    mr?: number;
-    /** The room at the bottom. */
-    mb?: number;
-    /** The room on the left. */
-    ml?: number;
+  export interface BoxProps extends IdentityProps, SizeProps, FlexProps, MarginProps, RevealProps, SpokenProps, TooltipProps {
     /** The room inside the node: on every side, or on the sides that `px`, `py`, `pt`, `pr`, `pb`, and `pl` name. */
     pad?: number;
     /** The room on the left and on the right. */
@@ -590,8 +626,6 @@ declare module "@usine/desktop" {
     opacity?: number;
     /** Has the nodes inside answer to the pointer together. */
     hoverGroup?: boolean;
-    /** Shows the node only while the pointer is over the nearest `hoverGroup`. */
-    revealOnHover?: boolean;
     /** Lets the user scroll to what doesn't fit in the width. */
     scrollX?: boolean;
     /** Lets the user scroll to what doesn't fit in the height. */
@@ -602,51 +636,13 @@ declare module "@usine/desktop" {
     disabled?: boolean;
     /** The shape of the pointer over the container. */
     cursor?: "default" | "pointer";
-    /** What the node is to assistive technology. */
-    role?: Role;
-    /** What assistive technology reads. */
-    label?: string;
-    /** The tooltip. */
-    help?: string;
   }
 
-  export interface TextProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
+  export interface TextProps extends IdentityProps, SizeProps, FlexProps, MarginProps, RevealProps, SpokenProps, TooltipProps {
     /** `body-sm` unless set, as in the app's own rows. */
     style?: TextStyle;
     /** The color of the text. */
     color?: Color;
-    /** The width. */
-    w?: Size;
-    /** The height. */
-    h?: Size;
-    /** The smallest width, in points. */
-    minW?: number;
-    /** The smallest height, in points. */
-    minH?: number;
-    /** The largest width, in points. */
-    maxW?: number;
-    /** The largest height, in points. */
-    maxH?: number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
-    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
-    m?: number;
-    /** The room on the left and on the right. */
-    mx?: number;
-    /** The room at the top and at the bottom. */
-    my?: number;
-    /** The room at the top. */
-    mt?: number;
-    /** The room on the right. */
-    mr?: number;
-    /** The room at the bottom. */
-    mb?: number;
-    /** The room on the left. */
-    ml?: number;
     /** Continues on another line when the text doesn't fit. */
     wrap?: boolean;
     /** Ends the text with an ellipsis when it doesn't fit. */
@@ -661,14 +657,6 @@ declare module "@usine/desktop" {
     opacity?: number;
     /** The color while the pointer is over the nearest `hoverGroup`. */
     hoverGroupColor?: Color;
-    /** Shows the node only while the pointer is over the nearest `hoverGroup`. */
-    revealOnHover?: boolean;
-    /** What the node is to assistive technology. */
-    role?: Role;
-    /** What assistive technology reads. */
-    label?: string;
-    /** The tooltip. */
-    help?: string;
   }
 
   /** Part of a text with a look of its own. */
@@ -690,9 +678,7 @@ declare module "@usine/desktop" {
   }
 
   /** A list that draws only the rows on screen. With `h`, `maxH`, or `grow`, it scrolls by itself. */
-  export interface ListProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
+  export interface ListProps extends IdentityProps, SizeProps, FlexProps, MarginProps, SpokenProps {
     /** The number of rows. */
     count: number;
     /** The height of a row before it was drawn. */
@@ -709,66 +695,18 @@ declare module "@usine/desktop" {
     scrollToIndex?: number;
     /** The room between the rows. */
     gap?: number;
-    /** The width. */
-    w?: Size;
-    /** The height. */
-    h?: Size;
-    /** The smallest width, in points. */
-    minW?: number;
-    /** The smallest height, in points. */
-    minH?: number;
-    /** The largest width, in points. */
-    maxW?: number;
-    /** The largest height, in points. */
-    maxH?: number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
-    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
-    m?: number;
-    /** The room on the left and on the right. */
-    mx?: number;
-    /** The room at the top and at the bottom. */
-    my?: number;
-    /** The room at the top. */
-    mt?: number;
-    /** The room on the right. */
-    mr?: number;
-    /** The room at the bottom. */
-    mb?: number;
-    /** The room on the left. */
-    ml?: number;
-    /** What the node is to assistive technology. */
-    role?: Role;
-    /** What assistive technology reads. */
-    label?: string;
   }
 
-  export interface IconProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
+  export interface IconProps extends IdentityProps, FlexProps, TooltipProps {
     /** 14 unless set. */
     size?: number;
     /** `text-muted` unless set. */
     color?: Color;
     /** What assistive technology reads. Without it, the icon is decoration. */
     label?: string;
-    /** The tooltip. */
-    help?: string;
   }
 
-  export interface PillProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
+  export interface PillProps extends IdentityProps, FlexProps, TooltipProps {
     /** The color of the pill. */
     tone?: Tone;
     /** The icon before the label. */
@@ -777,75 +715,35 @@ declare module "@usine/desktop" {
     compact?: boolean;
     /** For an identifier or a path. */
     code?: boolean;
-    /** The tooltip. */
-    help?: string;
   }
 
-  export interface StatusProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
+  export interface StatusProps extends IdentityProps, FlexProps, TooltipProps {
     /** Text in place of the state's own. */
     label?: string;
-    /** The tooltip. */
-    help?: string;
   }
 
-  export interface HeadingProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
+  export interface HeadingProps extends IdentityProps, FlexProps {
     /** A whole number in a pill after the title. */
     count?: number;
   }
 
-  export interface CalloutProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
+  export interface CalloutProps extends IdentityProps, FlexProps {
     /** A heading over the text. */
     title?: string;
     /** The color of the notice. `neutral` unless set. */
     tone?: Tone;
   }
 
-  export interface EmptyProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
+  export interface EmptyProps extends IdentityProps, FlexProps {
   }
 
-  export interface ButtonProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
+  export interface ButtonProps extends IdentityProps, FlexProps, ControlProps, TooltipProps {
     /** Runs when the user presses the button. */
     onPress: () => unknown;
     /** The icon before the label. */
     icon?: Icon;
     /** `neutral` unless set. */
     variant?: ButtonVariant;
-    /** `regular` unless set. */
-    size?: "small" | "regular";
-    /** Shows the button as unavailable, and ignores presses. */
-    disabled?: boolean;
-    /** The tooltip. */
-    help?: string;
   }
 
   export type ButtonVariant =
@@ -854,79 +752,29 @@ declare module "@usine/desktop" {
     | "ghost"
     | "danger";
 
-  export interface IconButtonProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
+  export interface IconButtonProps extends IdentityProps, FlexProps, ControlProps {
     /** What assistive technology reads, and the tooltip. */
     label: string;
     /** Runs when the user presses the button. */
     onPress: () => unknown;
     /** `ghost` unless set. */
     variant?: ButtonVariant;
-    /** `regular` unless set. */
-    size?: "small" | "regular";
-    /** Shows the button as unavailable, and ignores presses. */
-    disabled?: boolean;
   }
 
-  export interface LinkProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
+  export interface LinkProps extends IdentityProps, FlexProps, TooltipProps {
     /** An `http` or `https` address, which opens in the browser. */
     href?: string;
     /** Runs in place of `href`. */
     onPress?: () => unknown;
     /** The icon before the label. */
     icon?: Icon;
-    /** The tooltip. */
-    help?: string;
   }
 
-  export interface TableProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
+  export interface TableProps extends IdentityProps, SizeProps, FlexProps, MarginProps {
     /** The columns, from left to right. */
     columns: readonly TableColumn[];
     /** The rows, from top to bottom. */
     rows: readonly TableRow[];
-    /** The width. */
-    w?: Size;
-    /** The height. */
-    h?: Size;
-    /** The smallest width, in points. */
-    minW?: number;
-    /** The smallest height, in points. */
-    minH?: number;
-    /** The largest width, in points. */
-    maxW?: number;
-    /** The largest height, in points. */
-    maxH?: number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
-    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
-    m?: number;
-    /** The room on the left and on the right. */
-    mx?: number;
-    /** The room at the top and at the bottom. */
-    my?: number;
-    /** The room at the top. */
-    mt?: number;
-    /** The room on the right. */
-    mr?: number;
-    /** The room at the bottom. */
-    mb?: number;
-    /** The room on the left. */
-    ml?: number;
   }
 
   /** A column of a `table`. Without `w` and `grow`, it shares the room that is left equally with the other columns that grow. */
@@ -952,111 +800,15 @@ declare module "@usine/desktop" {
   /** A text, which ends with an ellipsis when it doesn't fit, or a node. `null`, `undefined`, and `false` leave the cell empty. */
   export type TableCell = string | number | View | null | undefined | false;
 
-  export interface MarkdownProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The width. */
-    w?: Size;
-    /** The height. */
-    h?: Size;
-    /** The smallest width, in points. */
-    minW?: number;
-    /** The smallest height, in points. */
-    minH?: number;
-    /** The largest width, in points. */
-    maxW?: number;
-    /** The largest height, in points. */
-    maxH?: number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
-    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
-    m?: number;
-    /** The room on the left and on the right. */
-    mx?: number;
-    /** The room at the top and at the bottom. */
-    my?: number;
-    /** The room at the top. */
-    mt?: number;
-    /** The room on the right. */
-    mr?: number;
-    /** The room at the bottom. */
-    mb?: number;
-    /** The room on the left. */
-    ml?: number;
+  export interface MarkdownProps extends IdentityProps, SizeProps, FlexProps, MarginProps {
   }
 
-  export interface CodeProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
+  export interface CodeProps extends IdentityProps, SizeProps, FlexProps, MarginProps {
     /** The language that colors the code, such as `rust`, `ts`, or `json`. Without it, or with one that the app doesn't know, the code has one color. */
     language?: string;
-    /** The width. */
-    w?: Size;
-    /** The height. */
-    h?: Size;
-    /** The smallest width, in points. */
-    minW?: number;
-    /** The smallest height, in points. */
-    minH?: number;
-    /** The largest width, in points. */
-    maxW?: number;
-    /** The largest height, in points. */
-    maxH?: number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
-    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
-    m?: number;
-    /** The room on the left and on the right. */
-    mx?: number;
-    /** The room at the top and at the bottom. */
-    my?: number;
-    /** The room at the top. */
-    mt?: number;
-    /** The room on the right. */
-    mr?: number;
-    /** The room at the bottom. */
-    mb?: number;
-    /** The room on the left. */
-    ml?: number;
   }
 
-  export interface DiffProps {
-    /** Tells this node from its siblings when they change places. */
-    key?: string | number;
-    /** The width. */
-    w?: Size;
-    /** The height. */
-    h?: Size;
-    /** The smallest width, in points. */
-    minW?: number;
-    /** The smallest height, in points. */
-    minH?: number;
-    /** The largest width, in points. */
-    maxW?: number;
-    /** The largest height, in points. */
-    maxH?: number;
-    /** The share of the room that is left in the container. */
-    grow?: number;
-    /** Lets the node get narrower than its content. */
-    shrink?: boolean;
-    /** The room around the node: on every side, or on the sides that `mx`, `my`, `mt`, `mr`, `mb`, and `ml` name. */
-    m?: number;
-    /** The room on the left and on the right. */
-    mx?: number;
-    /** The room at the top and at the bottom. */
-    my?: number;
-    /** The room at the top. */
-    mt?: number;
-    /** The room on the right. */
-    mr?: number;
-    /** The room at the bottom. */
-    mb?: number;
-    /** The room on the left. */
-    ml?: number;
+  export interface DiffProps extends IdentityProps, SizeProps, FlexProps, MarginProps {
   }
 
   /** Supplies the handlers of a plugin, one for each ID in its `plugin.json`. Export the result as the default export. */

@@ -143,23 +143,45 @@ pub fn plain_markdown_el(
     muted: bool,
     theme: &UsineTheme,
 ) -> El {
-    markdown_el(themed_markdown(body, streaming, muted, theme), key, theme)
+    let options = MarkdownOptions {
+        streaming,
+        muted,
+        ..MarkdownOptions::default()
+    };
+    markdown_el(body, key, options, theme)
 }
 
 /// Like [`plain_markdown_el`], for a text that shows its HTML as text instead of leaving it out.
 pub(crate) fn markdown_with_html_el(body: &str, key: &str, theme: &UsineTheme) -> El {
-    let markdown = themed_markdown(body, false, false, theme);
-    markdown_el(markdown.html_as_text(true), key, theme)
+    let options = MarkdownOptions {
+        html_as_text: true,
+        ..MarkdownOptions::default()
+    };
+    markdown_el(body, key, options, theme)
 }
 
-fn markdown_el(markdown: Markdown, key: &str, theme: &UsineTheme) -> El {
+#[derive(Clone, Copy, Default)]
+struct MarkdownOptions {
+    streaming: bool,
+    muted: bool,
+    /// Shows HTML as text instead of leaving it out.
+    html_as_text: bool,
+}
+
+fn markdown_el(body: &str, key: &str, options: MarkdownOptions, theme: &UsineTheme) -> El {
+    let markdown = themed_markdown(body, options, theme);
     col()
         .w_full()
         .min_w(0.0)
         .child(markdown.build(&theme.kit).key(sanitize_key_segment(key)))
 }
 
-fn themed_markdown(body: &str, streaming: bool, muted: bool, theme: &UsineTheme) -> Markdown {
+fn themed_markdown(body: &str, options: MarkdownOptions, theme: &UsineTheme) -> Markdown {
+    let MarkdownOptions {
+        streaming,
+        muted,
+        html_as_text,
+    } = options;
     let kit = theme.kit.clone();
     let diagram_theme = theme.clone();
     let mono_sm = theme.mono_sm();
@@ -177,6 +199,7 @@ fn themed_markdown(body: &str, streaming: bool, muted: bool, theme: &UsineTheme)
         .wrap_anywhere(true)
         .selectable(true)
         .streaming(streaming)
+        .html_as_text(html_as_text)
         .code_frame(move |card: El, frame: &CodeFrame<'_>| {
             let lang_label = frame
                 .language

@@ -2,9 +2,7 @@
 //! from the contract.
 
 use super::types::union;
-use super::{
-    Content, Contract, FieldSource, FunctionSource, GroupSource, ShapeSource, UiField, mentions,
-};
+use super::{Content, Contract, FunctionSource, Listed, ShapeSource, mentions, sorted};
 
 pub(super) const MANIFEST: &str =
     "../../../docs/src/content/docs/reference/desktop-plugins/manifest.md";
@@ -151,27 +149,6 @@ fn group_link(group: &str) -> String {
     format!("[{}](#{})", code(group), group_id(group))
 }
 
-/// What a shape lists: a field, or a group that stands for several.
-trait Listed {
-    /// Adds itself to the one list or to the other.
-    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, groups: &mut Vec<&'a str>);
-}
-
-impl Listed for FieldSource {
-    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, _: &mut Vec<&'a str>) {
-        fields.push(self);
-    }
-}
-
-impl Listed for UiField {
-    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, groups: &mut Vec<&'a str>) {
-        match self {
-            Self::One(field) => fields.push(field),
-            Self::Group(GroupSource { group }) => groups.push(group),
-        }
-    }
-}
-
 /// A page in Markdown, with an empty line between its blocks.
 struct Page(String);
 
@@ -265,11 +242,7 @@ impl Page {
 
     /// A table of the fields, then links to the sections of the groups.
     fn fields<F: Listed>(&mut self, listed: &[F]) {
-        let mut fields = Vec::new();
-        let mut groups = Vec::new();
-        for field in listed {
-            field.sort(&mut fields, &mut groups);
-        }
+        let (fields, groups) = sorted(listed);
         if !fields.is_empty() {
             let rows = fields.into_iter().map(|field| {
                 vec![

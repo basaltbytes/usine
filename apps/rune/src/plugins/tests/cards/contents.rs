@@ -1,10 +1,11 @@
 //! The nodes that hold a lot: tables, and long texts.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::nodes::drawn;
 use super::*;
-use crate::ui::scenes::plugins::NODES;
+use crate::ui::tests_design::{line_pixels, text_colors};
 
 fn named(rt: &Runtime<AppState>, key: &str) -> ElementInfo {
     let mut inside = inside(rt, "builds.a").into_iter();
@@ -125,12 +126,41 @@ fn each_cell_of_a_table_is_in_its_column() {
     assert_eq!(left("Count") - left("Of two"), 120.0 + 12.0);
 }
 
+/// Catches columns that share the room equally whatever their `grow`, a cell beside the middle of a
+/// centered column, and a long text that takes the room of the next cell or more lines.
+#[test]
+fn a_table_shares_its_room_as_its_columns_say() {
+    let long = "a-name-that-is-longer-than-its-column ".repeat(8);
+    let (rt, problem) = drawn(&format!(
+        r#"ui.table({{
+  columns: [{{ title: "One", grow: 1 }}, {{ title: "Three", grow: 3 }}, {{ title: "Middle", w: 160, align: "center" }}],
+  rows: [{{ cells: [{}, "short", "m"] }}],
+}})"#,
+        json!(long)
+    ));
+    assert_eq!(problem, None);
+    let rect = |text: &str| showing(&rt, text).rect;
+    let [one, three] = ["One", "Three"].map(|title| rect(title)[2]);
+    assert!((three - 3.0 * one).abs() < 1.0, "{one} and {three}");
+    assert!((middle(rect("m")).0 - middle(rect("Middle")).0).abs() < 1.0);
+    let cut = showing(&rt, &long);
+    let [x, _, w, h] = cut.rect;
+    assert!(x + w <= rect("One")[0] + one + 0.5, "{:?}", cut.rect);
+    assert_eq!(h, rect("short")[3]);
+    let [drawn, _] = cut.text_size.expect("the size of the text");
+    assert!(drawn <= w + 0.5, "{drawn} in {w}");
+}
+
 /// Catches a mistake in a table that shows a wrong table or words about the app's own code, and a
 /// long table that nothing explains.
 #[test]
 fn a_mistake_in_a_table_is_named() {
     for (given, expected) in [
         ("{}", "ui.table needs a list of columns"),
+        (
+            "{ columns: [], rows: [] }",
+            "ui.table needs a list of columns",
+        ),
         (
             "{ columns: [{ title: 'A' }] }",
             "ui.table needs a list of rows",
@@ -148,16 +178,26 @@ fn a_mistake_in_a_table_is_named() {
             "A row of ui.table has more cells than columns: 2 for 1",
         ),
         (
-            "{ columns: [{ title: 'A', w: 0 }], rows: [] }",
-            "ui.table: w of the column \"A\" must be a number from 1 to 10000",
-        ),
-        (
             "{ columns: [{ title: 'A', align: 'left' }], rows: [] }",
             "ui.table: align of the column \"A\" must be start, center, or end",
         ),
     ] {
         let (_, problem) = drawn(&format!("ui.table({given})"));
         assert_eq!(problem, Some(format!("init.js:3: {expected}")), "{given}");
+    }
+    for (name, most) in [("w", 10_000), ("grow", 1_000)] {
+        for value in ["0", &(most + 1).to_string(), "0 / 0", "1 / 0", "'12'"] {
+            let given = format!("{{ columns: [{{ title: 'A', {name}: {value} }}], rows: [] }}");
+            let (_, problem) = drawn(&format!("ui.table({given})"));
+            let expected = format!(
+                "init.js:3: ui.table: {name} of the column \"A\" must be a number from 1 to {most}"
+            );
+            assert_eq!(problem, Some(expected), "{given}");
+        }
+        let (_, problem) = drawn(&format!(
+            "ui.table({{ columns: [{{ title: 'A', {name}: {most} }}], rows: [] }})"
+        ));
+        assert_eq!(problem, None, "{name}: {most}");
     }
 
     for (length, expected) in [
@@ -243,37 +283,82 @@ diff --git a/old.rs b/old.rs
     }
 }
 
-/// Catches a long text that reaches the app whole, half of an emoji at its end, a cut that nothing
-/// explains, and one that fills the log.
+/// Catches a long text that reaches the app whole, one that loses an end that fits because an emoji
+/// counts twice, a cut that nothing explains, and one that fills the log.
 #[test]
 fn a_text_over_the_limit_is_cut_and_the_log_says_so_once() {
     for node in ["text", "markdown", "code", "diff"] {
-        // The emoji is the 200,000th and the 200,001st character.
-        let slots = format!(
-            r#"let count = 0;
-const long = "a ".repeat(99_999) + "b😀c";
+        let words = format!(
+            "ui.{node} \"long\" in Card a has more than 200,000 characters. The rest doesn't show."
+        );
+        for (rest, logged) in [("", vec![]), ("c", vec![words])] {
+            // Without `rest`, these are 200,000 characters.
+            let slots = format!(
+                r#"let count = 0;
+const long = "a ".repeat(99_999) + "😀Z{rest}";
 export default definePlugin({{ slots: {{ overview: {{ a: () => ui.col([
   ui.button(`Draw ${{count}}`, {{ key: "draw", onPress: () => {{ count += 1; }} }}),
   ui.{node}(long, {{ key: "long", maxH: 80 }}),
 ]) }} }} }});"#
-        );
-        let (mut rt, _sent) = mount(vec![draws(&["a"], &slots)], &[]);
-        for _ in 0..3 {
-            rt.click("draw");
-            frame(&mut rt);
+            );
+            let (mut rt, _sent) = mount(vec![draws(&["a"], &slots)], &[]);
+            for _ in 0..3 {
+                rt.click("draw");
+                frame(&mut rt);
+            }
+            let shown = texts(&rt, "builds.a");
+            assert!(shown.iter().any(|text| text == "Draw 3"), "{node}");
+            let long = shown.iter().max_by_key(|text| text.len()).expect("a text");
+            assert_eq!(
+                (long.chars().count(), long.ends_with(" 😀Z")),
+                (200_000, true),
+                "{node}"
+            );
+            assert_eq!(log(&rt, "builds"), logged);
         }
-        let shown = texts(&rt, "builds.a");
-        assert!(shown.iter().any(|text| text == "Draw 3"), "{node}");
-        let long = shown.iter().max_by_key(|text| text.len()).expect("a text");
-        assert_eq!(
-            (long.len(), long.ends_with(" b")),
-            (199_999, true),
-            "{node}"
-        );
-        let words = format!(
-            "ui.{node} \"long\" in Card a has more than 200,000 characters. The rest doesn't show."
-        );
-        assert_eq!(log(&rt, "builds"), [words]);
+    }
+}
+
+/// Catches code without the colors of its language, a patch that takes the language of its first
+/// file for all, and a deleted file without colors.
+#[test]
+fn code_and_each_file_of_a_diff_have_the_colors_of_their_language() {
+    let patch = "diff --git a/notes.txt b/notes.txt
+--- a/notes.txt
++++ b/notes.txt
+@@ -1 +1 @@
+-let old = 1;
++let new = 1;
+diff --git a/old.rs b/old.rs
+--- a/old.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-let gone = 1;";
+    for (node, lines) in [
+        (
+            "ui.code('let a = 1;', { language: 'rust' })".to_owned(),
+            &[("let a = 1;", true)][..],
+        ),
+        ("ui.code('let a = 1;')".to_owned(), &[("let a = 1;", false)]),
+        (
+            format!("ui.diff({})", json!(patch)),
+            &[
+                ("-let old = 1;", false),
+                ("+let new = 1;", false),
+                ("-let gone = 1;", true),
+            ],
+        ),
+    ] {
+        let (mut rt, problem) = drawn(&node);
+        assert_eq!(problem, None, "{node}");
+        for (line, is_colored) in lines {
+            let colors = text_colors(&line_pixels(&mut rt, "plugin-card-builds.a", line));
+            assert_eq!(
+                colors.len() > 1,
+                *is_colored,
+                "{line} of {node}: {colors:?}"
+            );
+        }
     }
 }
 
@@ -315,6 +400,16 @@ fn a_node_with_a_height_scrolls() {
             format!("ui.diff('@@ -0,0 +1,200 @@\\n+' + {lines}.join('\\n+'), {{ key: 'node' }})"),
             384.0,
         ),
+        (
+            format!("ui.code({lines}.join('\\n'), {{ key: 'node', h: 500 }})"),
+            500.0,
+        ),
+        (
+            format!(
+                "ui.diff('@@ -0,0 +1,200 @@\\n+' + {lines}.join('\\n+'), {{ key: 'node', maxH: 500 }})"
+            ),
+            500.0,
+        ),
     ] {
         let (mut rt, problem) = drawn(&format!("ui.col([{node}])"));
         assert_eq!(problem, None, "{node}");
@@ -338,13 +433,45 @@ fn a_node_with_a_height_scrolls() {
 /// Catches a node that nobody sees beside the others, and one that fails there.
 #[test]
 fn the_scene_of_the_nodes_shows_each_one() {
-    let mut modules = contract::MODULES.iter();
-    let ui = modules.find(|module| module.name == "@usine/desktop/ui");
-    for node in ui.expect("the ui module").functions {
-        assert!(NODES.contains(&format!("ui.{node}(")), "{node}");
-    }
+    // What each node shows, or what is in it.
+    let samples = BTreeMap::from([
+        ("row", "Staging"),
+        ("col", "Labels"),
+        ("box", "Box"),
+        ("spacer", "Text with a bold part"),
+        ("text", "Text"),
+        ("rich", "Text with a bold part"),
+        ("each", "Initial Catppuccin Mocha desktop tokens"),
+        ("virtualList", "Row 1 of a virtual list"),
+        ("icon", "Branch"),
+        ("pill", "acme/core"),
+        ("status", "Running"),
+        ("heading", "Controls"),
+        ("callout", "The build server didn't answer."),
+        ("empty", "No builds"),
+        ("button", "Button"),
+        ("iconButton", "Refresh"),
+        ("link", "Link"),
+        ("table", "eu-hetzner-1"),
+        ("markdown", "cargo nextest run"),
+        ("code", "    worker.capacity.saturating_sub(used)"),
+        ("diff", "-        text.to_owned()"),
+    ]);
     let (mut rt, _sent) = mount_scene("plugin-nodes", (1360.0, 860.0), |_| {});
     frame(&mut rt);
     assert_eq!(problem(&rt, "gallery"), None);
     assert_eq!(log(&rt, "gallery"), Vec::<String>::new());
+    let elements = rt.elements().into_iter();
+    let on_page = elements.filter(|e| e.path.contains("/plugin-page-content/"));
+    let shown: Vec<String> = on_page.flat_map(|e| [e.text, e.label]).flatten().collect();
+    let mut modules = contract::MODULES.iter();
+    let ui = modules.find(|module| module.name == "@usine/desktop/ui");
+    for node in ui.expect("the ui module").functions {
+        let sample = samples.get(node);
+        let sample = sample.unwrap_or_else(|| panic!("no sample of {node}"));
+        let is_shown = shown
+            .iter()
+            .any(|text| text.lines().any(|line| line == *sample));
+        assert!(is_shown, "{node}: no {sample} in {shown:?}");
+    }
 }

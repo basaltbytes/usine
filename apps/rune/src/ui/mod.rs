@@ -33,7 +33,7 @@ mod loops_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
-mod tests_design;
+pub(crate) mod tests_design;
 #[cfg(test)]
 mod tests_invariants;
 #[cfg(test)]

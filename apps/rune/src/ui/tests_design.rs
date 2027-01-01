@@ -11,6 +11,7 @@ mod switches;
 mod syntax;
 
 pub(super) use surfaces::check_light;
+pub(crate) use syntax::{line_pixels, text_colors};
 
 use std::collections::BTreeMap;
 

@@ -84,7 +84,10 @@ pub(super) fn table(
     let columns = columns.collect::<Result<Vec<_>, _>>()?;
     let aligns: Vec<Align> = columns.iter().map(|column| column.align).collect();
     let columns = columns.into_iter().map(Column::Custom).collect();
-    let table = plugin_table("plugin", columns, flag(args, "nested")?);
+    let mut table = plugin_table("plugin", columns);
+    if flag(args, "nested")? {
+        table = table.nested();
+    }
     let press = args.press_later("onPress");
     let mut cells = cells.into_iter();
     let rows = (0i64..).zip(pressable).map(|(at, is_pressable)| {

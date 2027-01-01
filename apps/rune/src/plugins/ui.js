@@ -81,15 +81,15 @@ return (host, { check, callable, attempt, warn }) => {
     if (typeof value === "string" || typeof value === "number") return String(value);
     throw new TypeError(`ui.${node} needs a text`);
   };
-  const MOST_CHARACTERS = 200_000;
   // The words of a node that can take a whole file.
   const longWords = (node, fields, value) => {
     const text = words(node, value);
-    if (text.length <= MOST_CHARACTERS) return text;
+    // `length` counts some characters twice, such as an emoji, and none less than once.
+    if (text.length <= host.mostCharacters) return text;
+    const start = host.cut(text);
+    if (start === null) return text;
     warnOnce(`${nameOf(node, fields)} has more than 200,000 characters. The rest doesn't show.`);
-    // Half of a character that takes two places, such as an emoji, is none.
-    const isHalf = /[\uD800-\uDBFF]/.test(text[MOST_CHARACTERS - 1]);
-    return text.slice(0, MOST_CHARACTERS - (isHalf ? 1 : 0));
+    return start;
   };
   const styleOf = (fields) => {
     const { style = "body-sm" } = fields;
@@ -287,6 +287,12 @@ return (host, { check, callable, attempt, warn }) => {
         const own = fieldsOf("table", "TableColumn", column);
         if (typeof own.title !== "string") {
           throw new TypeError("ui.table needs a title for each column");
+        }
+        // The app reads NaN and Infinity as no number at all, but refuses a text.
+        for (const name of ["w", "grow"]) {
+          if (typeof own[name] === "number" && !Number.isFinite(own[name])) {
+            own[name] = String(own[name]);
+          }
         }
         return own;
       });

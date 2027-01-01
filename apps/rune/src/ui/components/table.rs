@@ -89,24 +89,25 @@ pub(crate) const fn data_table<'a, const N: usize>(
 }
 
 /// A table whose columns only a plugin knows.
-pub(crate) fn plugin_table<'a>(
+pub(crate) const fn plugin_table<'a>(
     prefix: &'a str,
     columns: Vec<Column<'a>>,
-    nested: bool,
 ) -> Table<'a, Vec<Column<'a>>> {
     Table {
         prefix,
         columns,
-        nested,
+        nested: false,
     }
 }
 
-impl<const N: usize> DataTable<'_, N> {
+impl<C> Table<'_, C> {
     pub const fn nested(mut self) -> Self {
         self.nested = true;
         self
     }
+}
 
+impl<const N: usize> DataTable<'_, N> {
     pub fn row(&self, base: El, cells: [El; N]) -> El {
         self.line(base, cells)
     }

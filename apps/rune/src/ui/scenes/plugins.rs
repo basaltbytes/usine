@@ -430,7 +430,7 @@ pub(crate) fn page_palette(state: &mut AppState) {
 }
 
 /// Every node of `@usine/desktop/ui`, so that a new one shows beside the others.
-pub(crate) const NODES: &str = r###"
+const NODES: &str = r###"
 import { data, definePlugin } from "@usine/desktop";
 import * as ui from "@usine/desktop/ui";
 
@@ -475,7 +475,7 @@ const small = () => {
     part("Markdown", [ui.markdown(report)]),
     part("Labels", [
       ui.row({ align: "center", gap: 8, wrap: true }, [
-        ui.icon("git-branch"),
+        ui.icon("git-branch", { label: "Branch" }),
         ui.pill("Staging", { tone: "good", icon: "check" }),
         ui.pill("acme/core", { code: true }),
         ui.status("running"),

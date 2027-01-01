@@ -16,7 +16,7 @@ use rune_psychoscript::{Completer, Data, Host, HostCtx, JsError, JsFn, JsResult,
 use serde_json::Value;
 use usine_rune_core::config::is_id_like;
 use usine_rune_core::plugins::contract::{self, SlotUse};
-use usine_rune_core::plugins::{ScriptId, is_script_id, one_line};
+use usine_rune_core::plugins::{ScriptId, cut, is_script_id, one_line};
 
 use super::engine::TIME_LIMIT;
 use super::faults::{HOST_FILE, Thrown};
@@ -35,6 +35,9 @@ pub(super) const TOO_MANY_REQUESTS: &str =
 const MAX_COMMAND_BYTES: usize = 512;
 /// How much of a longer ID its refusal shows, in characters.
 const SHOWN_COMMAND: usize = 60;
+
+/// How much the app shows of a text that can hold a whole file, in characters.
+const MAX_CHARACTERS: usize = 200_000;
 
 /// What a script asks of the app. The host serves it once the script has returned.
 pub(super) enum Request {
@@ -480,6 +483,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     let object = ctx.new_object(16);
     ctx.obj_set_str(object, "run", run);
     ctx.obj_set_str(object, "isUsers", Val::bool(is_users));
+    ctx.obj_set_str(object, "mostCharacters", Val::num(MAX_CHARACTERS as f64));
 
     let queue = Rc::clone(shared);
     let toast = ctx.new_local_fn("toast", move |ctx, args| {
@@ -601,6 +605,11 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         let value = args.get(0).as_f64().unwrap_or(f64::NAN);
         Ok(ctx.new_str(&with_separators(value)))
     });
+    let cut = ctx.new_local_fn("cut", |ctx, args| {
+        let whole = text(ctx, args.get(0));
+        let start = cut(&whole, MAX_CHARACTERS);
+        Ok(start.map_or(Val::NULL, |start| ctx.new_str(start)))
+    });
     let problem = ctx.new_local_fn("problem", |ctx, args| {
         let kind = text(ctx, args.get(0));
         Ok(match problem(ctx, &kind, args.get(1)) {
@@ -627,6 +636,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         ("fillsPage", fills_page),
         ("duration", duration),
         ("number", number),
+        ("cut", cut),
         ("problem", problem),
     ] {
         ctx.obj_set_str(object, name, function);

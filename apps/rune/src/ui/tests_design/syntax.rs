@@ -12,7 +12,8 @@ use usine_rune_core::api::types::ConfigurationEntityKey;
 use usine_rune_core::commands::ConfigurationWriteError;
 use usine_rune_core::walkthrough::CodeView;
 
-fn line_pixels(rt: &mut Runtime<AppState>, panel: &str, code: &str) -> Pixels {
+/// The pixels of the line `code` in an element whose path has `panel`.
+pub(crate) fn line_pixels(rt: &mut Runtime<AppState>, panel: &str, code: &str) -> Pixels {
     let line = rt
         .elements()
         .into_iter()
@@ -22,7 +23,8 @@ fn line_pixels(rt: &mut Runtime<AppState>, panel: &str, code: &str) -> Pixels {
         .expect("capture code line")
 }
 
-fn text_colors(pixels: &Pixels) -> Vec<[u8; 3]> {
+/// The colors of a text, without what is behind it.
+pub(crate) fn text_colors(pixels: &Pixels) -> Vec<[u8; 3]> {
     // Isolate the text over transparency. Ignore faint antialiased edges and
     // tolerate rounding when converting the remaining pixels to straight alpha.
     let mut colors: Vec<[u8; 3]> = Vec::new();

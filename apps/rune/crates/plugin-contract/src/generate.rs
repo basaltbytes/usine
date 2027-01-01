@@ -116,6 +116,36 @@ struct GroupSource {
     group: String,
 }
 
+/// What a shape lists: a field, or a group that stands for several.
+trait Listed {
+    /// Adds itself to the one list or to the other.
+    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, groups: &mut Vec<&'a str>);
+}
+
+impl Listed for FieldSource {
+    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, _: &mut Vec<&'a str>) {
+        fields.push(self);
+    }
+}
+
+impl Listed for UiField {
+    fn sort<'a>(&'a self, fields: &mut Vec<&'a FieldSource>, groups: &mut Vec<&'a str>) {
+        match self {
+            Self::One(field) => fields.push(field),
+            Self::Group(GroupSource { group }) => groups.push(group),
+        }
+    }
+}
+
+/// The fields that `listed` has itself, and the names of its groups.
+fn sorted<F: Listed>(listed: &[F]) -> (Vec<&FieldSource>, Vec<&str>) {
+    let (mut fields, mut groups) = (Vec::new(), Vec::new());
+    for entry in listed {
+        entry.sort(&mut fields, &mut groups);
+    }
+    (fields, groups)
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "ShapeFields<F>", bound = "F: Deserialize<'de>")]
 struct ShapeSource<F = FieldSource> {
@@ -530,6 +560,23 @@ mod tests {
         }
     }
 
+    /// Catches a group whose properties TypeScript adds to a shape of the same name.
+    #[test]
+    fn a_group_with_the_name_of_a_shape_is_refused() {
+        let root = tempfile::tempdir().expect("a folder");
+        let folder = copy(root.path(), |file, value| {
+            if file == "ui.json" {
+                value["groups"]["box"] =
+                    json!([{ "name": "own", "type": "string", "doc": "Is its own." }]);
+            }
+        });
+        let error = write(&folder).expect_err("two shapes with one name");
+        assert_eq!(
+            error.to_string(),
+            "The group box needs another name: BoxProps is a shape"
+        );
+    }
+
     /// Catches a part of the contract that the docs leave out, or that is there only in the section
     /// of something else.
     #[test]
@@ -730,6 +777,12 @@ mod tests {
         let (_, module) = editor
             .split_once("declare module \"@usine/desktop/probe\" {\n")
             .expect("the module");
+        let shared = "  export interface ProbeGroupProps {\n    \
+                      /** Is shared. */\n    shared?: number;\n  }\n";
+        assert!(editor.contains(shared), "{editor}");
+        let own = "  export interface ProbeProps extends ProbeGroupProps {\n    \
+                   /** Is its own. */\n    own: string;\n  }\n";
+        assert!(editor.contains(own), "{editor}");
         let import = "  import type { Report_Cafe\u{301} } from \"@usine/desktop\";\n";
         assert!(module.starts_with(import), "{module}");
         assert_eq!(
