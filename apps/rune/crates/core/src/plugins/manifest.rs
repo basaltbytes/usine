@@ -342,6 +342,42 @@ mod tests {
         }
     }
 
+    /// Catches a page that `page.open` can't name, one that takes the place of another, and one that
+    /// the palette lists without a title or an icon.
+    #[test]
+    fn a_page_has_an_id_of_its_own_a_title_and_an_icon() {
+        let page = r#"{ "id": "history", "title": "Build history", "icon": "chart" }"#;
+        let long = "a-name-that-has-too-many-letters";
+        for (pages, expected) in [
+            (
+                page.replace("history\"", "History\""),
+                "[0].id must be lowercase letters, digits, and hyphens, and start with a letter"
+                    .to_owned(),
+            ),
+            (
+                page.replace("history\"", &format!("{long}\"")),
+                format!("[0].id is too long: builds.{long}"),
+            ),
+            (
+                format!("{page}, {page}"),
+                "[1].id is used twice: history".to_owned(),
+            ),
+            (
+                page.replace("Build history", " "),
+                "[0].title must be text".to_owned(),
+            ),
+            (
+                page.replace("\"chart\"", "1"),
+                "[0].icon must be text".to_owned(),
+            ),
+        ] {
+            assert_eq!(
+                problem(page, &pages),
+                format!("contributes.pages{expected}")
+            );
+        }
+    }
+
     /// Catches a manifest of a later version of usine that this one refuses, and a misspelled
     /// field that nobody hears about.
     #[test]
@@ -416,7 +452,7 @@ mod tests {
     fn an_id_is_the_folders_and_not_one_of_the_app() {
         let named = |id: &str| check(&BUILDS.replace("\"builds\"", &format!("\"{id}\"")), id);
         assert!(named("ci-2").is_ok());
-        for taken in ["user", "usine", "task", "nav", "desktop-plugins"] {
+        for taken in ["user", "usine", "task", "nav", "page", "desktop-plugins"] {
             let error = named(taken).expect_err(taken);
             assert_eq!(error, format!("id can't be {taken}, because usine uses it"));
         }

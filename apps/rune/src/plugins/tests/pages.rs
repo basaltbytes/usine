@@ -1,5 +1,7 @@
 //! The pages that scripts add.
 
+use std::collections::BTreeSet;
+
 use rune::ElementInfo;
 
 use super::cards::lists::turn_wheel_over;
@@ -7,6 +9,7 @@ use super::sections::{highlighted, lists};
 use super::versions::{compile, mount_held};
 use super::*;
 use crate::commands::CommandCall;
+use crate::theme::icons;
 
 /// The plugin `builds` with pages of the IDs `ids`. `handlers` is the code of their functions, which
 /// begin on line 4.
@@ -43,6 +46,21 @@ fn shown(rt: &Runtime<AppState>) -> impl Iterator<Item = ElementInfo> {
     elements.filter(|e| e.path.contains("/plugin-page"))
 }
 
+/// Where the first element of the page that `is` accepts stands.
+#[track_caller]
+fn rect(rt: &Runtime<AppState>, is: impl Fn(&ElementInfo) -> bool) -> [f32; 4] {
+    shown(rt).find(is).expect("the element").rect
+}
+
+/// A plugin with the page `a`, which logs its start.
+fn logs_its_start(id: &str) -> ScriptFiles {
+    let page = json!({ "id": "a", "title": format!("{id} a"), "icon": "history" });
+    let code = r#"import { definePlugin } from "@usine/desktop";
+console.log("started");
+export default definePlugin({ pages: { a: () => null } });"#;
+    plugin(id, id, json!({ "pages": [page] }), code)
+}
+
 fn texts(rt: &Runtime<AppState>) -> Vec<String> {
     shown(rt).filter_map(|e| e.text).collect()
 }
@@ -55,7 +73,8 @@ fn names_the_page(rt: &Runtime<AppState>, plugin: &str, title: &str) -> bool {
     path == [plugin, title]
 }
 
-/// Catches a command that the app has but that opens nothing, from the palette, a key, or a script.
+/// Catches a command that the app has but that opens nothing, from the palette, a key, or a script, and
+/// a row of the palette without the icon of its page.
 #[test]
 fn a_page_opens_from_the_palette_and_from_a_script() {
     let script = draws(&["a"], r#"a: () => ui.text("Ready")"#);
@@ -77,6 +96,12 @@ fn a_page_opens_from_the_palette_and_from_a_script() {
     let at = listed.iter().position(|text| text == "Destinations");
     let rows = &listed[at.expect("the heading")..];
     assert_eq!(rows[1..3], ["Page a", "Builds"]);
+    let entries = rt.state.commands.entries(&rt.state).into_iter();
+    let icons = entries.filter(|entry| entry.title == "Page a");
+    let icons: Vec<_> = icons
+        .map(|entry| entry.icon.map(|icon| icon.name))
+        .collect();
+    assert_eq!(icons, [Some(icons::HISTORY.name)]);
     press_key(&mut rt, Key::Enter);
     opened(&mut rt, "palette");
 
@@ -146,37 +171,143 @@ fn only_the_page_on_screen_draws() {
     }
 }
 
-/// Catches a list that gets all the height it asks for, so that every row is built, one that stops
-/// above the end of the window, and a header that scrolls away with the rows.
+/// Catches a plugin that starts for the page of another one, or for a page that it doesn't have.
+#[test]
+fn only_the_plugin_of_the_page_on_screen_starts() {
+    let scripts = ["builds", "deploys"].map(logs_its_start);
+    let (mut rt, _sent) = mount(scripts.to_vec(), &[]);
+    run(&mut rt, "page.open:deploys.b");
+    assert_eq!(texts(&rt)[0], "This page isn't available");
+    for id in ["builds", "deploys"] {
+        assert_eq!(log(&rt, id), [""; 0], "{id}");
+    }
+    run(&mut rt, "page.open:builds.a");
+    assert_eq!(log(&rt, "builds"), ["started"]);
+    assert_eq!(log(&rt, "deploys"), [""; 0]);
+}
+
+/// Catches a page that shows the card on Overview with the same ID.
+#[test]
+fn a_page_and_a_card_can_have_the_same_id() {
+    let contributes = json!({
+        "slots": { "overview": [{ "id": "a", "title": "Card a" }] },
+        "pages": [{ "id": "a", "title": "Page a", "icon": "history" }],
+    });
+    let code = r#"import { definePlugin } from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
+export default definePlugin({
+  slots: { overview: { a: () => ui.text("card") } },
+  pages: { a: () => ui.text("page") },
+});"#;
+    let script = plugin("builds", "Builds", contributes, code);
+    let (mut rt, _sent) = mount(vec![script], &[]);
+    run(&mut rt, "page.open:builds.a");
+    assert_eq!(texts(&rt), ["Page a", "page"]);
+}
+
+/// Catches a listener that isn't told when one page of a script takes the place of another.
+#[test]
+fn a_listener_hears_of_every_page_that_opens() {
+    let init = r#"import { app } from "@usine/desktop";
+app.onRoute((route) => console.log(JSON.stringify(route)));"#;
+    let scripts = ["builds", "deploys"].map(|id| {
+        let page = |own| json!({ "id": own, "title": own, "icon": "history" });
+        let code = r#"import { definePlugin } from "@usine/desktop";
+export default definePlugin({ pages: { a: () => null, b: () => null } });"#;
+        plugin(id, id, json!({ "pages": [page("a"), page("b")] }), code)
+    });
+    let scripts = scripts.into_iter().chain([user_script(init)]).collect();
+    let (mut rt, _sent) = mount(scripts, &[]);
+    let before = log(&rt, "user").len();
+    let pages = ["builds.a", "builds.b", "deploys.b", "deploys.b", "builds.b"];
+    for page in pages {
+        run(&mut rt, &format!("page.open:{page}"));
+    }
+    let told = log(&rt, "user").split_off(before);
+    // One page opens twice in a row.
+    assert_eq!(told, [r#"{"page":"page","project":null}"#; 4]);
+}
+
+/// Catches a list that gets all the height it asks for, so that every row is built, one that fills
+/// only a part of the window because the script gave it a height, and a header that scrolls away with
+/// the rows.
 #[test]
 fn a_list_that_is_the_body_fills_the_page_below_the_header() {
-    let list = r#"a: () => ui.virtualList({ count: 1000, rowHeight: 24, renderRow: (at) => {
+    for size in ["", "grow: 1,", "h: 96,", "maxH: 96,", "h: 1200,"] {
+        let list = format!(
+            r#"a: () => ui.virtualList({{ {size} count: 1000, estimatedRowHeight: 24, renderRow: (at) => {{
   console.log(at);
-  return ui.box({ h: 24 }, [ui.text(`Row ${at}`)]);
-} })"#;
-    let (mut rt, _sent) = mount(vec![draws(&["a"], list)], &[]);
-    run(&mut rt, "page.open:builds.a");
-    let built = log(&rt, "builds").len();
-    assert!((20..100).contains(&built), "{built} rows");
+  return ui.box({{ key: `row-${{at}}`, h: 24 }}, [ui.text(`Row ${{at}}`)]);
+}} }})"#
+        );
+        let (mut rt, _sent) = mount(vec![draws(&["a"], &list)], &[]);
+        run(&mut rt, "page.open:builds.a");
+        let built = log(&rt, "builds").into_iter();
+        let built: BTreeSet<usize> = built.map(|at| at.parse().expect("a row")).collect();
+        assert!((20..100).contains(&built.len()), "{size} {built:?}");
 
-    let area = |rt: &Runtime<AppState>| {
-        let mut elements = shown(rt);
-        let area = elements.find(|e| e.key.as_deref() == Some("plugin-page-scroll"));
-        area.expect("the area that scrolls").rect
-    };
-    let heading = |rt: &Runtime<AppState>| {
-        let heading = shown(rt).find(|e| e.text.as_deref() == Some("Page a"));
-        heading.expect("the header").rect
-    };
-    let [x, y, w, h] = area(&rt);
-    let bar = rt.find("status-bar").expect("the status bar");
-    assert!((800.0..bar.1).contains(&(y + h)), "ends at {}", y + h);
-    let header = heading(&rt);
-    turn_wheel_over(&mut rt, [x, y, w, h]);
+        let area = rect(&rt, |e| e.key.as_deref() == Some("plugin-page-scroll"));
+        let [_, y, _, h] = area;
+        let list = rect(&rt, |e| {
+            let key = e.key.as_deref();
+            key.is_some_and(|key| key.starts_with("plugin-page-builds.a"))
+        });
+        assert_eq!(list[3], 24_000.0, "{size}");
+        let bar = rt.find("status-bar").expect("the status bar");
+        assert!(
+            (800.0..bar.1).contains(&(y + h)),
+            "{size} ends at {}",
+            y + h
+        );
+        let heading = |rt: &Runtime<AppState>| rect(rt, |e| e.text.as_deref() == Some("Page a"));
+        let header = heading(&rt);
+        assert!(header[1] + header[3] <= y, "{size}");
+        // The first and the last row in the area, and where the last one ends.
+        let rows = |rt: &Runtime<AppState>| {
+            let rows = shown(rt).filter_map(|e| {
+                let at: usize = e.text?.strip_prefix("Row ")?.parse().ok()?;
+                let [_, top, _, height] = e.rect;
+                (top + height > y && top < y + h).then_some((at, top + height))
+            });
+            let rows: Vec<_> = rows.collect();
+            let (first, _) = *rows.first().expect("a row");
+            let (last, end) = *rows.last().expect("a row");
+            (first, last, end)
+        };
+        let fills = |(first, last, end): (usize, usize, f32)| {
+            assert!(last - first > 20, "{size} shows the rows {first} to {last}");
+            assert!(end > y + h - 24.0, "{size} ends at {end}");
+        };
+        let before = rows(&rt);
+        assert_eq!(before.0, 0, "{size}");
+        fills(before);
+        turn_wheel_over(&mut rt, area);
+        frame(&mut rt);
+        assert_eq!(heading(&rt), header, "{size}");
+        let after = rows(&rt);
+        assert!(after.0 > before.1, "{size} starts at the row {}", after.0);
+        fills(after);
+    }
+}
+
+/// Catches a list beside other parts that takes the place of the whole body, or loses its height.
+#[test]
+fn a_list_inside_the_body_keeps_its_height_and_scrolls_with_the_page() {
+    let body = r#"a: () => ui.col([
+  ui.virtualList({ key: "list", h: 96, count: 1000, estimatedRowHeight: 24,
+    renderRow: (at) => ui.box({ h: 24 }, [ui.text(`Row ${at}`)]) }),
+  ui.box({ h: 1200 }),
+  ui.text("End"),
+])"#;
+    let (mut rt, _sent) = mount(vec![draws(&["a"], body)], &[]);
+    run(&mut rt, "page.open:builds.a");
+    let list = rect(&rt, |e| e.key.as_deref() == Some("list"));
+    assert_eq!(list[3], 96.0);
+    turn_wheel_over(&mut rt, [300.0, 500.0, 900.0, 200.0]);
     frame(&mut rt);
-    assert_eq!(heading(&rt), header);
-    let first = texts(&rt).into_iter().nth(1).expect("a row");
-    assert_ne!(first, "Row 0");
+    let top = |text: &str| rect(&rt, |e| e.text.as_deref() == Some(text))[1];
+    assert!(top("End") < 860.0);
+    assert!(top("Page a") < 0.0);
 }
 
 /// Catches a body that the window cuts off because only a list scrolls.
@@ -272,13 +403,35 @@ addPage({ id: "a", title: "Page a", icon: "history", draw: () => ui.text("Ready"
     }
 }
 
-/// Catches a page of `init.js` that the app takes without a part it needs, one page too many, and one
+/// Catches a page that comes back after a restart and says it isn't available until the app has read the
+/// plugins.
+#[test]
+fn a_page_loads_until_the_plugins_are_read() {
+    let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        let id = "builds.a".parse().expect("the ID of a page");
+        state.route = Route::PluginPage { id };
+    });
+    frame(&mut rt);
+    assert_eq!(texts(&rt), ["builds.a"]);
+    let lines = shown(&rt).filter(|e| e.path.contains("/loading-skeleton"));
+    assert!(lines.count() > 0);
+
+    let script = draws(&["a"], r#"a: () => ui.text("Ready")"#);
+    let files = all(vec![script], &[]);
+    apply(&mut rt, BackendEvent::PluginFilesLoaded(files));
+    frame(&mut rt);
+    assert_eq!(texts(&rt), ["Page a", "Ready"]);
+}
+
+/// Catches a page of `init.js` that the app takes without a part it needs or with an ID that
+/// `page.open` can't name, one page too many, and one
 /// that stays once the script removes it.
 #[test]
 fn init_js_adds_at_most_32_pages_and_removes_them() {
     let init = r#"import { addCommand, addPage } from "@usine/desktop/init";
 const page = { title: "Mine", icon: "history", draw: () => null };
-for (const wrong of [{ title: " " }, { icon: "bug" }, { draw: undefined }]) {
+const ids = ["A", "1", "x.y", "a".repeat(32)].map((id) => ({ id }));
+for (const wrong of [{ title: " " }, { icon: "bug" }, { draw: undefined }, ...ids]) {
   try { addPage({ id: "wrong", ...page, ...wrong }); }
   catch (error) { console.log(error.message); }
 }
@@ -291,12 +444,20 @@ addCommand({ id: "remove", title: "Remove", run: () => all[0]() });"#;
     };
     let expected: Vec<String> = (0..32).map(|at| format!("user.p{at}")).collect();
     assert_eq!(ids(&rt), expected);
+    let not_an_id = "can't be an ID. Use lowercase letters, digits, and hyphens.";
     assert_eq!(
         log(&rt, "user"),
         [
             "The page wrong needs a title",
             "There is no icon \"bug\"",
             "draw of the page wrong needs a function",
+            &format!("\"A\" {not_an_id}"),
+            &format!("\"1\" {not_an_id}"),
+            &format!("\"x.y\" {not_an_id}"),
+            &format!(
+                "The ID \"{}\" is too long. Use at most 31 characters.",
+                "a".repeat(32)
+            ),
             "Left out: a script has at most 32 pages",
         ]
     );

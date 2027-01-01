@@ -6,6 +6,7 @@ use usine_rune_core::commands::{FileComparison, ReadError};
 
 use super::*;
 use crate::state::PendingConnectionSwitch;
+use crate::theme::icons;
 use crate::ui::scenes::plugins;
 
 const CARD: &str = "board-card-acme/core#151";
@@ -175,7 +176,8 @@ fn the_app_settings_have_a_tab_of_their_own_that_comes_back() {
 }
 
 /// Catches a second tab for the page of a plugin, two pages with the same ID that share one tab
-/// because their plugins are left out of its key, and a tab that is gone after a restart.
+/// because their plugins are left out of its key, and a tab that is gone after a restart or comes back
+/// without its icon.
 #[test]
 fn each_page_of_a_plugin_has_one_tab_that_comes_back() {
     let code = r#"import { definePlugin } from "@usine/desktop";
@@ -184,7 +186,8 @@ export default definePlugin({ pages: { a: () => ui.text("Ready") , b: () => null
     let scripts = ["builds", "deploys"].map(|id| {
         let pages = ["a", "b"].map(|page| {
             let title = format!("{id} {page}");
-            json!({"id": page, "title": title, "icon": "history"})
+            let icon = if page == "a" { "history" } else { "chart" };
+            json!({"id": page, "title": title, "icon": icon})
         });
         plugins::plugin(id, id, json!({"pages": pages}), code)
     });
@@ -204,6 +207,12 @@ export default definePlugin({ pages: { a: () => ui.text("Ready") , b: () => null
     };
     let expected = ["builds a", "builds b", "deploys a"];
     assert_eq!(titles(&rt.state), expected);
+    let icons = |state: &AppState| -> Vec<&str> {
+        let tabs = state.workspace.tabs().iter().skip(1);
+        tabs.map(|tab| state.tab_icon(tab.id).name).collect()
+    };
+    let (history, chart) = (icons::HISTORY.name, icons::CHART.name);
+    assert_eq!(icons(&rt.state), [history, chart, history]);
 
     let saved = saves(&mut rx).pop().expect("a save");
     for tabs_on in [true, false] {
@@ -219,6 +228,7 @@ export default definePlugin({ pages: { a: () => ui.text("Ready") , b: () => null
         if tabs_on {
             assert_eq!(pages(&rt.state), opened);
             assert_eq!(titles(&rt.state), expected);
+            assert_eq!(icons(&rt.state), [history, chart, history]);
         }
     }
 }
