@@ -33,6 +33,7 @@ pub(super) fn subject(
         | "configurationHead"
         | "configurationWrites"
         | "configurationCapabilities"
+        | "configurationModels"
         | "configurationPlugins"
         | "configurationRepositories"
         | "configurationRevisions"

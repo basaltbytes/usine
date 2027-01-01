@@ -2,18 +2,27 @@
 //! section of Settings with the defaults of this computer uses the same ones.
 
 use rune::{El, Tx, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
-use usine_rune_core::api::types::{BrainSpec, HarnessReport};
-use usine_rune_core::conversations::computers::{Sentence, agent_label, runnable_agents};
+use rune_kit::{
+    Button, ButtonVariant, Combobox, ComboboxOption, ComboboxState, ControlSize, Menu, MenuItem,
+    Placement,
+};
+use usine_rune_core::api::types::{BrainSpec, Effort, HarnessReport, ModelOptionChoice};
+use usine_rune_core::conversations::computers::{
+    Sentence, agent_label, runnable_agents, suggested_models,
+};
 
 use crate::commands::{CommandId, ids};
 use crate::state::{AppState, Composer, ControlHost, PlaceControl};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::Callout;
+use crate::ui::components::{Callout, Pill};
 use crate::ui::markdown::sanitize_key_segment;
 
 const VALUE_MAX_W: f32 = 168.0;
 const MENU_MIN_W: f32 = 200.0;
+const VALUES_W: f32 = 480.0;
+const VALUES_MAX_H: f32 = 280.0;
+/// The ID of the entry for the text that the member types. The others have their position.
+const TYPED: &str = "typed";
 
 struct Choice {
     id: String,
@@ -21,6 +30,8 @@ struct Choice {
     /// The second line of the choice.
     detail: String,
     available: bool,
+    /// Whether this is the value that the harness uses without one.
+    default: bool,
 }
 
 impl Choice {
@@ -30,9 +41,45 @@ impl Choice {
             label: label.to_owned(),
             detail: String::new(),
             available: true,
+            default: false,
         }
     }
 }
+
+impl From<&ModelOptionChoice> for Choice {
+    fn from(choice: &ModelOptionChoice) -> Self {
+        Self {
+            detail: choice.description.clone().unwrap_or_default(),
+            default: choice.default,
+            ..Self::new(&choice.id, &choice.label)
+        }
+    }
+}
+
+/// What a control accepts beside its choices, although neither the catalog nor the computer lists it.
+struct TypedValue {
+    /// Says what the member can type.
+    placeholder: &'static str,
+    /// What the member reads about a text that `read` refuses.
+    refusal: &'static str,
+    /// Returns the text as the harness gets it, or `None` for one that it can't get.
+    read: fn(&str) -> Option<String>,
+}
+
+const TYPED_MODEL: TypedValue = TypedValue {
+    placeholder: "Search or enter a model",
+    refusal: "",
+    read: |text| {
+        let model = text.trim();
+        (!model.is_empty()).then(|| model.to_owned())
+    },
+};
+
+const TYPED_EFFORT: TypedValue = TypedValue {
+    placeholder: "Search or enter an effort",
+    refusal: "An effort can have at most 64 characters.",
+    read: |text| Effort::new(text).map(|effort| effort.as_str().to_owned()),
+};
 
 struct Control {
     host: ControlHost,
@@ -61,8 +108,23 @@ impl Control {
         format!("{host}-{kind}")
     }
 
+    /// Returns the text that the control accepts beside its choices, or `None` for a menu.
+    const fn typed(&self) -> Option<&'static TypedValue> {
+        match self.kind {
+            PlaceControl::RunsOn | PlaceControl::Agent => None,
+            PlaceControl::Model => Some(&TYPED_MODEL),
+            PlaceControl::Effort => Some(&TYPED_EFFORT),
+        }
+    }
+
     fn is_open(&self, state: &AppState) -> bool {
-        !self.disabled && state.computers.menu == Some((self.host, self.kind))
+        let open = if self.typed().is_some() {
+            let list = state.computers.value_list(self.host, self.kind);
+            list.is_some_and(ComboboxState::is_open)
+        } else {
+            state.computers.menu == Some((self.host, self.kind))
+        };
+        !self.disabled && open
     }
 
     fn value(&self) -> &str {
@@ -70,18 +132,87 @@ impl Control {
         chosen.map_or(&self.chosen, |choice| &choice.label)
     }
 
+    fn placement(&self) -> Placement {
+        match self.host {
+            ControlHost::Settings => Placement::BottomEnd,
+            _ => Placement::TopEnd,
+        }
+    }
+
     fn menu(&self) -> Menu {
         Menu::new(self.key())
             .label(self.name)
-            .placement(match self.host {
-                ControlHost::Settings => Placement::BottomEnd,
-                _ => Placement::TopEnd,
-            })
+            .placement(self.placement())
             .gutter(6.0)
             .min_width(MENU_MIN_W)
     }
 
+    /// Returns the choices that match what the member types, and that text itself.
+    fn values(&self, typed: &TypedValue, state: &AppState) -> Combobox<AppState> {
+        let list = state.computers.value_list(self.host, self.kind);
+        let list = list.cloned().unwrap_or_default();
+        let other = (typed.read)(&list.search().text);
+        let query = list.search().text.trim().to_lowercase();
+        let matches = |choice: &&(usize, &Choice)| {
+            let names = [&choice.1.id, &choice.1.label];
+            names
+                .iter()
+                .any(|name| name.to_lowercase().contains(&query))
+        };
+        let choices: Vec<_> = self.choices.iter().enumerate().collect();
+        let mut options: Vec<_> = choices
+            .iter()
+            .filter(matches)
+            .map(|(index, choice)| {
+                ComboboxOption::new(index.to_string(), &choice.label).detail(&choice.detail)
+            })
+            .collect();
+        let refused = other.is_none() && !query.is_empty();
+        let other = other.filter(|other| self.choices.iter().all(|choice| choice.id != *other));
+        if let Some(other) = &other {
+            options.push(ComboboxOption::new(TYPED, format!("Use \"{other}\"")));
+        }
+        let current = self.choices.iter().position(|c| c.id == self.chosen);
+        let default = self.choices.iter().position(|choice| choice.default);
+        let default = default.map(|index| index.to_string());
+        let ids: Vec<_> = self
+            .choices
+            .iter()
+            .map(|choice| choice.id.clone())
+            .collect();
+        let (host, kind, command) = (self.host, self.kind, self.command.clone());
+        let tag = Pill::new("Default")
+            .tone(state.theme.colors.text_secondary)
+            .compact()
+            .build(&state.theme);
+        let values = Combobox::new(self.key(), &list, &options, move |s: &mut AppState| {
+            s.computers.value_list_mut(host, kind)
+        })
+        .label(self.name)
+        .search_placeholder(typed.placeholder)
+        .external_filter(true)
+        .current(current.map(|index| index.to_string()).as_deref())
+        .option_trailing(move |option, _| {
+            (Some(&option.id) == default.as_ref()).then(|| tag.clone())
+        })
+        .placement(self.placement())
+        .width(VALUES_W)
+        .max_height(VALUES_MAX_H)
+        .on_choose(move |s, id, tx| {
+            let listed = id.parse().ok().and_then(|index: usize| ids.get(index));
+            if let Some(value) = listed.or(other.as_ref()) {
+                s.run_command(command.clone().on(value.clone()), tx);
+            }
+        });
+        if refused {
+            values.empty_message(typed.refusal)
+        } else {
+            values
+        }
+    }
+
     fn trigger(&self, state: &AppState, theme: &UsineTheme) -> El {
+        let typed = self.typed();
         let value = self.value().to_owned();
         let label = format!("{}: {value}", self.name);
         let mut button = Button::new(value.clone())
@@ -102,7 +233,7 @@ impl Control {
             .expanded(self.is_open(state))
             .disabled(self.disabled);
         if !self.disabled {
-            let menu = Some((self.host, self.kind));
+            let menu = typed.is_none().then_some((self.host, self.kind));
             button = button.on_press(move |s: &mut AppState| s.computers.menu = menu);
         }
         let key = self.key();
@@ -111,6 +242,11 @@ impl Control {
             .key(key)
             .label(label.clone())
             .help(label);
+        if let Some(typed) = typed {
+            let values = self.values(typed, state);
+            let values = values.trigger(button).disabled(self.disabled);
+            return values.build_trigger(&theme.kit).shrink_by(0.0);
+        }
         self.menu()
             .trigger(button)
             .open(self.is_open(state))
@@ -119,6 +255,9 @@ impl Control {
     }
 
     fn mount(self, state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+        if let Some(typed) = self.typed() {
+            return self.values(typed, state).mount(theme, overlays);
+        }
         let menu = self.menu();
         let (chosen, command) = (self.chosen, self.command);
         let menu = self.choices.into_iter().fold(menu, |menu, choice| {
@@ -155,19 +294,15 @@ fn brain_controls(
     commands: BrainCommands,
     disabled: bool,
 ) -> Vec<Control> {
-    let agent = agents.iter().find(|agent| agent.harness == brain.harness);
     let agent_choices = runnable_agents(agents)
         .map(|agent| Choice::new(&agent.harness, agent_label(&agent.harness)))
         .collect();
-    let models = agent.into_iter().flat_map(|agent| &agent.models);
-    let models = models.map(|model| Choice::new(&model.id, &model.label));
-    // The efforts that the instance suggests, and the one that the conversation has, which can be any.
-    let chosen = brain.effort.as_str();
-    let suggested = state.capabilities.efforts.iter().map(String::as_str);
-    let other = (!suggested.clone().any(|effort| effort == chosen)).then_some(chosen);
-    let efforts = suggested
-        .chain(other)
-        .map(|effort| Choice::new(effort, effort));
+    let catalog = &state.model_catalog;
+    let models = suggested_models(catalog, agents, &brain.harness);
+    let models = models
+        .iter()
+        .map(|model| Choice::new(&model.id, &model.label));
+    let efforts = catalog.effort_choices(&brain.harness, &brain.model);
     let BrainCommands(set_agent, set_model, set_effort) = commands;
     let control = |kind, name: Sentence, command, chosen: &str, choices| Control {
         host,
@@ -194,8 +329,8 @@ fn brain_controls(
         PlaceControl::Effort,
         Sentence::Effort,
         set_effort,
-        chosen,
-        efforts.collect(),
+        brain.effort.as_str(),
+        efforts.iter().map(Choice::from).collect(),
     );
     vec![
         agent,
@@ -219,6 +354,7 @@ fn composer_controls(state: &AppState, host: ControlHost, composer: &Composer) -
             label: option.label,
             detail: option.detail.line,
             available: option.detail.available,
+            default: false,
         })
         .collect();
     if places.is_empty() {
@@ -254,7 +390,7 @@ fn composer_controls(state: &AppState, host: ControlHost, composer: &Composer) -
 }
 
 fn default_controls(state: &AppState) -> Vec<Control> {
-    let Some(brain) = state.computers.defaults() else {
+    let Some(brain) = state.default_brain() else {
         return Vec::new();
     };
     brain_controls(
@@ -308,19 +444,17 @@ pub(crate) fn default_rows(state: &AppState, theme: &UsineTheme) -> Vec<(&'stati
 
 /// Mounts the open menu of a default, over the page with the defaults.
 pub(crate) fn mount_default_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
-    if matches!(state.computers.menu, Some((ControlHost::Settings, _))) {
-        mount_open(default_controls(state), state, theme, overlays);
-    }
+    mount_open(default_controls(state), state, theme, overlays);
 }
 
 /// Mounts the open menu of a control beside a send button.
 pub(crate) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
-    let Some((host @ (ControlHost::Page | ControlHost::Panel), _)) = state.computers.menu else {
-        return;
-    };
-    if let Some(composer) = state.open_composer()
-        && state.conversation_panel.open == (host == ControlHost::Panel)
-    {
+    if let Some(composer) = state.open_composer() {
+        let host = if state.conversation_panel.open {
+            ControlHost::Panel
+        } else {
+            ControlHost::Page
+        };
         mount_open(
             composer_controls(state, host, &composer),
             state,

@@ -16,7 +16,7 @@ use form::{persona_document, persona_preview_toggle};
 use rune::{El, col, row, text};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
-use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationCapabilitiesView};
+use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationCapabilitiesView, Effort};
 
 pub(crate) use inspector::{entries as inspector_entries, loop_project_target};
 pub use list::list_view;
@@ -56,16 +56,6 @@ fn default_harness_id(caps: &ConfigurationCapabilitiesView) -> String {
         .unwrap_or_default()
 }
 
-fn default_effort(caps: &ConfigurationCapabilitiesView) -> String {
-    if caps.efforts.iter().any(|e| e == "medium") {
-        return "medium".to_owned();
-    }
-    caps.efforts
-        .first()
-        .cloned()
-        .unwrap_or_else(|| "medium".to_owned())
-}
-
 fn harness_label<'a>(state: &'a AppState, harness_id: &'a str) -> &'a str {
     state
         .capabilities
@@ -96,7 +86,8 @@ fn harness_badge_el(state: &AppState, harness_id: &str, theme: &UsineTheme) -> E
     )
 }
 
-fn suggested_models_for_harness(state: &AppState, harness: &str) -> Vec<String> {
+/// The models of the configured agents that run `harness`.
+fn configured_models(state: &AppState, harness: &str) -> Vec<String> {
     let Some(cfg) = state.configuration.as_ref() else {
         return Vec::new();
     };
@@ -116,12 +107,12 @@ fn suggested_models_for_harness(state: &AppState, harness: &str) -> Vec<String> 
 fn ensure_agent_object<'a>(state: &'a mut AppState, name: &str) -> &'a mut Map<String, Value> {
     if !state.entity_editor.form_value.is_object() {
         let h = default_harness_id(&state.capabilities);
-        let eff = default_effort(&state.capabilities);
+        let eff = state.model_catalog.default_effort(&h, "");
         state.entity_editor.form_value = json!({
             "name": name,
             "harness": h,
             "model": "",
-            "effort": eff,
+            "effort": eff.as_str(),
             "persona": STARTER_PERSONA,
         });
     }
@@ -144,7 +135,7 @@ pub(crate) fn build_agent_json(
     caps: &ConfigurationCapabilitiesView,
 ) -> Value {
     let default_h = default_harness_id(caps);
-    let default_e = default_effort(caps);
+    let default_e = Effort::default();
 
     let harness = form
         .get("harness")
@@ -356,7 +347,6 @@ mod tests {
                 },
             ],
             supervisor_harnesses: Vec::new(),
-            efforts: vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()],
             pools: Vec::new(),
             form_kinds: Vec::new(),
             streams: Vec::new(),
@@ -466,6 +456,7 @@ mod tests {
     fn agent_detail_toggles_persona_preview_and_picks_dynamic_model_suggestion() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-detail-test"), Some(tx));
+        state.model_catalog_pending = false;
         state.route = Route::AgentDetail {
             agent: "builder".to_owned(),
         };
@@ -598,7 +589,6 @@ mod tests {
         let (mut rt, _rx) = build_scene_runtime("agent-detail");
         rt.update(|s, _| s.entity_editor.form_value = saved.clone());
         rt.frame(0.1);
-        assert!(rt.find("agent-effort-coding-agent/segment4").is_some());
         assert!(collect_texts(&rt).iter().any(|text| text == "persistent"));
 
         let (mut rt, _rx) = build_scene_runtime("agents");
@@ -633,11 +623,11 @@ mod tests {
     }
 
     #[test]
-    fn without_capabilities_the_effort_is_a_text_field_alone() {
+    fn without_a_catalog_the_effort_is_a_text_field_alone() {
         use crate::ui::tests::build_scene_runtime;
 
         let (mut rt, _rx) = build_scene_runtime("agent-detail");
-        rt.update(|s, _| s.capabilities.efforts.clear());
+        rt.update(|s, _| s.model_catalog = Default::default());
         rt.frame(0.1);
         assert!(rt.find("agent-effort-coding-agent").is_none());
         assert!(rt.find("agent-effort-input-coding-agent").is_some());
@@ -648,7 +638,8 @@ mod tests {
         use usine_rune_core::api::types::ConfigurationDraftView;
         use usine_rune_core::commands::{BackendEvent, ConfigurationEntityProbe};
 
-        let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-new-test"), None);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-new-test"), Some(tx));
         state.route = Route::Agents;
         state.capabilities = sample_capabilities();
         state.configuration = Some(ConfigurationView::default());
@@ -657,11 +648,11 @@ mod tests {
             let mut overlays = Vec::new();
             col()
                 .w(1024.0)
-                .h(800.0)
+                .h(1600.0)
                 .child(list_view(state, &state.theme, &mut overlays))
         }
 
-        let mut rt = Runtime::new(state, view, (1024.0, 800.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(state, view, (1024.0, 1600.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
 
@@ -700,6 +691,42 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.find("agent-persona-textarea-builder").is_some());
         assert_eq!(rt.state.entity_editor.form_value, value);
+
+        let mut create = |rt: &mut Runtime<AppState>| {
+            rt.click("entity-save-agent-builder");
+            rt.frame(1.0 / 60.0);
+            std::iter::from_fn(|| rx.try_recv().ok()).find_map(|command| match command {
+                AppCommand::SaveConfigurationEntity { replacement, .. } => replacement.value,
+                _ => None,
+            })
+        };
+        // The app doesn't know the default effort of a model before it has the catalog.
+        assert_eq!(create(&mut rt), None);
+
+        // Nobody set the effort of the new agent, so it's the default one of the model.
+        let effort = json!({ "id": "effort", "label": "Effort", "kind": "select", "choices": [
+            { "id": "low", "label": "Low", "default": true },
+        ] });
+        let model = json!({ "id": "beta-1", "label": "Beta 1", "options": [effort] });
+        let catalog = json!({ "harness-beta": { "options": [], "models": [model] } });
+        let catalog = serde_json::from_value(catalog).expect("a catalog");
+        rt.update(|s, tx| s.apply_backend_event(BackendEvent::ModelCatalogLoaded(catalog), tx));
+        rt.frame(1.0 / 60.0);
+        rt.click("agent-model-sug-builder-0");
+        assert_eq!(rt.state.entity_editor.form_value["model"], "beta-1");
+        assert_eq!(rt.state.entity_editor.form_value["effort"], "low");
+        rt.frame(1.0 / 60.0);
+        assert_eq!(create(&mut rt).expect("a new agent")["effort"], "low");
+    }
+
+    /// Catches a form that changes the effort of a stored agent along with its model.
+    #[test]
+    fn a_stored_agent_keeps_its_effort_when_its_model_changes() {
+        let (mut rt, _rx) = crate::ui::tests::build_scene_runtime("agent-detail-efforts");
+        rt.click("agent-model-sug-coding-agent-6");
+        let agent = &rt.state.entity_editor.form_value;
+        assert_eq!(agent["model"], "gpt-6-sol");
+        assert_eq!(agent["effort"], "persistent");
     }
 
     /// Catches a late reply that renames, unlocks, or refuses the agent that is being created.
@@ -712,6 +739,7 @@ mod tests {
 
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-probe-test"), Some(tx));
+        state.model_catalog_pending = false;
         state.route = Route::Agents;
         state.capabilities = sample_capabilities();
         state.configuration = Some(ConfigurationView::default());

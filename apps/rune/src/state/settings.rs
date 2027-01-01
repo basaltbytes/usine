@@ -199,6 +199,9 @@ pub struct EntityEditorState {
     pub deleting: bool,
     pub delete_message: TextEdit,
     pub persona_preview: bool,
+    /// Whether the brain in the form is new and nobody set its effort yet. The effort is then the
+    /// default one of the model.
+    pub effort_follows_model: bool,
     pub create_kind: Option<String>,
     pub create_step: CreateEntityStep,
     pub create_template: Option<Box<ConfigurationDraftView>>,
@@ -243,6 +246,7 @@ impl Default for EntityEditorState {
             deleting: false,
             delete_message: TextEdit::default(),
             persona_preview: false,
+            effort_follows_model: false,
             create_kind: None,
             create_step: CreateEntityStep::Name,
             create_template: None,
@@ -282,6 +286,20 @@ impl EntityEditorState {
         self.saving || self.deleting
     }
 
+    /// Whether the source that is open waits for the new text of its form. It is read-only until
+    /// then, because an edit would bring the old text back.
+    pub fn is_rewriting(&self) -> bool {
+        matches!(self.draft_check, DraftCheck::Rewriting(_))
+    }
+
+    /// Opens the form in place of a source that nobody edited. Drops that source and a pending
+    /// rewrite of it, so the next switch asks for the text of the form.
+    pub fn reopen_form(&mut self) {
+        self.reset_check();
+        self.source_input = TextEdit::default();
+        self.text_mode = false;
+    }
+
     pub fn reset_check(&mut self) {
         self.draft_check = DraftCheck::Idle;
         self.draft_error = None;
@@ -294,6 +312,12 @@ impl EntityEditorState {
         self.draft_check = DraftCheck::Changed;
     }
 
+    /// Notes an edit of the source, which can set any field of the form.
+    pub fn source_changed(&mut self) {
+        self.effort_follows_model = false;
+        self.changed();
+    }
+
     pub fn restore_template(&mut self) {
         if let Some(template) = &self.create_template {
             self.form_value = template.value.clone();
@@ -301,7 +325,14 @@ impl EntityEditorState {
             self.draft_problems = template.problems.clone();
             self.text_mode = template.value.is_null();
             self.form_inputs.clear();
+            self.effort_follows_model = self.kind == "agent";
         }
+    }
+
+    /// Whether the draft is the text of the source. Until someone edits the source of a new brain,
+    /// its form is the draft, because a change of the default effort reaches the form first.
+    pub fn drafts_source(&self) -> bool {
+        self.text_mode && !(self.effort_follows_model && self.form_value.is_object())
     }
 
     pub fn form_input(&self, key: &str) -> TextEdit {
@@ -489,6 +520,13 @@ impl AppState {
             EditorSlot::LoopSource => &mut self.loops_ui.source,
             EditorSlot::SetAside => &mut self.workspace.editor_aside,
         }
+    }
+
+    /// Whether the draft in `slot` can't be saved yet, because the app still reads what decides the
+    /// effort of an agent, or writes the source that is open again.
+    pub(crate) fn save_waits(&self, slot: EditorSlot) -> bool {
+        let editor = self.editor(slot);
+        editor.kind == "agent" && self.model_catalog_pending || editor.is_rewriting()
     }
 
     /// Returns the editor that `(kind, identifier)` is open in.

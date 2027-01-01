@@ -2,7 +2,8 @@ import type { ComputerView } from "@usine/api/computer";
 import type { AvailabilityView } from "@usine/api/computer/agents";
 import { sentence } from "@usine/api/computer/sentences";
 import type { ConversationStatusView, PlacePayload } from "@usine/api/conversation";
-import { BrainSpec, Effort, type Harness } from "@usine/core/agent/brain";
+import { BrainSpec, type Effort, type Harness, ModelId } from "@usine/core/agent/brain";
+import { defaultEffort, type ModelCatalog } from "@usine/core/agent/model-catalog";
 import {
   type ComputerId,
   type ComputerPlace,
@@ -19,7 +20,10 @@ export type Computer = typeof ComputerView.Type;
 /** Where a message runs. A computer keeps its name, which outlives its place in the list. */
 export type PlaceChoice =
   | InstancePlace
-  | Pick<ComputerPlace, "_tag" | "computer" | "name" | "brain">;
+  | (Pick<ComputerPlace, "_tag" | "computer" | "name" | "brain"> & {
+      /** Whether the effort is the default one of the model, because the member didn't set it. */
+      readonly effortUnset?: boolean;
+    });
 type SupervisorStatus = typeof ConversationStatusView.Type;
 
 /** Returns the agents of `computer` that can run a turn. The server decides which ones can. */
@@ -55,32 +59,74 @@ export const instanceDetail = (status: SupervisorStatus | undefined): PlaceDetai
   return { line: refusal ?? "", available: status !== undefined && refusal === null };
 };
 
+/** What a member chose of a brain. */
+export type BrainChoice = {
+  readonly harness?: string;
+  readonly model?: string;
+  readonly effort?: Effort;
+};
+
 /**
- * Returns `brain` as far as `computer` can run it: its agent and model when the computer has them,
- * or the first that it has. Returns `undefined` when no agent there can run.
+ * Returns what the member chose of the brain at `place`, with `change`. A model stays only with its
+ * agent.
  */
-export const brainOn = (
+export const changedBrain = (place: PlaceChoice, change: BrainChoice): BrainChoice => {
+  if (place._tag === "Instance") return change;
+  const { harness, model, effort } = place.brain;
+  return {
+    harness,
+    ...((change.harness ?? harness) === harness && { model }),
+    ...(place.effortUnset !== true && { effort }),
+    ...change,
+  };
+};
+
+/**
+ * Returns `brain` as far as `computer` can run it. Its agent stays when it can run there, with any
+ * model, since an agent can run one that its report doesn't list. Otherwise, it's the first agent
+ * that can run, with a model that it reports. Without an effort, `brain` gets the default one of
+ * the model in `catalog`. Returns `undefined` when no agent there can run.
+ */
+const brainOn = (
+  catalog: ModelCatalog,
   computer: Computer,
-  brain: { readonly harness?: string; readonly model?: string; readonly effort?: Effort } = {},
+  brain: BrainChoice,
 ): BrainSpec | undefined => {
   const agents = runnableAgents(computer);
-  const agent = agents.find(({ harness }) => harness === brain.harness) ?? agents[0];
-  const model = agent?.models.find(({ id }) => id === brain.model) ?? agent?.models[0];
-  if (agent === undefined || model === undefined) return undefined;
+  const chosen = agents.find(({ harness }) => harness === brain.harness);
+  const agent = chosen ?? agents[0];
+  if (agent === undefined) return undefined;
+  const { harness, models } = agent;
+  const reported = models.find(({ id }) => id === brain.model) ?? models[0];
+  const model = (chosen && brain.model) ?? reported?.id;
+  if (model === undefined) return undefined;
   return BrainSpec.make({
-    harness: agent.harness,
-    model: model.id,
-    effort: brain.effort ?? Effort.make("medium"),
+    harness,
+    model: ModelId.make(model),
+    effort: brain.effort ?? defaultEffort(catalog, { harness, model }),
   });
 };
 
-/** Returns `computer` as the place of a message that `brain` answers. */
-export const onComputer = ({ id, name }: Computer, brain: BrainSpec): PlaceChoice => ({
-  _tag: "Computer",
-  computer: id,
-  name,
-  brain,
-});
+/**
+ * Returns `computer` as the place of a message that `chosen` answers, or `undefined` when no agent
+ * there can run.
+ */
+export const onComputer = (
+  catalog: ModelCatalog,
+  computer: Computer,
+  chosen: BrainChoice = {},
+): PlaceChoice | undefined => {
+  const brain = brainOn(catalog, computer, chosen);
+  return (
+    brain && {
+      _tag: "Computer",
+      computer: computer.id,
+      name: computer.name,
+      brain,
+      effortUnset: chosen.effort === undefined,
+    }
+  );
+};
 
 /** Returns `place` as a message names it, without what the server already knows. */
 export const placePayload = (place: PlaceChoice): typeof PlacePayload.Type =>
@@ -94,13 +140,14 @@ export const placeOf = (place: Place, member: TurnMember | undefined): PlaceChoi
 
 /** Returns where a new conversation runs: the instance, or a computer when only that can run it. */
 export const firstPlace = (
+  catalog: ModelCatalog,
   instance: PlaceDetail,
   computers: ReadonlyArray<Computer>,
 ): PlaceChoice => {
   if (instance.available) return instancePlace;
   for (const computer of computers) {
-    const brain = computer.available ? brainOn(computer) : undefined;
-    if (brain !== undefined) return onComputer(computer, brain);
+    const place = computer.available ? onComputer(catalog, computer) : undefined;
+    if (place !== undefined) return place;
   }
   return instancePlace;
 };

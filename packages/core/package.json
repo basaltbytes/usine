@@ -147,6 +147,10 @@
       "types": "./dist/agent/capability.d.ts",
       "default": "./dist/agent/capability.js"
     },
+    "./agent/model-catalog": {
+      "types": "./dist/agent/model-catalog.d.ts",
+      "default": "./dist/agent/model-catalog.js"
+    },
     "./agent/mark": {
       "types": "./dist/agent/mark.d.ts",
       "default": "./dist/agent/mark.js"

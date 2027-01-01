@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import type { FactoryOverview } from "@usine/api/overview";
+import { modelCatalog } from "@usine/core/agent/model-catalog";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -35,6 +36,7 @@ export const conversationBrowser = () => {
   let overview: FactoryOverview = taskOverview();
   const { server, fetch } = conversationServer(async (url) => {
     if (url.pathname === "/api/configuration/capabilities") return Response.json(capabilitiesJson);
+    if (url.pathname === "/api/configuration/models") return Response.json(modelCatalog);
     const read = overviewViewAnswer(overview, url.pathname);
     return read === undefined
       ? encodedResponse(Schema.Array(Schema.Never), [])

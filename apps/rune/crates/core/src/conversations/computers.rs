@@ -8,8 +8,8 @@ use chrono::{DateTime, TimeZone};
 use serde::Deserialize;
 
 use crate::api::types::{
-    BrainSpec, ComputerView, ConversationStatusView, Effort, HarnessReport, Place, PlaceChoice,
-    RanOn, TurnFailureView, TurnStateView,
+    BrainSpec, ComputerView, ConversationStatusView, Effort, HarnessReport, ModelCatalog,
+    OfferedModel, Place, PlaceChoice, RanOn, TurnFailureView, TurnStateView,
 };
 use crate::transcript::age_label;
 
@@ -160,24 +160,51 @@ impl<'a> From<&'a BrainSpec> for BrainWish<'a> {
     }
 }
 
-/// Returns `wish` as far as a computer with `harnesses` can run it: its agent and model when the
-/// computer has them, or the first that it has. Returns `None` when no agent there can run.
-pub fn brain_on(harnesses: &[HarnessReport], wish: BrainWish<'_>) -> Option<BrainSpec> {
+/// Returns `wish` as far as a computer with `harnesses` can run it. Its agent stays when it can run
+/// there, with any model, since an agent can run one that its report doesn't list. Otherwise, it's
+/// the first agent that can run, with a model that it reports. Without an effort, the wish gets the
+/// default one of the model in `catalog`. Returns `None` when no agent there can run.
+pub fn brain_on(
+    catalog: &ModelCatalog,
+    harnesses: &[HarnessReport],
+    wish: BrainWish<'_>,
+) -> Option<BrainSpec> {
     let find = |harness| runnable_agents(harnesses).find(|report| report.harness == harness);
-    let agent = wish
-        .harness
-        .and_then(find)
-        .or_else(|| runnable_agents(harnesses).next())?;
-    let model = agent
-        .models
-        .iter()
-        .find(|model| Some(model.id.as_str()) == wish.model)
-        .or_else(|| agent.models.first())?;
+    let chosen = wish.harness.and_then(find);
+    let agent = chosen.or_else(|| runnable_agents(harnesses).next())?;
+    let reported = || {
+        let mut models = agent.models.iter().map(|model| model.id.as_str());
+        let same = models.clone().find(|id| Some(*id) == wish.model);
+        same.or_else(|| models.next())
+    };
+    let model = chosen.and(wish.model).or_else(reported)?;
     Some(BrainSpec {
         harness: agent.harness.clone(),
-        model: model.id.clone(),
-        effort: wish.effort.unwrap_or_default(),
+        model: model.to_owned(),
+        effort: wish
+            .effort
+            .unwrap_or_else(|| catalog.default_effort(&agent.harness, model)),
     })
+}
+
+/// Returns the models to suggest for `harness` on a computer with `harnesses`, each once: the ones
+/// that the computer reports, and then the others of `catalog`.
+pub fn suggested_models(
+    catalog: &ModelCatalog,
+    harnesses: &[HarnessReport],
+    harness: &str,
+) -> Vec<OfferedModel> {
+    let report = harnesses.iter().find(|report| report.harness == harness);
+    let mut models = report.map_or_else(Vec::new, |report| report.models.clone());
+    for model in catalog.models(harness) {
+        if !models.iter().any(|listed| listed.id == model.id) {
+            models.push(OfferedModel {
+                id: model.id.clone(),
+                label: model.label.clone(),
+            });
+        }
+    }
+    models
 }
 
 /// Returns where a message of `member` runs in a conversation at `place`, without a choice.
@@ -518,7 +545,8 @@ mod tests {
         }
     }
 
-    /// Catches a turn that asks a computer for an agent or a model that it doesn't have.
+    /// Catches a turn that asks a computer for an agent that can't run there or for a model of
+    /// another agent, and one that loses a model that the computer doesn't report.
     #[test]
     fn keeps_what_the_computer_has_and_replaces_the_rest() {
         let reports = [
@@ -531,16 +559,42 @@ mod tests {
                 model: Some(model),
                 effort,
             };
-            let brain = brain_on(&reports, wish).expect("a brain");
+            let brain = brain_on(&ModelCatalog::default(), &reports, wish).expect("a brain");
             [brain.harness, brain.model, brain.effort.as_str().to_owned()]
         };
         assert_eq!(
             on("claude", "sonnet", Effort::new("high")),
             ["claude", "sonnet", "high"]
         );
-        assert_eq!(on("codex", "sonnet", None), ["codex", "gpt", "medium"]);
+        assert_eq!(
+            on("codex", "gpt-next", None),
+            ["codex", "gpt-next", "medium"]
+        );
         assert_eq!(on("gemini", "sonnet", None), ["claude", "sonnet", "medium"]);
-        assert_eq!(brain_on(&[], BrainWish::default()), None);
+        assert_eq!(on("gemini", "pro", None), ["claude", "opus", "medium"]);
+        let catalog: ModelCatalog = serde_json::from_value(serde_json::json!({
+            "codex": {
+                "options": [],
+                "models": [{
+                    "id": "gpt",
+                    "label": "GPT",
+                    "options": [{
+                        "id": "effort",
+                        "label": "Effort",
+                        "kind": "select",
+                        "choices": [{ "id": "low", "label": "Low", "default": true }],
+                    }],
+                }],
+            },
+        }))
+        .expect("a catalog");
+        let wish = BrainWish {
+            harness: Some("codex"),
+            ..BrainWish::default()
+        };
+        let brain = brain_on(&catalog, &reports, wish).expect("a brain");
+        assert_eq!(brain.effort.as_str(), "low");
+        assert_eq!(brain_on(&catalog, &[], BrainWish::default()), None);
     }
 
     /// Catches a message that asks for another member's computer, which the instance refuses.

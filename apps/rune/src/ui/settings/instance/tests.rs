@@ -80,7 +80,6 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             },
         ],
         supervisor_harnesses: vec!["harness-a".to_owned(), "harness-b".to_owned()],
-        efforts: vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()],
         pools: Vec::new(),
         form_kinds: Vec::new(),
         streams: Vec::new(),

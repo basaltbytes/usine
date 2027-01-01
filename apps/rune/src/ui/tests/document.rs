@@ -343,7 +343,7 @@ fn segmented_switches_report_their_selection() {
         }
     }
     collect(&rt.accessibility_json(), &mut selected);
-    for name in ["Persona prompt", "Primary Harness", "high"] {
+    for name in ["Persona prompt", "Primary Harness"] {
         assert!(selected.iter().any(|s| s == name), "{name}: {selected:?}");
     }
 }

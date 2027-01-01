@@ -1,5 +1,5 @@
 use rune::{Key, KeyEvent, Runtime, TextEdit};
-use usine_rune_core::api::types::{ComputerView, HarnessReport};
+use usine_rune_core::api::types::{ComputerView, Effort, HarnessReport};
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, SignInError, ThisComputer,
 };
@@ -8,7 +8,7 @@ use usine_rune_core::server::LinkEndReason;
 
 use crate::commands::CommandCall;
 use crate::slots::SettingSection;
-use crate::state::{AGENTS, AppState, Composer, OpenIn, PlaceId, Route};
+use crate::state::{AGENTS, AppState, BrainChange, Composer, OpenIn, PlaceId, Route};
 use crate::ui::app_settings::SCROLL;
 use crate::ui::scenes::computers::{claude, codex, not_installed, on_remote, signed_out};
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
@@ -586,13 +586,38 @@ fn a_new_default_agent_brings_its_own_model() {
     click(&mut rt, "computer-default-agent");
     click(&mut rt, "codex");
     let asked = asked(&mut rx);
-    let [ComputerCommand::SetDefaults(brain)] = asked.as_slice() else {
-        panic!("{asked:?}");
+    // Nobody set an effort, so new conversations have the default one of their model.
+    let defaults = ComputerCommand::SetDefaults {
+        harness: "codex".to_owned(),
+        model: "gpt-6-astra".to_owned(),
+        effort: None,
     };
-    assert_eq!(
-        [&*brain.harness, &*brain.model, brain.effort.as_str()],
-        ["codex", "gpt-6-astra", "medium"]
-    );
+    assert_eq!(asked, [defaults]);
+}
+
+/// Catches a default model that must be one that the computer reports, and a change of the model that
+/// saves an effort that the member didn't set or drops one that they set.
+#[test]
+fn a_default_model_can_be_any_and_leaves_a_set_effort() {
+    let tall = (SIZE.0, 1100.0);
+    for effort in [None, Effort::new("persistent")] {
+        let (mut rt, mut rx) = mount_scene("computer-signed-in", tall, |state| {
+            let settings = &mut state.computers.this.settings;
+            settings.agent = Some("codex".to_owned());
+            settings.effort.clone_from(&effort);
+        });
+        asked(&mut rx);
+        click(&mut rt, "computer-default-model");
+        rt.paste("gpt-next");
+        frame(&mut rt);
+        press(&mut rt, Key::Enter);
+        let defaults = ComputerCommand::SetDefaults {
+            harness: "codex".to_owned(),
+            model: "gpt-next".to_owned(),
+            effort,
+        };
+        assert_eq!(asked(&mut rx), [defaults]);
+    }
 }
 
 /// Catches a computer that one press removes.
@@ -796,7 +821,7 @@ fn each_agent_has_the_report_of_the_side_that_can_run_it() {
     for harness in ["codex", "claude"] {
         assert!(
             rt.state
-                .change_brain(|brain| harness.clone_into(&mut brain.harness))
+                .change_brain(&BrainChange::Agent(harness.to_owned()))
         );
         let place = rt.state.place_for(&Composer::New).expect("a place");
         assert_eq!(place.brain().expect("a brain").harness, harness);

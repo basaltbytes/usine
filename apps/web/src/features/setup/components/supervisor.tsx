@@ -1,6 +1,7 @@
 import { PencilSimpleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
+import type { EffortMode } from "@usine/core/agent/model-catalog";
 import type { ConfigurationView } from "@usine/api/configuration";
 import { type ReactNode, useRef, useState } from "react";
 import { BrandMarkIcon } from "~/components/brand-mark";
@@ -26,17 +27,20 @@ import { configurationQuery } from "~/lib/configuration/queries";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 
 /**
- * Returns the brain that the supervisor's fields start from: the first agent's whose harness is
- * one of `harnesses`, or none with effort `medium`.
+ * Returns what the supervisor's fields start from: the brain of the first agent whose harness is
+ * one of `harnesses`, whose effort stays, or an empty one whose effort follows its model.
  */
 const startingBrain = (
   configuration: ConfigurationView,
   harnesses: ReadonlyArray<Harness>,
-): SupervisorDraft => {
+): { readonly initial: SupervisorDraft; readonly initialEffort: EffortMode } => {
   const agent = configuration.agents.find(({ harness }) => harnesses.includes(harness));
   return agent === undefined
-    ? { harness: "", model: "", effort: "medium" }
-    : { harness: agent.harness, model: agent.model, effort: agent.effort };
+    ? { initial: { harness: "", model: "", effort: "medium" }, initialEffort: "automatic" }
+    : {
+        initial: { harness: agent.harness, model: agent.model, effort: agent.effort },
+        initialEffort: "explicit",
+      };
 };
 
 type SupervisorStatusProps = {
@@ -134,7 +138,7 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
   };
   const configured = configuration.settings.supervisor;
   if (configured === null)
-    return <SupervisorForm initial={startingBrain(configuration, harnesses)} saved={close} />;
+    return <SupervisorForm {...startingBrain(configuration, harnesses)} saved={close} />;
   if (editing)
     return (
       <SupervisorForm

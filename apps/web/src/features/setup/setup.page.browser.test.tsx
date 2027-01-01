@@ -1,7 +1,7 @@
 // @module-tag timing
 import { adminAccess, adminSessionJson } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
-import { suggestionsOf } from "~/lib/testing/suggestions";
+import { enterEffort } from "~/lib/testing/effort";
 import { AccessContext } from "~/lib/permissions";
 import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { Harness } from "@usine/core/agent/brain";
+import { type BrainDraft, modelCatalog } from "@usine/core/agent/model-catalog";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
@@ -45,14 +46,13 @@ globalThis.fetch = (input, init) =>
     new Request(input instanceof Request ? input : new URL(String(input), location.href), init),
   );
 
-type Brain = { readonly harness: string; readonly model: string; readonly effort: string };
 type Status = { readonly state: "ready" | "setup-required"; readonly reason: string | null };
 
 /** The instance that the Supervisor section reads and writes, which each test changes. */
 type Instance = {
   state: SetupState;
   runtime: boolean;
-  supervisor: Brain | null;
+  supervisor: BrainDraft | null;
   number: number;
   status: Status;
   /** Where the instance runs the supervisor. */
@@ -82,7 +82,7 @@ const helper = {
 /** The agents of `configurationJson`, after one that the supervisor can't use. */
 const roster = [helper, ...configurationJson.agents];
 
-const developer: Brain = { harness: "codex", model: "gpt-5.6-sol", effort: "high" };
+const developer: BrainDraft = { harness: "codex", model: "gpt-5.6-sol", effort: "high" };
 
 /** The personal option while gh isn't signed in. */
 const signedOut = {
@@ -120,7 +120,7 @@ const entry = (
   });
 
 /** The `settings` of the settings entity that the fake server returns. */
-type SettingsJson = { ci_poll_interval: number; web_pages: "essential"; supervisor?: Brain };
+type SettingsJson = { ci_poll_interval: number; web_pages: "essential"; supervisor?: BrainDraft };
 
 /** The settings entity as the server's editor returns it, with `settings.supervisor` if set. */
 const settingsValue = () => {
@@ -158,6 +158,8 @@ const instanceServer = async (request: Request): Promise<Response> => {
       return Response.json({ targets: [], logins: [] });
     case "GET /api/configuration/capabilities":
       return Response.json(capabilitiesJson);
+    case "GET /api/configuration/models":
+      return Response.json(modelCatalog);
     case "GET /api/views/configuration":
       return Response.json({
         ...configurationJson,
@@ -868,7 +870,7 @@ describe("the Supervisor section", () => {
   const containerNote = "Runs in a read-only container on this host.";
   const section = () => page.getByRole("region", { name: "Supervisor", exact: true });
   const harness = () => section().getByRole("combobox", { name: "Harness" });
-  const model = () => section().getByRole("textbox", { name: "Model" });
+  const model = () => section().getByRole("combobox", { name: "Model" });
   const effort = () => section().getByRole("combobox", { name: "Effort" });
   const beforeActivation = "Checked when usine opens";
 
@@ -924,7 +926,6 @@ describe("the Supervisor section", () => {
     mount();
     await expect.poll(() => harness().query()?.textContent).toContain("Codex");
     await expect.element(model()).toHaveValue(developer.model);
-    await expect.element(effort()).toHaveValue(developer.effort);
     // The fields say nothing about a status: there's no supervisor to check yet.
     expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
     // A click opens the harness's detail, so a tap on a phone does too.
@@ -935,8 +936,8 @@ describe("the Supervisor section", () => {
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => detail.elements()).toHaveLength(0);
     await model().fill("gpt-5.6-terra");
-    expect(suggestionsOf(effort().element())).toEqual(capabilitiesJson.efforts);
-    await effort().fill("persistent");
+    await expect.element(effort(), { message: "the agent's effort" }).toHaveTextContent("High");
+    await enterEffort(effort(), "persistent");
     await section().getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(section().getByText("gpt-5.6-terra · persistent")).toBeVisible();
     await expect.element(section().getByText(beforeActivation)).toBeVisible();
@@ -1028,7 +1029,7 @@ describe("the Supervisor section", () => {
     mount();
     await expect.poll(() => harness().query()?.textContent).toContain("Choose…");
     await expect.element(model()).toHaveValue("");
-    await expect.element(effort()).toHaveValue("medium");
+    await expect.element(effort()).toHaveTextContent("medium");
     // Phones get 16px inputs, which iOS doesn't zoom into, and 44px targets.
     expect(getComputedStyle(model().element()).fontSize).toBe("16px");
     expect(harness().element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);

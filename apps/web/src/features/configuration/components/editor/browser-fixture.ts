@@ -364,7 +364,10 @@ export const configurationEditorResponses = async (
       number++;
       if (request.method() === "DELETE") exists = false;
       if (request.method() === "PUT" && kind === "agent")
-        savedAgent = Schema.decodeUnknownSync(FormWrite)(request.postDataJSON()).value;
+        savedAgent = Option.match(Schema.decodeUnknownOption(FormWrite)(request.postDataJSON()), {
+          onNone: () => savedAgent,
+          onSome: ({ value }) => value,
+        });
       if (request.method() === "PUT" && kind === "loop")
         savedLoop = Option.match(Schema.decodeUnknownOption(FormWrite)(request.postDataJSON()), {
           onNone: () => savedLoop,

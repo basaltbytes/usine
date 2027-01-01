@@ -6,6 +6,9 @@ use rune_kit::headless::{Listbox, ListboxItem};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::markdown::sanitize_key_segment;
+
+use super::Pill;
 
 type Pick = Rc<dyn Fn(&mut AppState, &str)>;
 
@@ -17,14 +20,64 @@ pub struct OptionList {
     key: String,
     name: String,
     options: Vec<ListOption>,
+    full_height: bool,
+    disabled: bool,
     pick: Option<Pick>,
 }
 
-struct ListOption {
-    id: String,
+/// A value of an [`OptionList`].
+pub struct ListOption {
+    value: String,
     label: String,
-    mark: El,
+    description: Option<String>,
+    tag: Option<&'static str>,
+    mark: Option<El>,
+    mono: bool,
     selected: bool,
+}
+
+impl ListOption {
+    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            value: value.into(),
+            label: label.into(),
+            description: None,
+            tag: None,
+            mark: None,
+            mono: false,
+            selected: false,
+        }
+    }
+
+    /// An option whose label is its value, such as the name of a repository.
+    pub fn name(name: &str) -> Self {
+        Self {
+            mono: true,
+            ..Self::new(name, name)
+        }
+    }
+
+    /// Adds a line below the label.
+    pub fn description(mut self, text: impl Into<String>) -> Self {
+        self.description = Some(text.into());
+        self
+    }
+
+    /// Adds a word after the label.
+    pub fn tag(mut self, tag: &'static str) -> Self {
+        self.tag = Some(tag);
+        self
+    }
+
+    pub fn mark(mut self, mark: El) -> Self {
+        self.mark = Some(mark);
+        self
+    }
+
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
 }
 
 impl OptionList {
@@ -34,28 +87,30 @@ impl OptionList {
             key: key.into(),
             name: name.into(),
             options: Vec::new(),
+            full_height: false,
+            disabled: false,
             pick: None,
         }
     }
 
-    /// Adds the option `label` with the key `{key}-item-{id}`, after its `mark`.
-    pub fn option(
-        mut self,
-        id: impl Into<String>,
-        label: impl Into<String>,
-        mark: El,
-        selected: bool,
-    ) -> Self {
-        self.options.push(ListOption {
-            id: id.into(),
-            label: label.into(),
-            mark,
-            selected,
-        });
+    /// Adds an option with the key `{key}-item-{value}`.
+    pub fn option(mut self, option: ListOption) -> Self {
+        self.options.push(option);
         self
     }
 
-    /// Calls `f` with the label of the option that the operator picks.
+    /// Shows every option, for a list that is short enough for the page.
+    pub fn full_height(mut self) -> Self {
+        self.full_height = true;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Calls `f` with the value of the option that the operator picks.
     pub fn on_pick(mut self, f: impl Fn(&mut AppState, &str) + 'static) -> Self {
         self.pick = Some(Rc::new(f));
         self
@@ -66,17 +121,18 @@ impl OptionList {
         reason = "every other list of options in the app is this component"
     )]
     pub fn build(self, theme: &UsineTheme) -> El {
-        let labels: Vec<_> = self.options.iter().map(|o| o.label.clone()).collect();
+        let values: Vec<_> = self.options.iter().map(|o| o.value.clone()).collect();
+        let disabled = self.disabled;
         let items = self.options.into_iter().map(|option| {
-            let ListOption {
-                id,
-                label,
-                mark,
-                selected,
-            } = option;
-            let visual = option_el(&label, mark, selected, theme);
-            ListboxItem::new(id, label)
+            let selected = option.selected;
+            let words = [Some(option.label.as_str()), option.tag];
+            let words = words.into_iter().chain([option.description.as_deref()]);
+            let name = words.flatten().collect::<Vec<_>>().join(", ");
+            let id = sanitize_key_segment(&option.value);
+            let visual = option_el(option, disabled, theme);
+            ListboxItem::new(id, name)
                 .selected(selected)
+                .disabled(disabled)
                 .visual(theme.kit.focus_ring(visual, 2.0, -2.0))
         });
         let mut list = Listbox::new(self.key)
@@ -85,10 +141,13 @@ impl OptionList {
             .items(items);
         if let Some(pick) = self.pick {
             list = list.on_choose(move |s: &mut AppState, index, _| {
-                if let Some(label) = labels.get(index) {
-                    pick(s, label);
+                if let Some(value) = values.get(index) {
+                    pick(s, value);
                 }
             });
+        }
+        if self.full_height {
+            return list.build();
         }
         col()
             .w_full()
@@ -101,7 +160,8 @@ impl OptionList {
     }
 }
 
-fn option_el(label: &str, mark: El, selected: bool, theme: &UsineTheme) -> El {
+fn option_el(option: ListOption, disabled: bool, theme: &UsineTheme) -> El {
+    let selected = option.selected;
     let (fill, border) = if selected {
         (
             theme.colors.accent.alpha(0.14),
@@ -110,7 +170,32 @@ fn option_el(label: &str, mark: El, selected: bool, theme: &UsineTheme) -> El {
     } else {
         (theme.colors.panel, theme.colors.border_subtle)
     };
-    row()
+    let font = if option.mono {
+        theme.mono_sm()
+    } else {
+        theme.kit.ty.ui
+    };
+    let label = text(option.label)
+        .font(font)
+        .color(theme.colors.text)
+        .truncate();
+    let tag = option.tag.map(|tag| {
+        Pill::new(tag)
+            .tone(theme.colors.text_secondary)
+            .compact()
+            .build(theme)
+    });
+    let description = option.description.map(|description| {
+        text(description)
+            .font(theme.kit.ty.small)
+            .color(if selected {
+                theme.colors.text_secondary
+            } else {
+                theme.colors.text_muted
+            })
+            .wrap()
+    });
+    let option = row()
         .w_full()
         .px(8.0)
         .py(6.0)
@@ -118,33 +203,44 @@ fn option_el(label: &str, mark: El, selected: bool, theme: &UsineTheme) -> El {
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .cursor(Cursor::Pointer)
         .fill(fill)
         .border(1.0, border)
-        .hover(theme.colors.hover_subtle)
         .child(
             row()
                 .gap(8.0)
                 .center_y()
                 .shrink()
                 .min_w(0.0)
-                .child(mark)
+                .children(option.mark)
                 .child(
-                    text(label.to_owned())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text)
-                        .truncate(),
+                    col()
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(row().gap(6.0).center_y().child(label).children(tag))
+                        .children(description),
                 ),
         )
-        .children(selected.then(|| icon(&icons::CHECK, 14.0).color(theme.colors.accent)))
+        .children(selected.then(|| {
+            icon(&icons::CHECK, 14.0)
+                .color(theme.colors.accent)
+                .shrink_by(0.0)
+        }));
+    if disabled {
+        option.opacity(0.5)
+    } else {
+        option
+            .cursor(Cursor::Pointer)
+            .hover(theme.colors.hover_subtle)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use rune::rune_a11y::Role;
-    use rune::{Key, KeyEvent, TextEdit, el};
+    use rune::{Key, KeyEvent, TextEdit};
 
-    use super::OptionList;
+    use super::{ListOption, OptionList};
     use crate::state::AppState;
     use crate::ui::tests_layout::mount_scene;
 
@@ -152,7 +248,7 @@ mod tests {
         let options = ["core", "web", "docs"].into_iter();
         let list = options.fold(OptionList::new("list", "Repositories"), |list, name| {
             let picked = state.palette_query.text == name;
-            list.option(name, name, el(), picked)
+            list.option(ListOption::name(name).selected(picked))
         });
         list.on_pick(|s, name| s.palette_query = TextEdit::new(name))
             .build(&state.theme)

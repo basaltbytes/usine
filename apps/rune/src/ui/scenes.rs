@@ -334,6 +334,11 @@ static SCENES: &[SceneEntry] = &[
     ("agent-detail", scene_agent_detail),
     ("agent-detail-unsaved", full::scene_agent_unsaved),
     ("agent-detail-effort", full::scene_agent_effort),
+    ("agent-detail-efforts", full::scene_agent_efforts),
+    (
+        "agent-detail-unlisted-model",
+        full::scene_agent_unlisted_model,
+    ),
     ("agent-model-warning", full::scene_agent_model_warning),
     ("editor-9", |s| full::scene_source(s, 9)),
     ("editor-99", |s| full::scene_source(s, 99)),
@@ -383,6 +388,8 @@ static SCENES: &[SceneEntry] = &[
         computers::settings_update_required,
     ),
     ("conversations-runs-on", computers::composer_open),
+    ("conversations-effort", computers::effort_open),
+    ("conversations-model", computers::model_open),
     ("conversations-checking-agents", computers::checking_agents),
     ("conversations-computer-offer", computers::offer),
     ("conversations-turn-waiting", computers::waiting),
@@ -456,6 +463,20 @@ static SCENES: &[SceneEntry] = &[
     ("desktop-plugins-empty", plugins::dialog_empty),
     ("account-menu-plugins", plugins::account_menu),
 ];
+
+/// The catalog that ships with the server, and `primary-harness`, whose models it doesn't list.
+pub(crate) fn model_catalog() -> usine_rune_core::api::types::ModelCatalog {
+    let read = |text| serde_json::from_str::<serde_json::Value>(text);
+    let mut catalog = read(include_str!(
+        "../../../../packages/core/src/agent/model-catalog.json"
+    ))
+    .unwrap_or_default();
+    catalog["primary-harness"] = serde_json::json!({
+        "options": catalog["claude"]["options"],
+        "models": [],
+    });
+    serde_json::from_value(catalog).unwrap_or_default()
+}
 
 /// Returns the deterministic headless scenes for `--scene` / `--snap` and tests.
 pub fn scenes() -> &'static [SceneEntry] {
@@ -669,11 +690,6 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
             own_tools: Some("read-only".to_owned()),
         }],
         supervisor_harnesses: vec!["default".to_owned()],
-        efforts: vec![
-            "low".to_owned(),
-            "medium".to_owned(),
-            "high".to_owned(),
-        ],
         pools: Vec::new(),
         streams: Vec::new(),
         form_kinds: Vec::new(),

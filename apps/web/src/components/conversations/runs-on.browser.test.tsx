@@ -1,5 +1,6 @@
 // @module-tag timing
-import { BrainSpec, Effort } from "@usine/core/agent/brain";
+import { BrainSpec, Effort, ModelId } from "@usine/core/agent/brain";
+import { modelCatalog, suggestedModels } from "@usine/core/agent/model-catalog";
 import {
   ComputerName,
   ComputerPlace,
@@ -32,6 +33,7 @@ import {
   waiting,
 } from "~/lib/conversations/fixture";
 import { computersQuery, conversationKey } from "~/lib/conversations/queries";
+import { enterEffort } from "~/lib/testing/effort";
 import "~/index.css";
 
 let browser: ConversationBrowser;
@@ -110,10 +112,13 @@ it("sends a new conversation to the chosen computer with its agent, model, and e
       message: "a model of the new agent",
     })
     .toBeVisible();
-  await page.getByRole("combobox", { name: "Effort" }).click();
-  await page.getByRole("option", { name: "xhigh" }).click();
   await expect
-    .element(page.getByRole("combobox", { name: "Effort" }).getByText("xhigh"))
+    .element(page.getByRole("combobox", { name: "Effort" }), { message: "the model's default" })
+    .toHaveTextContent("Low");
+  await page.getByRole("combobox", { name: "Effort" }).click();
+  await page.getByRole("option", { name: /^Extra high/u }).click();
+  await expect
+    .element(page.getByRole("combobox", { name: "Effort" }).getByText("Extra high"))
     .toBeVisible();
   await send("What needs me?");
   await expect.poll(() => posted).toHaveLength(1);
@@ -123,6 +128,84 @@ it("sends a new conversation to the chosen computer with its agent, model, and e
     computer: "laptop",
     brain: { harness: "codex", model: "gpt-6-astra", effort: "xhigh" },
   });
+});
+
+/** Holds the answers for `path` until the returned function is called. */
+const hold = (path: string) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  browser.intercept((next) => async (input, init) => {
+    const { pathname } = new URL(new Request(input, init).url);
+    if (pathname === path) await held;
+    return next(input, init);
+  });
+  return () => release();
+};
+
+const enterModel = async (text: string) => {
+  await page.getByRole("combobox", { name: "Model" }).click();
+  await page.getByRole("combobox", { name: "Search or enter a model" }).fill(text);
+  await page.getByRole("option", { name: `Use "${text}"` }).click();
+};
+
+// Catches a composer that offers only the reported models, that sends another model than the entered
+// one, or that offers or posts before the catalog gives the default effort.
+it("sends the entered model and effort, once the catalog has loaded", async () => {
+  const loadComputers = hold("/api/computers");
+  const loadCatalog = hold("/api/configuration/models");
+  const failures: Array<unknown> = [];
+  const fail = (event: ErrorEvent) => {
+    failures.push(event.message);
+  };
+  window.addEventListener("error", fail);
+  try {
+    browser.server.status = notSetUp;
+    browser.server.computers = [computerView];
+    await visit("/tokens?conversation=new");
+    const setupReason = () => page.getByText(notSetUp.reason).elements();
+    await expect.poll(setupReason).not.toHaveLength(0);
+    loadComputers();
+    // The footer drops the reason in the render that could show the message box, because only the
+    // catalog is missing then.
+    await expect.poll(setupReason).toHaveLength(0);
+    expect(page.getByRole("textbox", { name: "Message" }).elements()).toHaveLength(0);
+    loadCatalog();
+    const model = page.getByRole("combobox", { name: "Model" });
+    await model.click();
+    const options = page.getByRole("listbox").getByRole("option");
+    await expect.element(options.first()).toHaveTextContent("Opus 5.6");
+    const names = options.elements().map((option) => option.textContent);
+    expect(names.slice(0, 2)).toEqual(["Opus 5.6", "Sonnet 5.5"]);
+    const listed = suggestedModels(modelCatalog, "claude").map(({ id }) => id);
+    expect(names).toHaveLength(new Set(["claude-opus-5-6", "claude-sonnet-5-5", ...listed]).size);
+    await userEvent.keyboard("{Escape}");
+    await enterModel("claude-next");
+    await expect.element(model).toHaveTextContent("claude-next");
+
+    const effort = page.getByRole("combobox", { name: "Effort" });
+    await effort.click();
+    const search = page.getByRole("combobox", { name: "Search or enter an effort" });
+    await search.fill("a".repeat(65));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("An effort can have at most 64 characters.");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(effort).toHaveTextContent("Medium");
+    await enterEffort(effort, "experimental");
+    await expect.element(model).toHaveTextContent("claude-next");
+    await send("What needs me?");
+    await expect.poll(() => posted).toHaveLength(1);
+    expect(posted[0]?.body).toHaveProperty("message.place.brain", {
+      harness: "claude",
+      model: "claude-next",
+      effort: "experimental",
+    });
+    expect(failures).toEqual([]);
+  } finally {
+    window.removeEventListener("error", fail);
+  }
 });
 
 it("offers the member's computer while the instance has no supervisor", async () => {
@@ -204,17 +287,14 @@ it.each([
   await expect.poll(placesPosted).toEqual([{ _tag: "Instance" }]);
 });
 
-it("keeps an effort that the instance doesn't suggest", async () => {
+it("keeps an effort that the catalog doesn't list when the agent changes", async () => {
   browser.server.computers = [computerView];
   const place = onLaptop(ada);
-  const brain = BrainSpec.make({ ...place.brain, effort: Effort.make("ultra") });
+  const brain = BrainSpec.make({ ...place.brain, effort: Effort.make("experimental") });
   continued(ComputerPlace.make({ ...place, brain }));
   await visit();
   const effort = page.getByRole("combobox", { name: "Effort" });
-  await effort.click();
-  await expect.element(page.getByRole("option", { name: "xhigh" })).toBeVisible();
-  await page.getByRole("option", { name: "ultra" }).click();
-  await expect.element(effort.getByText("ultra")).toBeVisible();
+  await expect.element(effort.getByText("experimental")).toBeVisible();
   await page.getByRole("combobox", { name: "Agent" }).click();
   await page.getByRole("option", { name: /Claude Code/u }).click();
   await send("Go on");
@@ -222,9 +302,27 @@ it("keeps an effort that the instance doesn't suggest", async () => {
     {
       _tag: "Computer",
       computer: "laptop",
-      brain: { harness: "claude", model: "claude-opus-5-6", effort: "ultra" },
+      brain: { harness: "claude", model: "claude-opus-5-6", effort: "experimental" },
     },
   ]);
+});
+
+// Catches a reply that swaps an entered model for one that the computer reports.
+it("replies with an entered model, and keeps a stored one that the computer doesn't report", async () => {
+  browser.server.computers = [computerView];
+  const place = onLaptop(ada);
+  const brain = BrainSpec.make({ ...place.brain, model: ModelId.make("gpt-stored") });
+  continued(ComputerPlace.make({ ...place, brain }));
+  await visit();
+  const model = page.getByRole("combobox", { name: "Model" });
+  await expect.element(model).toHaveTextContent("gpt-stored");
+  await enterEffort(page.getByRole("combobox", { name: "Effort" }), "experimental");
+  await expect.element(model).toHaveTextContent("gpt-stored");
+  await enterModel("gpt-next");
+  await send("Go on");
+  await expect
+    .poll(placesPosted)
+    .toMatchObject([{ brain: { harness: "codex", model: "gpt-next", effort: "experimental" } }]);
 });
 
 it("replies on a chosen computer with a chosen model, then keeps the conversation's place", async () => {

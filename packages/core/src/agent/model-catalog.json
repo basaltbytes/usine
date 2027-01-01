@@ -1,0 +1,1292 @@
+{
+  "claude": {
+    "options": [
+      {
+        "id": "effort",
+        "label": "Effort",
+        "kind": "select",
+        "role": "reasoning",
+        "choices": [
+          {
+            "id": "low",
+            "label": "Low",
+            "description": "Quick, straightforward implementation with minimal overhead"
+          },
+          {
+            "id": "medium",
+            "label": "Medium",
+            "description": "Balanced approach with standard implementation and testing"
+          },
+          {
+            "id": "high",
+            "label": "High",
+            "description": "Comprehensive implementation with extensive testing and documentation"
+          },
+          {
+            "id": "xhigh",
+            "label": "Extra high",
+            "description": "Deeper reasoning than high, just below maximum"
+          },
+          {
+            "id": "max",
+            "label": "Max",
+            "description": "Maximum capability with deepest reasoning"
+          }
+        ]
+      }
+    ],
+    "models": [
+      {
+        "id": "claude-fable-5-2",
+        "label": "Fable 5.2",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-opus-5-6",
+        "label": "Opus 5.6",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-opus-5-5",
+        "label": "Opus 5.5",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-sonnet-5-6",
+        "label": "Sonnet 5.6",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-sonnet-5-5",
+        "label": "Sonnet 5.5",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-haiku-5-5",
+        "label": "Haiku 5.5",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-fable-5-1",
+        "label": "Fable 5.1",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "off",
+                "label": "Off",
+                "description": "No extended thinking"
+              },
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation",
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-fable-5",
+        "label": "Fable 5",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "off",
+                "label": "Off",
+                "description": "No extended thinking"
+              },
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation",
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-opus-5",
+        "label": "Opus 5",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "off",
+                "label": "Off",
+                "description": "No extended thinking"
+              },
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation",
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-sonnet-5",
+        "label": "Sonnet 5",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "off",
+                "label": "Off",
+                "description": "No extended thinking"
+              },
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation",
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-opus-4-8",
+        "label": "Opus 4.8",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "off",
+                "label": "Off",
+                "description": "No extended thinking"
+              },
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation",
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-opus-4-7",
+        "label": "Opus 4.7",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Deeper reasoning than high, just below maximum",
+                "default": true
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-opus-4-6",
+        "label": "Opus 4.6",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "off",
+                "label": "Off",
+                "description": "No extended thinking"
+              },
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation",
+                "default": true
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claude-sonnet-4-6",
+        "label": "Sonnet 4.6",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "off",
+                "label": "Off",
+                "description": "No extended thinking"
+              },
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Quick, straightforward implementation with minimal overhead"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balanced approach with standard implementation and testing"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Comprehensive implementation with extensive testing and documentation",
+                "default": true
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum capability with deepest reasoning"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "codex": {
+    "options": [
+      {
+        "id": "effort",
+        "label": "Effort",
+        "kind": "select",
+        "role": "reasoning",
+        "choices": [
+          {
+            "id": "none",
+            "label": "Off"
+          },
+          {
+            "id": "low",
+            "label": "Low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "id": "medium",
+            "label": "Medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "id": "high",
+            "label": "High",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "id": "xhigh",
+            "label": "Extra high",
+            "description": "Extra high reasoning depth for complex problems"
+          }
+        ]
+      }
+    ],
+    "models": [
+      {
+        "id": "gpt-6.3-astra",
+        "label": "GPT-6.3-Astra",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning",
+                "default": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              },
+              {
+                "id": "persistent",
+                "label": "Persistent",
+                "description": "Keep working on long-running tasks"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-6.2-sol",
+        "label": "GPT-6.2-Sol",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning",
+                "default": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-6.2-astra",
+        "label": "GPT-6.2-Astra",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning",
+                "default": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-6.1-sol",
+        "label": "GPT-6.1-Sol",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning",
+                "default": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-6.1-terra",
+        "label": "GPT-6.1-Terra",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning",
+                "default": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-6-astra",
+        "label": "GPT-6-Astra",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning",
+                "default": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-6-sol",
+        "label": "GPT-6-Sol",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-6-luna",
+        "label": "GPT-6-Luna",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-5.6-sol",
+        "label": "GPT-5.6-Sol",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning",
+                "default": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-5.6-terra",
+        "label": "GPT-5.6-Terra",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-5.6-luna",
+        "label": "GPT-5.6-Luna",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "label": "Max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gpt-5.5",
+        "label": "GPT-5.5",
+        "options": [
+          {
+            "id": "effort",
+            "label": "Effort",
+            "kind": "select",
+            "role": "reasoning",
+            "choices": [
+              {
+                "id": "low",
+                "label": "Low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "description": "Balances speed and reasoning depth for everyday tasks",
+                "default": true
+              },
+              {
+                "id": "high",
+                "label": "High",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra high",
+                "description": "Extra high reasoning depth for complex problems"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "pi": {
+    "options": [
+      {
+        "id": "effort",
+        "label": "Effort",
+        "kind": "select",
+        "role": "reasoning",
+        "choices": [
+          {
+            "id": "off",
+            "label": "Off"
+          },
+          {
+            "id": "minimal",
+            "label": "Minimal"
+          },
+          {
+            "id": "low",
+            "label": "Low"
+          },
+          {
+            "id": "medium",
+            "label": "Medium"
+          },
+          {
+            "id": "high",
+            "label": "High"
+          },
+          {
+            "id": "xhigh",
+            "label": "Extra high"
+          },
+          {
+            "id": "max",
+            "label": "Max"
+          }
+        ]
+      }
+    ],
+    "models": []
+  },
+  "opencode": {
+    "options": [
+      {
+        "id": "effort",
+        "label": "Effort",
+        "kind": "select",
+        "role": "reasoning",
+        "choices": [
+          {
+            "id": "low",
+            "label": "Low"
+          },
+          {
+            "id": "medium",
+            "label": "Medium"
+          },
+          {
+            "id": "high",
+            "label": "High"
+          },
+          {
+            "id": "max",
+            "label": "Max"
+          }
+        ]
+      }
+    ],
+    "models": []
+  },
+  "antigravity": {
+    "options": [
+      {
+        "id": "effort",
+        "label": "Effort",
+        "kind": "select",
+        "role": "reasoning",
+        "choices": [
+          {
+            "id": "off",
+            "label": "Off"
+          },
+          {
+            "id": "low",
+            "label": "Low"
+          },
+          {
+            "id": "medium",
+            "label": "Medium"
+          },
+          {
+            "id": "high",
+            "label": "High"
+          },
+          {
+            "id": "xhigh",
+            "label": "Extra high"
+          }
+        ]
+      }
+    ],
+    "models": []
+  }
+}

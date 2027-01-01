@@ -64,7 +64,6 @@ export const capabilitiesJson = {
     },
   ],
   supervisorHarnesses: ["claude", "codex", "pi", "antigravity"],
-  efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
   pools: [
     { id: "apiKeys", label: "API keys", billing: "metered", windows: "none" },
     { id: "claudePlan", label: "Claude plan", billing: "plan", windows: "separately" },

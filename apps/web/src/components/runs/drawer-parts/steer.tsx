@@ -34,7 +34,7 @@ export const Steer = ({ run, project, item }: SteerProps) => {
   const scope = ProjectScope.make({ project });
   const readOnly = useReadOnlyReason(scope);
   const places = usePlaces();
-  const place = firstPlace(places.instance, places.computers);
+  const place = firstPlace(places.catalog, places.instance, places.computers);
   const [draft, setDraft] = useState("");
   const [files, setFiles] = useState<ReadonlyArray<File>>([]);
   const start = useMutation({

@@ -9,12 +9,12 @@ use crate::api::types::{
     ConfigurationWriteProgress, ConversationEventEntry, ConversationListEntry,
     ConversationStatusView, ConversationView, CreatedIssue, CreatedTokenResponse, DeskView,
     FactoryOverview, FileChangesView, GitHubIdentityView, InstanceTokenView, ItemView,
-    LoopPreviewResponse, MemberView, Message, NeedView, PluginOperationView, PluginPreflightView,
-    PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView, RepositoryLabelView,
-    RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView, RunSummaryView,
-    SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView, StatisticsView,
-    StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView, UpgradeView,
-    WorkerPreflightView, WorkersResponse,
+    LoopPreviewResponse, MemberView, Message, ModelCatalog, NeedView, PluginOperationView,
+    PluginPreflightView, PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView,
+    RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
+    RunSummaryView, SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView,
+    StatisticsView, StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView,
+    UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 use crate::config::SavedConnection;
 use crate::flow::{EntitySaveFailure, EntitySaveResult, LoopText};
@@ -233,6 +233,8 @@ pub enum BackendEvent {
     CapabilitiesLoadFailed(String),
     AgentsLoadFailed(String),
     CapabilitiesLoaded(ConfigurationCapabilitiesView),
+    ModelCatalogLoaded(ModelCatalog),
+    ModelCatalogLoadFailed,
     AgentsLoaded(Vec<String>),
     FlowProjectLoaded {
         project: String,

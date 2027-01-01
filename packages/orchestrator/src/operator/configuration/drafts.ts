@@ -8,6 +8,7 @@ import {
   parseConfigurationDraft,
 } from "@usine/config/folder-codec";
 import { writeYaml } from "@usine/config/yaml/writer";
+import { defaultEffort, modelCatalog } from "@usine/core/agent/model-catalog";
 import { Effect, Schema } from "effect";
 
 const hasForm = Schema.is(ConfigurationFormKind);
@@ -77,10 +78,12 @@ export const entityTemplate = (
       };
     case "binding":
       return { value: { name: identifier, role: "viewer" } };
-    case "agent":
+    case "agent": {
+      const brain = { harness: "codex", model: "gpt-6-astra" };
       return {
-        text: `---\n${writeYaml({ harness: "codex", model: "gpt-6-astra", effort: "medium" })}---\n\nComplete one repository task at a time. Follow the repository instructions, run the required checks, and record any blocker on the issue or pull request.\n`,
+        text: `---\n${writeYaml({ ...brain, effort: defaultEffort(modelCatalog, brain) })}---\n\nComplete one repository task at a time. Follow the repository instructions, run the required checks, and record any blocker on the issue or pull request.\n`,
       };
+    }
     case "loop":
       return {
         text: `---\n${writeYaml({

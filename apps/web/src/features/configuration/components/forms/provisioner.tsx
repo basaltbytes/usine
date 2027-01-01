@@ -62,7 +62,7 @@ export const ProvisionerFields = (fields: FormFieldsProps) => {
                     path: "provisioner.region",
                     label: copy.region,
                     description: copy.regionHint,
-                    suggestions: ["fra", "nyc"],
+                    suggestions: [{ id: "fra" }, { id: "nyc" }],
                     optional: true,
                   },
                   {

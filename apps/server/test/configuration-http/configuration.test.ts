@@ -882,7 +882,6 @@ it("serves installation repositories, live labels and supported harnesses, and r
             },
             { id: "pi", label: "Pi", handoff: null, mark: descriptorMark("pi"), ownTools: null },
           ]),
-          efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
           pools: [
             { id: "apiKeys", label: "API keys", billing: "metered", windows: "none" },
             { id: "claudePlan", label: "Claude plan", billing: "plan", windows: "separately" },
@@ -1302,6 +1301,9 @@ it("returns at GET /templates/:kind/:identifier the draft that a new entity star
           problems: [],
         },
       });
+      const agent = yield* request("GET", "/templates/agent/beta");
+      const brain = { harness: "codex", model: "gpt-6-astra", effort: "low" };
+      expect(agent).toMatchObject({ status: 200, body: { value: brain, problems: [] } });
       const worker = yield* request("GET", "/templates/worker/spare");
       expect(worker).toMatchObject({
         status: 200,

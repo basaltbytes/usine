@@ -426,6 +426,7 @@ const checkInstanceTools = Effect.fn("test.checkInstanceTools")(function* (
   assert.deepStrictEqual(agents, [developer.name]);
   yield* succeeded("serverReady", {});
   yield* succeeded("configurationCapabilities", {});
+  yield* succeeded("configurationModels", {});
   yield* succeeded("configurationPlugins", {});
   // Upgrades aren't part of this fixture, so the read fails with a short error.
   yield* read("serverVersion", {});
@@ -494,6 +495,7 @@ export const TOOL_CHECKS = [
       "agents",
       "serverReady",
       "configurationCapabilities",
+      "configurationModels",
       "configurationPlugins",
       "serverVersion",
     ],

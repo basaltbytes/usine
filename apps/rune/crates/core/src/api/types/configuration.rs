@@ -662,6 +662,9 @@ pub use entities::*;
 mod capabilities;
 pub use capabilities::*;
 
+mod models;
+pub use models::*;
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

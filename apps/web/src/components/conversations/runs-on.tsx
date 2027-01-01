@@ -1,7 +1,9 @@
 import { agentLabel } from "@usine/api/computer/agents";
 import { sentence } from "@usine/api/computer/sentences";
-import { type BrainSpec, Effort } from "@usine/core/agent/brain";
+import { suggestedModels } from "@usine/core/agent/model-catalog";
 import { instancePlace } from "@usine/core/computer";
+import { EffortSelect } from "~/components/configuration/effort-select";
+import { ValueSelect } from "~/components/configuration/value-select";
 import {
   Select,
   SelectContent,
@@ -10,9 +12,11 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import type { Places } from "~/hooks/use-places";
-import { useSuggestedEfforts } from "~/lib/configuration/capabilities";
+import { uniqueSuggestions, useModelCatalog } from "~/lib/configuration/model-catalog";
+import { modelSelectCopy } from "~/lib/configuration/strings";
 import {
-  brainOn,
+  type BrainChoice,
+  changedBrain,
   type Computer,
   computerDetail,
   computerOf,
@@ -80,22 +84,21 @@ const Control = ({ label, value, choices, disabled, choose }: ControlProps) => (
 
 type BrainControlsProps = {
   readonly computer: Computer;
-  readonly brain: BrainSpec;
+  readonly place: Extract<PlaceChoice, { readonly _tag: "Computer" }>;
   readonly disabled: boolean;
-  readonly change: (brain: BrainSpec) => void;
+  /** Receives what the member changed of the brain. */
+  readonly change: (next: BrainChoice) => void;
 };
 
-/** The agent, model, and effort of a computer, from its last report. */
-const BrainControls = ({ computer, brain, disabled, change }: BrainControlsProps) => {
-  const suggested = useSuggestedEfforts();
-  // The chosen effort can be any text that its harness understands.
-  const efforts = suggested.includes(brain.effort) ? suggested : [...suggested, brain.effort];
+/**
+ * The agent of a computer, from its last report, with its model and effort. The report's models come
+ * first, then the ones of the catalog. Both the model and the effort can be any other text.
+ */
+const BrainControls = ({ computer, place, disabled, change }: BrainControlsProps) => {
+  const catalog = useModelCatalog();
+  const { brain } = place;
   const agents = runnableAgents(computer);
   const models = agents.find(({ harness }) => harness === brain.harness)?.models ?? [];
-  const set = (next: Parameters<typeof brainOn>[1]) => {
-    const chosen = brainOn(computer, { ...brain, ...next });
-    if (chosen !== undefined) change(chosen);
-  };
   return (
     <>
       <Control
@@ -107,25 +110,23 @@ const BrainControls = ({ computer, brain, disabled, change }: BrainControlsProps
             : agents.map(({ harness }) => ({ value: harness, label: agentLabel(harness) }))
         }
         disabled={disabled}
-        choose={(harness) => set({ harness })}
+        choose={(harness) => change({ harness })}
       />
-      <Control
-        label={sentence("model")}
+      <ValueSelect
+        aria-label={sentence("model")}
+        size="compact"
+        choices={uniqueSuggestions([...models, ...suggestedModels(catalog, brain.harness)])}
         value={brain.model}
-        choices={
-          models.length === 0
-            ? [{ value: brain.model, label: brain.model }]
-            : models.map(({ id, label }) => ({ value: id, label }))
-        }
+        search={modelSelectCopy.search}
         disabled={disabled}
-        choose={(model) => set({ model })}
+        onChange={(model) => change({ model })}
       />
-      <Control
-        label={sentence("effort")}
-        value={brain.effort}
-        choices={efforts.map((effort) => ({ value: effort, label: effort }))}
+      <EffortSelect
+        aria-label={sentence("effort")}
+        size="compact"
+        brain={brain}
         disabled={disabled}
-        choose={(effort) => set({ effort: Effort.make(effort) })}
+        onChange={(effort) => change({ effort })}
       />
     </>
   );
@@ -145,10 +146,14 @@ type RunsOnProps = {
  * computer, who has no choice.
  */
 export const RunsOn = ({ places, value, change, disabled = false }: RunsOnProps) => {
-  const { computers, instance } = places;
+  const { catalog, computers, instance } = places;
   const chosen = value._tag === "Computer" ? value : undefined;
   if (computers.length === 0 && chosen === undefined) return null;
   const computer = chosen && computerOf(computers, chosen.computer);
+  const move = (target: Computer, next: BrainChoice = {}) => {
+    const place = onComputer(catalog, target, changedBrain(value, next));
+    if (place !== undefined) change(place);
+  };
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
       <Control
@@ -187,16 +192,15 @@ export const RunsOn = ({ places, value, change, disabled = false }: RunsOnProps)
           if (next === valueOf(value)) return;
           if (next === INSTANCE) return change(instancePlace);
           const target = computers.find(({ id }) => `computer:${id}` === next);
-          const brain = target && brainOn(target, chosen?.brain);
-          if (target !== undefined && brain !== undefined) change(onComputer(target, brain));
+          if (target !== undefined) move(target);
         }}
       />
       {chosen !== undefined && computer !== undefined && (
         <BrainControls
           computer={computer}
-          brain={chosen.brain}
+          place={chosen}
           disabled={disabled}
-          change={(brain) => change({ ...chosen, brain })}
+          change={(next) => move(computer, next)}
         />
       )}
     </div>

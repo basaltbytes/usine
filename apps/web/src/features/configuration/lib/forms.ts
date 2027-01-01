@@ -1,10 +1,12 @@
+import type { EffortMode } from "@usine/core/agent/model-catalog";
 import { Schema } from "effect";
 import { objectValue } from "~/lib/configuration/json";
 
 export type FormProblem = { readonly path: readonly (string | number)[]; readonly message: string };
 export type FormFieldsProps = {
   readonly value: Schema.JsonObject;
-  readonly onChange: (value: Schema.JsonObject) => void;
+  /** Receives the new value, and who chooses the effort of its brain from now on, if that changed. */
+  readonly onChange: (value: Schema.JsonObject, effort?: EffortMode) => void;
   readonly problems: readonly FormProblem[];
 };
 
