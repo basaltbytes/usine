@@ -17,6 +17,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
+use crate::ui::settings::brain::awaits_choice;
 
 /// Shrink factor of text that gives way before the short labels beside it.
 const YIELD_FIRST: f32 = 1000.0;
@@ -122,6 +123,9 @@ pub(super) fn problem_notices(
     if editable {
         for problem in &ed.draft_problems {
             let path = problem.path_strings().join(".");
+            if awaits_choice(ed, &path) {
+                continue;
+            }
             let message = if path.is_empty() {
                 problem.message.clone()
             } else {

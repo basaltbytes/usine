@@ -7,6 +7,7 @@ use rune::{El, TextEdit, col};
 use rune_kit::{Combobox, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::default_label;
+use usine_rune_core::commands::ConfigurationWriteError;
 
 use crate::state::{AppState, EntityEditorState};
 use crate::theme::{ThemedOverlay, UsineTheme};
@@ -14,7 +15,7 @@ use crate::ui::components::{
     ListOption, OptionList, Pill, TYPED_MODEL, UNSET, ValueChoice, ValueSelect,
 };
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{ensure_nested_object, field_problem};
+use crate::ui::settings::editor::{ensure_nested_object, field_problem, refused_field_problem};
 
 /// The value of an option in one neutral tone. usine doesn't rank efforts, and one can have 64
 /// characters, so the pill truncates its text at `max_w`.
@@ -38,6 +39,16 @@ impl BrainField {
             Self::Harness => "harness",
             Self::Model => "model",
             Self::Effort => "effort",
+        }
+    }
+
+    /// Returns what the supervisor's form asks for when it is saved with this field empty. An empty
+    /// effort is the harness's default.
+    const fn choose(self) -> Option<&'static str> {
+        match self {
+            Self::Harness => Some("Choose a harness."),
+            Self::Model => Some("Choose a model."),
+            Self::Effort => None,
         }
     }
 }
@@ -103,6 +114,16 @@ impl Owner {
     }
 }
 
+/// Returns whether `path` is the supervisor's harness or model, and the form of `editor` has none. The
+/// form then shows no problem of the draft there.
+pub(super) fn awaits_choice(editor: &EntityEditorState, path: &str) -> bool {
+    let owner = Owner::Supervisor;
+    !editor.text_mode
+        && [BrainField::Harness, BrainField::Model]
+            .into_iter()
+            .any(|field| owner.input_key(field) == path && owner.read(editor, field).is_empty())
+}
+
 impl BrainForm {
     pub fn agent(name: &str, start: impl Fn(&mut AppState) + 'static) -> Self {
         Self {
@@ -118,10 +139,38 @@ impl BrainForm {
         }
     }
 
+    /// Returns the problem to show under `field`. An empty harness or model of the supervisor has
+    /// none until a save is refused for it, and then asks for a choice.
     pub fn problem<'a>(&self, state: &'a AppState, field: BrainField) -> Option<&'a str> {
+        let key = self.input_key(field);
         match self.owner {
             Owner::Agent(_) => field_problem(state, field.name()),
-            Owner::Supervisor => field_problem(state, &self.input_key(field)),
+            Owner::Supervisor if awaits_choice(&state.entity_editor, &key) => {
+                refused_field_problem(state, &key).and(field.choose())
+            }
+            Owner::Supervisor => field_problem(state, &key),
+        }
+    }
+
+    /// Drops the problems of a refused save at the supervisor's fields, which a change makes out of
+    /// date. Those of other fields stay, and so do those of an agent.
+    pub fn drop_refusal(&self, editor: &mut EntityEditorState) {
+        let Owner::Supervisor = self.owner else {
+            return;
+        };
+        let Some(ConfigurationWriteError::ConfigurationInvalid { problems, .. }) =
+            &mut editor.write_error
+        else {
+            return;
+        };
+        let supervisor = format!("{}.", self.owner.path().join("."));
+        let before = problems.len();
+        problems.retain(|problem| {
+            let path = format!("{}.", problem.path_strings().join("."));
+            !path.starts_with(&supervisor)
+        });
+        if problems.is_empty() && before > 0 {
+            editor.write_error = None;
         }
     }
 
@@ -154,6 +203,7 @@ impl BrainForm {
     fn typed(&self, state: &mut AppState, field: BrainField, value: String) {
         (self.start)(state);
         self.owner.write(&mut state.entity_editor, field, value);
+        self.drop_refusal(&mut state.entity_editor);
         state.entity_editor.changed();
     }
 

@@ -579,8 +579,10 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                         }),
                     );
                 }
-                let effort = supervisor_brain().input_key(BrainField::Effort);
+                let form = supervisor_brain();
+                let effort = form.input_key(BrainField::Effort);
                 s.entity_editor.form_inputs.remove(&effort);
+                form.drop_refusal(&mut s.entity_editor);
                 s.entity_editor.changed();
             })
             .build(theme)
@@ -630,7 +632,7 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
             .child(field_block(
                 "Harness",
                 harness_hint,
-                field_problem(state, "settings.supervisor.harness"),
+                form.problem(state, BrainField::Harness),
                 harness_control,
                 theme,
             ))

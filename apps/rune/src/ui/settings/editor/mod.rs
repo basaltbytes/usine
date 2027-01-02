@@ -36,6 +36,7 @@ pub(crate) use self::section::FormSection;
 pub(super) use self::shell::source_language;
 pub use self::shell::{
     EntityEditorConfig, dispatch_entity_save, entity_editor_shell, field_problem,
+    refused_field_problem,
 };
 pub(crate) use self::text::format_agent_markdown;
 pub use self::text::generate_save_token;

@@ -66,6 +66,12 @@ pub fn field_problem<'a>(state: &'a AppState, path_prefix: &str) -> Option<&'a s
             return Some(&problem.message);
         }
     }
+    refused_field_problem(state, path_prefix)
+}
+
+/// Returns the message of [`field_problem`] that comes from a refused save, if any.
+pub fn refused_field_problem<'a>(state: &'a AppState, path_prefix: &str) -> Option<&'a str> {
+    let ed = state.editor(EditorSlot::Settings);
     let ConfigurationWriteError::ConfigurationInvalid { problems, .. } = ed.write_error.as_ref()?
     else {
         return None;

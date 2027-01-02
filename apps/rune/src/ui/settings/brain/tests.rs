@@ -5,8 +5,8 @@ use rune::{Key, Runtime};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{
-    ConfigurationDraftView, ConfigurationEntityKey, ConfigurationReplacement, ModelCatalog,
-    ModelOptionChoice,
+    ConfigProblem, ConfigurationDraftView, ConfigurationEntityKey, ConfigurationReplacement,
+    EntityConfigProblem, ModelCatalog, ModelOptionChoice,
 };
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, ConfigurationEntityProbe, ConfigurationWriteError,
@@ -288,6 +288,62 @@ impl Form {
         });
     }
 
+    /// Lets the instance check the draft, and answers with `problems`.
+    fn check(&mut self, problems: &[ConfigProblem]) {
+        let wait = |state: &mut AppState, now: f64| {
+            crate::ui::settings::editor::poll_draft(state, now, &mut rune::Tx::at(now));
+        };
+        // The form checks a draft once it has been unchanged for 300 ms.
+        self.rt.state.entity_editor.changed();
+        wait(&mut self.rt.state, 0.0);
+        wait(&mut self.rt.state, 1.0);
+        let mut sent = std::iter::from_fn(|| self.rx.try_recv().ok());
+        let request = sent.find_map(|command| match command {
+            AppCommand::CheckConfigurationDraft { request, .. } => Some(request),
+            _ => None,
+        });
+        let editor = &self.rt.state.entity_editor;
+        let result = Ok(ConfigurationDraftView {
+            key: ConfigurationEntityKey::new(self.kind, self.identifier),
+            value: editor.form_value.clone(),
+            text: String::new(),
+            problems: problems.to_vec(),
+        });
+        self.apply(BackendEvent::ConfigurationDraftChecked {
+            request: request.expect("a check"),
+            result,
+        });
+    }
+
+    /// Saves the form, and answers that the instance refuses it for `problems`.
+    fn save_refused_for(&mut self, problems: &[ConfigProblem]) {
+        self.replacement();
+        let problems = problems.iter().map(|problem| EntityConfigProblem {
+            entity: ConfigurationEntityKey::new(self.kind, self.identifier),
+            path: problem.path.clone(),
+            message: problem.message.clone(),
+            expression: None,
+            position: None,
+        });
+        let result = Err(ConfigurationWriteError::ConfigurationInvalid {
+            message: "The configuration is invalid.".to_owned(),
+            problems: problems.collect(),
+        });
+        self.apply(BackendEvent::ConfigurationEntitySaved {
+            kind: self.kind.to_owned(),
+            identifier: self.identifier.to_owned(),
+            save: self.rt.state.entity_editor.save_id.clone(),
+            result,
+        });
+    }
+
+    /// Returns whether an element shows a text that contains `text`.
+    fn says(&self, text: &str) -> bool {
+        let elements = self.rt.elements();
+        let mut texts = elements.iter().filter_map(|e| e.text.as_deref());
+        texts.any(|shown| shown.contains(text))
+    }
+
     /// Saves the form, and returns the brain that the instance gets.
     fn save(&mut self) -> Value {
         let saved = self.replacement().value.expect("a form");
@@ -305,6 +361,53 @@ impl Form {
             self.click(&format!("entity-view-{safe_id}/segment{segment}"));
         }
     }
+}
+
+/// Catches an empty harness or model that shows a problem before the save, one that shows none or the
+/// schema's message under it after the save, and a problem that stays once the field has a value.
+#[test]
+fn a_new_supervisor_asks_for_its_harness_and_model_only_after_a_save() {
+    let problem = |path: &[&str], message: &str| ConfigProblem {
+        path: path.iter().map(|name| json!(name)).collect(),
+        message: message.to_owned(),
+        ..ConfigProblem::default()
+    };
+    let model = ["settings", "supervisor", "model"];
+    let empty = [
+        problem(
+            &["settings", "supervisor", "harness"],
+            "Expected a kebab-case harness ID",
+        ),
+        problem(&model, "Expected a non-blank model ID"),
+        problem(&["settings", "max_children"], "Expected fewer children"),
+    ];
+    let mut form = Form::mount("instance-settings", |state| {
+        // Without a harness to start with, the switch leaves both fields empty.
+        state.capabilities.supervisor_harnesses.clear();
+        let settings = &mut state.entity_editor.form_value["settings"];
+        let settings = settings.as_object_mut().expect("settings");
+        settings.remove("supervisor");
+    });
+    form.click("instance-supervisor-enabled");
+    assert_eq!(form.brain(), &json!({ "harness": "", "model": "" }));
+    form.check(&empty);
+    assert!(form.says("Expected fewer children"));
+    assert!(!form.says("Expected a kebab-case harness ID"));
+    assert!(!form.says("Expected a non-blank model ID"));
+    assert!(!form.says("Choose a "));
+
+    form.save_refused_for(&empty);
+    assert!(form.says("Choose a harness."));
+    assert!(form.says("Choose a model."));
+
+    form.set(BrainField::Model, "unlisted");
+    form.frame();
+    assert_eq!(form.brain()["model"], "unlisted");
+    assert!(!form.says("Choose a "));
+    assert!(!form.says("Expected a non-blank model ID"));
+    assert!(form.says("Expected fewer children"));
+    form.check(&[problem(&model, "Unknown model")]);
+    assert!(form.says("Unknown model"));
 }
 
 /// Catches a form that suggests something else than the web app for the same catalog, that hides
