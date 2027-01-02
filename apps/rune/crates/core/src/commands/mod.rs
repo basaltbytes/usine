@@ -569,7 +569,12 @@ pub enum RunActionKind {
 #[derive(Clone)]
 pub enum InterveneKind {
     Steer(String),
-    OperatorMessage(String),
+    /// The text of the message box, which the box clears once it is sent. `release` ends the Hold of
+    /// the session, so that the run doesn't wait after the message.
+    Message {
+        text: String,
+        release: bool,
+    },
     Interrupt,
     Release,
     ReturnAnswer,

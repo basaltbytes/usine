@@ -6,8 +6,7 @@ use crate::commands::InterveneKind;
 use crate::transcript::TranscriptSession;
 
 /// What **Resume** tells the agent. Only a message ends a pause. An agent that replies to it without
-/// a tool call gives an answer to the operator, with which an attempt without other results fails,
-/// so the message asks a finished agent for one.
+/// a tool call gets one more turn, so the message asks a finished agent for its report again.
 pub const RESUME_MESSAGE: &str =
     "Continue the task. If it is complete, check the checkout and return your final report again.";
 
@@ -18,27 +17,26 @@ impl InterveneKind {
             message: message.to_owned(),
             id: None,
         };
-        vec![match self {
-            Self::Steer(message) => steer(message),
-            Self::OperatorMessage(message) => OperatorActionPayload::OperatorMessage {
-                message: message.clone(),
-                id: None,
-            },
-            Self::Interrupt => OperatorActionPayload::Interrupt,
-            Self::Release => OperatorActionPayload::Release,
-            Self::ReturnAnswer => OperatorActionPayload::ReturnAnswer,
+        let then_release = |message: Option<OperatorActionPayload>, release: bool| {
+            let release = release.then_some(OperatorActionPayload::Release);
+            message.into_iter().chain(release).collect()
+        };
+        match self {
+            Self::Steer(message) => vec![steer(message)],
+            Self::Message { text, release } => then_release(Some(steer(text)), *release),
+            Self::Interrupt => vec![OperatorActionPayload::Interrupt],
+            Self::Release => vec![OperatorActionPayload::Release],
+            Self::ReturnAnswer => vec![OperatorActionPayload::ReturnAnswer],
             Self::Resume { message, release } => {
-                let message = message.then(|| steer(RESUME_MESSAGE));
-                let release = release.then_some(OperatorActionPayload::Release);
-                return message.into_iter().chain(release).collect();
+                then_release(message.then(|| steer(RESUME_MESSAGE)), *release)
             }
-        }]
+        }
     }
 }
 
 impl TranscriptSession {
     /// Whether the session does nothing until the operator acts: it is paused, or its turn ended
-    /// under a Hold, which a message places.
+    /// under a Hold, which an `OperatorMessage` from the API places.
     pub fn waits(&self) -> bool {
         self.paused || (self.held && self.idle)
     }

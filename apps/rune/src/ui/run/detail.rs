@@ -1161,7 +1161,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         click(&mut rt, "session-composer-send");
-        let cmd = rx.try_recv().expect("Steer dispatched for Parent");
+        let cmd = rx.try_recv().expect("the message to the parent");
         assert!(
             matches!(
                 cmd,
@@ -1169,7 +1169,7 @@ mod tests {
                     ref run_id,
                     ref attempt_id,
                     target: Some(InterventionTarget::Parent),
-                    action: InterveneKind::OperatorMessage(ref body),
+                    action: InterveneKind::Message { text: ref body, .. },
                     review_request: None,
                 } if run_id == "run-ws-1" && attempt_id == "att-2" && body == "Focus on unit test coverage"
             ),
@@ -1211,7 +1211,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         click(&mut rt, "session-composer-send");
-        let child_cmd = rx.try_recv().expect("OperatorMessage dispatched for Child");
+        let child_cmd = rx.try_recv().expect("the message to the child");
         assert!(
             matches!(
                 child_cmd,
@@ -1219,7 +1219,7 @@ mod tests {
                     ref run_id,
                     ref attempt_id,
                     target: Some(InterventionTarget::Child { ref session_id }),
-                    action: InterveneKind::OperatorMessage(ref body),
+                    action: InterveneKind::Message { text: ref body, .. },
                     review_request: None,
                 } if run_id == "run-ws-1"
                     && attempt_id == "att-2"

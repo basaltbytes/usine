@@ -7,7 +7,7 @@ impl InterveneKind {
     pub const fn name(&self) -> &'static str {
         match self {
             Self::Steer(_) => "steer",
-            Self::OperatorMessage(_) => "operator_message",
+            Self::Message { .. } => "message",
             Self::Interrupt => "interrupt",
             Self::Release => "release",
             Self::ReturnAnswer => "return_answer",
@@ -20,9 +20,10 @@ impl std::fmt::Debug for InterveneKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut action = f.debug_struct(self.name());
         match self {
-            Self::Steer(text) | Self::OperatorMessage(text) => {
-                action.field("characters", &text.chars().count())
-            }
+            Self::Steer(text) => action.field("characters", &text.chars().count()),
+            Self::Message { text, release } => action
+                .field("characters", &text.chars().count())
+                .field("release", release),
             Self::Resume { message, release } => {
                 action.field("message", message).field("release", release)
             }
@@ -697,7 +698,10 @@ mod tests {
         let secret = "the deploy key is hunter2";
         for action in [
             InterveneKind::Steer(secret.to_owned()),
-            InterveneKind::OperatorMessage(secret.to_owned()),
+            InterveneKind::Message {
+                text: secret.to_owned(),
+                release: true,
+            },
         ] {
             let requests = format!("{:?}", action.requests());
             let command = AppCommand::Intervene {

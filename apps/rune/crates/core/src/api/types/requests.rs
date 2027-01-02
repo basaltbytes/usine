@@ -142,11 +142,6 @@ pub enum OperatorActionPayload {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<String>,
     },
-    OperatorMessage {
-        message: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-    },
     Interrupt,
     Release,
     ReturnAnswer,
@@ -156,7 +151,6 @@ impl std::fmt::Debug for OperatorActionPayload {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Steer { .. } => "Steer",
-            Self::OperatorMessage { .. } => "OperatorMessage",
             Self::Interrupt => "Interrupt",
             Self::Release => "Release",
             Self::ReturnAnswer => "ReturnAnswer",

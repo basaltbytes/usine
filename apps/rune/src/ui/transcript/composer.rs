@@ -162,6 +162,7 @@ pub fn session_composer_view(
     let attempt_id = session.attempt_id.clone();
     let target = intervention_target_for(session);
     let resume = session.resume();
+    let held = session.held;
     let run_action = move |action: Action| {
         let (run_id, attempt_id, target) = (run_id.clone(), attempt_id.clone(), target.clone());
         let resume = resume.clone();
@@ -176,11 +177,10 @@ pub fn session_composer_view(
             let kind = match action {
                 Action::Pause => InterveneKind::Interrupt,
                 Action::Resume => resume.clone(),
-                // The message places a Hold. Without one, an agent that only answers it ends the
-                // session, and the run goes on or fails with that answer.
-                Action::Send | Action::SendAndResume => {
-                    InterveneKind::OperatorMessage(run.composer_input.text.trim().to_owned())
-                }
+                Action::Send | Action::SendAndResume => InterveneKind::Message {
+                    text: run.composer_input.text.trim().to_owned(),
+                    release: held,
+                },
             };
             run.composer_used_at = Some(tx.clock());
             dispatch(s, &run_id, &attempt_id, target.clone(), kind);
