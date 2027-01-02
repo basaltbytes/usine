@@ -81,7 +81,7 @@ impl AppState {
         match self.tab_route(id)? {
             Route::Overview => own("Overview"),
             Route::Board { project } => page(project, "Board"),
-            Route::Tasks { project } => page(project, "Tasks"),
+            Route::Tasks { project } => page(project, "All tasks"),
             Route::Loops { project } => page(project, "Loops"),
             Route::TaskDetail {
                 project,

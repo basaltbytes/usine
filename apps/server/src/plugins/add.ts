@@ -95,6 +95,7 @@ const installSource = Effect.fn("PluginAdd.installSource")(function* (
       spec: `${source.name}@${version}`,
       scripts: source.name,
       without: [],
+      rewritten: [source.name],
     });
     return source.name;
   }
@@ -117,6 +118,7 @@ const installSource = Effect.fn("PluginAdd.installSource")(function* (
           spec: sourceText(source),
           scripts: source.repository,
           without: replaced,
+          rewritten: [],
         })
   ).pipe(
     Effect.catchTag("NpmError", (error) => {

@@ -393,6 +393,8 @@ export interface StagedPlugins {
     readonly scripts: string;
     /** The installed packages that the install replaces. */
     readonly without: ReadonlyArray<string>;
+    /** The installed packages whose files npm writes again, also when it has their version. */
+    readonly rewritten: ReadonlyArray<string>;
   }) => Effect.Effect<Readonly<Record<string, string>>, NpmError | PluginsFolderError, Services>;
   /** Installs what the lockfile records, and returns the same as `install`. */
   readonly restore: Effect.Effect<
@@ -571,6 +573,7 @@ export const stagePlugins: (
     spec,
     scripts,
     without,
+    rewritten,
   }) {
     // Without this step, npm 12 refuses to replace the commit of a Git package in the lockfile.
     if (without.length > 0) yield* npm(staged, "uninstall", ...without);
@@ -579,6 +582,12 @@ export const stagePlugins: (
       ...manifest,
       allowScripts: { ...manifest.allowScripts, [scripts]: true },
     });
+    // npm writes nothing for a version that it finds in place, even when its files are damaged.
+    for (const name of rewritten) {
+      yield* inFolder(
+        fileSystem.remove(path.join(stagedModules, name), { recursive: true, force: true }),
+      );
+    }
     yield* npm(staged, "install", spec);
     return yield* finishInstall;
   });

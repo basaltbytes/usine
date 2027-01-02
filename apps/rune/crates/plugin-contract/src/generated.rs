@@ -29,6 +29,7 @@ pub const ROLES: &[&str] = &["alert", "article", "blockquote", "button", "cell",
 
 pub const SLOTS: &[(&str, SlotUse)] = &[
     ("sidebar", SlotUse::Shape("rows")),
+    ("sidebar.bottom", SlotUse::Closed("not yet")),
     ("status_bar", SlotUse::Shape("status")),
     ("inspector.agent", SlotUse::Shape("view")),
     ("inspector.worker", SlotUse::Shape("view")),

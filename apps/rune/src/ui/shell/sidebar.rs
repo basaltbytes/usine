@@ -1,4 +1,5 @@
-//! The sidebar: the brand row, the tree that the `sidebar` slot holds, and the account row.
+//! The sidebar: the brand row, the list of the `sidebar` slot, which scrolls, the entries of the
+//! `sidebar.bottom` slot, which stay under it, and the account row.
 
 mod account;
 mod conversations;
@@ -7,13 +8,12 @@ mod instance;
 pub(crate) mod plugin_section;
 mod projects;
 mod row;
-pub(crate) mod running;
+pub(crate) mod runs;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use self::account::{can_sign_out, lists_tokens};
-pub(crate) use self::entries::entries;
-pub(crate) use self::projects::fold_key as project_fold_key;
+pub(crate) use self::entries::{bottom_entries, entries};
 
 use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::ScrollBar;
@@ -21,7 +21,7 @@ use rune_kit::shell::Sidebar;
 
 use self::row::TreeRow;
 use crate::commands::{CommandCall, OpensPage, ids};
-use crate::state::{AppState, CONVERSATIONS, RUNNING, Route};
+use crate::state::{AppState, CONVERSATIONS, INSTANCE, PROJECTS, Route, folded_project};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::usine_mark_el;
 use crate::ui::updates;
@@ -47,37 +47,53 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
             .build(k);
     }
 
-    let list = col()
-        .key("sidebar-list")
-        .role("list")
-        .label("Navigation")
-        .focus_group()
-        .w_full()
-        .px(LIST_PADDING)
-        .pb(8.0)
-        .children(state.slots.sidebar.contents(state).map(|(_, entry)| entry));
+    let list = scrolling(
+        "sidebar-scroll",
+        state.slots.sidebar.contents(state).map(|(_, entry)| entry),
+    )
+    .grow(1.0)
+    .on_at_bottom_if(|s: &mut AppState, at_bottom| {
+        let changed = s.sidebar_ui.rows_below == at_bottom;
+        s.sidebar_ui.rows_below = !at_bottom;
+        changed
+    })
+    .scroll_bar_styled(theme.scroll_bar());
+    let bottom = &state.slots.sidebar_bottom;
+    let bottom = bottom.shows_any(state).then(|| {
+        let pinned = col().key("sidebar-bottom").shrink_by(0.0).max_h_frac(0.5);
+        let pinned = if state.sidebar_ui.rows_below {
+            let line = theme.colors.border_subtle;
+            let top = [1.0, 0.0, 0.0, 0.0];
+            pinned.border_sides(top, line).border_layout()
+        } else {
+            // Keeps the space of the line.
+            pinned.pt(1.0)
+        };
+        pinned.child(
+            scrolling(
+                "sidebar-bottom-scroll",
+                bottom.contents(state).map(|(_, entry)| entry),
+            )
+            .scroll_bar_styled(theme.scroll_bar()),
+        )
+    });
 
     let body = col()
         .child(
             col()
-                .key("sidebar-scroll")
-                // The pane insets its content. The list does instead, so that a row can reach both
-                // edges.
+                .key("sidebar-list")
+                .role("list")
+                .label("Navigation")
+                // The arrow keys go from the last row that scrolls to the first one that doesn't.
+                .focus_group()
+                // The pane insets its content. The lists do instead, so that the line between them
+                // reaches both edges.
                 .mx(-LIST_PADDING)
                 .grow(1.0)
                 .shrink()
                 .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .on_wheel(|s: &mut AppState, _, tx: &mut Tx| {
-                    if !s.hover_cards.close() {
-                        tx.live_only();
-                    }
-                    false
-                })
                 .child(list)
-                .scroll_bar_styled(theme.scroll_bar()),
+                .children(bottom),
         )
         .child(
             col()
@@ -96,8 +112,26 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     sidebar.header(brand_row(state, theme)).body(body).build(k)
 }
 
+/// A part of the sidebar that scrolls by itself.
+fn scrolling(key: &'static str, entries: impl Iterator<Item = El>) -> El {
+    col()
+        .key(key)
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .on_wheel(|s: &mut AppState, _, tx: &mut Tx| {
+            if !s.hover_cards.close() {
+                tx.live_only();
+            }
+            false
+        })
+        .child(col().w_full().px(LIST_PADDING).pb(8.0).children(entries))
+}
+
 pub(super) fn mount_run_card(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
-    running::mount_card(state, theme, overlays);
+    runs::mount_card(state, theme, overlays);
 }
 
 /// Whether the sidebar has a row for `page`. The app can still open a page that has none, such as one
@@ -108,22 +142,24 @@ pub(crate) fn lists_page(state: &AppState, page: &CommandCall) -> bool {
     } else if page.id == ids::NAV_SETUP {
         shows(state, "setup")
     } else {
-        shows(state, "projects") && projects::lists_page(state, page)
-            || shows(state, "instance") && instance::lists_page(state, page)
+        shows(state, PROJECTS) && projects::lists_page(state, page)
+            || shows_instance_rows(state) && instance::has_page(state, page)
     }
 }
 
 /// Whether the sidebar has a row for the project `id`.
 pub(crate) fn lists_project(state: &AppState, id: &str) -> bool {
-    shows(state, "projects") && state.lists_project(id)
+    shows(state, PROJECTS) && state.lists_project(id)
 }
 
 /// Whether the sidebar has a section or a group that folds under `key`.
 pub(crate) fn has_group(state: &AppState, key: &str) -> bool {
     match key {
-        RUNNING | CONVERSATIONS => shows(state, key),
-        instance::AGENTS | instance::WORKERS => lists_groups(state),
-        _ => match projects::folded_by(key) {
+        CONVERSATIONS | INSTANCE => shows(state, key),
+        instance::AGENTS | instance::WORKERS => {
+            shows(state, INSTANCE) && instance::has_groups(state)
+        }
+        _ => match folded_project(key) {
             Some(project) => lists_project(state, project),
             None => shows(state, key) && state.has_script_section(key),
         },
@@ -132,12 +168,17 @@ pub(crate) fn has_group(state: &AppState, key: &str) -> bool {
 
 /// Whether the sidebar has the rows of the agents and the workers.
 pub(crate) fn lists_groups(state: &AppState) -> bool {
-    shows(state, "instance") && instance::lists_groups(state)
+    shows_instance_rows(state) && instance::has_groups(state)
 }
 
-/// Whether the sidebar lists the entry `entry` of its slot.
+fn shows_instance_rows(state: &AppState) -> bool {
+    shows(state, INSTANCE) && state.sidebar_open(INSTANCE)
+}
+
+/// Whether the sidebar has the entry `entry` of one of its slots.
 pub(crate) fn shows(state: &AppState, entry: &str) -> bool {
-    state.can_read_overview() && state.slots.sidebar.shows(entry, state)
+    let slots = [&state.slots.sidebar, &state.slots.sidebar_bottom];
+    state.can_read_overview() && slots.iter().any(|slot| slot.shows(entry, state))
 }
 
 pub(super) fn mount_account_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {

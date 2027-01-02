@@ -86,6 +86,7 @@ What `plugin.json` holds.
 | Slot | Shape |
 | --- | --- |
 | `sidebar` | `rows` |
+| `sidebar.bottom` | Not available yet |
 | `status_bar` | `status` |
 | `inspector.agent` | `view` |
 | `inspector.worker` | `view` |

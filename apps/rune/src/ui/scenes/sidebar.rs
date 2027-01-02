@@ -1,7 +1,7 @@
 //! Scenes of the sidebar tree: several projects, conversations in both scopes, and work in flight.
 
 use rune::PointerPress;
-use serde_json::json;
+use serde_json::{Value, json};
 use usine_rune_core::api::types::{
     BoardItemLink, ConversationListEntry, ConversationRecord, FactoryOverview, NeedView,
     ProjectView,
@@ -48,6 +48,38 @@ fn conversation(id: &str, title: &str, project: Option<&str>, at: &str) -> Conve
     }
 }
 
+/// A run of `number` in flight, like the first one on the desk.
+fn run_in_flight(
+    state: &mut AppState,
+    repository: &str,
+    loop_name: &str,
+    number: u64,
+    title: &str,
+) {
+    let Some(mut running) = state.desk.running.first().cloned() else {
+        return;
+    };
+    let id = format!("run-{number}");
+    running.attempt.id = format!("att-{number}");
+    running.attempt.started_at = "2026-12-10T17:28:00Z".to_owned();
+    running.run = sample_run_summary(&id, loop_name, "Running");
+    running.run.repository = repository.to_owned();
+    running.run.item_key = format!("{repository}#{number}");
+    running.item = serde_json::from_value::<BoardItemLink>(issue(repository, number, title)).ok();
+    state.desk.running.push(running);
+}
+
+fn issue(repository: &str, number: u64, title: &str) -> Value {
+    json!({
+        "itemKey": format!("{repository}#{number}"),
+        "kind": "issue",
+        "number": number,
+        "title": title,
+        "url": format!("https://github.com/{repository}/issues/{number}"),
+        "state": "issue-open"
+    })
+}
+
 /// An admin's sidebar with every section open.
 pub(super) fn tree(state: &mut AppState) {
     scene_conversations(state);
@@ -88,52 +120,83 @@ pub(super) fn tree(state: &mut AppState) {
     );
     state.projects.insert("billing".to_owned(), billing.clone());
     projects.push(billing);
-    let item = |number: u64, title: &str| {
-        json!({
-            "itemKey": format!("acme/payments#{number}"),
-            "kind": "issue",
-            "number": number,
-            "title": title,
-            "url": format!("https://github.com/acme/payments/issues/{number}"),
-            "state": "issue-open"
-        })
-    };
     needs_you.push(NeedView::from_raw(json!({
         "_tag": "ApprovalNeed",
         "id": "need-approval-2",
         "runId": "run-27",
         "repository": "acme/payments",
         "loop": "billing/implement",
-        "item": item(27, "Refund a partially captured payment")
+        "item": issue("acme/payments", 27, "Refund a partially captured payment")
     })));
-    if let Some(mut running) = state.desk.running.first().cloned() {
-        let mut run = sample_run_summary("run-31", "billing/implement", "Running");
-        run.repository = "acme/payments".to_owned();
-        run.item_key = "acme/payments#31".to_owned();
-        running.run = run;
-        running.attempt.started_at = "2026-12-10T17:28:00Z".to_owned();
-        running.item =
-            serde_json::from_value::<BoardItemLink>(item(31, "Round invoice totals once")).ok();
-        state.desk.running.push(running);
+    let title = "Round invoice totals once";
+    run_in_flight(state, "acme/payments", "billing/implement", 31, title);
+}
+
+fn fold(state: &mut AppState, keys: &[&str]) {
+    for key in keys {
+        state.set_sidebar_open(key, false);
     }
 }
 
 /// The same sidebar with sections and groups folded.
 pub(super) fn folded(state: &mut AppState) {
     tree(state);
-    for key in ["running", "conversations", "project:core", "agents"] {
-        state.set_sidebar_open(key, false);
-    }
+    fold(state, &["conversations", "project:core", "agents"]);
     state.route = Route::Board {
         project: "core".to_owned(),
     };
+}
+
+/// A project with runs that wait and one in flight, over the short Instance section of an operator
+/// who folded the agents and the workers.
+pub(super) fn mixed_runs(state: &mut AppState) {
+    tree(state);
+    let title = "Keep the cache warm between attempts";
+    run_in_flight(state, "acme/core", "core/implement", 151, title);
+    fold(state, &["agents", "workers"]);
+}
+
+/// Every project folded, so that its row counts its runs.
+pub(super) fn projects_folded(state: &mut AppState) {
+    mixed_runs(state);
+    fold(state, &["project:core", "project:billing"]);
+}
+
+/// More projects than a short window has room for.
+pub(super) fn six_projects(state: &mut AppState) {
+    mixed_runs(state);
+    let Some(FactoryOverview::Ready { projects, .. }) = state.overview.as_mut() else {
+        return;
+    };
+    for (id, name) in [
+        ("docs", "Docs"),
+        ("mobile", "Mobile"),
+        ("infra", "Infrastructure"),
+        ("starter", "Starter"),
+    ] {
+        let repository = format!("acme/{id}");
+        let project = project(id, name, &[&repository], &projects[0]);
+        projects.push(project);
+    }
+}
+
+pub(super) fn instance_folded(state: &mut AppState) {
+    mixed_runs(state);
+    fold(state, &["instance"]);
+}
+
+/// A run in a repository that no project has.
+pub(super) fn run_without_project(state: &mut AppState) {
+    mixed_runs(state);
+    let title = "Pin the base image of the sandbox";
+    run_in_flight(state, "acme/sandbox", "sandbox/implement", 8, title);
 }
 
 /// The sidebar, status bar, and Overview in an operator's own arrangement.
 pub(super) fn arranged(state: &mut AppState) {
     tree(state);
     state.slots.set_layout(&json!({
-        "sidebar": ["overview", "projects", "running", "instance"],
+        "sidebar": ["overview", "projects"],
         "status_bar": ["slots", "needs-you", "connection"],
         "overview": ["running", "needs-attention", "workers"],
     }));
@@ -157,7 +220,7 @@ fn right_click_conversation(state: &mut AppState, row: &str, at: PointerPress) {
 /// A conversation's row with its menu open.
 pub(super) fn conversation_menu(state: &mut AppState) {
     tree(state);
-    let at = PointerPress { x: 160.0, y: 482.0 };
+    let at = PointerPress { x: 160.0, y: 258.0 };
     right_click_conversation(state, "nav-conversation-conv-3", at);
 }
 
