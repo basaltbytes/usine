@@ -210,7 +210,7 @@ fn destinations() -> Vec<Command> {
         ),
         project_page(
             ids::NAV_TASKS,
-            "Tasks",
+            Route::ALL_TASKS,
             "Tasks, runs, and usage",
             |project| Route::Tasks { project },
             |_, _| true,

@@ -97,6 +97,9 @@ pub enum Route {
 }
 
 impl Route {
+    /// The name of the page [`Route::Tasks`], for its heading and every entry that opens it.
+    pub(crate) const ALL_TASKS: &str = "All tasks";
+
     pub fn active_project(&self) -> Option<&str> {
         match self {
             Self::Board { project }

@@ -187,7 +187,13 @@ fn pages(state: &AppState, pid: &str) -> impl Iterator<Item = PageRow> {
     );
     let shows_settings = state.shows_view(OperatorView::ProjectConfiguration);
     [
-        row("All tasks", &icons::TASKS, "tasks", tasks, ids::NAV_TASKS),
+        row(
+            Route::ALL_TASKS,
+            &icons::TASKS,
+            "tasks",
+            tasks,
+            ids::NAV_TASKS,
+        ),
         row("Board", &icons::BOARD, "board", board, ids::NAV_BOARD),
         row("Loops", &icons::LOOPS, "loops", loops, ids::NAV_LOOPS),
     ]
