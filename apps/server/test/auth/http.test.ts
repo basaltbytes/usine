@@ -515,12 +515,20 @@ it.live(
       );
       yield* services.store.remove(alice.id);
 
-      assert.equal(
-        (yield* services.authentication
-          .consumeLink(linkToken(url), Option.none())
-          .pipe(Effect.flip)).code,
-        "auth.link_invalid",
+      const removed = yield* Effect.promise(() =>
+        request(app, "/api/auth/link/consume", "POST", { token: linkToken(url) }),
       );
+      assert.equal(removed.status, 401);
+      const removedBody = yield* Effect.promise(() => removed.json());
+      // A new link doesn't sign in a removed member, so the message doesn't name the command.
+      assert.deepInclude(removedBody, {
+        code: "auth.link_invalid",
+        message: "This sign-in link is no longer valid.",
+        data: {
+          reason: "member_removed",
+          signInLinkCommand: "npm run usine -- sign-in-link",
+        },
+      });
       const setup = yield* authFixture([]);
       const currentLink = yield* setup.authentication.link;
       const setupSession = yield* setup.authentication.consumeLink(

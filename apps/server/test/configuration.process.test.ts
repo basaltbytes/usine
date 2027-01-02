@@ -91,7 +91,16 @@ it.live(
             body: jsonKey({ token: link?.[1] }),
           });
         expect((yield* consume()).status).toBe(200);
-        expect((yield* consume()).status).toBe(401);
+        const reused = yield* consume();
+        expect(reused.status).toBe(401);
+        const reusedBody = yield* Effect.promise(() => reused.json());
+        // The folder has no `package.json`, so a package manager's command doesn't work in it.
+        expect(reusedBody).toMatchObject({
+          code: "auth.link_invalid",
+          message:
+            "This sign-in link expired or was already used. Run usine sign-in-link for a new link.",
+          data: { reason: "expired", signInLinkCommand: "usine sign-in-link" },
+        });
 
         const upgrades = () =>
           Effect.gen(function* () {
