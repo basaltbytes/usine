@@ -6,6 +6,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { DateTime, Duration, Effect, FileSystem, Path, Schema } from "effect";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { DEFAULT_LOG_LEVEL, Port } from "../../src/cli.ts";
+import { runCommand } from "../../src/command.ts";
 import { holdFileLock } from "../../src/file-lock.ts";
 import {
   instanceFiles,
@@ -14,7 +15,7 @@ import {
   ProcessId,
 } from "../../src/instance/record.ts";
 import { sourceText } from "../../src/plugins/source.ts";
-import { runCli } from "../support/up.ts";
+import { cli, runCli } from "../support/up.ts";
 import { echoName, echoPackage } from "./echo.ts";
 import { pluginRepository } from "./repository.ts";
 
@@ -93,6 +94,13 @@ const forms: ReadonlyArray<{
 
 const missingPackage = "usine-plugin-missing";
 
+/** A `usine.yaml` that declares echo. */
+const declaredEcho = jsonKey({
+  version: 2,
+  repos: [],
+  plugins: { [echoName]: { package: echoPackage } },
+});
+
 describe("usine plugin", { timeout: 60_000 }, () => {
   for (const { folder, manifest, usine } of forms) {
     // A folder from create-usine has no global `usine`, so the printed commands didn't run there.
@@ -129,6 +137,47 @@ describe("usine plugin", { timeout: 60_000 }, () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
   }
+
+  // The script alone doesn't make the folder one that installs usine: the admin runs a global one.
+  it.live("prints the global usine in a folder that has the script but not the server", () =>
+    Effect.gen(function* () {
+      const { write, printed } = yield* newInstance;
+      yield* write("package.json", jsonKey({ scripts, dependencies: { [echoPackage]: "1.2.3" } }));
+      yield* write("usine.yaml", declaredEcho);
+      const listed = yield* printed("list");
+      assert.include(listed, `echo isn't installed. Run usine plugin add ${echoPackage}@1.2.3.\n`);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // `npm run usine -- plugin add` would run `usine up plugin add` here.
+  it.live("prints a command that runs the installed usine when the script is another command", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { directory, source, write, printed } = yield* newInstance;
+      yield* write(
+        "package.json",
+        jsonKey({
+          scripts: { usine: "usine up" },
+          dependencies: { ...dependencies, [echoPackage]: source },
+        }),
+      );
+      yield* write("usine.yaml", declaredEcho);
+      // An install of the server links its binary here. The instance can be on a file system that
+      // runs no files, such as /dev/shm, so the binary is in another folder.
+      const installation = yield* fileSystem.makeTempDirectoryScoped();
+      const binary = `${installation}/usine`;
+      const script = `#!/bin/sh\nexec "${process.execPath}" "${cli}" "$@"\n`;
+      yield* fileSystem.writeFileString(binary, script, { mode: 0o755 });
+      const binaries = `${directory}/node_modules/.bin`;
+      yield* fileSystem.makeDirectory(binaries, { recursive: true });
+      yield* fileSystem.symlink(binary, `${binaries}/usine`);
+      const listed = yield* printed("list");
+      const command = `npx usine plugin add ${source}`;
+      assert.include(listed, `echo isn't installed. Run ${command}.\n`);
+      const { stdout } = yield* runCommand("sh", ["-c", command], directory, "50 seconds");
+      assert.include(stdout, "Installed echo 1.2.3.\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 
   // `usine restart` does nothing while the instance is stopped. After the first declaration, a
   // change of usine.yaml had no effect, and no output said so.

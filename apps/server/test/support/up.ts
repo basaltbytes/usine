@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 /** The entry of the built CLI. */
-const cli = fileURLToPath(new URL("../../dist/main.js", import.meta.url));
+export const cli = fileURLToPath(new URL("../../dist/main.js", import.meta.url));
 
 /** Runs the built CLI with `args` in `directory`, with `editor` as `EDITOR`. */
 export const runCli = (directory: string, args: ReadonlyArray<string>, editor = "") =>

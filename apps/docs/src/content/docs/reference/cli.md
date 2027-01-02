@@ -332,7 +332,7 @@ When a release has new migrations for the engine's or the configuration's tables
 
 ## usine plugin
 
-Run these commands in the instance folder, while usine runs or while it is stopped. A change applies at the next start. After a change, `usine plugin add` prints the command that applies it: `usine restart`, or `usine up` while usine is stopped. `usine plugin remove` prints `usine restart`, and only while usine runs. In a folder that installs the server itself, the commands are in the form that works there, such as `npm run usine -- restart` or `pnpm usine restart`. See [Install a plugin](/guides/install-a-plugin/).
+Run these commands in the instance folder, while usine runs or while it is stopped. A change applies at the next start. When the plugin has an entry, `usine plugin add` prints the command that applies the change: `usine restart`, or `usine up` while usine is stopped. Without an entry, it prints the command that creates one. `usine plugin remove` prints `usine restart`, and only while usine runs. In a folder that installs the server itself, the commands are in the form that works there, such as `npm run usine -- restart` or `pnpm usine restart`. See [Install a plugin](/guides/install-a-plugin/).
 
 When a release has new migrations for the engine's or the configuration's tables, `usine plugin remove` also exits without a change until `usine up` has migrated the database. So does `usine plugin add` when it would store an entry.
 
@@ -377,7 +377,7 @@ echo      usine-plugin-echo       0.1.0    npm      yes
 usine plugin remove echo
 ```
 
-Removes the plugin's entry and its package. While a loop or a supervisor rule, paused or not, listens to one of the plugin's streams, the command names them and changes nothing. A package that the instance's `package.json` lists stays there, and the command prints the one that removes it, such as `npm remove usine-plugin-echo`. Before the first import, the removal also imports the folder's configuration files.
+Removes the plugin's entry and its package. While a loop or a supervisor rule, paused or not, listens to one of the plugin's streams, the command names them and changes nothing. A package that the instance's `package.json` lists stays there. If the `plugins` folder doesn't also have the package, the command prints the one that removes it, such as `npm remove usine-plugin-echo`. Before the first import, the removal also imports the folder's configuration files.
 
 ## Environment variables
 

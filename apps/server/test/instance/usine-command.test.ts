@@ -12,7 +12,10 @@ describe("usineCommand", () => {
     ["lists the server without a script", jsonKey({ dependencies }), "npx usine up"],
     [
       "links the server in a yarn folder",
-      jsonKey({ packageManager: "yarn@4.9.0", dependencies: { "@usine/server": "link:../usine" } }),
+      jsonKey({
+        packageManager: "yarn@4.9.0",
+        dependencies: { "@usine/server": "portal:../usine" },
+      }),
       "yarn exec usine up",
     ],
     // The script would run `usine up` with the printed arguments after it.
@@ -20,11 +23,6 @@ describe("usineCommand", () => {
       "installs the server and has another usine script",
       jsonKey({ packageManager: "pnpm@11.20.0", scripts: { usine: "usine up" }, dependencies }),
       "pnpm exec usine up",
-    ],
-    [
-      "has a usine script and doesn't install the server",
-      jsonKey({ scripts: { usine: "usine up" } }),
-      "usine up",
     ],
     [
       "installs the server with bun",
