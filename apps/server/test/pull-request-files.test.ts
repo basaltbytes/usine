@@ -64,6 +64,7 @@ const configuration = ConfigurationView.make({
     maxBackgroundWaitMinutes: null,
     maxReattachMinutes: null,
     allowUsageCredits: false,
+    repositoryTrust: "members",
     outputRetentionDays: null,
     webPages: "all",
     supervisorPlacement: "container",

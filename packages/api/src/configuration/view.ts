@@ -5,6 +5,7 @@ import { CheckRunName } from "@usine/core/check-run";
 import { AccessScope, RoleBinding } from "@usine/core/access";
 import { AgentPersona, AgentName, SupervisorPlacementKind } from "@usine/core/agent";
 import { Harness } from "@usine/core/agent/brain";
+import { RepositoryTrustMode } from "@usine/core/attempt/trust";
 import { GatewaySlot } from "@usine/core/agent/provider";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import {
@@ -533,6 +534,8 @@ export class SettingsView extends Schema.Class<
   ),
   /** Whether children may keep working on usage credits after the plan's usage limit. */
   allowUsageCredits: Schema.Boolean,
+  /** Which attempts load the repository's own instruction files, skills, settings, and hooks. */
+  repositoryTrust: RepositoryTrustMode,
   /**
    * The days after an Item closes or merges before usine deletes the content of its step outputs,
    * or null to keep all content.
