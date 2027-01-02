@@ -152,7 +152,12 @@ const setup = (
         });
         yield* Deferred.await(written);
       });
-    const hold = (session: ChildSession | "parent", held: boolean) =>
+    /** Records the receipt of `action` on `session`, which leaves it held or paused as `state` says. */
+    const receipt = (
+      session: ChildSession | "parent",
+      action: AttemptChannel.OperatorAction,
+      state: { readonly held: boolean; readonly paused: boolean },
+    ) =>
       emit(
         AttemptChannel.InterventionApplied.make({
           inputSequence: AttemptChannel.Sequence.make(sequence + 1),
@@ -162,13 +167,27 @@ const setup = (
               session === "parent"
                 ? AttemptChannel.ParentTarget.make()
                 : AttemptChannel.ChildTarget.make({ sessionId: session.id }),
-            action: held
-              ? AttemptChannel.OperatorMessage.make({ message: "Review this with me" })
-              : AttemptChannel.Release.make(),
+            action,
           }),
-          state: AttemptChannel.InterventionState.make({ held, paused: false }),
+          state: AttemptChannel.InterventionState.make(state),
         }),
       );
+    const hold = (session: ChildSession | "parent", held: boolean) =>
+      receipt(
+        session,
+        held
+          ? AttemptChannel.OperatorMessage.make({ message: "Review this with me" })
+          : AttemptChannel.Release.make(),
+        { held, paused: false },
+      );
+    const pause = (session: ChildSession) =>
+      receipt(session, AttemptChannel.Interrupt.make(), { held: false, paused: true });
+    /** Ends a pause with a steer, which places no Hold. */
+    const resume = (session: ChildSession) =>
+      receipt(session, AttemptChannel.Steer.make({ message: "Continue your task" }), {
+        held: false,
+        paused: false,
+      });
     const usage = (session: ChildSession, count: number) =>
       emit(
         AttemptChannel.SessionEvent.make({
@@ -191,7 +210,10 @@ const setup = (
       attempt: durable,
       result,
       emit,
+      receipt,
       hold,
+      pause,
+      resume,
       usage,
       started,
       stop,
@@ -285,6 +307,121 @@ describe("Attempt guard", () => {
       const outcome = yield* Fiber.join(result);
       assert(Result.isFailure(outcome) && outcome.failure._tag === "RunawayFailure");
       assert.strictEqual(outcome.failure.ceiling, "wall-clock");
+    }),
+  );
+
+  // Catches a pause that fails the run.
+  it.effect("stops the wall clock while a session is paused", () =>
+    Effect.gen(function* () {
+      const { result, pause, resume } = yield* setup({
+        maxAttemptMinutes: Option.some(1),
+        maxAttemptTokens: Option.none(),
+      });
+      yield* pause(first);
+      yield* TestClock.adjust("2 minutes");
+      assert.strictEqual(result.pollUnsafe(), undefined, "a paused Attempt does not trip");
+      yield* resume(first);
+      yield* TestClock.adjust("59 seconds");
+      assert.strictEqual(result.pollUnsafe(), undefined);
+      yield* TestClock.adjust("1 second");
+      const outcome = yield* Fiber.join(result);
+      assert(Result.isFailure(outcome) && outcome.failure._tag === "RunawayFailure");
+      assert.strictEqual(outcome.failure.ceiling, "wall-clock");
+    }),
+  );
+
+  // Catches a guard that forgets the pause, or the time before it, when the orchestrator restarts.
+  it.effect("keeps a pause and the time counted before it across a restart", () =>
+    Effect.gen(function* () {
+      const ceilings = { maxAttemptMinutes: Option.some(1), maxAttemptTokens: Option.none() };
+      const before = yield* setup(ceilings);
+      yield* before.started;
+      yield* TestClock.adjust("20 seconds");
+      yield* before.pause(first);
+      yield* TestClock.adjust("2 minutes");
+      yield* before.stop;
+      yield* TestClock.adjust("10 minutes");
+      const after = yield* setup(ceilings, { attempt: before.attempt });
+      yield* TestClock.adjust("2 minutes");
+      assert.strictEqual(after.result.pollUnsafe(), undefined, "the pause outlives the restart");
+      yield* after.resume(first);
+      yield* TestClock.adjust("39 seconds");
+      assert.strictEqual(after.result.pollUnsafe(), undefined);
+      yield* TestClock.adjust("1 second");
+      const outcome = yield* Fiber.join(after.result);
+      assert(Result.isFailure(outcome) && outcome.failure._tag === "RunawayFailure");
+      assert.strictEqual(outcome.failure.ceiling, "wall-clock");
+    }),
+  );
+
+  // Catches a clock that starts when the pause or the Hold ends while the other one remains.
+  it.effect("starts the wall clock once a session is neither paused nor held", () =>
+    Effect.gen(function* () {
+      const { result, receipt, hold, pause } = yield* setup({
+        maxAttemptMinutes: Option.some(1),
+        maxAttemptTokens: Option.none(),
+      });
+      yield* pause(first);
+      yield* TestClock.adjust("2 minutes");
+      // The message ends the pause and places a Hold.
+      yield* hold(first, true);
+      yield* TestClock.adjust("2 minutes");
+      assert.strictEqual(result.pollUnsafe(), undefined, "the Hold still stops the clock");
+      yield* receipt(first, AttemptChannel.Interrupt.make(), { held: true, paused: true });
+      yield* receipt(first, AttemptChannel.Release.make(), { held: false, paused: true });
+      yield* TestClock.adjust("2 minutes");
+      assert.strictEqual(result.pollUnsafe(), undefined, "the pause still stops the clock");
+      yield* hold(first, true);
+      yield* hold(first, false);
+      yield* TestClock.adjust("59 seconds");
+      assert.strictEqual(result.pollUnsafe(), undefined);
+      yield* TestClock.adjust("1 second");
+      const outcome = yield* Fiber.join(result);
+      assert(Result.isFailure(outcome) && outcome.failure._tag === "RunawayFailure");
+      assert.strictEqual(outcome.failure.ceiling, "wall-clock");
+    }),
+  );
+
+  // Catches a child that ends while paused and leaves the next child without a limit.
+  it.effect("ends the pause of a child that ends", () =>
+    Effect.gen(function* () {
+      const { result, emit, pause, usage } = yield* setup({
+        maxAttemptMinutes: Option.some(1),
+        maxAttemptTokens: Option.none(),
+      });
+      yield* pause(first);
+      yield* TestClock.adjust("2 minutes");
+      yield* emit(
+        AttemptChannel.SessionEvent.make({ event: SessionFinished.make({ session: first }) }),
+      );
+      yield* usage(second, 10);
+      yield* TestClock.adjust("59 seconds");
+      assert.strictEqual(result.pollUnsafe(), undefined);
+      yield* TestClock.adjust("1 second");
+      assert.notStrictEqual(result.pollUnsafe(), undefined, "the next child's time counts");
+      const outcome = yield* Fiber.join(result);
+      assert(Result.isFailure(outcome) && outcome.failure._tag === "RunawayFailure");
+      assert.strictEqual(outcome.failure.ceiling, "wall-clock");
+    }),
+  );
+
+  // Catches a warning that resumes the agent, because the warning is a steer.
+  it.effect("sends no wall-clock warning during a pause", () =>
+    Effect.gen(function* () {
+      const { pause, resume, warnings, warned } = yield* setup({
+        maxAttemptMinutes: Option.some(1),
+        maxAttemptTokens: Option.none(),
+      });
+      yield* TestClock.adjust("47 seconds");
+      yield* pause(first);
+      yield* TestClock.adjust("2 minutes");
+      assert.deepStrictEqual(warnings, []);
+      yield* resume(first);
+      yield* TestClock.adjust("1 second");
+      yield* warned(1);
+      assert.deepStrictEqual(warnings, [
+        "0.8 of 1 minutes used by this Attempt; commit and push your work now.",
+      ]);
     }),
   );
 

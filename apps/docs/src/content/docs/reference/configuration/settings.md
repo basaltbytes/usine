@@ -14,7 +14,7 @@ Fields in this table belong to `settings`.
 | `ci_poll_interval` | integer ≥ 1 | `60` | Seconds between the reads of CI for the pull requests that wait for it (subject to rate-limit backoff). The GitHub poll interval is [`plugins.github.poll_interval`](/reference/configuration/plugins/#github-plugin). |
 | `max_children` | integer ≥ 1 | `4` | Maximum child sessions one attempt can start over its lifetime. |
 | `max_factory_depth` | integer ≥ 1 | `5` | Maximum trigger depth on [factory streams](/reference/configuration/loops/#factory-streams). Lowering it quarantines stored loops above the limit. |
-| `max_attempt_minutes` | integer ≥ 1 | unlimited | Wall-clock limit per attempt in minutes (excluding operator holds and orchestrator downtime). |
+| `max_attempt_minutes` | integer ≥ 1 | unlimited | Wall-clock limit per attempt in minutes (excluding pauses, operator holds, and orchestrator downtime). |
 | `max_attempt_tokens` | integer ≥ 1 | unlimited | Token limit per attempt across all sessions. |
 | `max_background_wait_minutes` | integer ≥ 1 | unlimited | Maximum minutes an answered child waits for background work before returning its last answer, and an idle Claude Code child waits for the turn of an unread message before it fails. See [Background work](#background-work). |
 | `max_reattach_minutes` | integer ≥ 1 | unlimited | Maximum minutes usine tries to reattach an attempt after a restart before the attempt fails. See [Reattachment after a restart](#reattachment-after-a-restart). |
@@ -40,7 +40,7 @@ settings:
   max_attempt_tokens: 5000000
 ```
 
-When a runaway limit is set, usine sends a warning at 80% and fails the attempt with `RunawayFailure` at 100% (no automatic retry). Operator holds pause the wall-clock counter while tokens still count, and restarts preserve accumulated usage.
+When a runaway limit is set, usine sends a warning at 80% and fails the attempt with `RunawayFailure` at 100% (no automatic retry). Pauses and operator holds stop the wall-clock counter while tokens still count, and restarts preserve accumulated usage.
 
 ### Background work
 
