@@ -2,6 +2,7 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import { importedPlugin } from "@usine/orchestrator/plugins/loaded";
 import type { AnyPlugin } from "@usine/orchestrator/plugins/registry";
 import { Effect, Option } from "effect";
+import { usineCommand } from "../instance/usine-command.ts";
 import { pluginDependencies, type StagedPlugins } from "./folder.ts";
 import { declaredPackage, type DeclaredPlugin, entryRefusal, loadUndeclared } from "./loader.ts";
 import { loaderInput } from "./plugins.ts";
@@ -68,8 +69,9 @@ export const loadKept = Effect.fn("PluginKept.load")(function* (
         "Refused a change: a plugin that it installs refuses its entry",
         details,
       );
+      const usine = yield* usineCommand(directory);
       return Option.some(
-        `the entry of ${plugin.name} doesn't fit: ${refusal.value}. Run usine config edit plugin ${plugin.name}.`,
+        `the entry of ${plugin.name} doesn't fit: ${refusal.value}. Run ${usine(`config edit plugin ${plugin.name}`)}.`,
       );
     }
     return Option.none<string>();

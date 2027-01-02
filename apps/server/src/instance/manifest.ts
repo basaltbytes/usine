@@ -20,6 +20,7 @@ const Dependencies = Schema.Record(Schema.String, Schema.String);
 const PackageJson = Schema.fromJsonString(
   Schema.Struct({
     packageManager: Schema.optionalKey(Schema.String),
+    scripts: Schema.optionalKey(Schema.Struct({ usine: Schema.optionalKey(Schema.String) })),
     dependencies: Schema.optionalKey(Dependencies),
     devDependencies: Schema.optionalKey(Dependencies),
     optionalDependencies: Schema.optionalKey(Dependencies),
@@ -50,6 +51,8 @@ export class InstanceManifest extends Schema.Class<
   /** The spec of `@usine/server` if it points at a local folder instead of a registry version. */
   linkedServer: Schema.Option(Schema.String),
   packageManager: PackageManager,
+  /** Whether `scripts` has `usine`, which a folder from `create-usine` runs the CLI with. */
+  usineScript: Schema.Boolean,
   /** The lockfiles that exist next to `package.json`. */
   lockfiles: Schema.Array(Schema.String),
 }) {}
@@ -99,6 +102,7 @@ export const parseManifest = (
               ? Option.some(server[1])
               : Option.none(),
           packageManager: packageManagerOf(manifest.packageManager, lockfiles),
+          usineScript: manifest.scripts?.usine !== undefined,
           lockfiles,
         });
       },
