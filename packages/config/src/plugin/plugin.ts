@@ -122,6 +122,7 @@ export interface KnownPlugin {
  */
 export const PluginCatalog: Context.Reference<KnownPlugins> = Context.Reference<KnownPlugins>(
   "@usine/config/plugin/plugin/PluginCatalog",
+  // Stryker disable next-line ArrayDeclaration: The mutant's placeholder text names no plugin, so nothing matches it.
   { defaultValue: () => ({ plugins: [], bundled: [], loaded: [] }) },
 );
 
