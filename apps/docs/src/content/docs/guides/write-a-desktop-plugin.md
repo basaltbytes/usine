@@ -89,7 +89,7 @@ An entry needs a declaration in `plugin.json` and a function with the same ID in
      "id": "ci-builds",
      "name": "CI builds",
      "version": "0.1.0",
-     "contract": "0.6",
+     "contract": "0.7",
      "contributes": {
        "commands": [{ "id": "greet", "title": "Say hello" }],
        "slots": {
@@ -220,7 +220,7 @@ These are the errors that you can meet first:
 | `init.js has no handler for the section to-check` | Add a function with this ID to `definePlugin`, in the same slot as in `plugin.json`. |
 | `plugin.json isn't JSON: …` | Correct the file at the line and column in the message. |
 | `contributes.commands[0].title is missing` | Add the field. The message names its place in `plugin.json`. |
-| `CI builds requires contract 0.5. This version of usine has 0.6.` | See [Contract version](#contract-version). |
+| `CI builds requires contract 0.6. This version of usine has 0.7.` | See [Contract version](#contract-version). |
 | `id can't be page, because usine uses it` | Rename the plugin. For the ID `page`, see [Contract version](#contract-version). |
 | `A plugin can't run run.retry` | Use a command that [plugins can run](#what-a-plugin-can-do). |
 
@@ -229,6 +229,8 @@ These are the errors that you can meet first:
 ## What a plugin can do
 
 A plugin can run its own commands and the commands of the app that open or arrange something, such as `nav.overview` or `sidebar.toggle`. It can't run a command that closes a tab or changes something on the instance, such as `tab.close` or `run.retry`. `init.js` can run every command.
+
+A plugin can't send requests to other services. If it calls `http.fetch`, the app refuses with the code `not_allowed`. `init.js` [can send them](/guides/customize-the-desktop-app/#get-data-from-another-service).
 
 The app reads `plugin.json` first, so it lists the commands and the entries before the code runs. The code starts when one of its entries is on screen or one of its commands runs. To give a command a shortcut, add `key` to its declaration, as in `"key": "mod+shift+y"`. [Desktop plugin manifest](/reference/desktop-plugins/manifest/) lists every field and slot.
 
