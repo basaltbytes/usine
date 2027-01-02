@@ -18,6 +18,9 @@ use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status
 /// The label of the button that confirms an upgrade.
 pub(crate) const UPGRADE_NOW: &str = "Upgrade now";
 
+/// The docs guide that has a section for each kind of install.
+const UPGRADE_GUIDE: &str = "https://docs.usine.dev/guides/upgrade-an-instance/";
+
 /// The name of an npm release tag, or the tag itself when a newer server sends one without a name.
 fn channel_label(tag: &str) -> &str {
     UpdateChannel::from_npm_dist_tag(tag).map_or(tag, |channel| channel.label())
@@ -82,6 +85,38 @@ fn upgrade_phase_pill(view: &UpgradeView, theme: &UsineTheme) -> Option<El> {
     })
 }
 
+/// A button that opens `url` in the browser.
+fn external_button(label: &str, url: String, key: &str, theme: &UsineTheme) -> El {
+    Button::new(label)
+        .icon(&icons::EXTERNAL)
+        .variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Small)
+        .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+        .build(&theme.kit)
+        .key(key)
+}
+
+/// What to do on an instance that the app can't upgrade.
+fn unsupported_row(theme: &UsineTheme) -> El {
+    row()
+        .w_full()
+        .center_y()
+        .flex_wrap()
+        .gap(8.0)
+        .child(
+            text("Upgrade this instance from a terminal.")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .wrap(),
+        )
+        .child(external_button(
+            "Upgrade an instance",
+            UPGRADE_GUIDE.to_owned(),
+            "instance-upgrade-guide",
+            theme,
+        ))
+}
+
 fn check_button(state: &AppState, theme: &UsineTheme) -> El {
     let ui = &state.upgrade_ui;
     if !ui.loading
@@ -124,6 +159,9 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
             .key("instance-upgrade-error")
     } else if let Some(view) = &ui.data {
         let phase_busy = view.is_under_way();
+        let status = upgrade_phase_pill(view, theme)
+            .into_iter()
+            .flat_map(|pill| [field_divider(theme), fact_row("Status", pill, theme)]);
         let mut content = col()
             .key("instance-upgrade-content")
             .w_full()
@@ -159,22 +197,11 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                             .color(theme.colors.text),
                         theme,
                     ))
-                    .children(
-                        upgrade_phase_pill(view, theme)
-                            .into_iter()
-                            .flat_map(|pill| {
-                                [field_divider(theme), fact_row("Status", pill, theme)]
-                            }),
-                    ),
+                    .children(status),
             );
 
         if !view.supported {
-            content = content.child(
-                text("Requires a global npm install with systemd or launchd. Run usine upgrade instead.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted)
-                    .wrap(),
-            );
+            content = content.child(unsupported_row(theme));
         } else {
             let status_copy = match &view.available {
                 _ if phase_busy => view.message.clone(),
@@ -183,16 +210,12 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                 None => None,
             };
             let changes = view.available.as_ref().map(|avail| {
-                let compare_url = upgrade_compare_url(&view.running, avail);
-                Button::new("View changes")
-                    .icon(&icons::EXTERNAL)
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
-                        open_external_url(s, &compare_url, tx);
-                    })
-                    .build(&theme.kit)
-                    .key("instance-upgrade-compare")
+                external_button(
+                    "View changes",
+                    upgrade_compare_url(&view.running, avail),
+                    "instance-upgrade-compare",
+                    theme,
+                )
             });
             if status_copy.is_some() || changes.is_some() {
                 content = content.child(

@@ -530,10 +530,17 @@ fn an_instance_that_cannot_manage_upgrades_offers_no_check() {
     rt.frame(0.0);
     rt.settle_all();
 
-    assert!(collect_texts(&rt).iter().any(|t| t.contains(
-        "Requires a global npm install with systemd or launchd. Run usine upgrade instead."
-    )));
+    assert!(
+        collect_texts(&rt)
+            .iter()
+            .any(|t| t == "Upgrade this instance from a terminal.")
+    );
     assert!(rt.find("instance-upgrade-refresh").is_none());
+    rt.click("instance-upgrade-guide");
+    assert_eq!(
+        rt.take_url_requests(),
+        ["https://docs.usine.dev/guides/upgrade-an-instance/"]
+    );
 }
 
 #[test]

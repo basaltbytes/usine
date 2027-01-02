@@ -544,13 +544,11 @@ it("offers no check, nor the reason it is refused, when the server can't manage 
     },
   });
   await expect
-    .element(
-      page.getByText(
-        "Requires a global npm install with systemd or launchd. Run usine upgrade instead.",
-        { exact: true },
-      ),
-    )
+    .element(page.getByText("Upgrade this instance from a terminal.", { exact: false }))
     .toBeVisible();
+  await expect
+    .element(page.getByRole("link", { name: "Upgrade an instance" }))
+    .toHaveAttribute("href", "https://docs.usine.dev/guides/upgrade-an-instance/");
   await expect.element(checkButton).not.toBeInTheDocument();
   await expect.element(page.getByText(message, { exact: true })).not.toBeInTheDocument();
 });
