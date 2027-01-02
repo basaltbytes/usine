@@ -185,7 +185,8 @@ describe("usine up", { timeout: 120_000 }, () => {
         assert.strictEqual(refused.echo[0]?.load, "Failed");
         assert.include(refused.echo[0]?.reason, "greeting");
 
-        yield* config(directory, ["edit", "plugin", "echo"], "sed -i s/hello/17/");
+        // The sed of macOS requires a suffix after -i.
+        yield* config(directory, ["edit", "plugin", "echo"], "sed -i.bak s/hello/17/");
         const loaded = yield* loadedAtStart(directory);
         assert.deepStrictEqual(loaded, everythingLoaded);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
