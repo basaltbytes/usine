@@ -8,6 +8,7 @@ use usine_rune_plugin_contract::{
     self as contract, Contributes, Declaration, Kind, Manifest, SectionDeclaration,
 };
 
+use super::permissions::Permissions;
 use super::script::{About, ScriptId};
 use super::text::one_line;
 use crate::config::is_id_like;
@@ -79,7 +80,8 @@ pub(super) enum Checked {
     Ours {
         id: ScriptId,
         about: About,
-        contributes: Contributes,
+        contributes: Box<Contributes>,
+        permissions: Permissions,
         /// The fields that the app doesn't know.
         unknown: Vec<String>,
     },
@@ -140,7 +142,8 @@ pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
     Ok(Checked::Ours {
         id,
         about,
-        contributes,
+        contributes: Box::new(contributes),
+        permissions: Permissions::of_egress(manifest.egress),
         unknown,
     })
 }
@@ -239,7 +242,7 @@ fn check_host(value: &Value, path: &str) -> Result<(), String> {
 
 /// Whether `text` is a host that a plugin can name. `HostPattern` in `packages/plugin/src/host.ts`
 /// is the same rule for the plugins of the server, without the limit on the length.
-fn is_host(text: &str) -> bool {
+pub(super) fn is_host(text: &str) -> bool {
     let inner = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     let is_label = |label: &str| {
         label.starts_with(inner)
@@ -588,6 +591,22 @@ mod tests {
             assert!(script.version().is_ok(), "{egress}");
             assert_eq!(script.notes(), notes);
         }
+    }
+
+    /// Catches a plugin whose hosts the app never asks about, because its version doesn't have them.
+    #[test]
+    fn a_version_has_the_permissions_of_its_egress() {
+        let script = with_egress(&json!([
+            "ci.example.com",
+            { "host": "ci.example.com", "methods": ["POST"] },
+        ]));
+        let version = script.version().expect("a plugin");
+        let asked = serde_json::to_value(version.permissions()).expect("JSON");
+        let methods = ["GET", "HEAD", "POST"];
+        assert_eq!(
+            asked,
+            json!([{ "host": "ci.example.com", "methods": methods }])
+        );
     }
 
     /// Catches a manifest of a later version of usine that this one refuses, and a misspelled

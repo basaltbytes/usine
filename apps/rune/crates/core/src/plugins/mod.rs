@@ -8,6 +8,7 @@ mod discover;
 mod http;
 mod manifest;
 mod page_id;
+mod permissions;
 mod script;
 mod starter;
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub use http::{GivenBody, GivenRequest, HttpError, HttpErrorCode, PluginRequest,
 pub(crate) use http::{PluginHttp, TIME_LIMIT};
 pub use manifest::{is_app_area, is_script_id};
 pub use page_id::{NotAPageId, PageId};
+pub use permissions::Permissions;
 pub use script::{
     Place, PluginSource, RawScript, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
     Unread,
