@@ -163,20 +163,23 @@ The sidebar lists the connected instance as a tree:
 
 - **New conversation** starts a conversation with the supervisor. Press **Command+N** on macOS or **Ctrl+N** on Windows and Linux. On a project page, the new conversation belongs to that project.
 - **Overview** shows the number of entries that need attention.
-- **Running** lists work in progress and work that waits for you, grouped by project. An entry has the number and title of the issue that the work started from, also while a loop works on its pull request. A run on the item of a plugin, such as a Sentry issue, has the name that the plugin gives to the item, here and in **Running** on **Overview**. An entry without an item, such as a scheduled run, has the name of its loop. The icon at the left is the harness that works on it, or the icon of the issue when its agent was deleted. The right side shows how long the newest attempt has been running, or what the entry waits for, such as **Approval**, **Failed**, or **Budget used**. Rest the pointer on an entry to see the current step or the reason, the loop, the model, and the worker. Select an entry to open the page of its run or task.
 - **Conversations** lists the five most recent conversations and the open one, across all projects. Select **Show more** to list 20 more. A dot marks a conversation with unread messages. If the instance has several projects, a project's mark identifies its conversations.
-- **Projects** lists **Board**, **Tasks**, **Loops**, and **Settings** for each project.
-- **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
+- **Projects** lists the runs of each project, then its **All tasks**, **Board**, **Loops**, and **Settings**. Runs that belong to no project come before the first project.
+- **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. It stays at the bottom while the rest of the sidebar scrolls. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
 
-Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. Selecting the name of **Agents** or **Workers** opens the page and never folds the group. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
+The runs of a project are the ones that wait for you, then the ones in progress. A run has the number and title of the issue that the work started from, also while a loop works on its pull request. A run on the item of a plugin, such as a Sentry issue, has the name that the plugin gives to the item, here and in **Running** on **Overview**. A run without an item, such as a scheduled run, has the name of its loop. The icon at the left is the harness that works on it, or the icon of the issue when its agent was deleted. The right side shows how long the newest attempt has been running, or what the run waits for, such as **Approval**, **Failed**, or **Budget used**. Rest the pointer on a run to see the current step or the reason, the loop, the model, and the worker. Select a run to open its page, or for a used budget, the page of its task.
+
+A folded project shows how many entries need you and how many runs are in progress. An open project shows the first number only if it is higher than the number of its runs that wait for you, such as when GitHub access fails.
+
+Select the arrow at the end of the row of **Conversations**, a project, **Instance**, **Agents**, or **Workers** to fold or unfold it. Selecting the name of **Agents** or **Workers** opens the page and never folds the group. With the keyboard, press **Tab** to reach the sidebar, **Up arrow** and **Down arrow** to move through its rows, **Left arrow** to fold one, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
 
 Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Desktop plugins…**, **Settings…**, **Updates…**, or **Sign out**.
 
-The path in the top bar, such as **Core › Tasks**, shows where the page is. Select an entry to open that page.
+The path in the top bar, such as **Core › All tasks**, shows where the page is. Select an entry to open that page.
 
 The window shows one page, and a page you open replaces it. If the page on screen has unsaved changes, or the name of an entity that you haven't created yet, the app asks before it discards them. When you restart the app or return to a saved connection, the page you had open comes back with its scroll position. To keep several pages open, [turn on tabs](#work-in-tabs).
 
-When you open an item from a list and go back to the list, it shows the same place. This applies to **Overview**, **Board** and each of its lanes, **Tasks**, **Loops**, and the settings and administration lists. The app keeps these positions until you quit it or switch connections.
+When you open an item from a list and go back to the list, it shows the same place. This applies to **Overview**, **Board** and each of its lanes, **All tasks**, **Loops**, and the settings and administration lists. The app keeps these positions until you quit it or switch connections.
 
 ### Work in tabs
 
@@ -192,7 +195,7 @@ When you turn tabs off, the page of the selected tab stays and the other tabs cl
 
 While tabs are off, a click with **Command** or **Ctrl** and a click with the middle mouse button open a page as any click does. The [`tab` commands](#change-keyboard-shortcuts) don't run, and the app doesn't use their default shortcuts.
 
-The rest of this section describes the app with tabs on. The app opens pages in tabs at the top of the window. The path moves to the first row of the page and has only the pages above it, such as **Core › Tasks** for a task. A page without a page above it, such as **Overview** or **Board**, has no path.
+The rest of this section describes the app with tabs on. The app opens pages in tabs at the top of the window. The path moves to the first row of the page and has only the pages above it, such as **Core › All tasks** for a task. A page without a page above it, such as **Overview** or **Board**, has no path.
 
 One tab at a time can be the _temporary tab_: the next page that you open with a click takes its place. Its title is in italics. Every other tab is a normal tab, which keeps its page until you close it.
 
@@ -276,7 +279,7 @@ To open the menu, select the icon on macOS, or secondary-click it on Windows and
 - **Running**: the running runs and how long each has been running.
 - **Open usine**, **Settings…**, and **Quit usine**.
 
-Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. A run on the item of a plugin has the name of the item. Any other entry that needs you without a known issue or pull request has the title of its notice. The time of a running run also matches the sidebar and **Overview**: `40s` during the first minute, then `22m` or `1h 4m`.
+Entries have the same number and title as in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. A run on the item of a plugin has the name of the item. Any other entry that needs you without a known issue or pull request has the title of its notice. The time of a running run also matches the sidebar and **Overview**: `40s` during the first minute, then `22m` or `1h 4m`.
 
 A long group ends with **Show all** and the number of entries, which opens **Overview**. While the app isn't connected or you're signed out, the menu shows that state instead of the groups.
 
@@ -347,7 +350,7 @@ If no connected worker offers an agent's model, a warning mark follows the model
 
 The desktop app reads `settings.web_pages` from the connected instance and shows the same set of screens as the browser UI:
 
-- `essential` shows **Overview** (without **Statistics**), each project's **Board**, **Tasks**, and **Loops**, task and run pages, and **Conversations** while the supervisor is ready. Instance administration pages, project **Settings**, **Tokens**, and **Statistics** stay hidden. The exception is the instance upgrade: while an [update waits for it](#updates-that-need-an-instance-upgrade), the sidebar opens it for an admin, and it stays open until you leave the page.
+- `essential` shows **Overview** (without **Statistics**), each project's **All tasks**, **Board**, and **Loops**, task and run pages, and **Conversations** while the supervisor is ready. Instance administration pages, project **Settings**, **Tokens**, and **Statistics** stay hidden. The exception is the instance upgrade: while an [update waits for it](#updates-that-need-an-instance-upgrade), the sidebar opens it for an admin, and it stays open until you leave the page.
 - `all` shows every page permitted by your role bindings.
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).
@@ -362,7 +365,7 @@ Rest the pointer on a board card, task row, or run entry for 150 milliseconds to
 
 The app keeps the eight most recent tasks and four most recent runs in memory. It also keeps every task and run with text that you haven't sent, such as a message, a prompt, or an open comment box, until you restart the app. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
 
-Switching connections, restarting the app, or receiving a reset from the server clears these copies. While live updates stay connected, returning to **Overview**, **Board**, or **Tasks** reuses list data until the server reports a relevant change.
+Switching connections, restarting the app, or receiving a reset from the server clears these copies. While live updates stay connected, returning to **Overview**, **Board**, or **All tasks** reuses list data until the server reports a relevant change.
 
 When you leave a run, the app saves your place in the transcript, the details you expanded, and how far you read. It keeps these positions on this device for up to 20 runs for 30 days. When you reopen a run, the app loads earlier transcript pages as needed to show the same entry. Updates after the last entry you read count as unread.
 
@@ -394,9 +397,9 @@ On **Board**, scroll within a lane to load more cards. **Loading tasks…** appe
 
 ## Review a task
 
-Open a task from **Board** or **Tasks**. If the project has several repositories, select a repository in the task header to open **Tasks** for that repository. Select **All** to see tasks across the project.
+Open a task from **Board** or **All tasks**. If the project has several repositories, select a repository in the task header to open **All tasks** for that repository. Select **All** to see tasks across the project.
 
-If a run opened the task's issue, for example from a Sentry issue, **Tasks** shows the item that the run came from under the task's title. **History** shows it beside the run. On **Board**, **Runs without a card** links such a run to the task. If that run fails, only the task of its own item needs attention. The card of the issue that it opened has no **Retry** or other action for it.
+If a run opened the task's issue, for example from a Sentry issue, **All tasks** shows the item that the run came from under the task's title. **History** shows it beside the run. On **Board**, **Runs without a card** links such a run to the task. If that run fails, only the task of its own item needs attention. The card of the issue that it opened has no **Retry** or other action for it.
 
 - On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. The app marks outputs removed by the retention policy as **Pruned**.
 - If the server returned only part of an issue or pull request description, select **The rest is on GitHub** to read the full text.
@@ -432,7 +435,7 @@ While the app loads a task or run, placeholder lines show where the details will
 
 If a read keeps failing for more than a minute, the header shows the latest error. The app keeps the last available data on screen. While live updates are disconnected, the app checks the active page every minute.
 
-- If **Board** or **Tasks** can't load a project, select **Retry**. **Project not found** means the server couldn't find the requested project.
+- If **Board** or **All tasks** can't load a project, select **Retry**. **Project not found** means the server couldn't find the requested project.
 - If you see **Task not found**, select **Back to the board** to open the project's board. If only the description fails to load, you can still inspect the task and its run history.
 - If you see **GitHub not connected**, select **Finish setup** to open **Setup**.
 
@@ -619,7 +622,7 @@ These commands work on any page where they apply:
 | `link.copy:<command>`, such as `link.copy:nav.board:core` | Copy the address of a page in the web UI. The command is one that opens a page. It does nothing when the instance has no web UI. | None |
 | `history.open:<kind>/<identifier>@<project>`, such as `history.open:loop/core/implement@core` | Open the history of a loop or of another entity in a project | None |
 | `history.open:<kind>/<identifier>`, such as `history.open:agent/<agent>` or `history.open:worker/<worker>` | Open the history of an entity in the instance. If the identifier contains `@`, end the target with another `@`. | None |
-| `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a group that the sidebar has: `running`, `conversations`, `agents`, `workers`, `project:<project>`, or the full ID of a section of your [scripts](/guides/customize-the-desktop-app/#add-a-section-to-the-sidebar), such as `user.to-check` | None |
+| `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a group that the sidebar has: `conversations`, `instance`, `agents`, `workers`, `project:<project>`, or the full ID of a section of your [scripts](/guides/customize-the-desktop-app/#add-a-section-to-the-sidebar), such as `user.to-check` | None |
 | `flow.save` | Save pending changes on **Loops** | `mod+s` |
 | `flow.zoom-in` | Zoom in on **Loops > Flow** | `+`, `=`, `mod++`, `mod+=` |
 | `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
@@ -671,7 +674,7 @@ To choose what these parts of the app show and in which order, add a `layout` ob
 {
   "layout": {
     "status_bar": ["connection", "needs-you", "running"],
-    "sidebar": ["new-conversation", "overview", "conversations", "running", "projects", "instance"]
+    "sidebar": ["new-conversation", "overview", "projects", "conversations"]
   }
 }
 ```
@@ -686,7 +689,8 @@ This table lists the entries in their default order:
 
 | Key | Entry IDs |
 | --- | --- |
-| `sidebar` | `new-conversation`, `overview`, `setup`, `running`, `conversations`, `projects`, `instance` |
+| `sidebar` | `new-conversation`, `overview`, `setup`, `conversations`, `projects` |
+| `sidebar.bottom` | `instance` |
 | `status_bar` | `connection`, `running`, `needs-you`, `slots`, `usage`, `plugins` |
 | `inspector.agent` | `model-warning`, `execution`, `used-by`, `history`, `delete` |
 | `inspector.worker` | `settings`, `logins`, `history`, `delete` |
@@ -695,6 +699,8 @@ This table lists the entries in their default order:
 | `menu_bar` | `needs-attention`, `failed`, `running` |
 
 Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, `login-item` shows where the system can open the app at login, `supervisor` shows while you're signed in and conversations are available, and `instance` shows only the pages that you can open.
+
+The `sidebar` key arranges the part of the sidebar that scrolls, and the `sidebar.bottom` key the part that stays at the bottom. An entry can't move from one to the other. To hide **Instance**, set `"sidebar.bottom": []`.
 
 The `app_settings` key arranges the rows of [**App settings**](#change-app-settings). Each row stays in its section, and the first row of a section gives the section its place. If the list leaves no row to show, the app doesn't offer **Settings…**. If the list leaves out `supervisor`, `computer.toggle` and `computer.sign-in` still work but don't open the page, and `computer.install`, `computer.terminal-sign-in`, and `computer.remove` do nothing.
 
@@ -759,9 +765,9 @@ On **Overview**, **Running** and **Recent runs** show what asked for the approva
 
 ## Read tables
 
-Tables on **Overview**, **Tasks**, and settings pages use the full width of their cards. In a narrow window, scroll horizontally inside a card to see the remaining columns.
+Tables on **Overview**, **All tasks**, and settings pages use the full width of their cards. In a narrow window, scroll horizontally inside a card to see the remaining columns.
 
-On **Tasks**, hover over a shortened title to see the full title. The column headings stay visible as you scroll down the list.
+On **All tasks**, hover over a shortened title to see the full title. The column headings stay visible as you scroll down the list.
 
 ## Configure the supervisor and loop access
 
