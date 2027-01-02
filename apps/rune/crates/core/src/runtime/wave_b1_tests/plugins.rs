@@ -26,6 +26,11 @@ impl App {
         self.disabled(0).await.approvals
     }
 
+    /// The same as JSON, to compare with a list that no code of the app has read.
+    async fn approvals_json(&self) -> Value {
+        serde_json::to_value(self.approvals().await).expect("JSON")
+    }
+
     fn approve(&self, id: &str, host: &str) {
         self.handle.send(AppCommand::ApproveDesktopPlugin {
             id: plugin_id(id),
@@ -207,35 +212,41 @@ async fn no_plugins_reads_no_script() {
     assert_eq!(app.sink.wait_for(0, answer).await, 0);
 }
 
-/// Catches a question at each launch, an approval that removes the ones of other plugins, and a
-/// write that a crash leaves half done in the file.
+/// Catches a question at each launch, an approval that removes the ones of other plugins, a host
+/// that is lost or gets another method, and a write that a crash leaves half done.
 #[tokio::test]
 async fn approvals_are_there_at_the_next_launch() {
     let tmp = TempDir::new().expect("temp dir");
+    let file = tmp.path().join("data/plugins/approvals.json");
+    let runs = json!([
+        { "host": "a.example.com", "methods": ["GET"] },
+        { "host": "b.example.com", "methods": ["POST"] },
+    ]);
+    write_approvals(&file, &json!({ "user": { "runs": runs } }).to_string());
     let app = App::launch(&tmp, "{}");
-    assert_eq!(app.approvals().await, approved(&[]));
+    assert_eq!(app.approvals_json().await, json!({ "runs": runs }));
     app.approve("builds", "old.example.com");
     app.approve("deploys", "cd.example.com");
     app.approve("builds", "ci.example.com");
     app.handle.shutdown_and_wait();
 
-    let file = tmp.path().join("data/plugins/approvals.json");
     let saved = std::fs::read_to_string(&file).expect("the approvals");
     // A write into the file changes this name of it too. A new file in its place doesn't.
     let before = tmp.path().join("before.json");
     std::fs::hard_link(&file, &before).expect("another name");
     let app = App::launch(&tmp, "{}");
-    let both = [("builds", "ci.example.com"), ("deploys", "cd.example.com")];
-    assert_eq!(app.approvals().await, approved(&both));
-    app.approve("runs", "runs.example.com");
+    let builds = json!([{ "host": "ci.example.com", "methods": ["GET", "HEAD"] }]);
+    let deploys = json!([{ "host": "cd.example.com", "methods": ["GET", "HEAD"] }]);
+    let three = json!({ "builds": builds, "deploys": deploys, "runs": runs });
+    assert_eq!(app.approvals_json().await, three);
+    app.approve("tests", "ci.example.com");
     app.handle.shutdown_and_wait();
     let kept = std::fs::read_to_string(&before).expect("the earlier file");
     assert_eq!(kept, saved);
 
     let app = App::launch(&tmp, "{}");
-    let [builds, deploys] = both;
-    let all = approved(&[builds, deploys, ("runs", "runs.example.com")]);
-    assert_eq!(app.approvals().await, all);
+    let all = json!({ "builds": builds, "deploys": deploys, "runs": runs, "tests": builds });
+    assert_eq!(app.approvals_json().await, all);
 }
 
 /// Catches an app that reads the file again after the launch, or sends the approvals again, so that

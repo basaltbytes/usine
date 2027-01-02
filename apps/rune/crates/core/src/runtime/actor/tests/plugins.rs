@@ -157,15 +157,27 @@ fn warnings(log: &Path, work: impl FnOnce()) -> Vec<String> {
     written.lines().map(str::to_owned).collect()
 }
 
-/// Catches a launch that says nothing about a broken file, that warns without a reason, or that
-/// reads the file twice.
+/// Catches a launch that says nothing about a file that is broken or can't be opened, that warns
+/// without a reason, or that reads the file twice.
 #[tokio::test]
 async fn a_launch_warns_once_about_approvals_that_it_cannot_read() {
-    for (text, count) in [(None, 0), (Some(r#"{ "user": {} }"#), 0), (Some("{,"), 1)] {
+    for (text, is_folder, count) in [
+        (None, false, 0),
+        (Some(r#"{ "user": {} }"#), false, 0),
+        (Some("{,"), false, 1),
+        (None, true, 1),
+    ] {
         let tmp = TempDir::new().expect("temp dir");
-        let (mut actor, _) = with_approvals(&tmp, text);
+        let (mut actor, file) = with_approvals(&tmp, text);
+        if is_folder {
+            std::fs::create_dir_all(&file).expect("a folder in its place");
+        }
         let warnings = warnings(&tmp.path().join("usine.log"), || actor.start_plugins());
-        assert_eq!(warnings.len(), count, "{text:?}: {warnings:?}");
+        assert_eq!(
+            warnings.len(),
+            count,
+            "{text:?}, folder: {is_folder}: {warnings:?}"
+        );
         let about = |line: &String| line.contains("No plugin is approved");
         assert!(warnings.iter().all(about), "{warnings:?}");
     }
