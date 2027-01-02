@@ -67,6 +67,7 @@ export default defineConfig({
             { label: "Overview", slug: "deployment" },
             { slug: "deployment/mac-mini-factory" },
             { slug: "deployment/tailscale" },
+            { slug: "deployment/remote-factory" },
           ],
         },
         {
