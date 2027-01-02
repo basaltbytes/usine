@@ -8,6 +8,7 @@ use usine_rune_plugin_contract::{
     self as contract, Contributes, Declaration, Kind, Manifest, SectionDeclaration,
 };
 
+use super::permissions::Permissions;
 use super::script::{About, ScriptId};
 use super::text::one_line;
 use crate::config::is_id_like;
@@ -79,7 +80,8 @@ pub(super) enum Checked {
     Ours {
         id: ScriptId,
         about: About,
-        contributes: Contributes,
+        contributes: Box<Contributes>,
+        permissions: Permissions,
         /// The fields that the app doesn't know.
         unknown: Vec<String>,
     },
@@ -140,7 +142,8 @@ pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
     Ok(Checked::Ours {
         id,
         about,
-        contributes,
+        contributes: Box::new(contributes),
+        permissions: Permissions::of_egress(manifest.egress)?,
         unknown,
     })
 }
@@ -239,7 +242,7 @@ fn check_host(value: &Value, path: &str) -> Result<(), String> {
 
 /// Whether `text` is a host that a plugin can name. `HostPattern` in `packages/plugin/src/host.ts`
 /// is the same rule for the plugins of the server, without the limit on the length.
-fn is_host(text: &str) -> bool {
+pub(super) fn is_host(text: &str) -> bool {
     let inner = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     let is_label = |label: &str| {
         label.starts_with(inner)
@@ -325,11 +328,11 @@ pub fn is_script_id(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
     use std::sync::LazyLock;
 
     use super::*;
-    use crate::plugins::{Place, PluginSource, RawScript, ScriptFiles};
+    use crate::plugins::tests::with_egress;
 
     static BUILDS: LazyLock<String> = LazyLock::new(|| {
         r#"{
@@ -447,27 +450,6 @@ mod tests {
                 format!("contributes.pages{expected}")
             );
         }
-    }
-
-    /// The plugin `builds` with this `egress`, checked as the app checks what it read from disk.
-    fn with_egress(egress: &Value) -> ScriptFiles {
-        let mut manifest: Value = serde_json::from_str(&BUILDS).expect("JSON");
-        manifest["egress"] = egress.clone();
-        let files = [
-            ("plugin.json", manifest.to_string()),
-            ("init.js", String::new()),
-        ];
-        let raw = RawScript {
-            place: Place::Plugin {
-                folder: "builds".to_owned(),
-                source: PluginSource::Installed,
-            },
-            files: Ok(BTreeMap::from(
-                files.map(|(path, text)| (path.to_owned(), text)),
-            )),
-            notes: Vec::new(),
-        };
-        raw.check()
     }
 
     /// Catches an error that doesn't tell the author which host or method to correct.

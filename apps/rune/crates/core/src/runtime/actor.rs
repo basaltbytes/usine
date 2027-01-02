@@ -19,7 +19,7 @@ use crate::config::{
     ConfigFile, DesktopPaths, LaunchOptions, ReviewCommentsFile, resolve_instance_dir,
 };
 use crate::keychain::SecretStore;
-use crate::plugins::{PluginHttp, PluginReader};
+use crate::plugins::{Approvals, PluginHttp, PluginReader};
 use crate::runtime::ActorStartConfig;
 use crate::runtime::browser_auth::PendingBrowserAuth;
 use crate::runtime::computer::Computers;
@@ -227,6 +227,8 @@ pub(super) struct RuntimeActor {
     plugin_http: Arc<OnceCell<PluginHttp>>,
     /// The script that blocked the window, until `config.json` has it off.
     blocked_plugin: Option<String>,
+    /// `None` when this launch reads no scripts.
+    plugin_approvals: Option<Approvals>,
     pub(super) computers: Computers,
     #[cfg(test)]
     pub(super) preconnected_local: Option<(String, String)>,
@@ -335,6 +337,7 @@ pub(crate) async fn run_actor(
         plugins: None,
         plugin_http: Arc::default(),
         blocked_plugin: None,
+        plugin_approvals: None,
         #[cfg(test)]
         preconnected_local: config.preconnected_local,
         #[cfg(test)]
@@ -651,6 +654,7 @@ impl RuntimeActor {
             AppCommand::ReloadConfig => self.reload_config(),
             AppCommand::LoadDesktopPlugins { .. }
             | AppCommand::SetPluginEnabled { .. }
+            | AppCommand::ApproveDesktopPlugin { .. }
             | AppCommand::PreparePluginPath(_)
             | AppCommand::CreateDesktopPlugin { .. }
             | AppCommand::PluginFetch { .. } => self.handle_plugin_command(cmd),

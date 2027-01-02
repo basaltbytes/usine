@@ -8,8 +8,8 @@ use tracing::{info, warn};
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
 use crate::plugins::{
-    HttpError, NewPlugin, PluginFiles, PluginHttp, PluginReader, PluginRequest, ScriptFolders,
-    TIME_LIMIT, blocked, prepare,
+    Approvals, HttpError, NewPlugin, Permissions, PluginFiles, PluginHttp, PluginId, PluginReader,
+    PluginRequest, ScriptFolders, TIME_LIMIT, blocked, prepare,
 };
 
 impl RuntimeActor {
@@ -28,9 +28,14 @@ impl RuntimeActor {
         } else {
             None
         };
+        if left_out.is_none() {
+            self.plugin_approvals = Some(Approvals::read(&self.paths.plugin_approvals_file));
+        }
+        let approvals = self.plugin_approvals.as_ref().map(Approvals::of_user);
         self.sink.emit(BackendEvent::PluginFilesLoaded(PluginFiles {
             complete: left_out.is_some(),
             disabled: Some(self.config.values().disabled_plugins()),
+            approvals: approvals.cloned(),
             blocked,
             ..PluginFiles::default()
         }));
@@ -78,6 +83,9 @@ impl RuntimeActor {
                 let (id, enabled) = (id.clone(), *enabled);
                 self.keep_preference(move |config| config.set_plugin_enabled(id.clone(), enabled));
             }
+            AppCommand::ApproveDesktopPlugin { id, permissions } => {
+                self.approve_plugin(id.clone(), permissions.clone());
+            }
             AppCommand::PreparePluginPath(reveal) => {
                 let (folders, reveal) = (self.script_folders(), *reveal);
                 let sink = Arc::clone(&self.sink);
@@ -105,6 +113,24 @@ impl RuntimeActor {
                 wanted,
             } => self.fetch_for_plugin(plugin.clone(), *request, what, wanted.clone()),
             _ => {}
+        }
+    }
+
+    /// Writes the file itself, so that two approvals are written in their order.
+    fn approve_plugin(&mut self, id: PluginId, permissions: Permissions) {
+        // A write without a read would remove the other approvals.
+        let Some(approvals) = &mut self.plugin_approvals else {
+            warn!(plugin = %id, "Approval ignored: scripts are not read");
+            return;
+        };
+        info!(plugin = %id, ?permissions, "Plugin approved");
+        let path = &self.paths.plugin_approvals_file;
+        if let Err(error) = approvals.approve(path, id.clone(), permissions) {
+            warn!(plugin = %id, %error, "Approval not saved");
+            self.sink.emit(BackendEvent::ActionFinished {
+                label: "Approval not saved".to_owned(),
+                error: Some(error.to_string()),
+            });
         }
     }
 

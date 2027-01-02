@@ -370,6 +370,8 @@ pub struct DesktopPaths {
     pub default_instance_dir: PathBuf,
     /// Names the script that blocks the window, while it does.
     pub blocked_plugin_file: PathBuf,
+    /// The hosts that the user approved for each plugin.
+    pub plugin_approvals_file: PathBuf,
 }
 
 impl DesktopPaths {
@@ -409,6 +411,7 @@ impl DesktopPaths {
         let log_dir = data_dir.join("logs");
         let server_log_file = log_dir.join("server.log");
         let blocked_plugin_file = data_dir.join("plugins").join("blocked.json");
+        let plugin_approvals_file = data_dir.join("plugins").join("approvals.json");
         Self {
             config_dir,
             cache_dir,
@@ -420,6 +423,7 @@ impl DesktopPaths {
             server_log_file,
             default_instance_dir,
             blocked_plugin_file,
+            plugin_approvals_file,
         }
     }
 }

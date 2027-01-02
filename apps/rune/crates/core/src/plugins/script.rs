@@ -4,10 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use usine_rune_plugin_contract::{Contributes, VERSION};
 
 use super::manifest::{self, Checked};
-use super::{USER, USER_NAME, is_app_area, is_script_id};
+use super::{Permissions, USER, USER_NAME, is_app_area, is_script_id};
 use crate::config::is_id_like;
 
 pub(super) const USER_ENTRIES: [&str; 2] = ["init.js", "init.ts"];
@@ -29,13 +30,7 @@ impl ScriptId {
     }
 
     pub(super) fn of_plugin(id: &str) -> Result<Self, String> {
-        if [USER, "usine"].contains(&id) || is_app_area(id) {
-            return Err(format!("id can't be {id}, because usine uses it"));
-        }
-        if !is_script_id(id) {
-            return Err(manifest::not_an_id("id"));
-        }
-        Ok(Self(id.to_owned()))
+        PluginId::try_from(id.to_owned()).map(|PluginId(id)| Self(id))
     }
 
     pub fn as_str(&self) -> &str {
@@ -49,6 +44,31 @@ impl ScriptId {
 }
 
 impl fmt::Display for ScriptId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// The ID of a plugin: the name of its folder, which is none that usine uses.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct PluginId(String);
+
+impl TryFrom<String> for PluginId {
+    type Error = String;
+
+    fn try_from(id: String) -> Result<Self, String> {
+        if [USER, "usine"].contains(&id.as_str()) || is_app_area(&id) {
+            return Err(format!("id can't be {id}, because usine uses it"));
+        }
+        if !is_script_id(&id) {
+            return Err(manifest::not_an_id("id"));
+        }
+        Ok(Self(id))
+    }
+}
+
+impl fmt::Display for PluginId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
@@ -126,6 +146,7 @@ enum Declares {
     Plugin {
         about: About,
         contributes: Box<Contributes>,
+        permissions: Permissions,
         source: PluginSource,
     },
 }
@@ -150,7 +171,7 @@ struct Refused {
 struct ReadManifest {
     about: About,
     /// `None` for another version of the contract, which can have another form.
-    contributes: Option<Contributes>,
+    contributes: Option<Box<Contributes>>,
 }
 
 /// Why the app can't run a script.
@@ -256,16 +277,17 @@ fn check_plugin(
     let text = files.get(MANIFEST).ok_or_else(missing)?;
     let wrong = |problem| Refused::unnamed(Refusal::Files(problem));
     let checked = manifest::check(text, folder).map_err(wrong)?;
-    let (id, about, contributes) = match checked {
+    let (id, about, contributes, permissions) = match checked {
         Checked::Ours {
             id,
             about,
             contributes,
+            permissions,
             unknown,
         } => {
             let unknown = unknown.into_iter();
             notes.extend(unknown.map(|field| format!("{MANIFEST}: usine doesn't know {field}")));
-            (id, about, contributes)
+            (id, about, contributes, permissions)
         }
         Checked::OtherContract { about, contract } => {
             return Err(Refused {
@@ -282,7 +304,8 @@ fn check_plugin(
             id,
             declares: Declares::Plugin {
                 about,
-                contributes: Box::new(contributes),
+                contributes,
+                permissions,
                 source,
             },
             code,
@@ -356,7 +379,7 @@ impl ScriptFiles {
     pub fn contributes(&self) -> Option<&Contributes> {
         match &self.version {
             Ok(version) => version.contributes(),
-            Err(refused) => refused.manifest.as_ref()?.contributes.as_ref(),
+            Err(refused) => refused.manifest.as_ref()?.contributes.as_deref(),
         }
     }
 
@@ -423,6 +446,14 @@ impl ScriptVersion {
         match &self.declares {
             Declares::InCode => None,
             Declares::Plugin { contributes, .. } => Some(contributes),
+        }
+    }
+
+    /// The hosts in `egress` of `plugin.json`, or `None` for `init.js`, which can call any host.
+    pub fn permissions(&self) -> Option<&Permissions> {
+        match &self.declares {
+            Declares::InCode => None,
+            Declares::Plugin { permissions, .. } => Some(permissions),
         }
     }
 

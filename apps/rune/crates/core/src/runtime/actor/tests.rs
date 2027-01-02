@@ -475,6 +475,7 @@ pub(in crate::runtime) fn test_actor_at(
         plugins: None,
         plugin_http: Arc::default(),
         blocked_plugin: None,
+        plugin_approvals: None,
         preconnected_local: None,
         updater_override: None,
     };
@@ -519,7 +520,6 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
     };
 
     let sink = Arc::new(RecordingSink::new());
-    let (internal_tx, _internal_rx) = mpsc::unbounded_channel();
     let root = std::env::temp_dir().join("usine-rune-actor-fullmode-test");
     let paths = DesktopPaths::from_roots(
         root.join("config"),
@@ -528,68 +528,7 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
         root.join("instance"),
     );
 
-    let mut actor = RuntimeActor {
-        computers: Computers::new(&paths),
-        options: LaunchOptions::default(),
-        config: ConfigFile::open(paths.config_file.clone()),
-        review_comments: ReviewCommentsFile::new(&paths.data_dir),
-        paths,
-        secret_store: Arc::new(MemorySecretStore::persistent()),
-        client_version: CLIENT_VERSION.to_owned(),
-        client_contract: None,
-        supported_api_major: None,
-        active_target: ActiveTarget::Local {
-            connection_id: None,
-            instance_dir: root.join("instance"),
-        },
-        instance_dir: root.join("instance"),
-        sink: sink.clone(),
-        active_pid: Arc::new(AtomicU32::new(0)),
-        handover_skip: HandoverSkip::default(),
-        generation: Arc::new(AtomicU64::new(1)),
-        server: None,
-        client: None,
-        snapshot: ServerSnapshot::idle(root.join("instance")),
-        crash_window: CrashWindow::default(),
-        reconnect: None,
-        instance_upgrade: None,
-        sse_shutdown: None,
-        sse_task: None,
-        seen_initial_sse_reset: true,
-        had_sse_disconnect: false,
-        active_view: ActiveView::default(),
-        internal_tx,
-        allow_volatile_fallback: true,
-        bootstrap_member_absent: false,
-        provider_login_polling: false,
-        url_scheme_registered: false,
-        verified_version: None,
-        remote_pool: Default::default(),
-        browser_auth_seq: 0,
-        pending_browser_auth: None,
-        setup_manifest_seq: 0,
-        pending_setup_manifest: None,
-        setup_needs_installation: false,
-        last_setup_tag: None,
-        pending_loop_checks: HashMap::new(),
-        review_saves: ReviewSaveQueue::default(),
-        refreshes: RefreshCoordinator::default(),
-        pending_sse_plan: Default::default(),
-        sse_flush_deadline: None,
-        overview_loaded: true,
-        initial_reads: None,
-        avatar_client: None,
-        in_flight_avatars: HashSet::new(),
-        config_save_in_flight: 0,
-        deferred_commands: VecDeque::new(),
-        headless: true,
-        updater: None,
-        plugins: None,
-        plugin_http: Arc::default(),
-        blocked_plugin: None,
-        preconnected_local: None,
-        updater_override: None,
-    };
+    let (mut actor, _internal_rx) = test_actor_at(paths, sink.clone());
     let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
     let gen0 = actor.current_gen();
 
@@ -815,7 +754,6 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
 #[tokio::test]
 async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking() {
     let sink = Arc::new(RecordingSink::new());
-    let (internal_tx, _internal_rx) = mpsc::unbounded_channel();
     let root = std::env::temp_dir().join("usine-rune-actor-signout-test");
     let paths = DesktopPaths::from_roots(
         root.join("config"),
@@ -823,90 +761,29 @@ async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking
         root.join("data"),
         root.join("instance"),
     );
-    let options = LaunchOptions {
-        origin: Some("http://127.0.0.1:4190".to_owned()),
-        ..LaunchOptions::default()
-    };
     let client = Arc::new(
         UsineClient::new_remote("http://127.0.0.1:4190", "test-device-token")
             .expect("valid remote loopback client"),
     );
-    let mut actor = RuntimeActor {
-        computers: Computers::new(&paths),
-        options,
-        config: ConfigFile::open(paths.config_file.clone()),
-        review_comments: ReviewCommentsFile::new(&paths.data_dir),
-        paths,
-        secret_store: Arc::new(MemorySecretStore::persistent()),
-        client_version: CLIENT_VERSION.to_owned(),
-        client_contract: None,
-        supported_api_major: None,
-        active_target: ActiveTarget::Remote {
-            connection_id: None,
-            origin: "http://127.0.0.1:4190".to_owned(),
-            cli_token: None,
-            cli_token_error: None,
-        },
-        instance_dir: root.join("instance"),
-        sink: sink.clone(),
-        active_pid: Arc::new(AtomicU32::new(0)),
-        handover_skip: HandoverSkip::default(),
-        generation: Arc::new(AtomicU64::new(1)),
-        server: None,
-        client: Some(client),
-        snapshot: ServerSnapshot {
-            phase: ServerPhase::Ready,
-            instance_dir: root.join("instance"),
-            remote_origin: Some("http://127.0.0.1:4190".to_owned()),
-            url: Some("http://127.0.0.1:4190".to_owned()),
-            port: Some(4190),
-            version: Some("0.9.0".to_owned()),
-            pid: None,
-            log_file: None,
-            error: None,
-            restart_attempt: 0,
-            member_login: Some("operator".to_owned()),
-        },
-        crash_window: CrashWindow::default(),
-        reconnect: None,
-        instance_upgrade: None,
-        sse_shutdown: None,
-        sse_task: None,
-        seen_initial_sse_reset: true,
-        had_sse_disconnect: false,
-        active_view: ActiveView::default(),
-        internal_tx,
-        allow_volatile_fallback: true,
-        bootstrap_member_absent: false,
-        provider_login_polling: false,
-        url_scheme_registered: false,
-        verified_version: None,
-        remote_pool: Default::default(),
-        browser_auth_seq: 0,
-        pending_browser_auth: None,
-        setup_manifest_seq: 0,
-        pending_setup_manifest: None,
-        setup_needs_installation: false,
-        last_setup_tag: None,
-        pending_loop_checks: HashMap::new(),
-        review_saves: ReviewSaveQueue::default(),
-        refreshes: RefreshCoordinator::default(),
-        pending_sse_plan: Default::default(),
-        sse_flush_deadline: None,
-        overview_loaded: true,
-        initial_reads: None,
-        avatar_client: None,
-        in_flight_avatars: HashSet::new(),
-        config_save_in_flight: 2,
-        deferred_commands: VecDeque::new(),
-        headless: true,
-        updater: None,
-        plugins: None,
-        plugin_http: Arc::default(),
-        blocked_plugin: None,
-        preconnected_local: None,
-        updater_override: None,
+    let (mut actor, _internal_rx) = test_actor_at(paths, sink.clone());
+    actor.options.origin = Some("http://127.0.0.1:4190".to_owned());
+    actor.active_target = ActiveTarget::Remote {
+        connection_id: None,
+        origin: "http://127.0.0.1:4190".to_owned(),
+        cli_token: None,
+        cli_token_error: None,
     };
+    actor.client = Some(client);
+    actor.snapshot = ServerSnapshot {
+        phase: ServerPhase::Ready,
+        remote_origin: Some("http://127.0.0.1:4190".to_owned()),
+        url: Some("http://127.0.0.1:4190".to_owned()),
+        port: Some(4190),
+        version: Some("0.9.0".to_owned()),
+        member_login: Some("operator".to_owned()),
+        ..ServerSnapshot::idle(root.join("instance"))
+    };
+    actor.config_save_in_flight = 2;
     let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
 
     // m3: ConfigWriteDone decrements `config_save_in_flight` saturating at 0.
