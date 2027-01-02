@@ -316,6 +316,25 @@ await new Promise(() => {});`,
     }),
   );
 
+  // `usine plugin add`, which the reason of a missing plugin names, fails on this file.
+  it.effect("names a broken plugins/package.json instead of a command that fails on it", () =>
+    Effect.gen(function* () {
+      fixture("usine-plugin-other", { name: "other" });
+      instancePackage(["usine-plugin-other"]);
+      const plugins = join(directory, "plugins");
+      mkdirSync(plugins);
+      writeFileSync(join(plugins, "package.json"), "<<<<<<< HEAD\n{}\n");
+      const loads = yield* load([
+        echo(),
+        { name: "other", entry: { package: "usine-plugin-other" } },
+      ]);
+      assert.deepStrictEqual(outcomes(loads), [
+        ["echo", "Refused", "plugins/package.json isn't valid JSON"],
+        ["other", "Loaded", ""],
+      ]);
+    }),
+  );
+
   it.effect("loads the plugin of the plugins folder before the one of the instance", () =>
     Effect.gen(function* () {
       const moved = fixture("usine-plugin-echo", { manifest: { version: "2.0.0" } });

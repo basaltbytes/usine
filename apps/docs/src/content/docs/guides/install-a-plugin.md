@@ -87,6 +87,7 @@ Open **Needs attention**. A plugin that loads shows no entry. When usine doesn't
 | Reason | Fix |
 | --- | --- |
 | The package isn't installed. | Run the `usine plugin add` command that the reason names. |
+| `plugins/package.json isn't valid JSON` | Correct `plugins/package.json` in the instance folder, or restore it from version control, then restart. |
 | The plugin's peer range on `@usine/plugin` doesn't accept the server's version. | Install a version of the plugin for your server, or upgrade usine to a release that the plugin accepts. |
 | The plugin would load a second copy of `effect` or `@usine/plugin`. | Run `usine plugin add <package>`. If the reason stays, ask the plugin's author to declare both as peer dependencies. |
 | A setting or a secret of the entry is invalid. | Fix the entry with `usine config edit plugin <name>`, then restart. |
