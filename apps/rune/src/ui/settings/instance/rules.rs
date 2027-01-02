@@ -199,6 +199,7 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
         history_route: state.is_admin().then_some(Route::InstanceHistory),
         references: Vec::new(),
         allow_text_toggle: true,
+        hidden_draft_paths: Vec::new(),
     };
     entity_editor_shell(
         state,

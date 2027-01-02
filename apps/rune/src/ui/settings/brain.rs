@@ -41,16 +41,16 @@ impl BrainField {
             Self::Effort => "effort",
         }
     }
+}
 
-    /// Returns what the supervisor's form asks for when it is saved with this field empty. An empty
-    /// effort is the harness's default.
-    const fn choose(self) -> Option<&'static str> {
-        match self {
-            Self::Harness => Some("Choose a harness."),
-            Self::Model => Some("Choose a model."),
-            Self::Effort => None,
-        }
-    }
+/// The page that shows the supervisor's fields.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SupervisorPage {
+    /// **Settings > Instance**. An empty harness or model shows no problem until a save is refused
+    /// for it.
+    Settings,
+    /// **Supervisor setup**. Every problem shows at once.
+    Setup,
 }
 
 /// The harness, model, and effort in the value of the entity editor's form.
@@ -65,8 +65,8 @@ pub(super) struct BrainForm {
 enum Owner {
     /// An agent, by its name as the keys of elements have it.
     Agent(String),
-    /// The supervisor in the instance settings.
-    Supervisor,
+    /// The supervisor of the instance.
+    Supervisor(SupervisorPage),
 }
 
 impl Owner {
@@ -74,7 +74,7 @@ impl Owner {
     const fn path(&self) -> &'static [&'static str] {
         match self {
             Self::Agent(_) => &[],
-            Self::Supervisor => &["settings", "supervisor"],
+            Self::Supervisor(_) => &["settings", "supervisor"],
         }
     }
 
@@ -82,7 +82,7 @@ impl Owner {
     fn input_key(&self, field: BrainField) -> String {
         match self {
             Self::Agent(_) => format!("agent.{}", field.name()),
-            Self::Supervisor => format!("settings.supervisor.{}", field.name()),
+            Self::Supervisor(_) => format!("settings.supervisor.{}", field.name()),
         }
     }
 
@@ -114,16 +114,6 @@ impl Owner {
     }
 }
 
-/// Returns whether `path` is the supervisor's harness or model, and the form of `editor` has none. The
-/// form then shows no problem of the draft there.
-pub(super) fn awaits_choice(editor: &EntityEditorState, path: &str) -> bool {
-    let owner = Owner::Supervisor;
-    !editor.text_mode
-        && [BrainField::Harness, BrainField::Model]
-            .into_iter()
-            .any(|field| owner.input_key(field) == path && owner.read(editor, field).is_empty())
-}
-
 impl BrainForm {
     pub fn agent(name: &str, start: impl Fn(&mut AppState) + 'static) -> Self {
         Self {
@@ -132,43 +122,70 @@ impl BrainForm {
         }
     }
 
-    pub fn supervisor(start: impl Fn(&mut AppState) + 'static) -> Self {
+    pub fn supervisor(page: SupervisorPage, start: impl Fn(&mut AppState) + 'static) -> Self {
         Self {
-            owner: Owner::Supervisor,
+            owner: Owner::Supervisor(page),
             start: Rc::new(start),
         }
     }
 
-    /// Returns the problem to show under `field`. An empty harness or model of the supervisor has
-    /// none until a save is refused for it, and then asks for a choice.
-    pub fn problem<'a>(&self, state: &'a AppState, field: BrainField) -> Option<&'a str> {
-        let key = self.input_key(field);
-        match self.owner {
-            Owner::Agent(_) => field_problem(state, field.name()),
-            Owner::Supervisor if awaits_choice(&state.entity_editor, &key) => {
-                refused_field_problem(state, &key).and(field.choose())
+    /// Returns what a refused save asks for at `field` while it is empty, or `None` for a field that
+    /// shows the problem itself. An empty effort is the harness's default.
+    const fn prompt(&self, field: BrainField) -> Option<&'static str> {
+        match (&self.owner, field) {
+            (Owner::Supervisor(SupervisorPage::Settings), BrainField::Harness) => {
+                Some("Choose a harness.")
             }
-            Owner::Supervisor => field_problem(state, &key),
+            (Owner::Supervisor(SupervisorPage::Settings), BrainField::Model) => {
+                Some("Choose a model.")
+            }
+            _ => None,
         }
     }
 
-    /// Drops the problems of a refused save at the supervisor's fields, which a change makes out of
-    /// date. Those of other fields stay, and so do those of an agent.
-    pub fn drop_refusal(&self, editor: &mut EntityEditorState) {
-        let Owner::Supervisor = self.owner else {
-            return;
+    /// Returns the prompt of `field` while the form has no value for it.
+    fn open_prompt(&self, editor: &EntityEditorState, field: BrainField) -> Option<&'static str> {
+        self.prompt(field)
+            .filter(|_| self.owner.read(editor, field).is_empty())
+    }
+
+    /// Returns the paths of the empty fields whose problems in the draft the form doesn't show. The
+    /// text of the entity shows them all.
+    pub fn hidden_draft_paths(&self, editor: &EntityEditorState) -> Vec<String> {
+        if editor.text_mode {
+            return Vec::new();
+        }
+        [BrainField::Harness, BrainField::Model]
+            .into_iter()
+            .filter(|field| self.open_prompt(editor, *field).is_some())
+            .map(|field| self.input_key(field))
+            .collect()
+    }
+
+    /// Returns the problem to show under `field`.
+    pub fn problem<'a>(&self, state: &'a AppState, field: BrainField) -> Option<&'a str> {
+        let path = match self.owner {
+            Owner::Agent(_) => field.name().to_owned(),
+            Owner::Supervisor(_) => self.input_key(field),
         };
+        match self.open_prompt(&state.entity_editor, field) {
+            Some(prompt) => refused_field_problem(state, &path).map(|_| prompt),
+            None => field_problem(state, &path),
+        }
+    }
+
+    /// Drops the problems of a refused save at those of `fields` that have a prompt, because their
+    /// values changed. The problems of every other field stay until the next save.
+    pub fn drop_refusals(&self, editor: &mut EntityEditorState, fields: &[BrainField]) {
         let Some(ConfigurationWriteError::ConfigurationInvalid { problems, .. }) =
             &mut editor.write_error
         else {
             return;
         };
-        let supervisor = format!("{}.", self.owner.path().join("."));
+        let prompting = fields.iter().filter(|field| self.prompt(**field).is_some());
+        let paths: Vec<_> = prompting.map(|field| self.input_key(*field)).collect();
         let before = problems.len();
-        problems.retain(|problem| {
-            let path = format!("{}.", problem.path_strings().join("."));
-            !path.starts_with(&supervisor)
-        });
+        problems.retain(|problem| !paths.contains(&problem.path_strings().join(".")));
         if problems.is_empty() && before > 0 {
             editor.write_error = None;
         }
@@ -183,7 +200,7 @@ impl BrainForm {
     fn text_key(&self, field: BrainField) -> String {
         match &self.owner {
             Owner::Agent(agent) => format!("agent-{}-input-{agent}", field.name()),
-            Owner::Supervisor => format!("instance-field-{}", self.input_key(field)),
+            Owner::Supervisor(_) => format!("instance-field-{}", self.input_key(field)),
         }
     }
 
@@ -191,7 +208,7 @@ impl BrainForm {
     fn suggestions_key(&self, field: BrainField) -> String {
         match &self.owner {
             Owner::Agent(agent) => format!("agent-{}-{agent}", field.name()),
-            Owner::Supervisor => format!("instance-supervisor-{}", field.name()),
+            Owner::Supervisor(_) => format!("instance-supervisor-{}", field.name()),
         }
     }
 
@@ -203,7 +220,7 @@ impl BrainForm {
     fn typed(&self, state: &mut AppState, field: BrainField, value: String) {
         (self.start)(state);
         self.owner.write(&mut state.entity_editor, field, value);
-        self.drop_refusal(&mut state.entity_editor);
+        self.drop_refusals(&mut state.entity_editor, &[field]);
         state.entity_editor.changed();
     }
 
@@ -223,6 +240,7 @@ impl BrainForm {
         if let Some(model) = catalog.replacement_model(previous, &harness, model) {
             self.owner
                 .write(editor, BrainField::Model, model.to_owned());
+            self.drop_refusals(editor, &[BrainField::Model]);
         }
         self.typed(state, BrainField::Harness, harness);
     }

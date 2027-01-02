@@ -28,6 +28,8 @@ use crate::ui::settings::editor::{
 };
 use crate::ui::settings::tabs::instance_settings_tabs;
 
+pub(crate) use crate::ui::settings::brain::SupervisorPage;
+
 #[allow(unused_imports)]
 pub(crate) use self::general::{
     mount_supervisor_models, supervisor_fields, supervisor_harness_options,
@@ -60,7 +62,7 @@ pub fn upgrade_view(state: &AppState, theme: &UsineTheme) -> El {
 
 /// Renders `Route::InstanceSettings`.
 pub fn settings_view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
-    mount_supervisor_models(state, overlays);
+    mount_supervisor_models(state, SupervisorPage::Settings, overlays);
     let is_admin = state.is_admin();
     let cfg = EntityEditorConfig {
         slot: EditorSlot::Settings,
@@ -75,6 +77,8 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         history_route: is_admin.then_some(Route::InstanceHistory),
         references: Vec::new(),
         allow_text_toggle: true,
+        hidden_draft_paths: general::supervisor_brain(SupervisorPage::Settings)
+            .hidden_draft_paths(&state.entity_editor),
     };
 
     let editor_section = entity_editor_shell(

@@ -51,6 +51,7 @@ pub(super) fn config(state: &AppState, worker: &str) -> EntityEditorConfig {
         history_route: is_admin.then_some(Route::InstanceHistory),
         references: worker_references(state, worker),
         allow_text_toggle: true,
+        hidden_draft_paths: Vec::new(),
     }
 }
 

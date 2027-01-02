@@ -41,6 +41,8 @@ pub struct EntityEditorConfig {
     pub history_route: Option<Route>,
     pub references: Vec<String>,
     pub allow_text_toggle: bool,
+    /// The paths of the fields whose problems in the draft the page doesn't show.
+    pub hidden_draft_paths: Vec<String>,
 }
 
 impl EntityEditorConfig {

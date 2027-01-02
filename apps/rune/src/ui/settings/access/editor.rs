@@ -101,6 +101,7 @@ pub(super) fn binding_detail_page(
         history_route,
         references: Vec::new(),
         allow_text_toggle: true,
+        hidden_draft_paths: Vec::new(),
     };
 
     let save_binding = binding.to_owned();

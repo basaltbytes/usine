@@ -110,6 +110,7 @@ pub fn create_entity_panel(
                 history_route: None,
                 references: Vec::new(),
                 allow_text_toggle: true,
+                hidden_draft_paths: Vec::new(),
             };
 
             let back_row = row().w_full().gap(8.0).center_y().child(
