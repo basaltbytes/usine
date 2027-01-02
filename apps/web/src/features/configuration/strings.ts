@@ -179,8 +179,12 @@ export const upgradesTitle = "Server upgrades";
 export const upgradeNow = "Upgrade now";
 export const upgradeAfterAttempts = "Wait for running attempts";
 export const upgradeChanges = "View changes";
-export const upgradeUnsupported =
-  "Requires a global npm install with systemd or launchd. Run usine upgrade instead.";
+export const upgradeUnsupported = "Upgrade this instance from a terminal.";
+/** The link after {@link upgradeUnsupported}, to the docs guide with a section for each install. */
+export const upgradeGuide = {
+  label: "Upgrade an instance",
+  url: "https://docs.usine.dev/guides/upgrade-an-instance/",
+} as const;
 export const upgradeCurrent = "Up to date.";
 /** Replaces the upgrade status when the last read of it failed with `reason`. */
 export const upgradeStale = (reason: string) => `Status may be out of date. ${reason}`;

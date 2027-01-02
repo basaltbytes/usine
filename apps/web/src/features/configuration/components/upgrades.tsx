@@ -16,6 +16,7 @@ import {
   upgradeAfterAttempts,
   upgradeChanges,
   upgradeUnsupported,
+  upgradeGuide,
   upgradeCurrent,
   upgradeOff,
   upgradeStale,
@@ -87,7 +88,17 @@ export const Upgrades = () => {
         <dd>{data.mode}</dd>
       </dl>
       {!data.supported ? (
-        <p className="text-muted-foreground">{upgradeUnsupported}</p>
+        <p className="text-muted-foreground">
+          {upgradeUnsupported}{" "}
+          <a
+            href={upgradeGuide.url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary underline underline-offset-4"
+          >
+            {upgradeGuide.label}
+          </a>
+        </p>
       ) : (
         <>
           {(busy || !stale) && (

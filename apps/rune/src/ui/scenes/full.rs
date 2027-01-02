@@ -672,6 +672,17 @@ pub(crate) fn scene_instance_settings_upgrading(state: &mut AppState) {
     }
 }
 
+/// The same page on an instance that the app can't upgrade.
+pub(crate) fn scene_instance_settings_upgrade_unsupported(state: &mut AppState) {
+    scene_instance_settings(state);
+    if let Some(upgrade) = &mut state.upgrade_ui.data {
+        upgrade.supported = false;
+        upgrade.available = None;
+        upgrade.outcome = None;
+        upgrade.effect = None;
+    }
+}
+
 fn existing(kind: &str, identifier: &str, project: Option<&str>) -> ExistingEntityView {
     ExistingEntityView {
         key: ConfigurationEntityKey::new(kind, identifier),

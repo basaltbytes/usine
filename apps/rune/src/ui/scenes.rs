@@ -406,6 +406,10 @@ static SCENES: &[SceneEntry] = &[
         "instance-settings-upgrading",
         scene_instance_settings_upgrading,
     ),
+    (
+        "instance-settings-upgrade-unsupported",
+        full::scene_instance_settings_upgrade_unsupported,
+    ),
     ("access", scene_access),
     ("project-access", scene_project_access),
     ("history", scene_history),
