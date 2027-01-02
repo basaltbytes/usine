@@ -109,6 +109,7 @@ describe("ConfigParser", () => {
       expect(config.settings.ciPollInterval).toBe(60);
       expect(config.settings.maxChildren).toBe(4);
       expect(config.settings.webPages).toBe("all");
+      expect(config.settings.repositoryTrust).toBe("members");
       expect(config.settings.outputRetentionDays).toEqual(Option.none());
       expect(config.settings.maxReattachMinutes).toEqual(Option.none());
       expect(config.workers).toHaveLength(1);
@@ -158,6 +159,22 @@ describe("ConfigParser", () => {
         )
         .pipe(Effect.flip);
       expect(badPages.stage).toBe("schema");
+      // Catches a setting that an import accepts and an export drops, or a typo that an import
+      // accepts as the default.
+      const locked = yield* parser.parseUsineYaml(
+        InstancePath.make("usine.yaml"),
+        "version: 1\nrepos: []\nsettings:\n  repository_trust: none\n",
+      );
+      expect(locked.settings.repositoryTrust).toBe("none");
+      const exportedTrust = yield* Schema.encodeEffect(UsineConfig)(locked);
+      expect(exportedTrust.settings?.repository_trust).toBe("none");
+      const badTrust = yield* parser
+        .parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          "version: 1\nrepos: []\nsettings:\n  repository_trust: member\n",
+        )
+        .pipe(Effect.flip);
+      expect(badTrust.stage).toBe("schema");
       const retained = yield* parser.parseUsineYaml(
         InstancePath.make("usine.yaml"),
         "version: 1\nrepos: []\nsettings:\n  output_retention_days: 30\n",

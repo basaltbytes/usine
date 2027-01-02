@@ -88,6 +88,7 @@ export const PULL_REQUEST_PAYLOAD_QUERY = `
         baseRefOid
         headRefName
         headRefOid
+        isCrossRepository
         additions
         deletions
         changedFiles

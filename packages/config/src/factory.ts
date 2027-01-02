@@ -6,6 +6,7 @@ import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
 import { AgentPersona } from "@usine/core/agent";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
+import { RepositoryTrustMode } from "@usine/core/attempt/trust";
 import { GitHubIdentityKind } from "@usine/core/github-identity";
 import { OperatorLogin } from "@usine/core/operator";
 import {
@@ -671,6 +672,14 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
     Schema.withConstructorDefault(Effect.succeed(false)),
   ),
   /**
+   * Which attempts load the repository's own instruction files, skills, settings, and hooks;
+   * decoding defaults to `members`.
+   */
+  repositoryTrust: RepositoryTrustMode.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("members")),
+    Schema.withConstructorDefault(Effect.succeed("members" as const)),
+  ),
+  /**
    * The harness, model, and options of the supervisor role, or `None` when the instance runs no
    * supervisor. Admission refuses a brain whose harness can't serve the role.
    */
@@ -769,6 +778,7 @@ const SettingsFromYaml = Settings.pipe(
     maxBackgroundWaitMinutes: "max_background_wait_minutes",
     maxReattachMinutes: "max_reattach_minutes",
     allowUsageCredits: "allow_usage_credits",
+    repositoryTrust: "repository_trust",
     supervisorPersona: "supervisor_persona",
     supervisorEventTurnsPerDay: "supervisor_event_turns_per_day",
     supervisorLimits: "supervisor_limits",

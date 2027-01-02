@@ -19,6 +19,7 @@ Fields in this table belong to `settings`.
 | `max_background_wait_minutes` | integer ≥ 1 | unlimited | Maximum minutes an answered child waits for background work before returning its last answer, and an idle Claude Code child waits for the turn of an unread message before it fails. See [Background work](#background-work). |
 | `max_reattach_minutes` | integer ≥ 1 | unlimited | Maximum minutes usine tries to reattach an attempt after a restart before the attempt fails. See [Reattachment after a restart](#reattachment-after-a-restart). |
 | `allow_usage_credits` | boolean | `false` | Whether Claude Code children continue on usage credits after the Claude subscription plan hits its limit. Ignored by other harnesses. See [Usage credits](#usage-credits). |
+| `repository_trust` | `members`, `all`, or `none` | `members` | Which checkouts' own configuration agents load: instruction files, skills, hooks, and settings. See [Repository trust](#repository-trust). |
 | `supervisor` | object | unset | Brain spec (`harness`, `model`, `options`) for the supervisor. See [Supervisor](#supervisor). |
 | `supervisor_event_turns_per_day` | integer ≥ 1 | unlimited | Maximum [event turns](/guides/ask-the-supervisor/#start-turns-from-events) the instance queues per UTC day. Instance Settings shows today’s count. |
 | `supervisor_persona` | nonblank string | unset | Markdown instructions for every supervisor turn. See [Standing instructions](#standing-instructions). |
@@ -61,6 +62,29 @@ Set `max_reattach_minutes` to free the slot of a worker that stays offline. When
 ### Usage credits
 
 When a Claude subscription hits its usage limit on an account with usage credits enabled, Claude Code bills subsequent requests to credits. By default (`allow_usage_credits: false`), usine closes the child on the first credit-billed report and enters a capacity-group wait until the plan window resets (see [Provider capacity waits](/guides/retry-a-run/#provider-capacity-waits)). Set `allow_usage_credits: true` to let Claude Code attempts continue on usage credits. This setting applies to attempts only, not the supervisor.
+
+### Repository trust
+
+A repository can have its own configuration for a harness, such as `AGENTS.md`, `.claude/skills`, and `.claude/settings.json`. `repository_trust` decides in which checkouts agents load it:
+
+| Value | The agent loads the repository's configuration |
+| --- | --- |
+| `members` | In every checkout, except for a pull request from a fork |
+| `all` | In every checkout, forks included |
+| `none` | Never |
+
+The setting applies to agents on Claude Code and Codex. [Repository configuration](/reference/configuration/agents/#repository-configuration) lists what each harness loads.
+
+A pull request counts as a fork's when its head branch is in another repository, also when its author is a member. A run about such a pull request doesn't load the configuration, also when it checks out the default branch. Issues and schedules check out the repository's default branch, so an issue from an outsider doesn't change what the agent loads. Its text still reaches the agent. If usine can't tell where the branch of a pull request is, the agent doesn't load the configuration.
+
+The repository's hooks and MCP servers run on the worker with the agent's credentials, and its settings can change the environment of the harness, such as the address of the model provider. With `all`, this includes pull requests from forks: anyone who can open a pull request can then run code with these credentials, as soon as a loop runs on it.
+
+A change applies to new attempts. For each attempt, the server log has the decision, the value of the setting, and the reason.
+
+```yaml
+settings:
+  repository_trust: none
+```
 
 ### Output retention
 

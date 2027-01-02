@@ -25,6 +25,7 @@ import {
   SessionStarted,
 } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
+import { repositoryTrustFields, trustsRepository } from "@usine/core/attempt/trust";
 import { MachineId, WorkerName } from "@usine/core/worker";
 import {
   type Brand,
@@ -385,6 +386,7 @@ export const runChild = Effect.fn("Delegations.runChild")(function* (run: ChildR
     machine: request.machine,
     maxBackgroundWaitMinutes: spec.maxBackgroundWaitMinutes,
     allowUsageCredits: spec.allowUsageCredits,
+    trustsRepository: trustsRepository(spec.repositoryTrust),
     resume: Option.map(saved, (child) => child.harnessSession),
     usage: Option.flatMap(saved, (child) => child.usage),
     held,
@@ -439,6 +441,13 @@ export const runChild = Effect.fn("Delegations.runChild")(function* (run: ChildR
       taskExcerpt: excerpt,
     },
   );
+  yield* Effect.logInfo("Passing the attempt's repository trust to the child's harness", {
+    attemptId,
+    sessionId,
+    harness: session.brain.harness,
+    resumed: Option.isSome(saved),
+    ...repositoryTrustFields(spec.repositoryTrust),
+  });
   const logInfrastructureFailure = (error: AgentSessionError) =>
     !resumed && (error._tag === "SessionOperationError" || error._tag === "SessionInterruptedError")
       ? Effect.logWarning("Child infrastructure failure requires an automatic retry", {

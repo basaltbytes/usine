@@ -202,6 +202,7 @@ const makeCodexSessions = Effect.gen(function* () {
       environment: spec.environment,
       host: spec.host,
       confined: isConfined(spec),
+      trustsRepository: spec.trustsRepository,
       protocolFrameMib: Option.getOrUndefined(spec.protocolFrameMib),
       serve: tools.serve,
     };

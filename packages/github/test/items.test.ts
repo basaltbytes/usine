@@ -32,8 +32,13 @@ describe("gitHubPullRequest", () => {
     url: `https://github.com/acme/project/pull/7#pullrequestreview-${id}`,
     commit: null,
   });
-  const read = (reviews: ReadonlyArray<ReturnType<typeof review>>, kind: "issue" | "pr" = "pr") =>
+  const read = (
+    reviews: ReadonlyArray<ReturnType<typeof review>>,
+    kind: "issue" | "pr" = "pr",
+    origin: { readonly isCrossRepository?: boolean } = {},
+  ) =>
     gitHubPullRequest(kindStream(kind), {
+      ...origin,
       additions: 412,
       deletions: 30,
       changedFiles: 9,
@@ -68,6 +73,17 @@ describe("gitHubPullRequest", () => {
       Option.getOrNull(Option.flatMap(reading, ({ latestReview }) => latestReview))?.href,
       "https://github.com/acme/project/pull/7#pullrequestreview-5",
     );
+  });
+
+  // Catches a payload from before usine read the field that passes for the repository's own branch.
+  it.each([
+    { payload: { isCrossRepository: true }, origin: "fork" },
+    { payload: { isCrossRepository: false }, origin: "repository" },
+    { payload: {}, origin: "unknown" },
+  ])("reads the origin $origin from $payload", ({ payload, origin }) => {
+    const reading = read([], "pr", payload);
+    assert(Option.isSome(reading));
+    assert.strictEqual(reading.value.origin, origin);
   });
 
   it("reads nothing from an issue", () => {

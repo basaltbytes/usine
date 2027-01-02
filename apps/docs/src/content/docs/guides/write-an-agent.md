@@ -23,6 +23,8 @@ Create an instance-level agent that loops can reference for repository work.
    Record blockers on the issue or pull request. Do not merge.
    ```
 
+   The agent also loads the repository's own instructions and skills, so the persona doesn't need to repeat them. See [Repository configuration](/reference/configuration/agents/#repository-configuration).
+
 4. Select **Save** and resolve any validation or preflight errors before assigning the agent to a loop. A [model warning](/reference/configuration/agents/#model-warnings) doesn't prevent the save.
 
 ## Check the result

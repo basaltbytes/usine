@@ -1,3 +1,4 @@
+import { CheckoutOrigin } from "@usine/core/attempt/trust";
 import { ItemRef, type ItemKey } from "@usine/core/item";
 import type { PluginName, StreamName } from "@usine/core/plugin";
 import { PullRequestSize } from "@usine/core/pull-request";
@@ -14,9 +15,9 @@ export interface SourceDescriptions {
     payload: Schema.Json,
   ) => Option.Option<ItemRef>;
   /**
-   * Reads the size and the newest review of a stored pull request. `None` for another item, and
-   * when its source isn't running, reports no size, throws, or answers
-   * with an invalid reading.
+   * Reads the size, the newest review, and the origin of a stored pull request. `None` for another
+   * item, and when its source isn't running, has no handler, throws, or answers with an invalid
+   * reading.
    */
   readonly pullRequest: (
     source: PluginName,
@@ -46,7 +47,13 @@ export const describeWith = (
 };
 
 const decodeReading = Schema.decodeUnknownResult(
-  Schema.Option(Schema.Struct({ size: PullRequestSize, latestReview: Schema.Option(Schema.URL) })),
+  Schema.Option(
+    Schema.Struct({
+      size: PullRequestSize,
+      latestReview: Schema.Option(Schema.URL),
+      origin: CheckoutOrigin,
+    }),
+  ),
   { onExcessProperty: "error" },
 );
 

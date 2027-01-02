@@ -109,6 +109,7 @@ export const startedWithoutParent = (spec: AttemptChannel.RunSpec) =>
   AttemptChannel.Started.make({
     parentModel: Option.none(),
     conflictingSalvage: spec.conflictingSalvage,
+    repositoryTrust: spec.repositoryTrust,
   });
 
 /** Returns the outbox relay of one Attempt. */

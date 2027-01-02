@@ -19,6 +19,11 @@ export interface CodexClient {
   readonly host: ChildHost;
   /** Whether Codex starts in its own read-only sandbox, as on a member's computer. */
   readonly confined?: boolean;
+  /**
+   * Whether Codex trusts the checkout and loads its `AGENTS.md` files and `.codex` configuration.
+   * Ignored when `confined`.
+   */
+  readonly trustsRepository?: boolean;
   /** Incoming frame bound for roles that protect the orchestrator host. */
   readonly protocolFrameMib?: MessageSizeMib | undefined;
   /**

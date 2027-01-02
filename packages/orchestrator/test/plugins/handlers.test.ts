@@ -164,10 +164,10 @@ describe("TriggerSources.pullRequest", () => {
         changedFiles: 1,
         head: CommitSha.make("a".repeat(40)),
       });
-      const valid = Option.some({ size, latestReview: Option.none<URL>() });
+      const unread = { latestReview: Option.none<URL>(), origin: "unknown" } as const;
+      const valid = Option.some({ size, ...unread });
       // `Object.assign` returns a plain object, as a plugin in JavaScript can.
-      const plain = () =>
-        Option.some({ size: Object.assign({}, size), latestReview: Option.none<URL>() });
+      const plain = () => Option.some({ size: Object.assign({}, size), ...unread });
       let answer = plain;
       const plugin = testPlugin(name, {
         streams: [pingStream(ticketStream)],
@@ -210,9 +210,11 @@ describe("TriggerSources.pullRequest", () => {
               Object.assign(reading, { latestReview: Option.some("bad url") }),
             ),
           () => Option.map(plain(), (reading) => Object.assign(reading, { latestReveiw: null })),
+          () => Option.map(plain(), (reading) => Object.assign(reading, { origin: "upstream" })),
           () =>
             Option.some({
               size,
+              origin: unread.origin,
               get latestReview() {
                 return Option.some(new URL("bad url"));
               },

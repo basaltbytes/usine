@@ -640,10 +640,10 @@ export class GitHubPolling extends Context.Service<
                 timelineItems,
               ),
             };
-            // Hashes and the Run IDs built from them stay those of payloads without review URLs, so
-            // an upgrade opens no Run for an unchanged pull request.
+            // Hashes and the Run IDs built from them stay those of payloads without review URLs and
+            // `isCrossRepository`, so an upgrade opens no Run for an unchanged pull request.
             const hashed = {
-              ...completePayload,
+              ...Struct.omit(completePayload, ["isCrossRepository"]),
               reviews: {
                 ...completePayload.reviews,
                 nodes: completePayload.reviews.nodes.map((review) => Struct.omit(review, ["url"])),

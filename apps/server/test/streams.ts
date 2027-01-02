@@ -7,7 +7,7 @@ import {
   shippedStreamCatalog,
 } from "../../../packages/orchestrator/test/support/shipped-plugins.ts";
 import { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
 import { loadedBundled } from "../../../packages/orchestrator/test/support/registry.ts";
 
@@ -28,7 +28,8 @@ export const apiCatalogs = Layer.merge(catalogPools, shippedStreamCatalog);
 export const celWithSources = Layer.mergeAll(
   celWithStreams,
   TriggerSources.empty,
-  Layer.mock(ItemProjectionReader)({}),
+  // The scheduler reads the item of an Attempt that starts, to decide whether its checkout is trusted.
+  Layer.mock(ItemProjectionReader)({ get: () => Effect.succeedNone }),
 );
 
 /** Provides the bundled plugins as loaded, and the failures of the plugins' sources. */

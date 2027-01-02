@@ -7,6 +7,7 @@ import {
   type RecoveredLeftovers,
   SalvageRef,
 } from "@usine/core/attempt/salvage";
+import { repositoryTrust } from "@usine/core/attempt/trust";
 import { LoopName } from "@usine/core/loop";
 import { WorkerName } from "@usine/core/worker";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
@@ -180,6 +181,7 @@ describe("exe.dev preparation", () => {
     return Effect.gen(function* () {
       const executor = yield* Executor;
       yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
+      const trust = Option.some(repositoryTrust("members", "repository"));
       // The sweep failure doesn't block prepare, and the path outside the Worker root isn't touched.
       const prepared = yield* executor.prepare(
         CheckoutRequest.make({
@@ -188,6 +190,7 @@ describe("exe.dev preparation", () => {
           maxBackgroundWaitMinutes: Option.some(9),
           maxReattachMinutes: Option.some(20),
           allowUsageCredits: true,
+          repositoryTrust: trust,
         }),
       );
       assert.strictEqual(prepared.workspace.spec.attemptId, ATTEMPT_ID);
@@ -197,6 +200,7 @@ describe("exe.dev preparation", () => {
       assert.deepStrictEqual(prepared.workspace.spec.maxBackgroundWaitMinutes, Option.some(9));
       assert.deepStrictEqual(prepared.workspace.spec.maxReattachMinutes, Option.some(20));
       assert.isTrue(prepared.workspace.spec.allowUsageCredits);
+      assert.deepStrictEqual(prepared.workspace.spec.repositoryTrust, trust);
       const commandLine = ssh.state.commands.map(({ args }) => args.join(" ")).join("\n");
       assert(!commandLine.includes("/tmp/not-a-worker-child"));
       assert(commandLine.includes("integrations attach"));

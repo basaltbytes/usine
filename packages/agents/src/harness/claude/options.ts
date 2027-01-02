@@ -21,6 +21,21 @@ export const processEnvironment = (
     : { ...environment };
 
 /**
+ * Where Claude Code loads settings, hooks, instruction files, and skills from: the Worker user's
+ * files, and the checkout's when the session trusts it, as Claude Code does without this option.
+ * The checkout's hooks and MCP servers run with the session's credential. On a member's computer,
+ * nothing loads: a hook could run a command, a permission rule could allow an edit, and an API key
+ * in `env` could bill the turn instead of the sign-in.
+ */
+const settingSources = ({
+  admitted,
+  trustsRepository,
+}: SessionSpec): NonNullable<ClaudeQueryOptions["settingSources"]> => {
+  if (admitted.context.placement === "computer") return [];
+  return trustsRepository ? ["user", "project", "local"] : ["user"];
+};
+
+/**
  * The options that select the brain, checkout, and environment of every Claude Code launch. The
  * effort `off` turns thinking off, because the SDK has no effort value for it. Without an effort,
  * Claude Code chooses the effort and the thinking of the model.
@@ -42,11 +57,7 @@ export const brainOptions = (
     model: spec.session.brain.model,
     // The Worker-provisioned binary that the readiness checks inspect.
     pathToClaudeCodeExecutable: "claude",
-    // The worktree is untrusted, so its project and local settings (hooks, env) are not loaded into
-    // a child that has the App credential; only the Worker user's settings apply. On a member's
-    // computer their settings don't apply either: a hook could run a command, a permission rule
-    // could allow an edit, and an API key in `env` could bill the turn instead of the sign-in.
-    settingSources: spec.admitted.context.placement === "computer" ? [] : ["user"],
+    settingSources: settingSources(spec),
   };
   if (effort === undefined) return shared;
   return effort === "off"

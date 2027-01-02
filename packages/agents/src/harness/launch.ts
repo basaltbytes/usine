@@ -250,6 +250,7 @@ export const childSpec = (request: ChildRequest, admitted: AdmittedBrain): Sessi
     environment: request.environment,
     maxBackgroundWaitMinutes: request.maxBackgroundWaitMinutes,
     allowUsageCredits: request.allowUsageCredits,
+    trustsRepository: request.trustsRepository,
   });
 
 /** The conversation state that `request` restores. */

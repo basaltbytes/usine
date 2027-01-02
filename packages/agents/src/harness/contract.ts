@@ -67,6 +67,12 @@ export class SessionSpec extends Schema.Class<
    * Without it, a harness that reads that report ends the session with `AgentCapacityError`.
    */
   allowUsageCredits: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+  /**
+   * Whether the harness loads the configuration that the checkout has for it: instruction files,
+   * skills, settings, and hooks, which run with the session's environment. Claude Code and Codex
+   * read it, except on a member's computer, where they never load that configuration.
+   */
+  trustsRepository: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 }) {}
 
 /** An attachment available at `path` on the harness's host. */

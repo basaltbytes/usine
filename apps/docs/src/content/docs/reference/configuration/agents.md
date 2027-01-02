@@ -105,7 +105,27 @@ Local Codex launches use file credential storage (`~/.codex/auth.json` or `$CODE
 - **Session persistence and recovery**: On Linux SSH workers, Antigravity, Claude Code, and Codex run under a per-child process owner (requiring `/proc` and Node.js) with a two-minute heartbeat lease, so transient SSH disconnects reconnect without losing the turn. Across orchestrator restarts or process exits, Antigravity, Claude Code, Codex, and Pi resume saved conversations and replay unread operator guidance. A child that loses its process gets up to three continuation turns within ten minutes; restarts of the server don't count. Resumed sessions keep cumulative token totals, operator holds, and pauses.
 - **Codex models**: Before a Codex child starts, usine checks its model against the models that Codex lists. With a ChatGPT login through the gateway, Codex lists the login's catalog, which includes models newer than the CLI release, such as `gpt-6.3-astra`. With any other login or key, Codex lists the catalog bundled in the CLI, and a model outside it fails with an unknown-model error that names the CLI version and the offered models. If Codex lists no models at all, for example because the catalog request failed, the child starts without the check and logs a warning.
 - **Background work**: Claude Code children report background tasks and wait for them to finish (up to [`settings.max_background_wait_minutes`](/reference/configuration/settings/#background-work)).
-- **Checkout isolation and attribution**: Children run without approval prompts and ignore untrusted project-local harness config/hooks (while still reading repository agent instructions). Claude Code disables default commit/PR attribution unless repository instructions request it; Codex attribution is controlled by your ChatGPT account settings (API-key runs add no attribution).
+- **Attribution**: Children run without approval prompts. Claude Code disables default commit/PR attribution unless repository instructions request it; Codex attribution is controlled by your ChatGPT account settings (API-key runs add no attribution).
+
+### Repository configuration
+
+An agent on Claude Code or Codex loads the configuration in its checkout as the harness does on your computer, if the checkout is trusted. By default, every checkout is trusted except for a pull request from a fork. See [Repository trust](/reference/configuration/settings/#repository-trust).
+
+| Harness | Trusted checkout | Other checkout |
+| --- | --- | --- |
+| Claude Code | `CLAUDE.md`, or `AGENTS.md` if there is no `CLAUDE.md`. `.claude/rules`, `.claude/skills`, `.claude/commands`, and `.claude/agents`. Hooks, `env`, and permission rules in `.claude/settings.json`. The servers in `.mcp.json`, which start without approval | Nothing |
+| Codex | `AGENTS.md`, `.agents/skills`, `.codex/skills`, and `.codex/config.toml` with its MCP servers. Not the hooks in `.codex/hooks.json` | `.agents/skills` and `.codex/skills` |
+| OpenCode | `AGENTS.md` | The same |
+| Pi | `AGENTS.md`, or `CLAUDE.md` if there is no `AGENTS.md`, at the root and in the folders above the checkout | The same |
+| Antigravity | `AGENTS.md`, `GEMINI.md`, and `.agents/skills` | The same |
+
+- **`AGENTS.md` and `CLAUDE.md` in one repository**: Claude Code reads `AGENTS.md` only if neither the repository nor a folder above the checkout has a `CLAUDE.md`. If you have both files, put the line `@AGENTS.md` in `CLAUDE.md`. A sentence that only names the file, such as "See AGENTS.md", doesn't load it.
+- **Skills for both harnesses**: Claude Code doesn't read `.agents/skills`, and Codex doesn't read `.claude/skills`. To share a skill, keep it in `.agents/skills` and link to it from `.claude/skills`.
+- **Settings of the agent**: The agent's model and effort win over the ones in the repository's configuration.
+- **Permission rules**: Claude Code applies the repository's `deny` rules. It refuses a call that matches an `ask` rule, because nobody can answer.
+- **Hooks**: Hooks run on the worker with the agent's credentials. If the program of a hook isn't installed there, Claude Code ignores the error and continues. A hook that exits with code 2 blocks the action: the agent sees the hook's message, and the same call fails again. Install the program in the attempt image, or let the hook exit with 0 when it is missing.
+
+`decision` sessions, preflight, and the supervisor always run as in a checkout that isn't trusted.
 
 ### Antigravity children
 
@@ -126,7 +146,7 @@ OpenCode runs `opencode serve` behind a per-child bridge on SSH workers (not sup
 
 A model with any other provider prefix, such as `anthropic/<model>`, is refused when you save the agent, with the list of supported providers.
 
-Each child uses isolated OpenCode data, config, state, and cache directories inside the attempt home while tool commands keep the worker's `XDG_*` environment. OpenCode reads only the checkout's root `AGENTS.md` (disabling checkout plugins, skills, MCP servers, `CLAUDE.md`, web fetch/search, and interactive questions). Usage records under `apiKeys`, and steering, interrupts, background commands, and restart recovery work like other harnesses.
+Each child uses isolated OpenCode data, config, state, and cache directories inside the attempt home while tool commands keep the worker's `XDG_*` environment. OpenCode reads the checkout's root `AGENTS.md`, and the one of a subfolder after the agent reads a file there. Checkout plugins, skills, MCP servers, `CLAUDE.md`, web fetch and search, and interactive questions are off. Usage records under `apiKeys`, and steering, interrupts, background commands, and restart recovery work like other harnesses.
 
 ## Preflight
 

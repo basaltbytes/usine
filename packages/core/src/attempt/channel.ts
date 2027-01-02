@@ -20,6 +20,7 @@ import { type Comment, StepResult } from "../step/result.ts";
 import { WorkerName, WriterLogin } from "../worker.ts";
 import { AttemptFailure } from "./failure.ts";
 import { AttemptSalvage, SalvagePushed } from "./salvage.ts";
+import { RepositoryTrust } from "./trust.ts";
 
 /** The envelope version emitted by this package; transcript readers use it to decode stored messages. */
 export const PROTOCOL_VERSION = 7 as const;
@@ -92,6 +93,14 @@ export class RunSpec extends Schema.Class<
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
     Schema.withConstructorDefault(Effect.succeed(false)),
   ),
+  /**
+   * Whether the children load the repository's own configuration. `None` for older Attempts, whose
+   * children don't.
+   */
+  repositoryTrust: Schema.OptionFromNullOr(RepositoryTrust).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(Option.none<RepositoryTrust>())),
+  ),
   /** The previous Attempt's pushed salvage, applied on top of `baseCommit` and rebased if the base moved. */
   resume: Schema.OptionFromNullOr(SalvagePushed),
   /** The previous Attempt's pushed salvage that conflicts with `baseCommit` and isn't applied. */
@@ -138,6 +147,11 @@ export class Started extends Schema.TaggedClass<
   conflictingSalvage: Schema.OptionFromNullOr(SalvagePushed).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
     Schema.withConstructorDefault(Effect.succeed(Option.none<SalvagePushed>())),
+  ),
+  /** Whether the children load the repository's own configuration, or `None` for older Attempts. */
+  repositoryTrust: Schema.OptionFromNullOr(RepositoryTrust).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(Option.none<RepositoryTrust>())),
   ),
 }) {}
 
