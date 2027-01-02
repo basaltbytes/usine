@@ -174,28 +174,6 @@ describe("event-driven coordinator operator input", () => {
     }).pipe(Effect.scoped),
   );
 
-  // Catches an attempt that ends with the agent's answer to the guard, before the agent's work.
-  it.live("ends with the report that follows an answer to the runaway guard", () =>
-    Effect.gen(function* () {
-      const database = yield* temporaryDatabase;
-      const request = coordinated("input/guard-answer");
-      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
-      const execution = yield* process.execute(request, recordingSink().sink);
-      const child = yield* process.nextChild;
-      const warning = AttemptChannel.Steer.make({
-        message: "85 of 100 tokens used by this Attempt; commit and push your work now.",
-      });
-      yield* process.attempts.intervene(request.spec.attemptId, toParent(warning, "engine"));
-      yield* child.reply("I'll push now.");
-      yield* child.reply("Pushed the work.");
-      const report = yield* Fiber.join(execution);
-      yield* process.stop;
-
-      assert.strictEqual(report.message, "Pushed the work.");
-      assert.isFalse(report.answeredOperator);
-    }).pipe(Effect.scoped),
-  );
-
   it.live("holds the child's report until release, and fails an answer without work", () =>
     Effect.gen(function* () {
       const database = yield* temporaryDatabase;
@@ -1165,6 +1143,11 @@ describe("event-driven coordinator operator input across restarts", () => {
       name: "keeps the end of a pause that a Steer applied when a stop follows at once",
       before: AttemptChannel.Interrupt.make(),
       action: AttemptChannel.Steer.make({ message: "Continue with the docs." }),
+    },
+    {
+      name: "keeps the end of a Hold that a Steer applied when a stop follows at once",
+      before: AttemptChannel.OperatorMessage.make({ message: "Wait for my review." }),
+      action: AttemptChannel.Steer.make({ message: "Continue with the docs.", release: true }),
     },
   ])
     it.live(name, () =>

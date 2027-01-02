@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { Interrupt, Release, Steer } from "@usine/core/attempt/channel";
 import { Effect, Fiber, Layer, Option, Queue, Result } from "effect";
 import { TestClock } from "effect/testing";
+import { CONTINUATION_MESSAGE } from "../../../src/harness/continuation.ts";
 import { BACKGROUND_TURN_GRACE } from "../../../src/harness/conversation/background.ts";
 import { ChildBackend, ChildRequest, type OnDelivery } from "../../../src/runtime.ts";
 import { noDelivery } from "../conversation/fixture.ts";
@@ -10,7 +11,9 @@ import {
   answeredWithWork,
   assistant,
   claudeChild,
+  goesOn,
   infoLines,
+  inputOf,
   lifecycle,
   openOutput,
   request,
@@ -20,7 +23,6 @@ import {
   turnDriver,
   turnlessNotification,
   waiting,
-  wentOn,
 } from "./fixture.ts";
 
 const toolCall = {
@@ -36,7 +38,11 @@ const toolResult = {
 };
 
 /** Launches a child on `frames`, and returns its controls and result. */
-const launched = (frames: Parameters<typeof openOutput>[0], held = false) =>
+const launched = (
+  frames: Parameters<typeof openOutput>[0],
+  held = false,
+  maxBackgroundWaitMinutes = Option.none<number>(),
+) =>
   Effect.gen(function* () {
     const { inputs, output, sdk } = yield* openOutput(frames);
     const logs = infoLines();
@@ -44,17 +50,21 @@ const launched = (frames: Parameters<typeof openOutput>[0], held = false) =>
       claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer)),
     );
     const running = yield* Effect.flatMap(ChildBackend, (backend) =>
-      backend.launch(ChildRequest.make({ ...request(), held })),
+      backend.launch(ChildRequest.make({ ...request(), held, maxBackgroundWaitMinutes })),
     ).pipe(Effect.provide(context));
     const result = yield* Effect.forkScoped(running.result);
-    /** Sends an operator steer and returns the UUID that Claude got it with, and reports it by. */
+    /** Waits until Claude gets `message`, and returns the UUID that Claude reports it by. */
+    const taken = (message: string) =>
+      Effect.gen(function* () {
+        const uuid = yield* inputOf(inputs, message);
+        assert(uuid !== undefined);
+        return uuid;
+      });
+    /** Sends an operator steer, and returns the UUID that Claude reports it by. */
     const steer = (message: string, onDelivery: OnDelivery = noDelivery) =>
       Effect.gen(function* () {
         yield* running.intervene(Steer.make({ message }), onDelivery);
-        let sent = yield* Queue.take(inputs);
-        while (sent.message.content !== message) sent = yield* Queue.take(inputs);
-        assert(sent.uuid !== undefined);
-        return sent.uuid;
+        return yield* taken(message);
       });
     const until = (condition: (lines: ReadonlyArray<string>) => boolean) =>
       Effect.gen(function* () {
@@ -67,7 +77,7 @@ const launched = (frames: Parameters<typeof openOutput>[0], held = false) =>
         yield* Queue.offerAll(output, [...frames, tasks()]);
         yield* until((lines) => snapshots(lines) > before);
       });
-    return { running, output, result, steer, until, write };
+    return { running, output, result, steer, taken, until, write, goesOn: goesOn(inputs, output) };
   });
 
 /** Launches a child that runs a tool. */
@@ -103,8 +113,8 @@ it.effect.each([
       assistant("Lint passed"),
       { ...answered("Lint passed"), user_message_uuids: [id] },
       state("idle"),
-      ...wentOn,
     ]);
+    yield* session.goesOn;
     assert.strictEqual((yield* Fiber.join(session.result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
@@ -205,8 +215,8 @@ it.effect.each([
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
-      ...wentOn,
     ]);
+    if (answer === "Task done") yield* session.goesOn;
     assert.strictEqual((yield* Fiber.join(session.result)).message, answer);
   }).pipe(Effect.scoped),
 );
@@ -310,16 +320,27 @@ it.effect("pauses the session again when Claude cancels the steer that resumed i
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
-      ...wentOn,
     ]);
+    yield* session.goesOn;
     assert.strictEqual((yield* Fiber.join(session.result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
 
-// Catches a reply that ends the session because the message after it got no turn.
-it.effect("goes on with the task when Claude cancels the steer that resumed a kept reply", () =>
+// Catches a reply that ends the session because the message after it got no turn, and a continuation
+// in place of an answer whose wait limit passed or that the operator released.
+it.effect.each([
+  { kept: "after the work ended, under a pause", goesOn: true },
+  { kept: "after its wait limit passed, under a pause", goesOn: false },
+  { kept: "after the work ended, under a Hold that a Release ends", goesOn: false },
+])("ends a reply kept $kept when Claude cancels the next steer", ({ kept, goesOn }) =>
   Effect.gen(function* () {
-    const session = yield* launched([state("running"), tasks("ci-watch")]);
+    const limit = kept.includes("limit");
+    const held = kept.includes("Hold");
+    const session = yield* launched(
+      [state("running"), tasks("ci-watch")],
+      held,
+      limit ? Option.some(1) : Option.none(),
+    );
     const question = yield* session.steer("Is CI green?");
     yield* Queue.offerAll(session.output, [
       assistant("Not yet"),
@@ -327,17 +348,64 @@ it.effect("goes on with the task when Claude cancels the steer that resumed a ke
       state("idle"),
     ]);
     yield* session.until(waiting);
-    yield* session.running.intervene(Interrupt.make(), noDelivery);
-    yield* session.write();
-    yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+    if (!held) yield* session.running.intervene(Interrupt.make(), noDelivery);
+    if (limit) yield* TestClock.adjust("1 minute");
+    else {
+      yield* session.write();
+      yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+    }
     yield* session.until((lines) =>
       lines.some((line) => line.includes("Hold or pause keeps its answer until a Release")),
     );
     const next = yield* session.steer("Also run the linter.");
-    yield* session.write(lifecycle(next, "queued"), lifecycle(next, "cancelled"), state("idle"));
-    assert.isUndefined(session.result.pollUnsafe(), "the kept reply isn't the report");
-    yield* Queue.offerAll(session.output, wentOn);
-    assert.strictEqual((yield* Fiber.join(session.result)).message, "Task done");
+    if (held) yield* session.running.intervene(Release.make(), noDelivery);
+    yield* Queue.offerAll(session.output, [
+      lifecycle(next, "queued"),
+      lifecycle(next, "cancelled"),
+      state("idle"),
+    ]);
+    if (goesOn) yield* session.goesOn;
+    const { message } = yield* Fiber.join(session.result);
+    assert.strictEqual(message, goesOn ? "Task done" : "Not yet");
+  }).pipe(Effect.scoped),
+);
+
+// Catches a run that hangs, or ends with the reply, because Claude dropped the input that goes on
+// with the task.
+it.effect.each([
+  { ends: "cancels it", frames: (id: string) => [lifecycle(id, "cancelled")] },
+  {
+    ends: "starts it without a turn",
+    frames: (id: string) => [lifecycle(id, "started"), state("running"), state("idle")],
+  },
+])("waits for the operator after a reply when Claude $ends", ({ frames }) =>
+  Effect.gen(function* () {
+    const session = yield* launched([state("running")]);
+    const driver = yield* turnDriver(session.running, () => session.output);
+    const question = yield* session.steer("Why?");
+    yield* Queue.offerAll(session.output, [
+      assistant("Because"),
+      { ...answered("Because"), user_message_uuids: [question] },
+      state("idle"),
+    ]);
+    const own = yield* session.taken(CONTINUATION_MESSAGE);
+    // Claude reports idle again before it starts the turn of the input that it queued.
+    yield* session.write(lifecycle(own, "queued"), state("idle"));
+    assert.notInclude(driver.taken, "SessionIdle", "the queued input starts a turn");
+    yield* Queue.offerAll(session.output, frames(own));
+    yield* driver.until("SessionIdle");
+    assert.isUndefined(session.result.pollUnsafe(), "the reply isn't the report");
+    const next = yield* session.steer("Go on.");
+    yield* driver.until("SessionResumed");
+    yield* Queue.offerAll(session.output, [
+      state("running"),
+      lifecycle(next, "started"),
+      toolCall,
+      toolResult,
+      answered("Pushed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Pushed");
   }).pipe(Effect.scoped),
 );
 
@@ -349,7 +417,8 @@ it.effect("returns the answer of a steer's turn when a Release arrives during th
     yield* session.running.intervene(Release.make(), noDelivery);
     yield* session.write();
     assert.isUndefined(session.result.pollUnsafe(), "the steer's turn runs");
-    yield* Queue.offerAll(session.output, [answered("Lint passed"), state("idle"), ...wentOn]);
+    yield* Queue.offerAll(session.output, [answered("Lint passed"), state("idle")]);
+    yield* session.goesOn;
     assert.strictEqual((yield* Fiber.join(session.result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
@@ -399,8 +468,8 @@ it.effect("answers a counted turn after Claude completes the message of the turn
       assistant("Logs checked"),
       answered("Logs checked"),
       state("idle"),
-      ...wentOn,
     ]);
+    yield* session.goesOn;
     assert.strictEqual((yield* Fiber.join(session.result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
@@ -443,8 +512,8 @@ it.effect("answers a steer that Claude queues after a result that names another 
       assistant("Lint passed"),
       { ...answered("Lint passed"), user_message_uuids: [second] },
       state("idle"),
-      ...wentOn,
     ]);
+    yield* session.goesOn;
     assert.strictEqual((yield* Fiber.join(session.result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
@@ -502,8 +571,8 @@ it.effect("answers a turn that a notification without a turn interrupts", () =>
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
-      ...wentOn,
     ]);
+    yield* session.goesOn;
     assert.strictEqual((yield* Fiber.join(session.result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
@@ -519,8 +588,8 @@ it.effect("answers a started steer after a notification without a turn", () =>
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
-      ...wentOn,
     ]);
+    yield* session.goesOn;
     assert.strictEqual((yield* Fiber.join(session.result)).message, "Task done");
   }).pipe(Effect.scoped),
 );

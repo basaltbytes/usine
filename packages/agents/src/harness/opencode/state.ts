@@ -24,6 +24,11 @@ export type Execution = Data.TaggedEnum<{
    */
   AwaitingWork: {};
   /**
+   * The execution's answer only replied to the operator, and the runtime posted the input that goes
+   * on with the task. The execution that the input starts answers instead, unless OpenCode drops it.
+   */
+  AwaitingContinuation: {};
+  /**
    * The runtime posted an interrupt for `intent`, which OpenCode `answered` or not yet. `late` holds
    * the keys of the inputs posted after the answer of a pause, each of which can start a successor
    * execution.
@@ -60,6 +65,7 @@ export const requestInterrupt = (
     case "Idle":
     case "AwaitingInput":
     case "AwaitingWork":
+    case "AwaitingContinuation":
     case "AwaitingSuccessor":
       return [false, execution];
   }
@@ -145,6 +151,25 @@ export const workReported = (execution: Execution, listed: boolean): Execution =
       ? Execution.AwaitingWork()
       : Execution.Idle()
     : execution;
+
+/** Returns the execution once the runtime posts the input that goes on with the task after a reply. */
+export const continuationPosted = (execution: Execution): Execution =>
+  execution._tag === "Idle" || execution._tag === "AwaitingWork"
+    ? Execution.AwaitingContinuation()
+    : execution;
+
+/**
+ * Returns whether no execution goes on with the task after a reply, because OpenCode won't deliver
+ * the inputs `dropped` and no other input is `pending`, and the execution after the check.
+ */
+export const continuationDropped = (
+  execution: Execution,
+  pending: Pending,
+  dropped: ReadonlyArray<number>,
+): readonly [boolean, Execution] =>
+  execution._tag === "AwaitingContinuation" && dropped.length > 0 && unread(pending) === 0
+    ? [true, Execution.Idle()]
+    : [false, execution];
 
 /**
  * Returns the execution after the runtime found input that OpenCode hasn't delivered once an

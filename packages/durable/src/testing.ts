@@ -5,6 +5,7 @@ import {
   type AgentReport,
   type HarnessRefusedError,
   harnessFailure,
+  hasReportMarker,
   type AgentSessionError,
   ChildBackend,
   type ChildRequest,
@@ -67,8 +68,8 @@ export interface StubChild {
   /**
    * Reads the queued operator messages, then finishes with `message` as the report. Under a Hold,
    * the report is delayed until release. The report answers the operator if the child read operator
-   * input after its last emitted `ToolStarted`. Without a Hold, such a child doesn't finish: it
-   * goes on with its task, and the next `reply` ends that turn.
+   * input after its last emitted `ToolStarted`. Without a Hold, such a child doesn't finish unless
+   * `message` has a report marker: it goes on with its task, and the next `reply` ends that turn.
    */
   readonly reply: (message: string) => Effect.Effect<void>;
   /** Reads the queued operator messages, as a harness does at a turn boundary. */
@@ -176,7 +177,7 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
       Effect.andThen(
         Effect.suspend(() => {
           if (!held) {
-            if (!answering) return finish(message);
+            if (!answering || hasReportMarker(message)) return finish(message);
             answering = false;
             return emit(TextOutput.make({ session, text: message }));
           }
@@ -230,6 +231,7 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
       interventions.push(action);
       if (action._tag === "OperatorMessage" || action._tag === "Steer") {
         if (action._tag === "OperatorMessage") held = true;
+        else if (action.release === true) held = false;
         const stopped = Option.isSome(pending) || paused;
         paused = false;
         if (!stopped) {

@@ -28,7 +28,7 @@ import {
 } from "effect";
 import { Tool, Toolkit } from "effect/ai";
 import { LocalProcess } from "../../src/child-host/child-host.ts";
-import { ChildProcessLost } from "../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../src/child-host/loss.ts";
 import {
   antigravityPrintArgs,
   resolveAntigravityHome,

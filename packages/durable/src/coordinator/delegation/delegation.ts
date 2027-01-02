@@ -131,7 +131,11 @@ const impliedSupervision = (previous: Supervision, action: AttemptChannel.Operat
   Supervision.make({
     sessionId: previous.sessionId,
     held:
-      action._tag === "OperatorMessage" ? true : action._tag === "Release" ? false : previous.held,
+      action._tag === "OperatorMessage"
+        ? true
+        : action._tag === "Release" || (action._tag === "Steer" && action.release === true)
+          ? false
+          : previous.held,
     paused:
       action._tag === "Interrupt"
         ? true

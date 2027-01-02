@@ -2,6 +2,7 @@ import type { AgentSession, AgentSessionId, OperatorMessageId } from "@usine/cor
 import { type Effect, type FiberSet, type Option, Ref } from "effect";
 import type { AgentSessionError } from "../../runtime.ts";
 import type { sessionConversation } from "../conversation/conversation.ts";
+import type { Receipt } from "../receipts.ts";
 import type { SessionChannel } from "../session.ts";
 import type { OpenCodeApi } from "./api.ts";
 import type { OpenCodeTokens } from "./codec.ts";
@@ -40,9 +41,9 @@ export interface OpenCodeState {
 /** Operator message IDs by the OpenCode message IDs that the session posted them with. */
 export type OperatorIds = ReadonlyMap<string, OperatorMessageId>;
 
-/** The shared conversation of an OpenCode session, whose signals are operator message IDs. */
+/** The shared conversation of an OpenCode session, whose signals are receipts. */
 type OpenCodeConversation = Effect.Success<
-  ReturnType<typeof sessionConversation<OperatorMessageId>>
+  ReturnType<typeof sessionConversation<ReadonlyArray<Receipt>>>
 >;
 
 /** What the event handlers and the done check of one OpenCode session share. */

@@ -26,7 +26,7 @@ import {
   Stream,
 } from "effect";
 import { openFixture, providers, scenarios } from "./fixture.ts";
-import { ChildProcessLost } from "../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../src/child-host/loss.ts";
 import {
   ChildBackend,
   ChildRequest,

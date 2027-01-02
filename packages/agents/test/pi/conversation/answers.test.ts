@@ -10,7 +10,12 @@ import { Effect, Fiber, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { BACKGROUND_TURN_GRACE } from "../../../src/harness/conversation/background.ts";
 import { ConversationFactory } from "../../../src/harness/conversation/conversation.ts";
-import { AgentResultError } from "../../../src/runtime.ts";
+import { ChildProcessLost } from "../../../src/child-host/loss.ts";
+import {
+  AgentResultError,
+  type AgentSessionError,
+  SessionOperationError,
+} from "../../../src/runtime.ts";
 import { CONTINUATION_TURN, taskTurn } from "../../../src/harness/user-turn.ts";
 import { capturedLogs, child, ciWatch, conversation, logged, noDelivery } from "./fixture.ts";
 
@@ -307,7 +312,11 @@ describe("answers to the operator", () => {
       assert.deepStrictEqual(session.ownTurns, [], "the reply waits for the work");
       if (goesOn) {
         yield* session.reportBackground(Option.some([]));
+        yield* session.emitted;
         yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+        // The wait ends in the transcript, or the next turn shows as waiting for background work.
+        const emitted = yield* session.emitted;
+        assert.deepStrictEqual(emitted, ["AnswerWaitEnded"]);
       } else if (end === "the wait passed its limit") yield* TestClock.adjust("10 minutes");
       else yield* session.intervene(ReturnAnswer.make(), noDelivery);
       if (goesOn) {
@@ -321,25 +330,109 @@ describe("answers to the operator", () => {
     }),
   );
 
-  // Catches a session that never ends because the send ran in a wait timer.
-  it.effect("fails when the harness refuses the continuation after background work ended", () =>
+  /** Returns a child that read a steer and whose continuation the harness fails with `error`. */
+  const askedFailing = (id: string, error: AgentSessionError) =>
     Effect.gen(function* () {
       const make = yield* ConversationFactory;
-      const refused = AgentResultError.make({
-        sessionId: Option.none(),
-        message: "The harness refused the input",
-      });
       const factory: typeof make = (options) =>
-        make({ ...options, startOwnTurn: () => Effect.fail(refused) });
-      const session = yield* asked("refused").pipe(
-        Effect.provideService(ConversationFactory, factory),
-      );
+        make({ ...options, startOwnTurn: () => Effect.fail(error) });
+      return yield* asked(id).pipe(Effect.provideService(ConversationFactory, factory));
+    });
+
+  // Catches a session that never ends because the send ran in a wait timer.
+  it.effect.each([
+    AgentResultError.make({ sessionId: Option.none(), message: "The harness refused the input" }),
+    SessionOperationError.make({
+      operation: "steer",
+      sessionId: Option.none(),
+      message: "The request timed out",
+      cause: new Error("timeout"),
+    }),
+  ])("fails on $_tag from the continuation after background work ended", (refused) =>
+    Effect.gen(function* () {
+      const session = yield* askedFailing("refused", refused);
       yield* session.reportBackground(Option.some([ciWatch]));
       yield* session.finish("CI still runs.");
       yield* session.reportBackground(Option.some([]));
       yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
       const failure = yield* session.result.pipe(Fiber.join, Effect.flip);
       assert.strictEqual(failure, refused);
+    }),
+  );
+
+  // Catches a session that fails in place of the recovery that its harness starts.
+  it.effect("leaves a process lost during the continuation to the harness", () =>
+    Effect.gen(function* () {
+      const message = "The process exited";
+      const cause = ChildProcessLost.make({ exitCode: 1, stderrTail: "" });
+      const lost = SessionOperationError.make({
+        operation: "steer",
+        sessionId: Option.none(),
+        message,
+        cause,
+      });
+      const session = yield* askedFailing("lost-during-continuation", lost);
+      const failure = yield* session.finish("Only the lockfile changed.").pipe(Effect.flip);
+      assert.strictEqual(failure, lost);
+      assert.isUndefined(session.result.pollUnsafe());
+    }),
+  );
+
+  const failed = AgentResultError.make({ sessionId: Option.none(), message: "The child failed" });
+
+  // Catches a turn that a harness runs for a session that failed while its answer arrived.
+  it.effect("starts no turn after a reply of a session that failed", () =>
+    Effect.gen(function* () {
+      const session = yield* asked("replied-after-failure");
+      yield* session.channel.fail(failed);
+      yield* session.finish("Only the lockfile changed.");
+      assert.deepStrictEqual(session.ownTurns, []);
+    }),
+  );
+
+  // Catches a wait limit that closes the harness, or idles, after the session failed.
+  it.effect("does nothing at the wait limit of a session that failed", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(child("limit-after-failure"), {}, Option.some(1));
+      yield* session.reportBackground(Option.some([ciWatch]));
+      yield* session.finish("CI still runs.");
+      yield* session.channel.fail(failed);
+      yield* TestClock.adjust("1 minute");
+      const stopped = yield* session.stopped;
+      assert.isFalse(stopped);
+    }),
+  );
+
+  // Catches a held child whose reply ends the attempt, because its answer came before the Release.
+  it.effect("goes on with the task after a steer that released the Hold", () =>
+    Effect.gen(function* () {
+      const session = yield* heldAfterWork("steer-releases");
+      const state = yield* session.intervene(
+        Steer.make({ message: "Why?", release: true }),
+        noDelivery,
+      );
+      assert.isFalse(state.held);
+      yield* session.finish("The tests need a database.");
+      assert.deepStrictEqual(session.ownTurns, [CONTINUATION_TURN]);
+      yield* session.finish("Opened the pull request.");
+      assert.strictEqual((yield* Fiber.join(session.result)).message, "Opened the pull request.");
+    }),
+  );
+
+  // Catches a restart that returns a reply which waits for the operator as the report.
+  it.effect("waits after a restart with a reply that no turn followed", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(child("reply-restored"), {
+        idle: Option.some("Because."),
+        idleAnsweredOperator: true,
+      });
+      assert.isUndefined(session.result.pollUnsafe());
+      const idle = yield* session.isIdle;
+      assert.isTrue(idle);
+      yield* session.intervene(Release.make(), noDelivery);
+      const result = yield* Fiber.join(session.result);
+      assert.strictEqual(result.message, "Because.");
+      assert.isTrue(result.answeredOperator);
     }),
   );
 

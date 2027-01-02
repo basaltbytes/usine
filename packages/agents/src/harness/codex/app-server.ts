@@ -17,7 +17,8 @@ import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { HostInput } from "../../child-host/child-host.ts";
 import { startChildProcess, childProcessCommand } from "../../child-host/node.ts";
 import { boundedLines, previewLine } from "../../child-host/lines.ts";
-import { ChildProcessLost, processError, stopChildProcess } from "../../child-host/process.ts";
+import { ChildProcessLost } from "../../child-host/loss.ts";
+import { processError, stopChildProcess } from "../../child-host/process.ts";
 import { pendingRequests } from "../../child-host/requests.ts";
 import {
   HttpConnectionFailedCodexErrorInfo,

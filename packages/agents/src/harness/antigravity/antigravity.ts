@@ -33,6 +33,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
+import { isProcessLoss } from "../../child-host/loss.ts";
 import { isRemoteHost } from "../../child-host/child-host.ts";
 import { isOwnerUnreachable, OwnerTimedOut, STOP_TIMEOUT } from "../../child-host/process.ts";
 import {
@@ -56,7 +57,7 @@ import { type MessageTaken, sessionConversation } from "../conversation/conversa
 import { HarnessCatalog } from "../harness.ts";
 import { apiKeys } from "../pool.ts";
 import { Receipt } from "../receipts.ts";
-import { isProcessLoss, sessionRecovery } from "../recovery.ts";
+import { sessionRecovery } from "../recovery.ts";
 import { type HarnessRuntime, openWithTools } from "../runtime.ts";
 import { sessionChannel } from "../session.ts";
 import type { HostToolSet } from "../tools.ts";

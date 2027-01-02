@@ -4,7 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { type AgentSessionEvent, RoleName, RoleSession } from "@usine/core/agent/session";
 import { Effect, Fiber, Option, Queue, Result, Schema, Stream } from "effect";
 import { RemoteShell } from "../../src/child-host/child-host.ts";
-import { ChildProcessLost } from "../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../src/child-host/loss.ts";
 import { admitBrain, AdmissionContext } from "../../src/harness/admission.ts";
 import { catalog } from "../../src/harness/catalog.ts";
 import { continuationPolicy } from "../../src/harness/continuation.ts";

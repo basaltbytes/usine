@@ -117,8 +117,8 @@ export interface Inbox<A extends Unread> {
   /** The native items that the session already counted, which acknowledge nothing again. */
   readonly counted: ReadonlyArray<string>;
   /**
-   * How many turns the harness queues for input that `unread` doesn't list, such as input that an
-   * earlier usine process sent.
+   * How many turns the harness queues for input that `unread` doesn't list: the session's own input
+   * that goes on with the task, or input that an earlier usine process sent.
    */
   readonly otherTurns: number;
   /**

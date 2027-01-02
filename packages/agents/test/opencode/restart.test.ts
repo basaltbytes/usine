@@ -9,7 +9,7 @@ import { OperatorMessage, Steer } from "@usine/core/attempt/channel";
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { RemoteShell } from "../../src/child-host/child-host.ts";
-import { ChildProcessLost } from "../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../src/child-host/loss.ts";
 import { CONTINUATION_MESSAGE } from "../../src/harness/continuation.ts";
 import { serverRestartTurn } from "../../src/harness/user-turn.ts";
 import { openCodeMessageId } from "../../src/harness/opencode/codec.ts";
@@ -24,6 +24,7 @@ import {
   forkedCheck,
   goesOn,
   launched,
+  repliedOnly,
   type ScriptedBridge,
   scriptedBackend,
   scriptedServer,
@@ -493,6 +494,24 @@ describe("OpenCode restart", () => {
         yield* third.value.emit(line);
       const result = yield* running.result;
       assert.strictEqual(result.message, "AFTER");
+    }).pipe(Effect.scoped),
+  );
+
+  // Catches a session that fails, or that sends the input twice, when its bridge dies mid-post.
+  it.live("reopens once when the bridge is lost while it posts the input after a reply", () =>
+    Effect.gen(function* () {
+      const { server, bridge, running } = yield* launched("OLD", remoteRequest);
+      yield* server.bridges;
+      yield* repliedOnly(bridge, running);
+      yield* bridge.lose(lost);
+      const reopened = yield* server.bridges;
+      const continued = yield* reopened.request;
+      assertPrompt(continued, CONTINUATION_MESSAGE);
+      yield* reopened.reply(continued, 200, { data: { id: "msg_continue" } });
+      for (const line of execution("msg_continue", "AFTER")) yield* reopened.emit(line);
+      assert.strictEqual((yield* running.result).message, "AFTER");
+      const third = yield* server.bridges.pipe(Effect.timeoutOption("200 millis"));
+      assert(Option.isNone(third), "the session reopens once");
     }).pipe(Effect.scoped),
   );
 

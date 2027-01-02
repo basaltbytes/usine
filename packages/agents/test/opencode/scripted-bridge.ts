@@ -401,6 +401,26 @@ export const execution = (id: string, text: string) => [
 ];
 
 /**
+ * Ends the first execution of `launched` with a steer that the next execution answers with only the
+ * reply `STEERED`, and returns the request that then posts the input that goes on with the task.
+ */
+export const repliedOnly = (bridge: ScriptedBridge, running: RunningSession) =>
+  Effect.gen(function* () {
+    const guidance = Steer.make({ message: "Reply STEERED instead." });
+    const steering = yield* Effect.forkScoped(running.intervene(guidance, () => Effect.void));
+    const posted = yield* bridge.request;
+    const id = assertPrompt(posted, guidance.message);
+    assert(Option.isSome(id));
+    yield* bridge.reply(posted, 200, { data: { id: id.value } });
+    yield* Fiber.join(steering);
+    for (const line of [...firstExecutionEnds, ...execution(id.value, "STEERED")])
+      yield* bridge.emit(line);
+    const continued = yield* bridge.request;
+    assertPrompt(continued, CONTINUATION_TURN);
+    return continued;
+  });
+
+/**
  * Takes the prompt that goes on with the task after an execution that only replied to the operator,
  * and answers it with an execution whose answer is `TASK DONE`.
  */

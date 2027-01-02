@@ -1,9 +1,10 @@
-import { type AgentSession, SessionResumed } from "@usine/core/agent/session";
-import { markedOutcome } from "@usine/core/loop";
-import { Effect, Option, Predicate, Ref } from "effect";
-import { type AgentSessionError, reportedOutcome } from "../../runtime.ts";
+import { type AgentSession, SessionIdle, SessionResumed } from "@usine/core/agent/session";
+import { type Data, Effect, Option, Predicate, Ref } from "effect";
+import { isProcessLoss } from "../../child-host/loss.ts";
+import { type AgentSessionError, hasReportMarker } from "../../runtime.ts";
 import type { SessionChannel } from "../session.ts";
 import { Answer } from "./background.ts";
+import type { MessageTaken } from "./conversation.ts";
 import type { ConversationState } from "./state.ts";
 
 interface ReplyOptions {
@@ -17,19 +18,19 @@ interface ReplyOptions {
 }
 
 /** Tells an answer to the operator from the agent's report. The caller holds the conversation's lock. */
-export const operatorReply = ({ session, channel, state, transition }: ReplyOptions) => ({
+export const operatorReply = ({ session, channel, state, transition }: ReplyOptions) => {
   /** Whether an answer now replies to the operator: no tool call started after the last operator input. */
-  repliesToOperator: Effect.gen(function* () {
+  const repliesToOperator = Effect.gen(function* () {
     const calls = yield* channel.toolCalls;
     const { operatorInput } = yield* Ref.get(state);
     return Option.exists(operatorInput, (at) => at === calls);
-  }),
+  });
 
   /**
    * Records the harness's own input: it resumes a session that last reported idle and doesn't reply
    * to the operator.
    */
-  ownInput: Effect.gen(function* () {
+  const ownInput = Effect.gen(function* () {
     const current = yield* transition((latest) => ({
       ...latest,
       answer: Option.filter(latest.answer, Predicate.not(Answer.$is("Idle"))),
@@ -42,8 +43,44 @@ export const operatorReply = ({ session, channel, state, transition }: ReplyOpti
         "The harness sent its own continuation input; the next answer no longer replies to the operator",
         { sessionId: session.id },
       );
-  }),
-});
+  });
+
+  /** Keeps `report` as the idle report, which waits for the operator. */
+  const reportIdle = Effect.fn("SessionConversation.reportIdle")(function* (
+    report: Omit<Data.TaggedEnum.Value<Answer, "Idle">, "_tag">,
+  ) {
+    yield* Effect.annotateCurrentSpan({ sessionId: session.id });
+    const answeredOperator = yield* repliesToOperator;
+    const { held, paused } = yield* transition((current) => ({
+      ...current,
+      answer: Option.some(Answer.Idle(report)),
+      dropped: Option.none(),
+      requested: Option.none(),
+      idleReported: true,
+    }));
+    yield* channel.emit(
+      SessionIdle.make({ session, message: Option.some(report.message), answeredOperator }),
+    );
+    yield* Effect.logInfo("Session is idle and waits for the operator", {
+      sessionId: session.id,
+      held,
+      paused,
+      answeredOperator,
+      until: report.until,
+    });
+  });
+
+  /**
+   * Keeps `message`, a reply to the operator that no turn followed, as the idle report until the
+   * operator's next message, also without a Hold or pause.
+   */
+  const awaitMessage = (message: string) =>
+    Effect.flatMap(channel.toolCalls, (calls) =>
+      transition((current) => ({ ...current, operatorInput: Option.some(calls) })),
+    ).pipe(Effect.andThen(reportIdle({ message, limitPassed: false, until: "message" })));
+
+  return { repliesToOperator, ownInput, reportIdle, awaitMessage };
+};
 
 interface ConcludeOptions {
   readonly session: AgentSession;
@@ -54,29 +91,32 @@ interface ConcludeOptions {
   /** Returns `message`, or keeps it as the idle report under operator supervision. */
   readonly finish: (message: string) => Effect.Effect<void, AgentSessionError>;
   /** Starts a turn that goes on with the task. */
-  readonly startOwnTurn: Effect.Effect<unknown, AgentSessionError>;
-  /** Records that this turn started, so that no earlier answer or input counts. */
-  readonly started: Effect.Effect<void>;
+  readonly startOwnTurn: Effect.Effect<MessageTaken | void, AgentSessionError>;
+  /**
+   * Records that the harness `taken` the input of this turn in place of the answer `reply`, so that
+   * no earlier answer or input counts.
+   */
+  readonly started: (reply: string, taken: MessageTaken | void) => Effect.Effect<void>;
 }
 
 /**
  * Finishes with `message`, the answer of a turn that ended, as `finish` does, unless it only
  * replies to the operator in an unsupervised session: then starts a turn that goes on with the
- * task, whose answer the session returns instead. A reply that starts with a report marker is the
- * agent's report. The caller holds the conversation's lock.
+ * task, whose answer the session returns instead, and runs `beforeTurn` before that. A reply that
+ * starts with a report marker is the agent's report. The caller holds the conversation's lock.
  */
 export const concludeTurn = ({ session, channel, state, ...options }: ConcludeOptions) =>
-  Effect.fn("SessionConversation.conclude")(function* (message: string) {
+  Effect.fn("SessionConversation.conclude")(function* (
+    message: string,
+    beforeTurn: Effect.Effect<void> = Effect.void,
+  ) {
     const fields = { sessionId: session.id };
     yield* Effect.annotateCurrentSpan(fields);
     if (yield* channel.isTerminal) return;
     const { held, paused, recovery } = yield* Ref.get(state);
     if (held || paused || !(yield* options.repliesToOperator))
       return yield* options.finish(message);
-    if (
-      Option.isSome(reportedOutcome(Option.some(session.id), message)) ||
-      Option.isSome(markedOutcome(message))
-    ) {
+    if (hasReportMarker(message)) {
       yield* Effect.logInfo("The reply to the operator has a report marker; returning it", fields);
       return yield* options.finish(message);
     }
@@ -89,15 +129,11 @@ export const concludeTurn = ({ session, channel, state, ...options }: ConcludeOp
       "The answer only replies to the operator; starting a turn that goes on with the task",
       fields,
     );
+    yield* beforeTurn;
     // A wait timer has no caller that handles the failure. The harness's read loop handles a lost
-    // process, whose class isn't imported because its module also loads the process owner.
-    yield* options.startOwnTurn.pipe(
-      Effect.tapError((error) =>
-        error._tag === "SessionOperationError" &&
-        Predicate.isTagged(error.cause, "ChildProcessLost")
-          ? Effect.void
-          : channel.fail(error),
-      ),
+    // process.
+    const taken = yield* options.startOwnTurn.pipe(
+      Effect.tapError((error) => (isProcessLoss(error) ? Effect.void : channel.fail(error))),
     );
-    yield* options.started;
+    yield* options.started(message, taken);
   });

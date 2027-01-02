@@ -65,7 +65,7 @@ import {
   type CodexConnection,
   type CodexNotification,
 } from "../../../src/harness/codex/app-server.ts";
-import { ChildProcessLost } from "../../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../../src/child-host/loss.ts";
 import { NodeServices } from "@effect/platform-node";
 import { attachmentStarts, sendAttachments } from "../../contract/attachments.ts";
 import { codexChildLayer, codexRuntime } from "../../../src/harness/codex/codex.ts";

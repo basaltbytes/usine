@@ -3,7 +3,6 @@ import {
   type BackgroundWork,
   type OperatorMessageId,
   OperatorMessageRead,
-  SessionIdle,
   SessionResumed,
 } from "@usine/core/agent/session";
 import {
@@ -81,7 +80,11 @@ interface ConversationOptions<S> {
     activity: "running" | "idle",
     id: OperatorMessageId,
   ) => Effect.Effect<MessageTaken, AgentSessionError>;
-  /** Starts a turn of a session whose turn ended, with the session's own input. */
+  /**
+   * Starts a turn of a session whose turn ended, with the session's own input. Returns `next-turn` if
+   * the harness can still drop the input before the turn starts; `settle` then counts it as pending
+   * until a receipt ends it.
+   */
   readonly startOwnTurn: (
     message: UserTurnText,
   ) => Effect.Effect<MessageTaken | void, AgentSessionError>;
@@ -105,8 +108,10 @@ interface ConversationOptions<S> {
  * a queued one also through its `onDelivery`; one still queued when the scope closes is reported
  * unread. An answer replies to the operator when the session read an operator message or steer
  * after its last tool call. Without a Hold or pause, the session doesn't return such a reply: it
- * starts one turn with `CONTINUATION_TURN` and returns that turn's answer. A Release, a
- * ReturnAnswer, or a passed wait limit still returns a reply, with `answeredOperator` true.
+ * starts one turn with `CONTINUATION_TURN` and returns that turn's answer. If the harness drops that
+ * input before a turn starts, the session reports the reply as idle and waits for the operator. A
+ * Release, a ReturnAnswer, or a passed wait limit still returns a reply, with `answeredOperator`
+ * true.
  *
  * The adapter reports each snapshot of the session's background work with `reportBackground`, and
  * the conversation records each change with `BackgroundWorkUpdated`. An answer while the snapshot
@@ -472,7 +477,12 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       return previous;
     });
 
-  const { repliesToOperator, ownInput } = operatorReply({ session, channel, state, transition });
+  const { repliesToOperator, ownInput, reportIdle, awaitMessage } = operatorReply({
+    session,
+    channel,
+    state,
+    transition,
+  });
 
   /**
    * Returns `message`, or keeps it as the idle report under operator supervision.
@@ -485,26 +495,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     yield* Effect.annotateCurrentSpan({ sessionId: session.id });
     if (yield* channel.isTerminal) return;
     const { held, paused } = yield* Ref.get(state);
+    if (held || paused) return yield* reportIdle({ message, limitPassed, until: "supervision" });
     const answeredOperator = yield* repliesToOperator;
-    if (held || paused) {
-      yield* transition((current) => ({
-        ...current,
-        answer: Option.some(Answer.Idle({ message, limitPassed })),
-        dropped: Option.none(),
-        requested: Option.none(),
-        idleReported: true,
-      }));
-      yield* channel.emit(
-        SessionIdle.make({ session, message: Option.some(message), answeredOperator }),
-      );
-      yield* Effect.logInfo("Session is idle under operator supervision", {
-        sessionId: session.id,
-        held,
-        paused,
-        answeredOperator,
-      });
-      return;
-    }
     yield* transition((current) => ({ ...current, answer: Option.none(), closing: true }));
     yield* options.beforeFinish.pipe(Effect.tapError(channel.fail));
     yield* channel.finish(session, message, answeredOperator, limitPassed);
@@ -517,16 +509,23 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     repliesToOperator,
     finish,
     startOwnTurn: Effect.suspend(() => sendOwn(CONTINUATION_TURN, options.startOwnTurn)),
-    started: Effect.gen(function* () {
-      yield* ownInput;
-      yield* transition((current) => ({
-        ...current,
-        answer: Option.none(),
-        dropped: Option.none(),
-        requested: Option.none(),
-      }));
-      yield* input.ended("new input");
-    }),
+    started: (reply, taken) =>
+      Effect.gen(function* () {
+        const pending = taken === "next-turn";
+        yield* ownInput;
+        yield* transition((current) => ({
+          ...current,
+          answer: Option.none(),
+          dropped: pending
+            ? Option.some(Answer.Idle({ message: reply, limitPassed: false, until: "message" }))
+            : Option.none(),
+          requested: Option.none(),
+          inbox: pending
+            ? { ...current.inbox, otherTurns: current.inbox.otherTurns + 1 }
+            : current.inbox,
+        }));
+        yield* input.ended("new input");
+      }),
   });
 
   const wait = backgroundWait({
@@ -538,6 +537,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     transition,
     finish,
     conclude,
+    awaitMessage,
     maxBackgroundWaitMinutes: options.maxBackgroundWaitMinutes,
   });
 
@@ -646,7 +646,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     const next = yield* Deferred.make<void>();
     const previous = yield* requestTurn(taken, (current) => ({
       ...current,
-      held: action._tag === "OperatorMessage" || current.held,
+      held: action._tag === "OperatorMessage" || (current.held && action.release !== true),
       paused: false,
       idleReported: false,
       resume: next,
@@ -717,7 +717,11 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       sessionId: session.id,
     });
   }
-  if (Option.isSome(restored.idle)) yield* finish(restored.idle.value);
+  // A reply that waits without a Hold or pause had no turn after it, so it isn't the report.
+  if (Option.isSome(restored.idle))
+    yield* restored.idleAnsweredOperator && !restored.held && !restored.paused
+      ? awaitMessage(restored.idle.value)
+      : finish(restored.idle.value);
   else if (restored.paused) yield* finish("Session paused before restart");
 
   /** Returns `message`, or waits for the background work that the latest snapshot lists. */

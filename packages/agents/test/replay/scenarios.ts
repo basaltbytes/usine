@@ -14,7 +14,7 @@ import {
   ChildRequest,
   SessionOperationError,
 } from "../../src/runtime.ts";
-import { ChildProcessLost } from "../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../src/child-host/loss.ts";
 import { ConversationFactory } from "../../src/harness/conversation/conversation.ts";
 import { CONTINUATION_TURN } from "../../src/harness/user-turn.ts";
 import { answerOwnTurn, endBackgroundWork, holdSend } from "./waiting.ts";

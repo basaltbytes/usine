@@ -43,6 +43,7 @@ import { type MessageTaken, sessionConversation } from "../conversation/conversa
 import { HarnessCatalog } from "../harness.ts";
 import { apiKeys } from "../pool.ts";
 import { type HarnessRuntime, openWithTools } from "../runtime.ts";
+import type { Receipt } from "../receipts.ts";
 import { sessionRecovery } from "../recovery.ts";
 import { failRequest } from "../refusal.ts";
 import { sessionChannel } from "../session.ts";
@@ -73,6 +74,8 @@ import { type RestoredInput, restoredInput } from "./restored.ts";
 import { type OpenCodeConnection, OpenCodeServer } from "./server.ts";
 import {
   answered,
+  continuationDropped,
+  continuationPosted,
   delivered,
   emptyPending,
   enqueued,
@@ -80,8 +83,8 @@ import {
   failed,
   inputPosted,
   type InputsEnded,
-  type InterruptIntent,
   interruptAnswered,
+  type InterruptIntent,
   interruptRefused,
   lateInputsDropped,
   type Pending,
@@ -343,9 +346,13 @@ const makeOpenCodeSessions = Effect.gen(function* () {
         ...resent.map(({ id: messageId }) => messageId),
       ],
       retained: connection.retained,
-      decode: openCodeReceipts,
+      decode: (receipts: ReadonlyArray<Receipt>) => receipts,
       send: (message, _activity, messageId) => steer(message, messageId),
-      startOwnTurn: (message) => steer(message),
+      startOwnTurn: (message) =>
+        Ref.update(state, (latest): OpenCodeState => ({
+          ...latest,
+          execution: continuationPosted(latest.execution),
+        })).pipe(Effect.andThen(steer(message)), Effect.as("next-turn" as const)),
       pause: Effect.suspend(() => pauseExecution),
       beforeFinish: Effect.flatMap(Ref.get(state), (latest) => latest.connection.close),
       maxBackgroundWaitMinutes: spec.maxBackgroundWaitMinutes,
@@ -431,16 +438,18 @@ const makeOpenCodeSessions = Effect.gen(function* () {
 
     /**
      * Applies `end`, which records an answered, failed, or cancelled input, and returns the answer
-     * that waited for the inputs that OpenCode won't deliver. Ends a paused execution's turn that
-     * no late input keeps open anymore.
+     * that waited for the inputs that OpenCode won't deliver. Goes back to a reply whose
+     * continuation OpenCode dropped, and ends a paused execution's turn that no late input keeps open
+     * anymore.
      */
     const endInputs = (end: (pending: Pending) => InputsEnded): Effect.Effect<void> =>
       Effect.gen(function* () {
-        const { reason, early } = yield* Ref.modify(state, (latest) => {
+        const { reason, early, stopped } = yield* Ref.modify(state, (latest) => {
           const { pending, dropped, early } = end(latest.pending);
-          const [ends, execution] = lateInputsDropped(latest.execution, dropped);
+          const [ends, afterLate] = lateInputsDropped(latest.execution, dropped);
+          const [stopped, execution] = continuationDropped(afterLate, pending, dropped);
           return [
-            { reason: ends, early },
+            { reason: ends, early, stopped },
             { ...latest, execution, pending },
           ];
         });
@@ -450,6 +459,17 @@ const makeOpenCodeSessions = Effect.gen(function* () {
             end: early.value,
           });
         yield* done.answerIfDue;
+        if (stopped) {
+          yield* Effect.logInfo(
+            "OpenCode won't deliver the input that goes on with the task; going back to the reply",
+            { sessionId },
+          );
+          // A failed post runs under the conversation's lock, which settling takes.
+          yield* FiberSet.run(
+            tasks,
+            conversation.settle(Option.none()).pipe(Effect.asVoid, Effect.catch(fail)),
+          );
+        }
         if (Option.isNone(reason)) return;
         yield* Effect.logInfo(
           "OpenCode won't deliver the steer after the interrupt; the interrupted execution ends the turn",
@@ -610,7 +630,8 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       annotations: { harnessSessionId: id },
     });
     yield* Effect.forkScoped(recovery.loop);
-    for (const messageId of restoredInputs.delivered) yield* conversation.observe(messageId);
+    for (const messageId of restoredInputs.delivered)
+      yield* conversation.observe(openCodeReceipts(messageId));
     for (const message of resent) {
       yield* Effect.logInfo("Resending an operator message that the running session never got", {
         sessionId,

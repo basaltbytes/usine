@@ -1,6 +1,6 @@
 // @module-tag timing
 import { MessageSizeMib } from "@usine/core/worker";
-import { ChildProcessLost } from "../../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../../src/child-host/loss.ts";
 import { RequestTimedOut } from "../../../src/child-host/requests.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";

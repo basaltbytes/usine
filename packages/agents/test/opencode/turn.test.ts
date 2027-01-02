@@ -6,11 +6,13 @@ import { TestClock } from "effect/testing";
 import {
   assertPrompt,
   event,
+  execution,
   firstExecutionEnds,
   goesOn,
   interrupted,
   launched,
   oldExecutionEnds,
+  repliedOnly,
   SESSION,
   shell,
 } from "./scripted-bridge.ts";
@@ -96,6 +98,45 @@ describe("OpenCode turn", () => {
       assert(Option.isSome(done), "the turn ended");
       assert.strictEqual(done.value.message, "OLD");
     }).pipe(Effect.scoped),
+  );
+
+  // Catches a run that hangs because OpenCode dropped the input that goes on with the task.
+  it.live.each(["after it took the input", "before it answers the post"] as const)(
+    "waits for the operator after a reply when OpenCode cancels the next input %s",
+    (when) =>
+      Effect.gen(function* () {
+        const { bridge, running, until } = yield* launched("OLD");
+        const continued = yield* repliedOnly(bridge, running);
+        const posted = bridge.reply(continued, 200, { data: { id: "msg_go_on" } });
+        const cancelled = [
+          event("session.inbox.enqueued", { inboxID: "msg_go_on" }),
+          event("session.inbox.cancelled", { inboxID: "msg_go_on" }),
+        ];
+        if (when === "after it took the input") yield* posted;
+        for (const line of cancelled) yield* bridge.emit(line);
+        if (when === "before it answers the post") {
+          yield* Effect.sleep("50 millis");
+          yield* posted;
+        }
+        const idle = yield* until("SessionIdle").pipe(Effect.timeoutOption("2 seconds"));
+        assert(Option.isSome(idle), "the session waits for the operator");
+        assert(idle.value._tag === "SessionIdle");
+        assert.deepStrictEqual(idle.value.message, Option.some("STEERED"));
+        assert.isTrue(idle.value.answeredOperator);
+        const early = yield* running.result.pipe(Effect.timeoutOption("50 millis"));
+        assert(Option.isNone(early), "the reply isn't the report");
+        const next = yield* Effect.forkScoped(
+          running.intervene(Steer.make({ message: "Go on." }), () => Effect.void),
+        );
+        const sent = yield* bridge.request;
+        const id = assertPrompt(sent, "Go on.");
+        assert(Option.isSome(id));
+        yield* bridge.reply(sent, 200, { data: { id: id.value } });
+        yield* Fiber.join(next);
+        for (const line of execution(id.value, "ANSWERED")) yield* bridge.emit(line);
+        yield* goesOn(bridge);
+        assert.strictEqual((yield* running.result).message, "TASK DONE");
+      }).pipe(Effect.scoped),
   );
 
   it.live(

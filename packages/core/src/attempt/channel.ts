@@ -191,6 +191,11 @@ export class Steer extends Schema.TaggedClass<
   id: messageId,
   /** The text to deliver to the target session without placing a hold. */
   message: Schema.NonEmptyString,
+  /**
+   * Whether the message also ends the session's hold, in one step. Without it, a held session stays
+   * held, and a `Release` that follows can arrive after the answer and return it.
+   */
+  release: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 /** A request to interrupt the target session's current turn without canceling the attempt. */

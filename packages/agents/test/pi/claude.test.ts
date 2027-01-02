@@ -21,8 +21,8 @@ import {
   request,
   scripted,
   turnDriver,
-  wentOn,
   workerCommands,
+  goesOn,
 } from "./claude/fixture.ts";
 import { Harness } from "@usine/core/agent/brain";
 import {
@@ -69,7 +69,7 @@ import {
   Steer,
 } from "@usine/core/attempt/channel";
 import { type ChildHost, RemoteShell } from "../../src/child-host/child-host.ts";
-import { ChildProcessLost } from "../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../src/child-host/loss.ts";
 import {
   AgentResultError,
   AgentCapacityError,
@@ -605,7 +605,7 @@ describe("Claude child backend", () => {
           assert.strictEqual(firstReceipt, first.id);
           yield* Queue.offer(output, { type: "result", subtype: "success", result: "Done" });
           yield* running.intervene(Release.make(), noDelivery);
-          yield* Queue.offerAll(output, wentOn);
+          yield* goesOn(inputs, output);
           assert.strictEqual((yield* running.result).message, "Task done");
           const duplicate = yield* Queue.clear(receipts);
           assert.deepStrictEqual(duplicate, []);
@@ -1005,7 +1005,7 @@ describe("Claude child backend", () => {
                 : result,
             );
             // A reply to the operator starts one more turn, which the session returns.
-            if (answered) yield* Queue.offerAll(output, wentOn);
+            if (answered) yield* goesOn(inputs, output);
             return yield* running.result;
           }).pipe(Effect.scoped, Effect.provide(claudeChild.pipe(Layer.provide(sdk))));
           assert.strictEqual(result.message, answered ? "Task done" : "Done");
@@ -1066,9 +1066,7 @@ describe("Claude child backend", () => {
             result: "Done",
             queued_turn_count: 0,
           });
-          const own = yield* Queue.take(inputs);
-          assert.strictEqual(own.message.content, CONTINUATION_MESSAGE);
-          yield* Queue.offerAll(output, wentOn);
+          yield* goesOn(inputs, output);
           return yield* running.result;
         }).pipe(Effect.scoped, Effect.provide(claudeChild.pipe(Layer.provide(sdk))));
         assert.strictEqual(result.message, "Task done", "the reply starts one more turn");
@@ -1306,7 +1304,7 @@ describe("Claude child backend", () => {
             result: "Done",
             queued_turn_count: 0,
           });
-          yield* Queue.offerAll(output, wentOn);
+          yield* goesOn(inputs, output);
           return yield* running.result;
         }).pipe(
           Effect.scoped,
@@ -1580,7 +1578,7 @@ describe("Claude child backend", () => {
           result: "Done",
           queued_turn_count: 0,
         });
-        yield* Queue.offerAll(output(), wentOn);
+        yield* goesOn(inputs, output());
         yield* until("SessionFinished");
         assert.lengthOf(
           taken.filter((tag) => tag === "ProviderAnswered"),
@@ -1711,7 +1709,7 @@ describe("Claude child backend", () => {
           result: "Done",
           queued_turn_count: 0,
         });
-        yield* Queue.offerAll(output, wentOn);
+        yield* goesOn(inputs, output);
         return yield* running.result;
       }).pipe(Effect.scoped, Effect.provide(claudeChild.pipe(Layer.provide(sdk))));
       assert.strictEqual(result.message, "Task done", "the reply starts one more turn");
@@ -2503,7 +2501,7 @@ describe("Claude child backend", () => {
 
     it.effect("drops the kept answer when an operator message starts a turn", () =>
       Effect.gen(function* () {
-        const { output, sdk } = yield* openOutput([
+        const { inputs, output, sdk } = yield* openOutput([
           { type: "system", subtype: "session_state_changed", state: "running" },
           gate,
           answered("Waiting for CI"),
@@ -2540,8 +2538,8 @@ describe("Claude child backend", () => {
             { type: "system", subtype: "session_state_changed", state: "running" },
             answered("CI is still running"),
             { type: "system", subtype: "session_state_changed", state: "idle" },
-            ...wentOn,
           ]);
+          yield* goesOn(inputs, output);
           assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
         }).pipe(
           Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
@@ -2811,9 +2809,9 @@ describe("Claude child backend", () => {
           yield* Queue.offerAll(outputs.at(-1)!, [
             { type: "system", subtype: "background_tasks_changed", tasks: [] },
             { type: "system", subtype: "session_state_changed", state: "idle" },
-            // The turn read the steer again and called no tool, so its answer is a reply.
-            ...wentOn,
           ]);
+          // The turn read the steer again and called no tool, so its answer is a reply.
+          yield* goesOn(inputs, outputs.at(-1)!);
           assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
           const tokens = (yield* Fiber.join(transcript)).flatMap((event) =>
             event._tag === "SessionTokensUpdated" ? [event.totalTokens] : [],
@@ -2864,7 +2862,8 @@ describe("Claude child backend", () => {
           yield* Queue.offer(outputs[0]!, lost);
           assert.strictEqual((yield* Queue.take(inputs)).message.content, CONTINUATION_MESSAGE);
           assert.strictEqual((yield* Queue.take(inputs)).uuid, second.id);
-          yield* Queue.offerAll(outputs.at(-1)!, [answered("Lint passed"), ...wentOn]);
+          yield* Queue.offer(outputs.at(-1)!, answered("Lint passed"));
+          yield* goesOn(inputs, outputs.at(-1)!);
           assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
         }).pipe(Effect.provide(layer), Effect.scoped);
       }),

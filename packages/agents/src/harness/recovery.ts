@@ -1,25 +1,12 @@
 import type { AgentSessionId, OperatorMessageId } from "@usine/core/agent/session";
-import { Effect, Option, Ref, Schema } from "effect";
+import { Effect, Option, Ref } from "effect";
 import { type ChildHost, isRemoteHost } from "../child-host/child-host.ts";
-import { ChildProcessLost } from "../child-host/process.ts";
-import {
-  type AgentSessionError,
-  ChildSessionLifecycle,
-  type SessionOperationError,
-} from "../runtime.ts";
+import { type ChildProcessLost, isProcessLoss } from "../child-host/loss.ts";
+import { type AgentSessionError, ChildSessionLifecycle } from "../runtime.ts";
 import type { ContinuationPolicy } from "./continuation.ts";
 import type { MessageTaken, sessionConversation } from "./conversation/conversation.ts";
 import type { SessionChannel } from "./session.ts";
 import type { UserTurnText } from "./user-turn.ts";
-
-/**
- * Whether `error` reports a lost harness process, on any host. The recovery reopens only a remote
- * host's lost process.
- */
-export const isProcessLoss = (
-  error: AgentSessionError,
-): error is SessionOperationError & { readonly cause: ChildProcessLost } =>
-  error._tag === "SessionOperationError" && Schema.is(ChildProcessLost)(error.cause);
 
 /** How many times in a row the new process of one recovery can be lost before the session fails. */
 const MAX_CONSECUTIVE_LOSSES = 3;

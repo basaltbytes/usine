@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { ChildProcessLost } from "../../child-host/process.ts";
+import { ChildProcessLost } from "../../child-host/loss.ts";
 import type { AgentSessionError } from "../../runtime.ts";
 
 /** What Claude Code says when it has no saved conversation with the ID to resume. */
