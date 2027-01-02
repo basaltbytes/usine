@@ -81,7 +81,7 @@ impl AppState {
         match self.tab_route(id)? {
             Route::Overview => own("Overview"),
             Route::Board { project } => page(project, "Board"),
-            Route::Tasks { project } => page(project, "All tasks"),
+            Route::Tasks { project } => page(project, Route::ALL_TASKS),
             Route::Loops { project } => page(project, "Loops"),
             Route::TaskDetail {
                 project,
@@ -135,7 +135,7 @@ impl AppState {
     fn untitled(&self, id: TabId) -> String {
         match self.tab_route(id) {
             Some(Route::Board { project }) => format!("Board · {project}"),
-            Some(Route::Tasks { project }) => format!("Tasks · {project}"),
+            Some(Route::Tasks { project }) => format!("{} · {project}", Route::ALL_TASKS),
             Some(Route::Loops { project }) => format!("Loops · {project}"),
             Some(Route::TaskDetail { number, .. }) => format!("#{number}"),
             Some(Route::RunDetail { run_id, .. }) => {

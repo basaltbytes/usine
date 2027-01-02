@@ -189,7 +189,7 @@ fn a_double_click_opens_a_normal_tab() {
 fn the_palette_opens_pages_in_normal_tabs() {
     let (mut rt, _rx) = board_in_temporary();
     for (page, expected) in [
-        ("core · tasks", vec!["Overview", "Board", "Tasks"]),
+        ("core · all tasks", vec!["Overview", "Board", "Tasks"]),
         ("core · board", vec!["Overview", "Board", "Tasks"]),
     ] {
         press(&mut rt, shortcut('k'));

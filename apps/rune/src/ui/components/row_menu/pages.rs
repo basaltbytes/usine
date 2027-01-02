@@ -145,7 +145,7 @@ pub(super) fn project(state: &AppState, id: &str) -> Option<Groups> {
     }
     Some(vec![vec![
         Entry::command("Board", &icons::BOARD, ids::NAV_BOARD.on(id)).access('b'),
-        Entry::command("Tasks", &icons::TASKS, ids::NAV_TASKS.on(id)).access('t'),
+        Entry::command(Route::ALL_TASKS, &icons::TASKS, ids::NAV_TASKS.on(id)).access('t'),
         Entry::command("Loops", &icons::LOOPS, ids::NAV_LOOPS.on(id)).access('l'),
         Entry::command("Settings", &icons::GEAR, ids::NAV_PROJECT_SETTINGS.on(id)).access('s'),
         fold(state, &project_fold_key(id)),

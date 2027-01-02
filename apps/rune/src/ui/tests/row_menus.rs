@@ -593,6 +593,15 @@ fn a_task_that_moved_to_where_the_other_read_had_it_can_move_again() {
     }
 }
 
+/// Catches a menu of a project that names the task list otherwise than its row in the sidebar.
+#[test]
+fn the_menu_of_a_project_names_the_task_list_as_the_sidebar_does() {
+    let (mut rt, _sent) = mount("sidebar", |state| state.row_menu = None);
+    right_click(&mut rt, "nav-project-core");
+    let entries = entries(&rt);
+    assert!(entries.iter().any(|e| e == "All tasks"), "{entries:?}");
+}
+
 /// Catches a menu that stays after the operator's layout takes its row away, with entries that act
 /// on what is no longer on screen.
 #[test]
