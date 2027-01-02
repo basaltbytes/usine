@@ -619,15 +619,34 @@ export class RunDriver extends Context.Service<
         return Result.succeed({ attempt: started.execution.attempt, result });
       });
 
+      /** Returns whether an unconfirmed stop on the Item holds the admitted Run, and logs the hold. */
+      const heldByStop = Effect.fn("RunDriver.heldByStop")(function* (
+        runId: RunId,
+        submission: Submission,
+      ) {
+        yield* Effect.annotateCurrentSpan({ runId });
+        const blocking = yield* stopBlocking(submission);
+        if (Option.isNone(blocking)) return false;
+        const { attemptId: unstoppedAttemptId, worker } = blocking.value;
+        yield* Effect.logInfo(
+          "The admitted Run waits for an unconfirmed stop on its Item; each reconcile tries that stop again, then drives the Run",
+          { runId, itemKey: submission.itemKey, unstoppedAttemptId, worker },
+        );
+        return true;
+      });
+
       /**
        * Records the stored result of `ended` and returns the resulting decision tag. Needs no Worker
-       * slot and claims no capacity group; the result still settles the group of the Attempt.
+       * slot and claims no capacity group; the result still settles the group of the Attempt. Records
+       * nothing and returns `WaitingForStop` while a stop on the Item is unconfirmed. Call it once the
+       * Run is admitted: an Attempt on the Item can be canceled while the Run waits for admission.
        */
       const recordStored = Effect.fn("RunDriver.recordStored")(function* (
         { attempt, result }: FinishedAttempt,
         submission: Submission,
       ) {
         yield* Effect.annotateCurrentSpan({ runId: attempt.runId, attemptId: attempt.id });
+        if (yield* heldByStop(attempt.runId, submission)) return "WaitingForStop" as const;
         yield* capacity.gate(attempt.runId, Option.none(), () =>
           Effect.succeed(Result.succeed({ attempt, result })),
         );
@@ -651,23 +670,11 @@ export class RunDriver extends Context.Service<
         const { worker } = lease;
         yield* Effect.annotateCurrentSpan({ runId, worker });
         const open = yield* current;
-        if (open.pipe(reattaching, Option.isNone)) {
-          const blockingStop = yield* stopBlocking(submission);
-          if (Option.isSome(blockingStop)) {
-            yield* Effect.logInfo(
-              "Run waits for an unconfirmed stop after reserving a worker slot",
-              {
-                runId,
-                worker,
-                itemKey: submission.itemKey,
-              },
-            );
-            return "WaitingForStop";
-          }
-        }
         // The parent task of a reattaching Run can finish while the Run waits for the slot.
         const ended = finished(open);
         if (Option.isSome(ended)) return yield* recordStored(ended.value, submission);
+        if (open.pipe(reattaching, Option.isNone) && (yield* heldByStop(runId, submission)))
+          return "WaitingForStop" as const;
         const starts = startsNewAttempt(open);
         if (starts && nomination === "Later") return "WaitingForCapacity" as const;
         if (starts && (yield* pauseHold.pausedAfterSlot(runId, submission, worker, turn)))

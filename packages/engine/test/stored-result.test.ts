@@ -6,6 +6,7 @@ import { BoundEffect, EffectName } from "@usine/core/effect";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { LoopName, LoopOutcome } from "@usine/core/loop";
 import { StepCompletion } from "@usine/core/step/result";
+import { ReleaseVersion } from "@usine/core/upgrade";
 import type { WorkerName } from "@usine/core/worker";
 import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Result } from "effect";
 import { LoopEffects } from "../src/effects/effects.ts";
@@ -288,6 +289,84 @@ it.live("holds a result stored during the slot wait until a canceled Attempt is 
           recorded.attempts.map(({ id }) => id),
           [open.id],
         );
+      }),
+    ),
+  ),
+);
+
+// Catches a stored result that checks for pending stops only before it waits for admission. A pending
+// upgrade closes admission, and another Loop's Attempt on the same Item can be canceled meanwhile.
+it.live("holds a stored result that a canceled upgrade admits until an Attempt is stopped", () =>
+  withInstance((directory) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const [canceled, done] = yield* stopDuringAttempts(directory, [
+          onSharedItem(1, "fix"),
+          onSharedItem(2, "review"),
+        ]);
+        assert(canceled !== undefined && done !== undefined);
+        const reattached = yield* Deferred.make<void>();
+        const readable = yield* Deferred.make<void>();
+        const reads = yield* Ref.make(0);
+        const applied = yield* Ref.make(0);
+        const worker = yield* slottedExecutor([]);
+        yield* Ref.set(worker.unstoppable, true);
+        const engine = yield* restart(
+          directory,
+          worker.executor,
+          {
+            isLive: (attemptId) =>
+              attemptId === done.id ? Effect.succeed(false) : Ref.get(worker.unstoppable),
+            outcome: (attemptId) =>
+              attemptId === done.id
+                ? Ref.update(reads, (count) => count + 1).pipe(
+                    Effect.andThen(Deferred.await(readable)),
+                    Effect.as(Option.some(storedSuccess)),
+                  )
+                : Effect.succeedNone,
+            // Only the Attempt to cancel reattaches.
+            execute: () =>
+              Deferred.succeed(reattached, undefined).pipe(Effect.andThen(Effect.never)),
+          },
+          outcomeEffect(Ref.update(applied, (count) => count + 1)),
+        );
+        yield* Deferred.await(reattached).pipe(Effect.timeout(progressTimeout));
+        yield* engine.deferForUpgrade(ReleaseVersion.make("1.2.3"));
+        yield* Deferred.succeed(readable, undefined);
+        const deferred = yield* eventually(engine.upgradeDrain, (drain) =>
+          Option.exists(drain, ({ runIds }) => runIds.includes(done.runId)),
+        );
+        assert(Option.exists(deferred, ({ runIds }) => runIds.includes(done.runId)));
+        const unconfirmed = yield* engine.cancel(canceled.runId).pipe(Effect.flip);
+        assert.strictEqual(unconfirmed._tag, "AttemptCancellationError");
+        yield* engine.cancelUpgrade;
+
+        // The Run reads its result again only after its admission ended without recording it.
+        const [readCount, waiting] = yield* eventually(
+          Effect.all([Ref.get(reads), engine.inspect(done.runId)]),
+          ([count, { run }]) => count >= 2 || run.state._tag !== "Running",
+        );
+        assert.strictEqual(waiting.run.state._tag, "Running");
+        assert.isAtLeast(readCount, 2);
+        assert.deepStrictEqual(
+          waiting.attempts.map(({ outcome }) => outcome),
+          [Option.none()],
+        );
+        const effectsWhileHeld = yield* Ref.get(applied);
+        assert.strictEqual(effectsWhileHeld, 0);
+
+        yield* Ref.set(worker.unstoppable, false);
+        const recorded = yield* waitFor(
+          engine,
+          done.runId,
+          ({ run }) => run.state._tag === "Succeeded",
+        );
+        assert.deepStrictEqual(
+          recorded.attempts.map(({ id }) => id),
+          [done.id],
+        );
+        const effects = yield* Ref.get(applied);
+        assert.strictEqual(effects, 1);
       }),
     ),
   ),
