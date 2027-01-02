@@ -7,7 +7,7 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import { LoopName, LoopOutcome } from "@usine/core/loop";
 import { StepCompletion } from "@usine/core/step/result";
 import { ReleaseVersion } from "@usine/core/upgrade";
-import type { WorkerName } from "@usine/core/worker";
+import { WorkerName } from "@usine/core/worker";
 import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Result } from "effect";
 import { LoopEffects } from "../src/effects/effects.ts";
 import { ReconcileInterval, RunEngine, Submission } from "../src/engine/engine.ts";
@@ -289,6 +289,68 @@ it.live("holds a result stored during the slot wait until a canceled Attempt is 
           recorded.attempts.map(({ id }) => id),
           [open.id],
         );
+      }),
+    ),
+  ),
+);
+
+// Catches a new Attempt that starts after its slot wait while the parent task of another Loop's
+// Attempt on the same Item may still run. The stop wasn't pending before the wait.
+it.live("holds a new Attempt after its slot wait until a canceled Attempt is stopped", () =>
+  withInstance((directory) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const reserving = yield* Deferred.make<void>();
+        const granted = yield* Deferred.make<void>();
+        const released = yield* Deferred.make<void>();
+        const worker = yield* slottedExecutor([
+          Effect.never,
+          Effect.succeed(stepResult("reviewed after the stop")),
+        ]);
+        const scripted = yield* Layer.build(worker.executor).pipe(
+          Effect.map(Context.get(StepExecutor)),
+        );
+        const executor = Layer.succeed(StepExecutor)({
+          ...scripted,
+          reserve: (runId, pending, on) =>
+            pending.loop === "review"
+              ? Deferred.succeed(reserving, undefined).pipe(
+                  Effect.andThen(Deferred.await(granted)),
+                  Effect.as({
+                    worker: WorkerName.make("local"),
+                    kind: "local",
+                    release: Deferred.succeed(released, undefined),
+                  }),
+                )
+              : scripted.reserve(runId, pending, on),
+        });
+        const services = yield* Layer.build(engineLayer(directory, executor)).pipe(
+          Effect.provideService(ReconcileInterval, "50 millis"),
+        );
+        const engine = Context.get(services, RunEngine);
+        const fix = yield* engine.submit(onSharedItem(1, "fix"));
+        assert(fix._tag === "Claimed");
+        yield* waitFor(engine, fix.runId, ({ attempts }) => attempts.length === 1);
+        const review = yield* engine.submit(onSharedItem(2, "review"));
+        assert(review._tag === "Claimed");
+        yield* Deferred.await(reserving).pipe(Effect.timeout(progressTimeout));
+        yield* Ref.set(worker.unstoppable, true);
+        const unconfirmed = yield* engine.cancel(fix.runId).pipe(Effect.flip);
+        assert.strictEqual(unconfirmed._tag, "AttemptCancellationError");
+
+        yield* Deferred.succeed(granted, undefined);
+        yield* Deferred.await(released).pipe(Effect.timeout(progressTimeout));
+        const waiting = yield* engine.inspect(review.runId);
+        assert.strictEqual(waiting.run.state._tag, "Pending");
+        assert.isEmpty(waiting.attempts);
+
+        yield* Ref.set(worker.unstoppable, false);
+        const reviewed = yield* waitFor(
+          engine,
+          review.runId,
+          ({ run }) => run.state._tag === "Succeeded",
+        );
+        assert.lengthOf(reviewed.attempts, 1);
       }),
     ),
   ),
