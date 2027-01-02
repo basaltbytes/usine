@@ -269,7 +269,7 @@ pub(super) fn session_row_el(
     // Dynamic ResumeDetails popover trigger when capabilities declare a handoff command and
     // this session has a saved harness session ID.
     if let Some(attempt) = &chapter.attempt
-        && let Some((resume, saved)) = session_resume_info(session, attempt, state)
+        && let Some((resume, saved)) = session_resume_info(session, state)
     {
         let trigger_key = format!("outline-resume-trigger-{}", session.key);
         let popover_open =
@@ -401,6 +401,17 @@ fn resume_popover_body(
             .color(theme.ink(theme.colors.warning))
             .wrap()
             .w_full(),
+        );
+    }
+
+    // Until the attempt ends, its agent writes to the session, and a second writer can lose messages.
+    if attempt.outcome.is_none() {
+        return body.child(
+            text("Available after the attempt ends.")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .wrap()
+                .w_full(),
         );
     }
 
