@@ -1,4 +1,5 @@
-import { type Brand, Option, Schema } from "effect";
+import { type Brand, Effect, Option, Schema } from "effect";
+import { Harness } from "../agent/brain.ts";
 
 /**
  * Which attempts load the repository's own configuration: its instruction files, skills, settings,
@@ -30,7 +31,7 @@ export class Trusted extends Schema.TaggedClass<
   reason: Schema.Literals(["setting", "repository-branch"]),
 }) {}
 
-/** The repository's configuration doesn't load. */
+/** The checkout isn't trusted, so the repository's configuration doesn't load unless `loadedBy` is set. */
 export class Locked extends Schema.TaggedClass<
   Locked,
   Brand.Brand<"@usine/core/attempt/trust/Locked">
@@ -42,25 +43,34 @@ export class Locked extends Schema.TaggedClass<
   mode: RepositoryTrustMode,
   /** `setting` for the mode `none`. */
   reason: Schema.Literals(["setting", "fork", "unknown"]),
+  /** The attempt's harness if it loads the configuration anyway, because it can't turn that off. */
+  loadedBy: Schema.OptionFromNullOr(Harness).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(Option.none<Harness>())),
+  ),
 }) {}
 
 /** Whether an attempt loads the repository's own configuration, and why. */
 export const RepositoryTrust = Schema.Union([Trusted, Locked]);
 export type RepositoryTrust = typeof RepositoryTrust.Type;
 
-/** Decides whether an attempt whose checkout comes from `origin` loads the repository's configuration. */
+/**
+ * Decides whether an attempt whose checkout comes from `origin` loads the repository's configuration.
+ * `ignoredBy` is the attempt's harness if it loads that configuration whatever the decision.
+ */
 export const repositoryTrust = (
   mode: RepositoryTrustMode,
   origin: CheckoutOrigin,
+  ignoredBy: Option.Option<Harness> = Option.none(),
 ): RepositoryTrust => {
   if (mode === "all") return Trusted.make({ mode, reason: "setting" });
-  if (mode === "none") return Locked.make({ mode, reason: "setting" });
+  if (mode === "none") return Locked.make({ mode, reason: "setting", loadedBy: ignoredBy });
   return origin === "repository"
     ? Trusted.make({ mode, reason: "repository-branch" })
-    : Locked.make({ mode, reason: origin });
+    : Locked.make({ mode, reason: origin, loadedBy: ignoredBy });
 };
 
-/** Whether `trust` loads the repository's configuration. An attempt without a decision doesn't. */
+/** Whether `trust` trusts the checkout. An attempt without a decision doesn't. */
 export const trustsRepository = (trust: Option.Option<RepositoryTrust>): boolean =>
   Option.exists(trust, ({ _tag }) => _tag === "Trusted");
 
@@ -68,5 +78,11 @@ export const trustsRepository = (trust: Option.Option<RepositoryTrust>): boolean
 export const repositoryTrustFields = (trust: Option.Option<RepositoryTrust>) =>
   Option.match(trust, {
     onNone: () => ({ repositoryTrust: "Locked", reason: "unknown" }),
-    onSome: ({ _tag, mode, reason }) => ({ repositoryTrust: _tag, mode, reason }),
+    onSome: (decision) => {
+      const { _tag, mode, reason } = decision;
+      const fields = { repositoryTrust: _tag, mode, reason };
+      return decision._tag === "Locked" && Option.isSome(decision.loadedBy)
+        ? { ...fields, loadedBy: decision.loadedBy.value }
+        : fields;
+    },
   });

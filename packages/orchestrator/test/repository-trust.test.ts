@@ -1,8 +1,11 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
+import { Agent } from "@usine/core/agent";
+import { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { AttemptId } from "@usine/core/attempt";
 import type { RepositoryTrustMode } from "@usine/core/attempt/trust";
+import { jsonKey } from "@usine/core/json-key";
 import { RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
@@ -24,7 +27,7 @@ import { gitHubPluginName, type GitHubItemKind, kindStream } from "@usine/github
 import { Effect, Layer, Logger, Option, Predicate, Schema } from "effect";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { DEFAULT_BRANCH_REVISION } from "../src/trigger-submission.ts";
-import { submission } from "./local-worker/support.ts";
+import { submission, testAgent } from "./local-worker/support.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testExecution } from "./support/execution.ts";
 import { testAppLayer } from "./support/github-app.ts";
@@ -49,6 +52,8 @@ interface Checkout {
     | { readonly kind: GitHubItemKind; readonly origin: { readonly isCrossRepository?: boolean } }
     | "unreadable";
   readonly reattach?: boolean;
+  /** The harness of the attempt's agent, or the one of `testAgent` when omitted. */
+  readonly harness?: string;
 }
 
 /** The stored item 815 of `stored`, as the scheduler reads it. */
@@ -86,6 +91,7 @@ const projectionLayer = (stored: Checkout["stored"]) =>
  */
 const decide = Effect.fn("test.decide")(function* (checkout: Checkout) {
   const { mode, revision, event = {}, stored, reattach = false } = checkout;
+  const harness = Harness.make(checkout.harness ?? testAgent.brain.harness);
   const config = yield* Schema.decodeEffect(UsineConfig)({
     version: 1,
     repos: [{ name: "acme/demo" }],
@@ -127,6 +133,10 @@ const decide = Effect.fn("test.decide")(function* (checkout: Checkout) {
       event: { ...started.event, payload: { ...open, ...event } },
       itemKey,
       revision,
+      agent: Agent.make({
+        ...testAgent,
+        brain: BrainSpec.make({ ...testAgent.brain, harness }),
+      }),
     }),
   });
   const lines: Array<unknown> = [];
@@ -263,6 +273,34 @@ describe("the trust of an attempt's checkout", () => {
       const { trust } = yield* decide(checkout);
       assert(Option.isSome(trust));
       assert.deepStrictEqual([trust.value._tag, trust.value.reason], [...expected]);
+    }),
+  );
+
+  // Catches a transcript that says the opposite of what happened: that an agent works without the
+  // configuration that its harness loaded, or that Claude Code loaded a fork's.
+  it.effect.each<readonly [string, Checkout, Option.Option<string>]>([
+    ["antigravity", { revision: head, event: fork }, Option.some("antigravity")],
+    [
+      "antigravity",
+      { mode: "none", revision: DEFAULT_BRANCH_REVISION },
+      Option.some("antigravity"),
+    ],
+    ["claude", { revision: head, event: fork }, Option.none()],
+  ])("tells whether %s loads the configuration without trust", ([harness, checkout, loadedBy]) =>
+    Effect.gen(function* () {
+      const { trust, lines } = yield* decide({
+        stored: { kind: "pr", origin: fork },
+        ...checkout,
+        harness,
+      });
+      assert(Option.isSome(trust) && trust.value._tag === "Locked");
+      assert.deepStrictEqual(trust.value.loadedBy, loadedBy);
+      assert.include(
+        jsonKey(lines),
+        Option.isSome(loadedBy)
+          ? "The harness loads the repository's configuration"
+          : "The repository's configuration isn't loaded",
+      );
     }),
   );
 
