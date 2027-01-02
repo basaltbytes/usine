@@ -139,7 +139,7 @@ When the running instance has plugins that aren't loaded, the `plugins` line nam
   plugins   sentry isn't loaded
 ```
 
-When the request fails, the line reads `plugins   unavailable: <reason>`.
+When the request fails, the line reads `plugins   unavailable: <reason>`. When the running instance is of an earlier release that doesn't list its plugins, it reads `plugins   unknown: the running usine is older than this CLI's release`.
 
 ## usine stop
 

@@ -814,7 +814,6 @@ fn quarantine_explains_each_file_stage_and_shows_the_failing_expression() {
         ("schema", "Invalid file name or field value"),
         ("expression", "Invalid expression"),
         ("reference", "Unknown agent, repository, or tag"),
-        ("plugin", "Plugin not loaded"),
     ] {
         let (mut state, _) = make_state();
         let expression = (stage == "expression").then_some("item.number >");

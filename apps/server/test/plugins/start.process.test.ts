@@ -266,6 +266,9 @@ describe("the commands of an instance whose plugin isn't loaded", { timeout: 120
     Effect.gen(function* () {
       const { directory, installEcho } = yield* echoInstance;
       assert.deepStrictEqual(marked(directory), []);
+      // The plugin is imported, and then refuses the stored greeting.
+      yield* installEcho({ settings: "greeting: Schema.Number" });
+      assert.deepStrictEqual(marked(directory), ["echo"]);
       yield* installEcho({ range: "^99.0.0" });
       assert.deepStrictEqual(marked(directory), ["echo"]);
 

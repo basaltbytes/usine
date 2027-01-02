@@ -28,12 +28,14 @@ Agent and loop names use lowercase kebab-case (`a-z`, `0-9`, single hyphens), an
 
 `usine config import` validates the entire folder and writes one revision (removing entities omitted from the folder, starting new loops paused, and skipping unchanged imports). `usine config export` replaces exported files, deletes stale agent and loop files, omits comments, and excludes credentials, revision history, and pause state (use [Back up instance state](/guides/back-up-instance-state/) for backups).
 
-The export leaves out the loops and supervisor rules that aren't loaded, such as those of a [plugin that isn't loaded](/reference/configuration/plugins/), and names them after the `Exported` line. An import of the folder into the same instance keeps them; another instance created from the folder lacks them:
+The export leaves out the loops and supervisor rules that aren't loaded, such as those of a [plugin that isn't loaded](/reference/configuration/plugins/), and names them after the `Exported` line:
 
 ```text
 Exported revision 7 to /home/usine/factory/config-export.
 Not exported: loop main/triage-sentry, rule sentry-errors.
 ```
+
+An instance created from the folder lacks them. An import into the same instance keeps them only while they aren't loaded. Once they load again, such as after you repair the plugin, an import of this folder removes them: export the configuration again first.
 
 ## Settings and collections
 

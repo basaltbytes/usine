@@ -1,5 +1,7 @@
 import { DEFAULT_HOST, type Host, localUrl } from "../deployment.ts";
+import { PluginLoadView } from "@usine/api/configuration";
 import { InstanceDirectory } from "@usine/core/instance";
+import { PluginName } from "@usine/core/plugin";
 import { readAdminToken } from "../auth/local.ts";
 import { RunId } from "@usine/core/run";
 import { plainText } from "@usine/core/message";
@@ -112,7 +114,7 @@ const Configuration = Schema.Struct({
 
 /** The plugins of the instance, as `GET /api/configuration/plugins` lists them. */
 const Plugins = Schema.Struct({
-  plugins: Schema.Array(Schema.Struct({ name: Schema.String, load: Schema.String })),
+  plugins: Schema.Array(Schema.Struct({ name: PluginName, load: PluginLoadView })),
 });
 
 /** The running instance's operator API didn't answer, or its answer didn't decode. */

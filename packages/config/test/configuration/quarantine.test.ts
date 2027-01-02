@@ -237,6 +237,10 @@ describe("a stored configuration that a plugin no longer accepts", () => {
       expect(quarantined(without)).toEqual([
         ["rule:ready", "The plugin of echo.ping isn't loaded.", [["trigger", "on"]]],
       ]);
+      // Both apps choose the title of the problem from the stage.
+      expect(instanceOf(without).quarantinedRules.map(({ error }) => error.stage)).toEqual([
+        "plugin",
+      ]);
       expect(warnings).toEqual([
         [
           "Quarantined a stored supervisor rule that validation rejects; it starts no turn",
@@ -286,11 +290,13 @@ describe("a stored configuration that a plugin no longer accepts", () => {
           }),
           loop("app/pings"),
           loop("app/unknown"),
+          loop("app/retired"),
         ],
         ...metadata,
       });
       // The project app is stored, but no plugin has that name.
       yield* write("loop:app/unknown", "trigger.on", '"app.issue"');
+      yield* write("loop:app/retired", "outcomeLabels", '["review"]');
 
       const store = yield* open(unloaded);
       const { configuration, warnings } = yield* readWithWarnings(store);
@@ -307,9 +313,15 @@ describe("a stored configuration that a plugin no longer accepts", () => {
         stage: "schema",
         message: expect.stringContaining("Expected a registered stream: github.issue"),
       };
+      // The operator must rewrite this loop, so its removed key comes before the plugin.
+      const retired = {
+        stage: "schema",
+        message: expect.stringMatching(/^outcome_labels was removed\./u),
+      };
       expect(loops(configuration)).toMatchObject({
         "projects/app/loops/pings.md": waiting,
         "projects/app/loops/unknown.md": unknown,
+        "projects/app/loops/retired.md": retired,
       });
       expect(warnings).toContainEqual([
         "A stored loop isn't loaded",
@@ -328,6 +340,7 @@ describe("a stored configuration that a plugin no longer accepts", () => {
       expect(loops(saved.configuration)).toMatchObject({
         "projects/app/loops/pings.md": waiting,
         "projects/app/loops/unknown.md": unknown,
+        "projects/app/loops/retired.md": retired,
       });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

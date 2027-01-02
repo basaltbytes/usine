@@ -37,12 +37,12 @@ If you scaffolded a pinned folder with `create-usine`, run local commands throug
 | Command | Description |
 | --- | --- |
 | `usine up` | Start the orchestrator and web UI (`--detach`, `--port`, `--host`, `--origin`, `--web`, `--no-web`). |
-| `usine status` | Print status, PID, address, version, uptime, and open runs; exits `3` when stopped. |
+| `usine status` | Print status, PID, address, version, uptime, plugins that aren't loaded, and open runs; exits `3` when stopped. |
 | `usine stop` | Stop the instance; `--wait` waits for running attempts to finish. |
 | `usine restart` | Stop the instance and start it again in the background. |
 | `usine upgrade` | Upgrade a pinned `@usine/server` install; `--check` previews the target release. |
-| `usine config` | Export, import, edit, or inspect configuration revisions (`export`, `import`, `edit`, `log`). After an upgrade that migrates the engine or the configuration, run `usine up` first. |
-| `usine plugin` | Install, list, or remove plugins from npm or GitHub (`add`, `list`, `remove`). |
+| `usine config` | Export, import, edit, or inspect configuration revisions (`export`, `import`, `edit`, `log`). `export` names the loops and supervisor rules that it leaves out because they aren't loaded. After an upgrade that migrates the engine or the configuration, run `usine up` first. |
+| `usine plugin` | Install, list, or remove plugins from npm or GitHub (`add`, `list`, `remove`). `list` marks the plugins that aren't loaded. |
 | `usine sign-in` | Create an operator token via browser or GitHub device code. |
 | `usine sign-in-link` | Print a one-time browser sign-in link for the local instance. |
 | `usine login` / `logout` | Connect or disconnect a model provider (`--api-key` reads an API key). |

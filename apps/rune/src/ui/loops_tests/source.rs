@@ -4,9 +4,9 @@ use rune::{Key, KeyEvent, Runtime, TextEdit, Tx};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{
-    ConfigProblem, ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey,
-    ConfigurationEntityView, ConfigurationReplacement, EntityConfigProblem, FactoryOverview,
-    PermissionGrant, PermissionScope, QuarantinedLoopView,
+    ConfigFileError, ConfigProblem, ConfigurationDraft, ConfigurationDraftView,
+    ConfigurationEntityKey, ConfigurationEntityView, ConfigurationReplacement, EntityConfigProblem,
+    FactoryOverview, PermissionGrant, PermissionScope, QuarantinedLoopView,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
 
@@ -500,6 +500,32 @@ fn open_broken(rt: &mut Runtime<AppState>) {
     apply(rt, loaded("loop", BROKEN));
     rt.settle_all();
     assert!(rt.find(BROKEN_TEXTAREA).is_some());
+}
+
+/// Catches a loop of a plugin that isn't loaded whose editor shows only a generic title.
+#[test]
+fn the_source_of_a_loop_says_that_its_plugin_isnt_loaded() {
+    let (mut rt, _rx) = two_unloaded();
+    open_broken(&mut rt);
+    let message = "The plugin of sentry.issue isn't loaded.";
+    rt.update(|s, _| {
+        let entity = s.loops_ui.source.entity.as_mut().expect("loaded loop");
+        entity.quarantine = Some(ConfigFileError {
+            file: "projects/core/loops/broken.md".into(),
+            stage: "plugin".into(),
+            message: message.into(),
+            ..Default::default()
+        });
+    });
+    rt.frame(0.1);
+    for expected in ["Plugin not loaded", message] {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|element| element.text.as_deref() == Some(expected)),
+            "missing {expected}"
+        );
+    }
 }
 
 /// Delivers a read of the project that has none of the loops that aren't loaded.

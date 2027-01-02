@@ -1,15 +1,6 @@
-import type { ConfigFileError, FileStage } from "@usine/core/configuration";
+import type { ConfigFileError } from "@usine/core/configuration";
 import { Option } from "effect";
-
-const stageLabel = {
-  read: "Could not read the file",
-  yaml: "Frontmatter is not valid YAML",
-  frontmatter: "Frontmatter block missing or not closed",
-  schema: "Invalid file name or field value",
-  expression: "Invalid expression",
-  reference: "Unknown agent, repository, or tag",
-  plugin: "Plugin not loaded",
-} satisfies Record<FileStage, string>;
+import { fileStageLabel } from "~/features/configuration/strings";
 
 type FileErrorProps = {
   readonly error: ConfigFileError;
@@ -25,7 +16,7 @@ export const FileError = ({ error, consequence }: FileErrorProps) => {
   return (
     <div className="flex max-w-[72ch] flex-col gap-3">
       <div className="flex flex-col gap-1 rounded-lg border border-destructive/25 bg-destructive/8 px-3 pt-2 pb-2.5 wrap-anywhere">
-        <p className="font-medium text-destructive">{stageLabel[error.stage]}</p>
+        <p className="font-medium text-destructive">{fileStageLabel[error.stage]}</p>
         <p>{error.message}</p>
         {expression !== undefined && (
           <code className="mt-1 font-mono text-xs whitespace-pre-wrap text-muted-foreground">
