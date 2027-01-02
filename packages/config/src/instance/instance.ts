@@ -1,6 +1,7 @@
-import { type Brand, Option, Schema } from "effect";
+import { type Brand, Effect, Option, Schema } from "effect";
 import { UsineConfig } from "../factory.ts";
 import { LoopFile, QuarantinedLoop, loopPath } from "../loop.ts";
+import { QuarantinedRule } from "../rule.ts";
 import { AgentFile, InvalidAgent } from "../agent.ts";
 import { ConfigWarning } from "./diagnostics.ts";
 import { agentReferenceFailures, referenceIndex, loopReferenceFailure } from "./references.ts";
@@ -24,6 +25,10 @@ export class LoadedInstance extends Schema.Class<
     loops: Schema.Array(LoopFile),
     /** Loops excluded because file parsing or reference validation failed. */
     quarantinedLoops: Schema.Array(QuarantinedLoop),
+    /** Stored supervisor rules excluded from `config.rules` because validation rejects them. */
+    quarantinedRules: Schema.Array(QuarantinedRule).pipe(
+      Schema.withConstructorDefault(Effect.succeed([])),
+    ),
     /** Nonblocking diagnostics for undeclared label references. */
     warnings: Schema.Array(ConfigWarning),
   }).check(

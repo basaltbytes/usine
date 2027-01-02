@@ -122,6 +122,53 @@ describe("PluginRegistry", () => {
       ),
   );
 
+  // A rule on a loaded plugin without streams was saved as if the plugin could still add the stream.
+  it.effect("waits for the stream of a plugin only while the plugin isn't loaded", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const waits = (stream: string) =>
+        Option.isSome(
+          parser.unloadedStream(
+            InstancePath.make("rule:ready"),
+            { trigger: { on: stream } },
+            new Set(["alpha", "github", "usine"]),
+          ),
+        );
+      assert.deepStrictEqual(["alpha.ping", "github.issue", "usine.nope"].map(waits), [
+        false,
+        true,
+        false,
+      ]);
+    }).pipe(
+      Effect.provide(
+        ConfigParser.layer.pipe(
+          Layer.provide(
+            PluginRegistry.loaded.pipe(
+              Layer.provide(
+                LoadedPlugins.layer([
+                  {
+                    _tag: "Loaded",
+                    origin: bundledOrigin("alpha"),
+                    plugin: { ...testPlugin("alpha"), streams: [] },
+                    level: "0",
+                    adapter: Option.none(),
+                  },
+                  {
+                    _tag: "Failed",
+                    origin: bundledOrigin("github"),
+                    reason: "plugins.github.enabled: Unexpected key",
+                    plugin: Option.some(gitHubPlugin),
+                  },
+                ]),
+              ),
+            ),
+          ),
+          Layer.provide(MarcbachmannCelLayer),
+        ),
+      ),
+    ),
+  );
+
   it.effect("builds the catalog of every plugin's streams", () =>
     Effect.gen(function* () {
       const catalog = yield* load([testPlugin("alpha"), testPlugin("beta")]);

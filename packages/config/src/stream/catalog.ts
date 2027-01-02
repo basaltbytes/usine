@@ -3,6 +3,9 @@ import { PluginName, StreamName } from "@usine/core/plugin";
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import { type Brand, Context, Effect, Layer, Option, Schema } from "effect";
 
+/** The plugin that names `stream`: its first segment, such as `github` for `github.issue`. */
+export const pluginOfStream = (stream: string) => stream.split(".", 1)[0];
+
 /** Two stream descriptors that share a name. */
 export class DuplicateStreamError extends Schema.TaggedError<
   DuplicateStreamError,

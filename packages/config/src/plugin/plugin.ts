@@ -122,7 +122,8 @@ export interface KnownPlugin {
  */
 export const PluginCatalog: Context.Reference<KnownPlugins> = Context.Reference<KnownPlugins>(
   "@usine/config/plugin/plugin/PluginCatalog",
-  { defaultValue: () => ({ plugins: [], bundled: [] }) },
+  // Stryker disable next-line ArrayDeclaration: The mutant's placeholder text names no plugin, so nothing matches it.
+  { defaultValue: () => ({ plugins: [], bundled: [], loaded: [] }) },
 );
 
 /** What {@link PluginCatalog} holds. */
@@ -133,7 +134,12 @@ export interface KnownPlugins {
    * so that the entry of one whose manifest the server doesn't hold needs no `package`.
    */
   readonly bundled: ReadonlyArray<PluginName>;
+  /** The names of the plugins that the server loaded, also of those without streams. */
+  readonly loaded: ReadonlyArray<PluginName>;
 }
+
+/** What an entry is checked against. */
+type PluginManifests = Pick<KnownPlugins, "plugins" | "bundled">;
 
 const problem = (path: Problem["path"], message: string): Problem => ({
   path,
@@ -154,6 +160,13 @@ const settingsProblems = (
     },
   );
 
+/** Returns whether the plugin `name` ships with the server, loaded or not. */
+export const isBundledPlugin = (catalog: PluginManifests, name: PluginName): boolean =>
+  Option.match(Option.fromUndefinedOr(catalog.plugins.find((plugin) => plugin.name === name)), {
+    onNone: () => catalog.bundled.includes(name),
+    onSome: (plugin) => plugin.bundled,
+  });
+
 /**
  * Returns the problems of the entry of the plugin `name`, at paths inside the entry: a `package`
  * on a bundled plugin, an entry without one for a plugin that isn't bundled, settings that the
@@ -163,15 +176,12 @@ const settingsProblems = (
  * when the plugin is loaded.
  */
 export const pluginEntryProblems = (
-  catalog: KnownPlugins,
+  catalog: PluginManifests,
   name: PluginName,
   entry: PluginEntry,
 ): ReadonlyArray<Problem> => {
   const known = Option.fromUndefinedOr(catalog.plugins.find((plugin) => plugin.name === name));
-  const bundled = Option.match(known, {
-    onNone: () => catalog.bundled.includes(name),
-    onSome: (plugin) => plugin.bundled,
-  });
+  const bundled = isBundledPlugin(catalog, name);
   const packageProblem = bundled
     ? Option.isSome(entry.package)
       ? [

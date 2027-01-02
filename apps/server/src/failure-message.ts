@@ -1,4 +1,5 @@
 import type { configCommand } from "./configuration/cli.ts";
+import { ConfigurationInvalid } from "@usine/config/configuration";
 import { exeDevWorkerRefusal } from "@usine/config/factory";
 import { apiErrors } from "@usine/api/errors";
 import { plainText } from "@usine/core/message";
@@ -73,6 +74,21 @@ const because = (cause: unknown, message = ""): string =>
       return line === "" || message.includes(line) ? "" : ` (${line})`;
     },
   });
+
+const isConfigurationInvalid = Schema.is(ConfigurationInvalid);
+
+/** Lists the `problems` of a configuration, one per line, each with its entity and its field. */
+const problemLines = (problems: ConfigurationInvalid["problems"]): string =>
+  problems
+    .map(({ file, stage, message, details = [] }) => {
+      const [detail, ...others] = details;
+      const field =
+        others.length === 0 && detail?.message === message && detail.path.length > 0
+          ? `${detail.path.join(".")}: `
+          : "";
+      return `${file} (${stage}): ${field}${message}`;
+    })
+    .join("\n");
 
 /**
  * Returns the operator message for a failed backup of the runtime store. `openHint` explains how
@@ -258,9 +274,11 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
     PluginsFolderError: ({ path, reason }) => `Could not change ${path}: ${clause(reason)}.`,
     NpmError: ({ reason }) => `npm failed: ${clause(reason)}.`,
     ConfigurationInvalid: ({ problems }) =>
-      `Configuration is invalid; no revision was written.\n${problems.map(({ file, stage, message }) => `${file} (${stage}): ${message}`).join("\n")}`,
+      `Configuration is invalid; no revision was written.\n${problemLines(problems)}`,
     ConfigurationStoreError: ({ operation, cause }) =>
-      `Configuration store error: could not ${operation}${because(cause)}.`,
+      isConfigurationInvalid(cause)
+        ? `Configuration store error: could not ${operation}.\n${problemLines(cause.problems)}`
+        : `Configuration store error: could not ${operation}${because(cause)}.`,
     StaleRevision: ({ expected, actual }) =>
       `Configuration changed from revision ${expected} to ${actual}. No revision was written. Export or edit the current configuration and try again.`,
     UnsupportedWorkerError: ({ worker, kind }) =>

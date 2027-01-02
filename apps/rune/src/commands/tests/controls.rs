@@ -414,6 +414,7 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
                 stream: "github.issue".to_owned(),
                 paused: false,
                 active: true,
+                quarantine: None,
             }];
         },
         &[

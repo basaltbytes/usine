@@ -1,4 +1,4 @@
-import { checkRules } from "./rule.ts";
+import { checkRule, checkRules, type SupervisorRule } from "./rule.ts";
 import { ToolRegistry, toolProblem, type Unregistered } from "./tool.ts";
 import { toolFields } from "@usine/core/tool";
 import type { ToolSpec } from "@usine/plugin/tool";
@@ -67,13 +67,15 @@ import { AgentPersona, AgentName, DecisionBrain } from "@usine/core/agent";
 import { PluginName, type StreamName } from "@usine/core/plugin";
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import {
+  isBundledPlugin,
   MOVED_POLL_INTERVAL_MESSAGE,
   MOVED_WEBHOOKS_MESSAGE,
   type KnownPlugins,
   PluginCatalog,
+  type PluginEntry,
   pluginEntryProblems,
 } from "./plugin/plugin.ts";
-import { StreamCatalog } from "./stream/catalog.ts";
+import { pluginOfStream, StreamCatalog } from "./stream/catalog.ts";
 import {
   AUTHORED_KEY_NAMES,
   type LoopKeyNames,
@@ -618,9 +620,6 @@ const checkStream = (
     Result.mapError((problems) => problemsError(file, problems)),
   );
 
-/** The plugin that names `stream`: its first segment, such as `github` for `github.issue`. */
-const pluginOfStream = (stream: string) => stream.split(".", 1)[0];
-
 const decodeStreamName = Schema.decodeUnknownOption(
   Schema.Struct({ trigger: Schema.Struct({ on: StreamNameFromAlias }) }),
 );
@@ -1133,6 +1132,15 @@ export class ConfigParser extends Context.Service<
       file: InstancePath,
       source: string,
     ) => Effect.Effect<UsineConfig, ConfigFileError>;
+    /** Checks the stream and the condition of `rule`, at paths inside the rule. */
+    readonly checkRule: (
+      file: InstancePath,
+      rule: SupervisorRule,
+    ) => Effect.Effect<void, ConfigFileError>;
+    /** Returns the problems of the entry of the plugin `name`, at paths inside the entry. */
+    readonly pluginEntryProblems: (name: PluginName, entry: PluginEntry) => ReadonlyArray<Problem>;
+    /** Whether the plugin `name` ships with the server, loaded or not. */
+    readonly isBundled: (name: PluginName) => boolean;
     /** Parses an agent file, taking the agent name from `file`. */
     readonly parseAgentFile: (
       file: InstancePath,
@@ -1188,11 +1196,10 @@ export class ConfigParser extends Context.Service<
       value: Schema.Json,
     ) => Option.Option<ConfigFileError>;
     /**
-     * Returns the problem of a loop `value`, in either form, whose `trigger.on` names a stream of
-     * a plugin that isn't loaded, or `None`: a plugin that ships with the server or one of
-     * `declared`, which the configuration has an entry for, and that declares no registered
-     * stream. A stream of any other unregistered plugin returns `None`, so that validation
-     * refuses it.
+     * Returns the problem of a loop or rule `value`, in either form, whose `trigger.on` names a stream
+     * of a plugin that isn't loaded, or `None`: a plugin that ships with the server or one of
+     * `declared`, which the configuration has an entry for. Any other unregistered stream returns
+     * `None`, so that validation refuses it.
      */
     readonly unloadedStream: (
       file: InstancePath,
@@ -1238,6 +1245,9 @@ export const makeConfigParser = (
   configWarnings: makeConfigWarnings(engine),
   checkLoopDraft: makeCheckLoopDraft(tools, effects, engine, streams),
   parseUsineYaml: makeParseUsineYaml(plugins, streams, engine),
+  checkRule: (file, rule) => checkRule(file, rule, streams, engine),
+  pluginEntryProblems: (name, entry) => pluginEntryProblems(plugins, name, entry),
+  isBundled: (name) => isBundledPlugin(plugins, name),
   parseAgentFile,
   parseLoopFile: makeParseLoopFile(tools, effects, engine, streams),
   invalidEffects: (file, loop, settings, unregistered) =>
@@ -1263,6 +1273,8 @@ export const makeConfigParser = (
         const named = declared.has(plugin) || plugins.bundled.some((bundled) => bundled === plugin);
         return !named ||
           Option.isSome(streams.get(stream)) ||
+          plugins.loaded.some((name) => name === plugin) ||
+          // The server's own streams belong to no plugin.
           streams.streams.some(({ name }) => pluginOfStream(name) === plugin)
           ? Option.none()
           : Option.some(unknownStreamError(file, streams, stream));

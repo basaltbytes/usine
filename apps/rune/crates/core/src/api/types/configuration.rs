@@ -75,6 +75,9 @@ pub struct SupervisorRuleView {
     pub stream: String,
     pub paused: bool,
     pub active: bool,
+    /// The validation failure of a stored rule that isn't loaded and starts no turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine: Option<ConfigFileError>,
 }
 
 /// A configured role binding linking a GitHub member ID to an instance or project role.

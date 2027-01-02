@@ -375,7 +375,7 @@ echo      usine-plugin-echo       0.1.0    npm      yes
 usine plugin remove echo
 ```
 
-Removes the plugin's entry and its package. While a loop listens to one of the plugin's streams, the command names the loop and changes nothing. A package that the instance's `package.json` lists stays there.
+Removes the plugin's entry and its package. While a loop or a supervisor rule, paused or not, listens to one of the plugin's streams, the command names them and changes nothing. A package that the instance's `package.json` lists stays there.
 
 ## Environment variables
 

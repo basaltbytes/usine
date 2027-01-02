@@ -7,7 +7,7 @@ import { retiredEffort } from "../brain-form.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { qualifyingProject } from "@usine/core/project";
 import { Array as Arr, Effect, Equal, Option, Record, Result, Schema } from "effect";
-import { exeDevWorkerRefusal, type UsineConfig } from "../factory.ts";
+import { exeDevWorkerRefusal, UsineConfig } from "../factory.ts";
 import { AgentFile } from "../agent.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
@@ -21,7 +21,11 @@ import {
 import { LoopFile, loopPath, QuarantinedStoredLoop } from "../loop.ts";
 import { LoopName } from "@usine/core/loop";
 import { type ConfigParser, formatAgent, interpolations, retiredLoopKeys } from "../parser.ts";
+import { PluginName } from "@usine/core/plugin";
+import { type PluginEntry, PluginEntryFromYaml } from "../plugin/plugin.ts";
 import { matchesLoop } from "../project/operations.ts";
+import { QuarantinedRule, SupervisorRule } from "../rule.ts";
+import { pluginOfStream } from "../stream/catalog.ts";
 import { writeYaml } from "../yaml/writer.ts";
 import {
   AgentJson,
@@ -134,26 +138,142 @@ interface InvalidLoop {
   readonly problems: Arr.NonEmptyReadonlyArray<ConfigFileError>;
 }
 
-const invalidLoop = (
-  entity: ConfigurationEntity,
+/** Joins the `problems` of `file` in one error. */
+const joinedProblems = (
+  file: InstancePath,
   problems: Arr.NonEmptyReadonlyArray<ConfigFileError>,
-): InvalidLoop => {
-  const file = loopPath(LoopName.make(entity.key.identifier));
-  const error = ConfigFileError.make({
+): ConfigFileError =>
+  ConfigFileError.make({
     file,
     stage: problems[0].stage,
     expression: problems[0].expression,
     message: problems.map(({ message }) => message).join("\n"),
     details: problems.flatMap(({ details, message }) => details ?? [{ path: [], message }]),
   });
-  return { loop: QuarantinedStoredLoop.make({ file, error, entity }), problems };
+
+const invalidLoop = (
+  entity: ConfigurationEntity,
+  problems: Arr.NonEmptyReadonlyArray<ConfigFileError>,
+): InvalidLoop => {
+  const file = loopPath(LoopName.make(entity.key.identifier));
+  return {
+    loop: QuarantinedStoredLoop.make({ file, error: joinedProblems(file, problems), entity }),
+    problems,
+  };
 };
+
+/** A stored supervisor rule that validation rejects. */
+interface InvalidRule {
+  readonly rule: QuarantinedRule;
+  /** The problems that refuse a save of the rule. */
+  readonly problems: Arr.NonEmptyReadonlyArray<ConfigFileError>;
+  /** Those of `problems` that remain when the rule can wait for the plugin of its stream. */
+  readonly withoutPlugin: ReadonlyArray<ConfigFileError>;
+}
+
+/** The problems of a stored plugin entry that its plugin refuses. */
+interface RefusedEntry {
+  readonly key: string;
+  readonly problems: Arr.NonEmptyReadonlyArray<ConfigFileError>;
+}
+
+/** Returns one error of `file` for each of the `details`. */
+const detailProblems = (
+  file: string,
+  details: NonNullable<ConfigFileError["details"]>,
+): ReadonlyArray<ConfigFileError> =>
+  details.map((detail) =>
+    ConfigFileError.make({
+      file: InstancePath.make(file),
+      stage: "schema",
+      expression: Option.none(),
+      message: detail.message,
+      details: [detail],
+    }),
+  );
+
+/** Returns one error of `file` for each problem of a stored value that `error` reports. */
+const schemaProblems = (
+  file: InstancePath,
+  error: Schema.SchemaError,
+): Arr.NonEmptyReadonlyArray<ConfigFileError> => {
+  const joined = ConfigFileError.fromSchema(file, error);
+  // Stryker disable next-line ArrayDeclaration: A schema error always has details. The default only narrows the type.
+  const problems = detailProblems(file, joined.details ?? []);
+  return Arr.isReadonlyArrayNonEmpty(problems) ? problems : Arr.of(joined);
+};
+
+/** Returns the error of `rule` whose stream no loaded plugin has. */
+const unloadedRuleProblem = (file: InstancePath, { trigger }: SupervisorRule) => {
+  const message = `The plugin of ${trigger.on} isn't loaded.`;
+  return ConfigFileError.make({
+    file,
+    stage: "schema",
+    expression: Option.none(),
+    message,
+    details: [{ path: ["trigger", "on"], message }],
+  });
+};
+
+/** Checks the stored rule `entity` of a configuration with `projects`, on its own. */
+// Stryker disable next-line StringLiteral: The span name only labels traces of rule validation.
+const checkStoredRule = Effect.fn("Configuration.checkStoredRule")(function* (
+  parser: ConfigParser["Service"],
+  entity: ConfigurationEntity,
+  projects: ReadonlySet<string>,
+): Effect.fn.Return<Result.Result<SupervisorRule, InvalidRule>> {
+  // Stryker disable next-line ObjectLiteral: The attribute only labels traces of rule validation.
+  yield* Effect.annotateCurrentSpan({ entity: entity.key.key });
+  const file = InstancePath.make(entity.key.key);
+  const decoded = Schema.decodeUnknownResult(SupervisorRule)(entity.value, {
+    errors: "all",
+    onExcessProperty: "error",
+  });
+  if (Result.isFailure(decoded)) {
+    const problems = schemaProblems(file, decoded.failure);
+    return Result.fail({
+      rule: QuarantinedRule.make({ error: joinedProblems(file, problems), entity }),
+      problems,
+      withoutPlugin: problems,
+    });
+  }
+  const rule = decoded.success;
+  const { scope } = rule;
+  const own = [
+    ...(rule.name === entity.key.identifier ? [] : [problem(file, MISMATCHED_NAME_MESSAGE)]),
+    ...(scope._tag === "Instance" || projects.has(scope.project)
+      ? []
+      : detailProblems(file, [
+          { path: ["scope", "project"], message: `Unknown project "${scope.project}".` },
+        ])),
+  ];
+  const checked = yield* parser.checkRule(file, rule).pipe(Effect.result);
+  const problems = [...own, ...(Result.isFailure(checked) ? [checked.failure] : [])];
+  if (!Arr.isReadonlyArrayNonEmpty(problems)) return Result.succeed(rule);
+  // A quarantined rule has its defaults written, as a loaded one does, so that a change chains
+  // whether the plugin is loaded or not. The value just decoded, so it encodes.
+  const value = yield* Effect.orDie(Schema.encodeEffect(SupervisorRule)(rule));
+  const plugin = pluginOfStream(rule.trigger.on) ?? rule.trigger.on;
+  const unloaded = Option.isSome(parser.unloadedStream(file, value, new Set([plugin])));
+  return Result.fail({
+    rule: QuarantinedRule.make({
+      error: joinedProblems(
+        file,
+        unloaded ? Arr.append(own, unloadedRuleProblem(file, rule)) : problems,
+      ),
+      entity: ConfigurationEntity.make({ key: entity.key, value }),
+    }),
+    problems,
+    withoutPlugin: unloaded ? own : problems,
+  });
+});
 
 /**
  * Validates `entities` like `validateConfiguration`, and returns the snapshot with what a stored
- * configuration loads with and a save refuses: the `toleratedRefusals` of its agents, and its
- * `invalidLoops`, which the snapshot quarantines. `quarantined` has the stored loops that
- * `entities` leaves out.
+ * configuration loads with and a save refuses: the `toleratedRefusals` of its agents, its
+ * `invalidLoops` and `invalidRules`, which the snapshot quarantines, and its `refusedEntries`,
+ * which the snapshot keeps as written. An entry that a plugin of the server refuses is a problem
+ * of the configuration instead. `quarantined` has the stored loops that `entities` leaves out.
  */
 export const validateStoredConfiguration = (
   parser: ConfigParser["Service"],
@@ -193,7 +313,8 @@ export const validateStoredConfiguration = (
       )
         problems.push(problem(entry.key.key, MISMATCHED_NAME_MESSAGE));
     }
-    const config = yield* parser
+    // The rules and the plugins' entries are checked on their own below.
+    const core = yield* parser
       .parseUsineYaml(
         InstancePath.make("usine.yaml"),
         writeYaml({
@@ -210,43 +331,33 @@ export const validateStoredConfiguration = (
             }),
           ),
           bindings: values("binding"),
-          rules: values("rule"),
-          plugins: Object.fromEntries(
-            entities
-              .filter(({ key }) => key.kind === "plugin")
-              .map(({ key, value }) => [key.identifier, value]),
-          ),
+          rules: [],
+          plugins: {},
         }),
       )
       .pipe(Effect.result);
-    if (Result.isFailure(config)) {
-      const error = config.failure;
+    if (Result.isFailure(core)) {
+      const error = core.failure;
       if (error.details === undefined) problems.push(error);
       else
         for (const detail of error.details) {
           const [group, index, ...path] = detail.path;
           const kind =
-            group === "plugins"
-              ? "plugin"
-              : group === "rules"
-                ? "rule"
-                : group === "bindings"
-                  ? "binding"
-                  : group === "projects"
-                    ? "project"
-                    : group === "workers"
-                      ? "worker"
-                      : group === "repos"
-                        ? "repository"
-                        : "settings";
+            group === "bindings"
+              ? "binding"
+              : group === "projects"
+                ? "project"
+                : group === "workers"
+                  ? "worker"
+                  : group === "repos"
+                    ? "repository"
+                    : "settings";
           const found =
             kind === "settings"
               ? settings
-              : kind === "plugin"
-                ? entities.find(({ key }) => key.kind === "plugin" && key.identifier === index)
-                : entities
-                    .filter(({ key }) => key.kind === kind)
-                    .find((_, position) => position === index);
+              : entities
+                  .filter(({ key }) => key.kind === kind)
+                  .find((_, position) => position === index);
           // A project's labels are entities of their own: a problem in one names that label, and
           // a problem of the list, such as a duplicate name, names the project.
           const [field, position, ...labelPath] = path;
@@ -274,6 +385,57 @@ export const validateStoredConfiguration = (
         }
     }
 
+    const refusedEntries: Array<RefusedEntry> = [];
+    const entries: Array<readonly [PluginName, PluginEntry]> = [];
+    for (const entity of entities.filter(({ key }) => key.kind === "plugin")) {
+      const { key, identifier } = entity.key;
+      const name = Schema.decodeResult(PluginName)(identifier);
+      const entry = Schema.decodeUnknownResult(PluginEntryFromYaml)(entity.value, {
+        errors: "all",
+        onExcessProperty: "error",
+      });
+      if (Result.isFailure(name) || Result.isFailure(entry)) {
+        const errors = [Result.getFailure(name), Result.getFailure(entry)];
+        problems.push(
+          ...Arr.getSomes(errors).flatMap((error) => schemaProblems(InstancePath.make(key), error)),
+        );
+        continue;
+      }
+      entries.push([name.success, entry.success]);
+      const found = detailProblems(key, parser.pluginEntryProblems(name.success, entry.success));
+      if (parser.isBundled(name.success)) problems.push(...found);
+      else if (Arr.isReadonlyArrayNonEmpty(found)) refusedEntries.push({ key, problems: found });
+    }
+    const projectIds = new Set<string>(
+      Result.match(core, {
+        onFailure: () => projects.map(({ key }) => key.identifier),
+        onSuccess: (decoded) => decoded.projects.map(({ id }) => id),
+      }),
+    );
+    const rules: Array<SupervisorRule> = [];
+    const invalidRules: Array<InvalidRule> = [];
+    for (const entry of entities.filter(({ key }) => key.kind === "rule")) {
+      const checked = yield* checkStoredRule(parser, entry, projectIds);
+      if (Result.isSuccess(checked)) rules.push(checked.success);
+      else invalidRules.push(checked.failure);
+    }
+    const config = Result.isFailure(core)
+      ? core
+      : yield* UsineConfig.makeEffect({
+          ...core.success,
+          rules,
+          plugins: Record.fromEntries(entries),
+        }).pipe(
+          Effect.mapError((issue) =>
+            ConfigFileError.fromSchema(
+              InstancePath.make("settings:instance"),
+              new Schema.SchemaError(issue),
+            ),
+          ),
+          Effect.result,
+        );
+    if (Result.isSuccess(core) && Result.isFailure(config)) problems.push(config.failure);
+
     for (const entry of projects) {
       const value = Schema.decodeUnknownResult(Schema.Struct({ id: Schema.String }))(entry.value);
       if (Result.isSuccess(value) && value.success.id !== entry.key.identifier)
@@ -300,6 +462,7 @@ export const validateStoredConfiguration = (
         kind !== "loop" &&
         kind !== "project" &&
         kind !== "label" &&
+        kind !== "rule" &&
         kind !== "plugin"
       ) {
         const named = Schema.decodeUnknownResult(Schema.Struct({ name: Schema.NonEmptyString }))(
@@ -372,7 +535,12 @@ export const validateStoredConfiguration = (
     }
     if (Arr.isArrayNonEmpty(problems))
       return yield* ConfigurationInvalid.make({
-        problems: [...problems, ...invalidLoops.flatMap((invalid) => invalid.problems)],
+        problems: [
+          ...problems,
+          ...[...refusedEntries, ...invalidRules, ...invalidLoops].flatMap(
+            (invalid) => invalid.problems,
+          ),
+        ],
       });
     if (Result.isFailure(config))
       return yield* ConfigurationInvalid.make({ problems: [config.failure] });
@@ -383,16 +551,19 @@ export const validateStoredConfiguration = (
       loops,
       invalidAgents: [],
       quarantinedLoops: invalidLoops.map(({ loop }) => loop),
+      quarantinedRules: invalidRules.map(({ rule }) => rule),
       warnings: yield* configurationWarnings(parser, config.success, loops),
     });
-    return { instance, toleratedRefusals, invalidLoops };
+    return { instance, toleratedRefusals, invalidLoops, invalidRules, refusedEntries };
   });
 
 /**
  * Validates the complete `entities` candidate with `parser`, including schemas, CEL, and
  * references. Returns a loaded snapshot or `ConfigurationInvalid` with collected diagnostics;
  * performs no storage writes. The `quarantined` loops aren't in `entities` and aren't validated;
- * their worker targets still limit the workers that must admit their agents.
+ * their worker targets still limit the workers that must admit their agents. Keeps an entry that its
+ * plugin refuses as written, unless the plugin ships with the server: only `commit`, which knows
+ * what a save writes, refuses it.
  */
 export const validateConfiguration = (
   parser: ConfigParser["Service"],
@@ -401,8 +572,8 @@ export const validateConfiguration = (
   quarantined: ReadonlyArray<ConfigurationEntity> = [],
 ): Effect.Effect<LoadedInstance, ConfigurationInvalid> =>
   validateStoredConfiguration(parser, entities, quarantined).pipe(
-    Effect.flatMap(({ instance, invalidLoops }) => {
-      const problems = invalidLoops.flatMap((invalid) => invalid.problems);
+    Effect.flatMap(({ instance, invalidLoops, invalidRules }) => {
+      const problems = [...invalidRules, ...invalidLoops].flatMap((invalid) => invalid.problems);
       return Arr.isArrayNonEmpty(problems)
         ? Effect.fail(ConfigurationInvalid.make({ problems }))
         : Effect.succeed(instance);
@@ -447,13 +618,44 @@ const quarantineProblems = (
 };
 
 /**
+ * Returns the problems of the quarantined rules of `instance` for which a save is refused: those of
+ * a rule that it writes or that ran before it. A written rule whose plugin isn't loaded is kept if
+ * the configuration has an entry for the plugin, or if the plugin ships with the server.
+ */
+const ruleProblems = (
+  parser: ConfigParser["Service"],
+  current: Configuration,
+  { config }: LoadedInstance,
+  invalidRules: ReadonlyArray<InvalidRule>,
+  written: ReadonlySet<string>,
+): ReadonlyArray<ConfigFileError> => {
+  const declared = new Set<string>(Object.keys(config.plugins));
+  const quarantined = new Set(
+    Option.match(current.instance, {
+      onNone: () => [],
+      onSome: ({ quarantinedRules }) => quarantinedRules,
+    }).map(({ entity }) => entity.key.key),
+  );
+  return invalidRules.flatMap(({ rule: { entity }, problems, withoutPlugin }) => {
+    const { key } = entity.key;
+    if (!written.has(key)) return quarantined.has(key) ? [] : problems;
+    return Option.isSome(parser.unloadedStream(InstancePath.make(key), entity.value, declared))
+      ? withoutPlugin
+      : problems;
+  });
+};
+
+const isResumedRule = Schema.is(Schema.Struct({ paused: Schema.Literal(false) }));
+
+/**
  * Validates and applies changes without storage or clock access.
  * Rejects a mismatched revision with `StaleRevision`. Invalid before values, positions,
  * schemas, expressions, or references fail with `ConfigurationInvalid`, as do exe.dev workers,
  * agents whose model their harness rejects, and schedule loops that set `repository` and match
  * multiple repositories. A changed loop whose plugin isn't loaded is checked without the rules of
- * its stream. A loop that was already quarantined stops only a save that removes its agent or
- * workers.
+ * its stream, and so is a changed supervisor rule. A loop that was already quarantined stops only a
+ * save that removes its agent or workers. A rule that was already quarantined, or a plugin entry that
+ * the plugin already refused, stops only a save that writes it.
  *
  * @param parser - The parser used to validate the candidate configuration.
  * @param current - The snapshot to which changes apply.
@@ -470,25 +672,25 @@ export const commit = (
   metadata: Pick<ConfigurationRevision, "actor" | "time" | "message" | "saver">,
 ) =>
   apply(parser, current, expected, changes, metadata).pipe(
-    Effect.flatMap(({ committed, toleratedRefusals, invalidLoops }) => {
+    Effect.flatMap(({ committed, toleratedRefusals, ...validated }) => {
       const problems = Option.match(committed.configuration.instance, {
         onNone: () => [],
         onSome: (instance) => {
           const { config, loops } = instance;
           const written = new Set(changes.map(({ key }) => key.key));
           const errors = [
-            ...quarantineProblems(parser, current, instance, invalidLoops, written),
+            ...validated.refusedEntries.flatMap(({ key, problems }) =>
+              written.has(key) ? problems : [],
+            ),
+            ...ruleProblems(parser, current, instance, validated.invalidRules, written),
+            ...quarantineProblems(parser, current, instance, validated.invalidLoops, written),
             ...config.workers
               .filter(({ kind }) => kind === "exe.dev")
               .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name))),
             ...toleratedRefusals.map(({ problem }) => problem),
           ];
-          for (const { key, before } of committed.revision.changes) {
-            if (
-              key.kind === "rule" &&
-              Option.isNone(before) &&
-              config.rules.some((rule) => rule.name === key.identifier && !rule.paused)
-            )
+          for (const { key, before, after } of committed.revision.changes) {
+            if (key.kind === "rule" && Option.isNone(before) && Option.exists(after, isResumedRule))
               errors.push(
                 problem(
                   key.key,
@@ -533,10 +735,11 @@ const withoutInstanceLabels = (
 
 /**
  * Applies changes like `commit`, but accepts exe.dev workers and agents whose model their harness
- * rejects, quarantines the loops that validation rejects, skips changes of the instance labels of
- * earlier versions, and moves `settings.poll_interval` and `webhooks` to the `github` plugin's
- * entry. Use it for revisions that the store already accepted, such as those stored before the
- * store refused exe.dev workers.
+ * rejects, quarantines the loops and supervisor rules that validation rejects, keeps an entry that
+ * its plugin refuses if the plugin doesn't ship with the server, skips changes of the instance
+ * labels of earlier versions, and moves `settings.poll_interval` and `webhooks` to the `github`
+ * plugin's entry. Use it for revisions that the store already accepted, such as those stored before
+ * the store refused exe.dev workers.
  */
 export const replay = (
   parser: ConfigParser["Service"],
@@ -570,6 +773,8 @@ const apply = (
     };
     readonly toleratedRefusals: ReadonlyArray<BrainRefusal>;
     readonly invalidLoops: ReadonlyArray<InvalidLoop>;
+    readonly invalidRules: ReadonlyArray<InvalidRule>;
+    readonly refusedEntries: ReadonlyArray<RefusedEntry>;
   },
   StaleRevision | ConfigurationInvalid
 > =>
@@ -581,10 +786,7 @@ const apply = (
       onNone: () => [],
       onSome: quarantinedStoredLoops,
     });
-    const before = [
-      ...Option.match(current.instance, { onNone: () => [], onSome: configurationEntities }),
-      ...quarantined.map(({ entity }) => entity),
-    ];
+    const before = Option.match(current.instance, { onNone: () => [], onSome: storedEntities });
     const entities = new Map(before.map((entry) => [entry.key.key, entry]));
     const seen = new Set<string>();
     const problems: Array<ConfigFileError> = [];
@@ -710,5 +912,7 @@ const apply = (
       },
       toleratedRefusals: validated.toleratedRefusals,
       invalidLoops: validated.invalidLoops,
+      invalidRules: validated.invalidRules,
+      refusedEntries: validated.refusedEntries,
     };
   });

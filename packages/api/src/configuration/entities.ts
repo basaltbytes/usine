@@ -79,8 +79,8 @@ export class ConfigurationEntityView extends Schema.Class<
   /** The stored configuration revision used for this read. */
   number: ConfigurationRevisionNumber,
   /**
-   * The validation failure that quarantines a stored loop, which opens no runs until a write
-   * replaces it. Absent for an entity that loads.
+   * The validation failure that quarantines a stored loop, which opens no runs, or a supervisor
+   * rule, which starts no turn. Absent for an entity that loads.
    */
   quarantine: Schema.optionalKey(ConfigFileError),
   /** Whether this member may replace or delete the entity now. */

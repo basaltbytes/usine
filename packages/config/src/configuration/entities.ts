@@ -5,6 +5,7 @@ import { AgentFile } from "../agent.ts";
 import { UsineConfig } from "../factory.ts";
 import type { LoadedInstance } from "../instance/instance.ts";
 import { LoopFile, type QuarantinedStoredLoop } from "../loop.ts";
+import type { QuarantinedRule } from "../rule.ts";
 import {
   ConfigurationChange,
   ConfigurationEntity,
@@ -87,13 +88,21 @@ export const quarantinedStoredLoops = (
     (loop): loop is QuarantinedStoredLoop => loop._tag === "QuarantinedStoredLoop",
   );
 
+/** Returns the stored loops and supervisor rules that the store quarantined in `instance`. */
+export const quarantinedEntities = (
+  instance: LoadedInstance,
+): ReadonlyArray<QuarantinedStoredLoop | QuarantinedRule> => [
+  ...quarantinedStoredLoops(instance),
+  ...instance.quarantinedRules,
+];
+
 /**
  * Returns the entities that the store keeps for `instance`: the loaded entities and the stored
- * values of its quarantined loops.
+ * values of its quarantined loops and rules.
  */
 export const storedEntities = (instance: LoadedInstance): ReadonlyArray<ConfigurationEntity> => [
   ...configurationEntities(instance),
-  ...quarantinedStoredLoops(instance).map(({ entity }) => entity),
+  ...quarantinedEntities(instance).map(({ entity }) => entity),
 ];
 
 /**

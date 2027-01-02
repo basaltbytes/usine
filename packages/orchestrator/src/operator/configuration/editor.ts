@@ -51,7 +51,7 @@ import {
   StaleRevision,
   revertConfiguration,
   type ConfigurationRevertBlocked,
-  quarantinedStoredLoops,
+  quarantinedEntities,
   storedEntities,
   resolveConfigurationEntityKey,
   qualifyLoopValue,
@@ -167,7 +167,7 @@ const entityKey = (request: ConfigurationEntityRequest) =>
     ),
   );
 
-// A quarantined stored loop is an entity that an operator reads and replaces.
+// A quarantined stored loop or rule is an entity that an operator reads and replaces.
 const entitiesOf = (configuration: Configuration) =>
   Option.match(configuration.instance, {
     onNone: () => [],
@@ -222,11 +222,11 @@ const entityStateCan = {
   deleteConfigurationEntity: allowed,
 };
 
-/** Returns the quarantined stored loop `key` in `configuration`, or `None`. */
+/** Returns the quarantined stored loop or rule `key` in `configuration`, or `None`. */
 const quarantineOf = (configuration: Configuration, key: ConfigurationEntityKey) =>
   Option.flatMap(configuration.instance, (instance) =>
     Option.fromUndefinedOr(
-      quarantinedStoredLoops(instance).find(({ entity }) => entity.key.key === key.key),
+      quarantinedEntities(instance).find(({ entity }) => entity.key.key === key.key),
     ),
   );
 
@@ -510,7 +510,7 @@ export class ConfigurationEditor extends Context.Service<
           const storedEntity = yield* findEntity(snapshot, key);
           const quarantine = quarantineOf(snapshot, key);
           if (Option.isSome(quarantine)) {
-            yield* Effect.logInfo("Read a quarantined stored loop with its quarantine message", {
+            yield* Effect.logInfo("Read a quarantined stored entity with its quarantine message", {
               entity: key.key,
               message: quarantine.value.error.message,
             });

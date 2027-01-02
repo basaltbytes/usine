@@ -35,8 +35,12 @@ import {
   MOVED_POLL_INTERVAL_MESSAGE,
   PluginCatalog,
   MOVED_WEBHOOKS_MESSAGE,
+  PluginEntry,
+  pluginEntryProblems,
+  PluginPackageName,
 } from "../src/plugin/plugin.ts";
 import {
+  testGitHubPlugin,
   testParserLayer,
   testPlugins,
   testStreamCatalog,
@@ -180,8 +184,33 @@ describe("plugin entries", () => {
           ],
         ],
       );
+      // A bundled plugin has no package to name, also while it isn't loaded.
+      const unloaded = makeConfigParser(makeExpressionEngine(), testStreamCatalog, {
+        plugins: [],
+        bundled: [testGitHubPlugin.name],
+        loaded: [],
+      });
+      const bundled = yield* unloaded.parseUsineYaml(
+        file,
+        ["version: 1", "repos: []", "plugins:", "  github:", "    poll_interval: 30"].join("\n"),
+      );
+      expect(bundled.plugins[testGitHubPlugin.name]?.settings).toEqual({ poll_interval: 30 });
     }),
   );
+
+  // The loader checks an entry against the manifest it just read, without the names of the others.
+  it("refuses a package on a bundled plugin that only its manifest declares as bundled", () => {
+    const entry = PluginEntry.make({
+      package: Option.some(PluginPackageName.make("@usine/plugin-github")),
+      settings: { poll_interval: 30 },
+    });
+    const problems = pluginEntryProblems(
+      { plugins: [testGitHubPlugin], bundled: [] },
+      testGitHubPlugin.name,
+      entry,
+    );
+    expect(problems.map(({ path }) => path)).toEqual([["package"]]);
+  });
 
   it.effect("refuses the settings that moved to the GitHub plugin with their new places", () =>
     Effect.gen(function* () {
@@ -417,6 +446,7 @@ describe("plugin entries", () => {
       const unloaded = makeConfigParser(makeExpressionEngine(), streams, {
         ...catalog,
         plugins: catalog.plugins.filter(({ name }) => name !== "schedule"),
+        loaded: catalog.loaded.filter((name) => name !== "schedule"),
       });
       const configuration = yield* withDeveloper([]);
       const saved = yield* commit(
@@ -628,14 +658,22 @@ it.live("moves the GitHub keys of a store opened while the github plugin isn't l
 it.live("moves the GitHub keys of a store that is invalid after the move for another reason", () =>
   Effect.gen(function* () {
     const { openWith } = yield* legacyStore;
-    // A parser that knows no bundled plugin refuses the github entry that the move writes.
-    const store = yield* openWith(parserWith({ plugins: [], bundled: [] }));
+    // A github plugin whose interval is a text refuses the entry that the move writes.
+    const github = {
+      ...testGitHubPlugin,
+      settings: Schema.Struct({ poll_interval: Schema.String }),
+    };
+    const store = yield* openWith(
+      parserWith({ plugins: [github], bundled: [github.name], loaded: [] }),
+    );
     const refused = yield* store.read.pipe(Effect.flip);
     assert(Schema.is(ConfigurationInvalid)(refused.cause));
     const messages = refused.cause.problems
       .flatMap(({ message, details }) => [message, ...(details ?? []).map((at) => at.message)])
       .join("\n");
-    expect(messages).toContain("Expected package: the plugin github");
+    expect(refused.cause.problems.map(({ file: at, details }) => [at, details?.[0]?.path])).toEqual(
+      expect.arrayContaining([["plugin:github", ["poll_interval"]]]),
+    );
     expect(messages).not.toContain("moved");
     const upgrade = yield* store.revision(ConfigurationRevisionNumber.make(2));
     assert(Option.isSome(upgrade));
