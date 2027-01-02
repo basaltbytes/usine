@@ -192,9 +192,9 @@ fn a_wrong_list_of_numbers_is_refused_once() {
     }
 }
 
-/// Catches a meter that is wider than its maximum, one that divides by zero, which `ProgressBar`
-/// refuses in a test, one that draws hundreds of bars or rounds a fraction to whole ones, and one
-/// that a screen reader can't read.
+/// Catches a meter that is wider than its maximum, one with a maximum below zero, one that divides
+/// by zero, which `ProgressBar` refuses in a test, one that draws hundreds of bars or rounds a
+/// fraction to whole ones, and one that a screen reader can't read.
 #[test]
 fn a_meter_shows_the_share_that_is_in_use() {
     for (given, name, width, filled) in [
@@ -207,6 +207,7 @@ fn a_meter_shows_the_share_that_is_in_use() {
         ("value: 3.5, max: 3", "3 of 3", 96.0, 1.0),
         ("value: 1, max: 2.5", "1 of 2.5", 96.0, 0.4),
         ("value: 3, max: 0", "0 of 0", 96.0, 0.0),
+        ("value: 1, max: -2", "0 of 0", 96.0, 0.0),
         ("value: 2, max: 6, label: 'Slots'", "Slots", 40.0, 0.33),
     ] {
         let (mut rt, problem) = drawn(&format!("ui.row([ui.meter({{ key: 'meter', {given} }})])"));

@@ -194,18 +194,21 @@ fn a_reload_ends_the_clocks_of_the_version_before_it() {
     assert_eq!(body(&rt, "a"), ["New"]);
 }
 
-/// Catches a wake and a clock that stay when no script is left, because the host then has nothing
-/// to do.
+/// Catches a clock, its wake, and the wake for an age in a text that stay when no script is left,
+/// because the host then has nothing to do.
 #[test]
 fn the_last_plugin_takes_its_clocks_along() {
-    let card = "a: () => ui.relativeTime(ago(300))";
+    let card = r#"a: () => ui.col([
+    ui.relativeTime(ago(300)),
+    ui.text(format.relativeTime("2026-12-26T21:04:30Z")),
+  ])"#;
     for event in [
         BackendEvent::PluginRemoved("builds".to_owned()),
         BackendEvent::PluginFilesLoaded(all(Vec::new(), &[])),
     ] {
         let (mut rt, _clock) = mount_times(&["a"], card);
         assert!(rest(&mut rt).is_some());
-        assert_eq!(clocks(&rt), 1);
+        assert_eq!((wakes(&mut rt).len(), clocks(&rt)), (2, 1));
         rt.update(|state, tx| state.apply_backend_event(event, tx));
         assert_eq!((rest(&mut rt), clocks(&rt)), (None, 0));
     }
