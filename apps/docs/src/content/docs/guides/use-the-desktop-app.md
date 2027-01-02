@@ -15,39 +15,33 @@ Operate local instance folders and remote usine instances from a native desktop 
 
 ## Install
 
+During the beta, the desktop app is published as pre-releases, in the newest `desktop-v<version>` release on [GitHub Releases](https://github.com/basaltbytes/usine/releases), which has the **Pre-release** label instead of **Latest**.
+
 ### macOS (Apple Silicon and Intel)
 
-Install the signed and notarized app with either a disk image or Homebrew:
+1. From the newest `desktop-v<version>` release on [GitHub Releases](https://github.com/basaltbytes/usine/releases), download the signed and notarized disk image: `usine-<version>-macos-arm64.dmg` for Apple Silicon or `usine-<version>-macos-x64.dmg` for Intel.
+2. Open the disk image and drag **Usine.app** into `/Applications`.
 
-- **Disk image (`.dmg`)**: Download `usine-<version>-macos-arm64.dmg` (Apple Silicon) or `usine-<version>-macos-x64.dmg` (Intel) from the [GitHub Releases](https://github.com/basaltbytes/usine/releases) page, open it, and drag **Usine.app** into `/Applications`.
-- **Homebrew**:
-
-  ```sh
-  brew install --cask basaltbytes/tap/usine
-  ```
-
-Both installers include a bundled Node.js runtime and matching `@usine/server`, so you can open local instance folders or connect to remote instances immediately. When you open a local instance folder that installs a compatible `@usine/server` in its own `node_modules` (for example, one created with `npm create usine` or declaring plugins), the desktop app runs that instance's server with its bundled Node.js runtime so plugins share dependencies with the server; otherwise, it runs the bundled `@usine/server`. To override server discovery during development, pass `--server-entry <path>` or set `USINE_SERVER_ENTRY`.
+The app includes a bundled Node.js runtime and matching `@usine/server`, so you can open local instance folders or connect to remote instances immediately. When you open a local instance folder that installs a compatible `@usine/server` in its own `node_modules` (for example, one created with `npm create usine` or declaring plugins), the desktop app runs that instance's server with its bundled Node.js runtime so plugins share dependencies with the server; otherwise, it runs the bundled `@usine/server`. To override server discovery during development, pass `--server-entry <path>` or set `USINE_SERVER_ENTRY`.
 
 ### Linux (`x64` and `arm64`)
 
-Install a signed Linux release with the user-local installer script (recommended for in-app automatic updates) or a distribution package from [GitHub Releases](https://github.com/basaltbytes/usine/releases):
+Install the newest pre-release with the user-local installer script (recommended for in-app automatic updates) or a distribution package from the newest `desktop-v<version>` release on [GitHub Releases](https://github.com/basaltbytes/usine/releases):
 
 - **User-local installer (auto-updating)**:
 
   ```sh
-  curl -fsSL https://github.com/basaltbytes/usine/releases/download/desktop-stable/install-linux.sh | sh
+  curl -fsSL https://github.com/basaltbytes/usine/releases/download/desktop-next/install-linux.sh | sh -s -- --channel next
   ```
 
-  Pass `--channel next` to track prerelease builds. The installer verifies exact byte size, SHA-256 digest, and the Ed25519 signature, installs into `~/.local/share/usine-rune/versions/<version>`, links `~/.local/bin/usine-rune`, and registers desktop icons and the `usine-desktop://` handler.
-- **Debian / Ubuntu (`.deb`)**: Download `usine-<version>-linux-<arch>.deb` and install with `sudo apt install ./usine-<version>-linux-<arch>.deb`.
-- **Fedora / RHEL (`.rpm`)**: Download `usine-<version>-linux-<arch>.rpm` and install with `sudo dnf install ./usine-<version>-linux-<arch>.rpm`.
+  The installer verifies exact byte size, SHA-256 digest, and the Ed25519 signature, installs into `~/.local/share/usine-rune/versions/<version>`, links `~/.local/bin/usine-rune`, and registers desktop icons and the `usine-desktop://` handler.
+- **Debian / Ubuntu (`.deb`)**: Download `usine-<version>-linux-<arch>.deb` from that release and install with `sudo apt install ./usine-<version>-linux-<arch>.deb`.
+- **Fedora / RHEL (`.rpm`)**: Download `usine-<version>-linux-<arch>.rpm` from that release and install with `sudo dnf install ./usine-<version>-linux-<arch>.rpm`.
 
 ### Windows
 
-Until the first signed Windows release is available, [build and run the desktop app from source](#run-from-source) with Cargo.
-
 1. In Windows **Settings > System > About**, check **System type**.
-2. Open the `desktop-v<version>` release on [GitHub Releases](https://github.com/basaltbytes/usine/releases). Download `usine-<version>-windows-x64-setup.exe` for an x64 PC or `usine-<version>-windows-arm64-setup.exe` for an Arm64 PC.
+2. Open the newest `desktop-v<version>` release on [GitHub Releases](https://github.com/basaltbytes/usine/releases). Download `usine-<version>-windows-x64-setup.exe` for an x64 PC or `usine-<version>-windows-arm64-setup.exe` for an Arm64 PC.
 3. Run the installer and open **Usine** from the Start menu. Setup installs the app for your Windows account in `%LOCALAPPDATA%\usine-rune` without administrator privileges.
 
 The app checks for updates automatically. Select **Restart to update** when an update is ready. To remove the app, uninstall **Usine** from Windows **Settings > Apps**. Your settings, logs, and instance folders stay on disk.
@@ -921,7 +915,7 @@ The desktop app publishes two release channels, each paired 1:1 with the matchin
 - **Stable** tracks stable `@usine/server` releases (`latest`).
 - **Pre-release** tracks prerelease `@usine/server` snapshots (`next`). After CI passes on `main`, changes to the desktop app, runtime bundling, macOS, Linux, or Windows packaging, or API contract trigger a new pre-release build. Maintainers can also publish one manually.
 
-To switch channels, open **Updates…** from the account menu at the bottom of the sidebar, and turn **Get pre-release versions** on or off. You can also run **Get pre-release versions** or **Stop getting pre-release versions** from the command palette. The app checks the new channel at once, downloads its release if your installation updates in place, and installs it when you select **Restart to update**. The app saves your choice as `update_channel` in `usine-rune/config.json`, as `next` or `stable`.
+A pre-release build follows **Pre-release** until you switch channels. To switch channels, open **Updates…** from the account menu at the bottom of the sidebar, and turn **Get pre-release versions** on or off. You can also run **Get pre-release versions** or **Stop getting pre-release versions** from the command palette. The app checks the new channel at once, downloads its release if your installation updates in place, and installs it when you select **Restart to update**. The app saves your choice as `update_channel` in `usine-rune/config.json`, as `next` or `stable`.
 
 The updater follows the active channel's current manifest rather than SemVer version ordering, so switching back from **Pre-release** to **Stable** installs the current stable release cleanly. A switch also discards an update that the previous channel downloaded, so the app never installs it, even after a restart.
 
