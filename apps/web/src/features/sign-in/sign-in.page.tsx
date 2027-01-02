@@ -52,7 +52,11 @@ export const SignInPage = ({ error }: SignInPageProps) => {
                 {githubSignIn}
               </Button>
             )}
-            <p className="text-sm text-muted-foreground">{localSignIn}</p>
+            <p className="text-sm text-muted-foreground">
+              {localSignIn.before}{" "}
+              <code className="font-mono text-xs">{data.signInLinkCommand}</code>{" "}
+              {localSignIn.after}
+            </p>
           </>
         )}
       </section>
