@@ -221,7 +221,14 @@ fn each_step_of_the_guide_changes_the_new_plugin() {
     let files: Vec<&str> = steps.iter().map(|(file, _)| file.as_str()).collect();
     assert_eq!(
         files,
-        ["init.js", "plugin.json", "init.js", "init.js", "init.js"]
+        [
+            "init.js",
+            "plugin.json",
+            "init.js",
+            "init.js",
+            "init.js",
+            "init.js"
+        ]
     );
     let [
         (_, card),
@@ -229,9 +236,10 @@ fn each_step_of_the_guide_changes_the_new_plugin() {
         (_, sections),
         (_, table),
         (_, slots),
+        (_, keeps),
     ] = &steps[..]
     else {
-        panic!("three steps and two parts of the example");
+        panic!("three steps, two parts of the example, and a last version");
     };
     let workers = include_str!("../../../../../examples/desktop-plugins/workers/init.js");
     let workers: Vec<&str> = workers.lines().map(str::trim).collect();
@@ -278,6 +286,28 @@ fn each_step_of_the_guide_changes_the_new_plugin() {
     frame(&mut rt);
     let section = inside(&rt, "/plugin-agent-section-ci-builds.agent-runs/");
     assert_eq!(section.last().map(String::as_str), Some("Failed"));
+
+    save(&mut rt, plugin(manifest, keeps));
+    let mut desk = super::desk(&rt, 2);
+    desk.last_outcomes[0].run = sample_run_summary("run-0", "core/review", "Succeeded");
+    apply(&mut rt, BackendEvent::DeskLoaded(desk));
+    rt.state.route = Route::Overview;
+    frame(&mut rt);
+    let card = "/plugin-card-ci-builds.card/";
+    assert_eq!(
+        inside(&rt, card)[1..],
+        ["Only failed", "core/review", "core/implement"]
+    );
+    let switch = rt.elements().into_iter();
+    let mut switch = switch.filter(|e| e.path.contains(card) && e.role == "switch");
+    let [x, y, _, h] = switch.next().expect("the switch").rect;
+    rt.pointer_move(x + 4.0, y + h / 2.0);
+    rt.pointer_down(x + 4.0, y + h / 2.0);
+    rt.pointer_up(x + 4.0, y + h / 2.0);
+    frame(&mut rt);
+    // The run that leaves fades out first.
+    frame(&mut rt);
+    assert_eq!(inside(&rt, card)[1..], ["Only failed", "core/implement"]);
     assert_eq!(
         log(&rt, "ci-builds").len(),
         1,
