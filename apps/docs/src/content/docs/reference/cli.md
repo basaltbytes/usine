@@ -133,6 +133,14 @@ With problems, each one has a line with the cause and the fix, then a line with 
 
 Before the first check ends, the line reads `access not checked yet`. When the access can't be read, it reads `access unavailable: <reason>`. When the running engine reports a problem that this `usine` version doesn't know, the count includes it, and a last line points to **Needs attention** in the web UI. A personal identity has no access line. See [Fix GitHub access](/guides/fix-github-access/) for each problem.
 
+When the running instance has plugins that aren't loaded, the `plugins` line names them, from `GET /api/configuration/plugins`. **Needs attention** shows the reason for each one. There is no line when all plugins are loaded:
+
+```text
+  plugins   sentry isn't loaded
+```
+
+When the request fails, the line reads `plugins   unavailable: <reason>`.
+
 ## usine stop
 
 | Option | Type | Default | Description |
@@ -364,6 +372,12 @@ echo      usine-plugin-echo       0.1.0    npm      yes
 ```
 
 `SOURCE` is `bundled`, `npm`, the repository that the plugin comes from, or `instance package.json` for a plugin that you installed in the instance folder with your package manager. `DECLARED` is `yes` when the configuration has an entry for the plugin. The server loads a bundled plugin without one. When the package of a plugin is missing, `VERSION` is `-`, and the command prints the `usine plugin add` command that installs it. To read the name of a plugin that only the instance's `package.json` lists, the command loads the plugin.
+
+A row ends with `not loaded` when the plugin isn't loaded in the running instance. While the instance is stopped, the command loads the plugins itself, and marks each one that doesn't load.
+
+```text
+sentry    @usine/plugin-sentry    0.1.0    npm      yes       not loaded
+```
 
 ### usine plugin remove
 
