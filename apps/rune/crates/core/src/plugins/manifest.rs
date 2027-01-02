@@ -65,7 +65,7 @@ const APP_AREAS: &[&str] = &[
     "worker",
 ];
 
-/// The most commands of a plugin, and the most methods of a host.
+/// The most commands of a plugin.
 const MAX_ITEMS: usize = 100;
 /// The most entries of a plugin in one slot, and the most pages. The app asks each entry what it shows
 /// within a frame.
@@ -251,7 +251,7 @@ fn is_host(text: &str) -> bool {
 }
 
 fn check_methods(value: &Value, path: &str) -> Result<(), String> {
-    let methods = list(value, path, MAX_ITEMS)?;
+    let methods = list(value, path, contract::MAX_METHODS)?;
     if methods.is_empty() {
         return Err(format!("{path} is empty"));
     }
@@ -325,10 +325,11 @@ pub fn is_script_id(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::sync::LazyLock;
 
     use super::*;
+    use crate::plugins::{Place, PluginSource, RawScript, ScriptFiles};
 
     static BUILDS: LazyLock<String> = LazyLock::new(|| {
         r#"{
@@ -448,11 +449,25 @@ mod tests {
         }
     }
 
-    /// The manifest of `builds` with this `egress`.
-    fn with_egress(egress: &Value) -> Result<Checked, String> {
+    /// The plugin `builds` with this `egress`, checked as the app checks what it read from disk.
+    fn with_egress(egress: &Value) -> ScriptFiles {
         let mut manifest: Value = serde_json::from_str(&BUILDS).expect("JSON");
         manifest["egress"] = egress.clone();
-        check(&manifest.to_string(), "builds")
+        let files = [
+            ("plugin.json", manifest.to_string()),
+            ("init.js", String::new()),
+        ];
+        let raw = RawScript {
+            place: Place::Plugin {
+                folder: "builds".to_owned(),
+                source: PluginSource::Installed,
+            },
+            files: Ok(BTreeMap::from(
+                files.map(|(path, text)| (path.to_owned(), text)),
+            )),
+            notes: Vec::new(),
+        };
+        raw.check()
     }
 
     /// Catches an error that doesn't tell the author which host or method to correct.
@@ -460,6 +475,11 @@ mod tests {
     fn a_mistake_in_egress_names_its_place() {
         let second = |item: Value| json!(["ci.example.com", item]);
         let methods = |methods: Value| second(json!({ "host": "a.example", "methods": methods }));
+        let long = format!("GET\n{}", "X".repeat(1_000));
+        let cut = format!(
+            "egress[1].methods[0]: there is no method \"GET {}…\"",
+            "X".repeat(55)
+        );
         for (egress, expected) in [
             (json!("ci.example.com"), "egress must be a list"),
             (
@@ -487,8 +507,15 @@ mod tests {
                 methods(json!(["GET", "get"])),
                 "egress[1].methods[1]: there is no method \"get\"",
             ),
+            (methods(json!([long])), &cut),
+            (
+                methods(json!(vec!["GET"; 101])),
+                "egress[1].methods has more than 100 items",
+            ),
         ] {
-            assert_eq!(with_egress(&egress).expect_err(expected), expected);
+            let script = with_egress(&egress);
+            let refusal = script.version().expect_err(expected);
+            assert_eq!(refusal.words("Builds"), expected);
         }
     }
 
@@ -496,7 +523,8 @@ mod tests {
     #[test]
     fn a_host_has_the_form_that_the_server_accepts() {
         let longest = format!("{}a.example", "a.".repeat(122));
-        assert_eq!(longest.len(), 253);
+        let longest_below = format!("*.{}example", "a.".repeat(122));
+        assert_eq!((longest.len(), longest_below.len()), (253, 253));
         for host in [
             "ci.example.com",
             "*.example.com",
@@ -506,8 +534,9 @@ mod tests {
             "xn--bcher-kva.example",
             "a-b.example.com",
             &longest,
+            &longest_below,
         ] {
-            assert!(with_egress(&json!([host])).is_ok(), "{host}");
+            assert!(with_egress(&json!([host])).version().is_ok(), "{host}");
         }
         for host in [
             "CI.example.com",
@@ -527,8 +556,9 @@ mod tests {
             "ci.example.com:8443",
             "ci.example.com/api",
             &format!("a{longest}"),
+            &format!("{longest_below}e"),
         ] {
-            assert!(with_egress(&json!([host])).is_err(), "{host}");
+            assert!(with_egress(&json!([host])).version().is_err(), "{host}");
         }
     }
 
@@ -543,29 +573,21 @@ mod tests {
             { "host": "*.example.com" },
         ]);
         for (egress, notes) in [
-            (hosts, vec!["egress[1].port"]),
+            (
+                hosts,
+                vec!["plugin.json: usine doesn't know egress[1].port"],
+            ),
             (json!([]), vec![]),
             (json!(vec!["a.example"; 32]), vec![]),
+            (
+                json!([{ "host": "a.example", "methods": vec!["GET"; 100] }]),
+                vec![],
+            ),
         ] {
-            let checked = with_egress(&egress).expect("a correct manifest");
-            let Checked::Ours { unknown, .. } = checked else {
-                panic!("the contract is this one: {checked:?}");
-            };
-            assert_eq!(unknown, notes);
+            let script = with_egress(&egress);
+            assert!(script.version().is_ok(), "{egress}");
+            assert_eq!(script.notes(), notes);
         }
-    }
-
-    /// Catches an error about a field that has another form in the contract of the plugin.
-    #[test]
-    fn the_egress_of_another_contract_is_not_read() {
-        let mut manifest: Value = serde_json::from_str(&BUILDS).expect("JSON");
-        manifest["contract"] = json!("0.99");
-        manifest["egress"] = json!({ "ci.example.com": "all" });
-        let checked = check(&manifest.to_string(), "builds").expect("another contract");
-        let Checked::OtherContract { contract, .. } = checked else {
-            panic!("the contract is another one: {checked:?}");
-        };
-        assert_eq!(contract, "0.99");
     }
 
     /// Catches a manifest of a later version of usine that this one refuses, and a misspelled

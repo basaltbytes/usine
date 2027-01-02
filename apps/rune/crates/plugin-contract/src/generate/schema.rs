@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 
 use super::{Content, Contract, ShapeSource, host_list};
-use crate::{MAX_HOST_LENGTH, MAX_HOSTS, METHODS};
+use crate::{MAX_HOST_LENGTH, MAX_HOSTS, MAX_METHODS, METHODS};
 
 /// The pattern of `HostPattern` in `packages/plugin/src/host.ts`.
 const HOST_PATTERN: &str =
@@ -55,9 +55,12 @@ fn object(contract: &Contract, shape: &ShapeSource) -> Result<Map<String, Value>
             "position" => json!({ "type": "integer", "minimum": 0, "maximum": u16::MAX }),
             "icon" => json!({ "enum": contract.icons }),
             "host" => host(),
-            "method[]" => {
-                json!({ "type": "array", "minItems": 1, "items": { "enum": METHODS } })
-            }
+            "method[]" => json!({
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_METHODS,
+                "items": { "enum": METHODS },
+            }),
             other => match (host_list(other), other.strip_suffix("[]")) {
                 (Some(item), _) => json!({
                     "type": "array",
