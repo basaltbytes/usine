@@ -18,6 +18,9 @@ use crate::ui::markdown::sanitize_key_segment;
 /// The least width of the time of a row, which leaves room for the archive button.
 const ARCHIVE_WIDTH: f32 = 24.0;
 
+/// The key of the part of the inbox that scrolls.
+pub(super) const LIST_SCROLL: &str = "panel-conv-list-scroll";
+
 /// Stable DOM key for an inbox row.
 pub fn inbox_row_key(conversation_id: &str) -> String {
     format!("panel-conv-row-{}", sanitize_key_segment(conversation_id))
@@ -148,7 +151,7 @@ pub fn inbox_list_pane(state: &AppState, header_controls: Option<El>, theme: &Us
     }
 
     let scroll = col()
-        .key("panel-conv-list-scroll")
+        .key(LIST_SCROLL)
         .w_full()
         .grow(1.0)
         .shrink()
