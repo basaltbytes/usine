@@ -311,7 +311,7 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
     { pin: "2.1.0-next.1", spec: "latest", installed: true },
     { pin: "^2.1.0-next.1", spec: "2.0.0", installed: true },
     { pin: "1.5.0", spec: "2.0.0", installed: true },
-    { pin: "2.1.0-next.1", spec: "2.0.0", installed: false },
+    { pin: "2.1.0-next.1+build.42", spec: "2.0.0", installed: false },
   ])("refuses $spec over $pin and changes nothing (installed: $installed)", (scenario) =>
     Effect.gen(function* () {
       const { pin, spec, installed } = scenario;
@@ -320,8 +320,7 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       const manifest = editPin(directory, pin);
       if (!installed) removeInstalledServer(directory);
       const commit = git(directory, "rev-parse", "HEAD");
-      const refusal =
-        "2.0.0 is older than the installed 2.1.0-next.1. To go back, restore a backup. https://docs.usine.dev/guides/restore-instance-state/";
+      const refusal = `2.0.0 is older than the installed ${installed ? "2.1.0-next.1" : pin}. To go back, restore a backup. https://docs.usine.dev/guides/restore-instance-state/`;
 
       const refused = yield* upgrade(directory, requested(spec)).pipe(Effect.flip);
 
@@ -419,11 +418,13 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
   );
 
   // Catches a skip that compares only the pin or only the installed release, and one that names a
-  // tag or a range as the newer release.
+  // tag or a range as the newer release or that rewrites the pin.
   it.live.each([
     { pin: "latest", installed: "2.1.0-next.1", newer: "installed 2.1.0-next.1" },
     { pin: "^2.0.0", installed: "2.1.0", newer: "installed 2.1.0" },
     { pin: "2.1.0-next.1", installed: "1.5.0", newer: "pinned 2.1.0-next.1" },
+    { pin: "2.1.0+build.42", installed: "2.1.0", newer: "pinned 2.1.0+build.42" },
+    { pin: "v2.1.0", installed: "2.1.0", newer: "pinned v2.1.0" },
     { pin: "1.5.0", installed: "2.1.0-next.1", newer: "installed 2.1.0-next.1" },
   ])("skips latest over the pin $pin with $installed installed", ({ pin, installed, newer }) =>
     Effect.gen(function* () {

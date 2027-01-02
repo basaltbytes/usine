@@ -289,7 +289,10 @@ const printLines = (lines: ReadonlyArray<string>) =>
 
 /** Returns the release that an exact `spec` names, or `None` for a range or a tag. */
 const exactRelease = (spec: string): Option.Option<ReleaseVersion> =>
-  Schema.decodeUnknownOption(ReleaseVersion)(semver.valid(spec));
+  Schema.decodeOption(ReleaseVersion)(spec).pipe(
+    // `semver.valid` also accepts a leading `v`, but drops the build metadata.
+    Option.orElse(() => Schema.decodeUnknownOption(ReleaseVersion)(semver.valid(spec))),
+  );
 
 const InstalledPackage = Schema.fromJsonString(Schema.Struct({ version: ReleaseVersion }));
 
@@ -345,18 +348,19 @@ const resolveRelease = Effect.fn("Cli.resolveRelease")(function* (
 });
 
 /**
- * Returns why the `channel` release `target` is skipped: it is older than the exact pin or than the
- * installed release. `None` if it's older than neither.
+ * Returns why the `channel` release `target` is skipped: it is older than the release that the pin
+ * `previous` names exactly, or than the installed release. `None` if it's older than neither.
  */
 const olderChannelRelease = (
   channel: string,
   target: ReleaseVersion,
+  previous: string,
   pinned: Option.Option<ReleaseVersion>,
   installed: Option.Option<ReleaseVersion>,
 ): Option.Option<string> => {
   const older = (release: ReleaseVersion) => compareVersions(target, release) < 0;
   return Option.filter(pinned, older).pipe(
-    Option.map((release) => `pinned ${release}`),
+    Option.map(() => `pinned ${previous}`),
     Option.orElse(() =>
       Option.map(Option.filter(installed, older), (release) => `installed ${release}`),
     ),
@@ -460,7 +464,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
   const requested = Option.isSome(command.version);
   const older = requested
     ? Option.flatMap(installed, (release) => olderVersionRefusal(target, release))
-    : olderChannelRelease(spec, target, pinned, installed);
+    : olderChannelRelease(spec, target, previous, pinned, installed);
   if (Option.isSome(older)) {
     yield* Effect.logInfo(
       requested ? "Refusing an older requested release" : "Skipping an older channel release",
