@@ -12,7 +12,7 @@ import { RunEngine } from "@usine/engine/engine";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Context, Deferred, Effect, Layer, Option, Result } from "effect";
-import { eventually } from "./support/leases.ts";
+import { eventually, progressTimeout } from "./support/leases.ts";
 import { alwaysHoldsLayer } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import {
@@ -53,7 +53,7 @@ const restartAfterFinish = Effect.fn("restartAfterFinish")(function* (options: {
     ).pipe(Effect.map((context) => Context.get(context, RunEngine)));
 
   const executed = yield* Deferred.make<AttemptId>();
-  const runId = yield* Effect.gen(function* () {
+  const { runId, finished } = yield* Effect.gen(function* () {
     const engine = yield* engineOn({
       ...steps,
       reserve: () =>
@@ -63,11 +63,10 @@ const restartAfterFinish = Effect.fn("restartAfterFinish")(function* (options: {
     });
     const submitted = yield* engine.submit(submissionOf(agent, 1, "app/work"));
     assert(submitted._tag === "Claimed");
-    yield* Deferred.await(executed);
-    return submitted.runId;
+    const attemptId = yield* Deferred.await(executed).pipe(Effect.timeout(progressTimeout));
+    return { runId: submitted.runId, finished: attemptId };
   }).pipe(Effect.scoped);
 
-  const finished = yield* Deferred.await(executed);
   const reserved: Array<RunId> = [];
   const engine = yield* engineOn({
     ...steps,
