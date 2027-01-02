@@ -756,7 +756,7 @@ fn the_path_has_only_the_pages_above_the_one_on_screen() {
         crumbs.map(|(name, _)| name).collect()
     };
     let last = |rt: &Runtime<AppState>| path(rt).last().cloned();
-    assert_eq!(last(&rt).as_deref(), Some("Tasks"));
+    assert_eq!(last(&rt).as_deref(), Some("All tasks"));
     for place in ['1', '2', '5'] {
         press(&mut rt, shortcut(place));
         assert!(

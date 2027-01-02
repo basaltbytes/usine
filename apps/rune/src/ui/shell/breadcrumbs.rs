@@ -482,7 +482,7 @@ fn trail(state: &AppState, theme: &UsineTheme) -> Trail {
                 .children(repo_mark)
                 .child(named(label)))
         }
-        Route::Tasks { project } => under(vec![project_link(project)], named("Tasks")),
+        Route::Tasks { project } => under(vec![project_link(project)], named("All tasks")),
         Route::TaskDetail {
             project,
             repository,
@@ -490,7 +490,7 @@ fn trail(state: &AppState, theme: &UsineTheme) -> Trail {
         } => under(
             vec![
                 project_link(project),
-                link("Tasks", ids::NAV_TASKS.on(project)),
+                link("All tasks", ids::NAV_TASKS.on(project)),
             ],
             named(&resolve_task_crumb_label(state, repository, *number)),
         ),
