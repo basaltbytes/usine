@@ -143,7 +143,8 @@ Download the artifacts with `npm pack @usine/api@<version>`, or read them from `
   - `manifest`, or null for a plugin whose manifest the server didn't read. It holds the following:
     - `settings`, the JSON Schema of its settings.
     - `secrets`, each with the variable that the entry maps it to and `set`, whether that variable is set. A secret's value is never in a response.
-    - `egress` hosts, `streams`, and `webhook`.
+    - `egress`, the hosts that the plugin can reach. Where a setting gives the host, such as `base_url` of the Sentry plugin, it is the host of the setting's URL or of its default.
+    - `streams` and `webhook`.
     - `uses` and `factoryEvents`, each with a `sentence` that says what it gives the plugin.
     - `operations`, each with its `label`, the `permission` that it needs on its `scope`, and `confirm`.
 
