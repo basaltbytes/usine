@@ -4,8 +4,9 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { RunningRows } from "~/components/runs/running-rows";
-import { RunningSection } from "~/components/runs/running-section";
+import { RunId } from "@usine/core/run";
+import { RunningCards } from "~/components/runs/running/card";
+import { RunningRows } from "~/components/runs/running/rows";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { overviewQuery } from "~/lib/overview";
@@ -60,7 +61,14 @@ beforeEach(async () => {
     root.render(
       <QueryClientProvider client={client}>
         <WithRouter>
-          <RunningRows groups={runningGroups(overview, needs, desk.running)} openRun="run-2041" />
+          <RunningCards>
+            <ul>
+              <RunningRows
+                rows={runningGroups(overview, needs, desk.running).flatMap(({ rows }) => rows)}
+                openRun={RunId.make("run-2041")}
+              />
+            </ul>
+          </RunningCards>
         </WithRouter>
       </QueryClientProvider>,
     ),
@@ -89,9 +97,6 @@ it("names each row by its issue, says its state apart, and marks the open run", 
   expect(
     [...host.querySelectorAll("[aria-current=page]")].map((link) => link.getAttribute("href")),
   ).toEqual(["/projects/usine/runs/run-2041"]);
-  await expect
-    .element(page.getByRole("group", { name: "basaltbytes/website" }).getByRole("link").first())
-    .toHaveAccessibleName(/^#87/u);
 });
 
 it("opens one card after a delay, which follows the pointer and closes on Escape and on a scroll", async () => {
@@ -117,35 +122,4 @@ it("opens one card after a delay, which follows the pointer and closes on Escape
   await pollStill(card).not.toBeNull();
   host.scrollTop = 40;
   await pollStill(card).toBeNull();
-});
-
-it("stays folded after a reload, and opens again", async () => {
-  const { overview, needs, desk } = runningFixture();
-  const groups = runningGroups(overview, needs, desk.running);
-  // A new root has only what the browser saved.
-  const load = () => {
-    flushSync(() => root.unmount());
-    root = createRoot(host);
-    flushSync(() =>
-      root.render(
-        <QueryClientProvider client={client}>
-          <WithRouter>
-            <RunningSection groups={groups} openRun={undefined} />
-          </WithRouter>
-        </QueryClientProvider>,
-      ),
-    );
-  };
-  localStorage.clear();
-  load();
-  const header = page.getByRole("button", { name: "Running 9", exact: true });
-  await expect.element(row(/^#2017/u)).toBeInTheDocument();
-  await header.click();
-  await expect.element(row(/^#2017/u)).not.toBeInTheDocument();
-  load();
-  await expect.element(header).toHaveAttribute("aria-expanded", "false");
-  await header.click();
-  load();
-  await expect.element(row(/^#2017/u)).toBeInTheDocument();
-  localStorage.clear();
 });
