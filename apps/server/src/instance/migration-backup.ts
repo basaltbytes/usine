@@ -31,7 +31,7 @@ export class MigrationBackupError extends Schema.TaggedError<
   reason: Schema.String,
 }) {}
 
-/** The version in a backup's name when the store doesn't say which version wrote it. */
+/** The recorded writer of a backup when the store doesn't say which version wrote it. */
 const UNKNOWN_WRITER = "unknown";
 
 /** The name of a file directly in `.usine/backups/`. */
@@ -128,7 +128,7 @@ const currentBackup = Effect.fn("MigrationBackup.currentBackup")(function* (
 /** Returns a path in `.usine/backups/` that no file has. */
 const freePath = Effect.fn("MigrationBackup.freePath")(function* (
   files: InstanceFiles,
-  writer: string,
+  writer: Option.Option<string>,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -243,7 +243,9 @@ const backUp = Effect.fn("MigrationBackup.backUp")(function* (
   yield* fileSystem
     .makeDirectory(files.backups, { recursive: true, mode: 0o700 })
     .pipe(Effect.mapError(failed(files.backups)));
-  const destination = yield* freePath(files, writer).pipe(Effect.mapError(failed(files.backups)));
+  const destination = yield* freePath(files, store.writer).pipe(
+    Effect.mapError(failed(files.backups)),
+  );
   yield* Effect.logInfo("Backing up the runtime store before its migration", {
     directory,
     destination,

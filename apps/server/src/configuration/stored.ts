@@ -40,7 +40,7 @@ export const refuseOlderStore = Effect.fn("Cli.refuseOlderStore")(function* (
     });
     const usine = yield* usineCommand(directory);
     return yield* ConfigCommandError.make({
-      message: `Nothing changed: the runtime store is from an older version. Run ${usine("up")} first.`,
+      message: `The runtime store is from an older version. Run ${usine("up")} first.`,
     });
   }
   return { version, exists: Option.isSome(existing) };
