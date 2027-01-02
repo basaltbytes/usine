@@ -89,11 +89,17 @@ it.live(
       );
       const headers = { cookie: cookie(response) };
 
-      assert.equal(
-        (yield* Effect.promise(() => request(app, "/api/auth/link/consume", "POST", { token })))
-          .status,
-        401,
+      const reused = yield* Effect.promise(() =>
+        request(app, "/api/auth/link/consume", "POST", { token }),
       );
+      assert.equal(reused.status, 401);
+      const reusedBody = yield* Effect.promise(() => reused.json());
+      // `usine` alone isn't a command in a folder that installs the server with npm.
+      assert.deepInclude(reusedBody, {
+        code: "auth.link_invalid",
+        message:
+          "This sign-in link expired or was already used. Run npm run usine -- sign-in-link for a new link.",
+      });
       const decodedValue4 = yield* Effect.promise(() =>
         request(app, "/api/future-route", "POST", {}, headers),
       );
@@ -580,7 +586,11 @@ it.live(
         ["alice", "bob", "carol"],
       );
       const info = yield* call("/api/auth/info");
-      assert.deepEqual(info.body, { github: false, uiUrl: "https://usine.example" });
+      assert.deepEqual(info.body, {
+        github: false,
+        uiUrl: "https://usine.example",
+        signInLinkCommand: "npm run usine -- sign-in-link",
+      });
 
       const refusal = "This instance acts on GitHub as carol, so only carol can sign in.";
       // A refused member reads why, so the web UI can show it with a sign-out action.
@@ -646,7 +656,11 @@ it.live(
       const revoked = yield* call("/api/auth/session", "GET", asBobLaptop);
       assert.equal(revoked.status, 401);
       const reopened = yield* call("/api/auth/info");
-      assert.deepEqual(reopened.body, { github: true, uiUrl: "https://usine.example" });
+      assert.deepEqual(reopened.body, {
+        github: true,
+        uiUrl: "https://usine.example",
+        signInLinkCommand: "npm run usine -- sign-in-link",
+      });
     }).pipe(Effect.scoped),
 );
 

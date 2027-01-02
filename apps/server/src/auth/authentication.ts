@@ -201,6 +201,8 @@ export class Authentication extends Context.Service<
     >;
     readonly origin: ServerOrigin;
     readonly uiUrl: Option.Option<UiOrigin | ServerOrigin>;
+    /** The command that prints a one-time sign-in link when it runs in the instance folder. */
+    readonly signInLinkCommand: string;
     readonly origins: ReadonlyArray<ClientOrigin>;
     readonly githubAvailable: Effect.Effect<boolean>;
     /**
@@ -315,6 +317,7 @@ export class Authentication extends Context.Service<
 export const authenticationLayer = (options: {
   readonly origin: ServerOrigin;
   readonly uiUrl: Option.Option<UiOrigin | ServerOrigin>;
+  readonly signInLinkCommand: string;
   readonly origins: ReadonlyArray<ClientOrigin>;
   readonly localToken: Redacted.Redacted<string>;
   readonly trustedProxies: ReadonlyArray<IpNetwork.IpNetwork>;
@@ -385,7 +388,7 @@ export const authenticationLayer = (options: {
       const sole = yield* Ref.make(Option.none<GitHubUser>());
       const localHash = options.localToken.pipe(Redacted.value, secretHash);
       const csrf = (secret: string) => secretHash(`csrf:${secret}`);
-      const { uiUrl } = options;
+      const { uiUrl, signInLinkCommand } = options;
       const callback = `${options.origin}/api/auth/callback`;
       const prune = (now: number) => {
         for (const [key, link] of links) if (link.expires <= now) links.delete(key);
@@ -736,6 +739,7 @@ export const authenticationLayer = (options: {
         }).pipe(Effect.withSpan("Authentication.soleMemberSession")),
         origin: options.origin,
         uiUrl,
+        signInLinkCommand,
         origins: options.origins,
         githubAvailable: Effect.flatMap(Ref.get(sole), (only) =>
           Option.isSome(only) ? Effect.succeed(false) : github.available,
@@ -766,14 +770,17 @@ export const authenticationLayer = (options: {
           links.delete(hash);
           if (link === undefined || link.expires <= (yield* Clock.currentTimeMillis)) {
             yield* limit("invalid-consume-link");
-            return yield* apiError(SignInLinkInvalid, { reason: "expired" });
+            return yield* apiError(SignInLinkInvalid, { reason: "expired", signInLinkCommand });
           }
           const members = yield* store.members;
           if (Option.isSome(link.memberId)) {
             const memberId = link.memberId.value;
             const member = members.find((entry) => entry.id === memberId);
             if (member === undefined)
-              return yield* apiError(SignInLinkInvalid, { reason: "member_removed" });
+              return yield* apiError(SignInLinkInvalid, {
+                reason: "member_removed",
+                signInLinkCommand,
+              });
             return Option.isSome(as)
               ? yield* issue(member, "device", TokenName.make("Sign-in link"))
               : yield* issue(member, "session", TokenName.make("Browser"));

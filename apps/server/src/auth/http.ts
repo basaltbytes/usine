@@ -282,6 +282,7 @@ const authHandlers = (services: AuthServices) => {
         Effect.map(auth.githubAvailable, (available) => ({
           github: available,
           uiUrl: Option.getOrNull(auth.uiUrl),
+          signInLinkCommand: auth.signInLinkCommand,
         })),
       )
       .handle("session", () =>
