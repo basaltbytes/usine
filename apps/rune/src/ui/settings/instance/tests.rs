@@ -656,7 +656,9 @@ fn instance_settings_provider_actions_cancel_upgrade_and_non_admin_hiding() {
 #[test]
 fn space_and_enter_move_the_supervisor_switch() {
     let switch = "instance-supervisor-enabled";
-    let (mut rt, _rx) = mount_scene("instance-settings", (1360.0, 860.0), |_| {});
+    // The window shows the whole page, so Tab scrolls nothing. In a shorter one, Rune's check of the
+    // paint that it reuses while scrolling can fail on this page, whatever the switch does.
+    let (mut rt, _rx) = mount_scene("instance-settings", (1360.0, 3600.0), |_| {});
     let mut stops = 0;
     while rt.presented_focus_key() != Some(switch) {
         assert!(stops < 100, "Tab doesn't reach the switch");
