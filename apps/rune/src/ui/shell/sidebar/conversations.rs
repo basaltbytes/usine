@@ -4,7 +4,7 @@ use rune::{Align, El, Tx};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{ConversationListEntry, ProjectView};
 
-use super::row::{Section, TreeRow, sub_label, unread_dot};
+use super::row::{BUTTON_REACH, SLOT, Section, TreeRow, slot, sub_label, unread_dot};
 use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, CONVERSATIONS, ConversationList};
 use crate::theme::{UsineTheme, icons};
@@ -62,13 +62,13 @@ fn rows(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         .map(|entry| conversation_row(state, entry, on_page(entry), &projects, theme))
         .collect();
     if older.iter().any(|entry| !is_open(entry)) {
-        let mut more = TreeRow::new("Show more").nested(0).quiet();
+        let mut more = TreeRow::new("Show more").quiet();
         if tells_projects_apart(&projects) {
             // Leaves the space of the marks above it.
             more = more.icon(&icons::CONVERSATIONS);
         }
         if has_unread(older.iter().copied()) {
-            more = more.trailing(unread_dot(theme)).description("Unread");
+            more = more.trailing(slot(unread_dot(theme))).description("Unread");
         }
         rows.push(more.build("nav-more-conversations", theme, ids::CONVERSATION_SHOW_MORE));
     }
@@ -91,9 +91,9 @@ fn conversation_row(
         state.deterministic_now_ms,
     );
     let (trailing, mut description) = if entry.is_running() {
-        (state_dot("Running", theme), "Running".to_owned())
+        (slot(state_dot("Running", theme)), "Running".to_owned())
     } else if entry.unread == Some(true) {
-        (unread_dot(theme), "Unread".to_owned())
+        (slot(unread_dot(theme)), "Unread".to_owned())
     } else {
         let label = age
             .el()
@@ -104,7 +104,7 @@ fn conversation_row(
             .a11y_hidden();
         (label, age.label())
     };
-    let mut row = TreeRow::new(conversation.title.clone()).nested(0);
+    let mut row = TreeRow::new(conversation.title.clone());
     if tells_projects_apart(projects) {
         let project = conversation
             .project_scope()
@@ -126,7 +126,7 @@ fn conversation_row(
         };
     }
     let trailing = match menu::archive_button(state, entry, ConversationList::Sidebar) {
-        Some(archive) => menu::swap_on_hover(trailing, archive, false),
+        Some(archive) => menu::swap_on_hover(trailing, archive, false, BUTTON_REACH).min_w(SLOT),
         None => trailing,
     };
     let row = row
@@ -149,7 +149,6 @@ fn has_unread<'a>(entries: impl IntoIterator<Item = &'a ConversationListEntry>) 
 
 fn retry_row(theme: &UsineTheme) -> El {
     TreeRow::new("Retry")
-        .nested(0)
         .icon(&icons::REFRESH)
         .not_loaded(theme)
         .build("nav-conversations-retry", theme, ids::CONVERSATION_REFRESH)

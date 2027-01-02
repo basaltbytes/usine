@@ -42,7 +42,21 @@ fn the_keyboard_opens_a_sidebar_row_and_folds_a_section() {
     );
     focus(&mut rt, "section-header");
     press(&mut rt, Key::Enter);
-    assert!(rt.find("nav-run-run-31").is_none());
+    assert!(rt.find("nav-conversation-conv-2").is_none());
+}
+
+/// Catches the arrow keys that stop at the last row that scrolls, so that the rows at the bottom need
+/// a Tab.
+#[test]
+fn the_arrow_keys_go_from_the_list_to_the_rows_at_the_bottom_and_back() {
+    let (mut rt, _rx) = mount("sidebar-projects-folded");
+    focus(&mut rt, "nav-project-billing");
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Down);
+    assert_eq!(focused(&rt).as_deref(), Some("nav-agents"));
+    press(&mut rt, Key::Up);
+    press(&mut rt, Key::Up);
+    assert_eq!(focused(&rt).as_deref(), Some("nav-project-billing"));
 }
 
 #[test]
@@ -83,7 +97,8 @@ fn left_and_right_fold_without_opening_a_page() {
     for (row, child) in [
         ("nav-agents", "nav-agent-coding-agent"),
         ("nav-project-core", "nav-tasks-core"),
-        ("section-header", "nav-run-run-31"),
+        ("nav-project-billing", "nav-run-run-31"),
+        ("section-header", "nav-conversation-conv-2"),
     ] {
         focus(&mut rt, row);
         for (key, open) in [(Key::Right, true), (Key::Left, false), (Key::Right, true)] {

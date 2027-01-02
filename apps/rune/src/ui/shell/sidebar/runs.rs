@@ -1,33 +1,21 @@
-//! The Running section: items that wait for the operator, then the attempts in flight.
+//! The runs in the sidebar: what waits for the operator, then the attempts in flight.
 
 mod card;
 
-use rune::{Align, Color, El, Span, Tx, col, el, icon, row, text};
-use usine_rune_core::api::types::{
-    AgentBrain, CurrentCallView, NeedView, ProjectView, RunningAttemptView,
-};
+use rune::{Align, Color, El, Span, Tx, el, icon, row, text};
+use usine_rune_core::api::types::{AgentBrain, CurrentCallView, NeedView, RunningAttemptView};
 use usine_rune_core::commands::{DetailKey, TaskKey};
 
-use super::row::{Section, detail, full_width_row};
-use crate::commands::{CommandCall, ids, run_page_target, task_target};
-use crate::state::{AppState, CardKind, RUNNING, Route, RowItem, RunList, Subject, TaskList};
+use super::row::{detail, line, pressable, slot};
+use crate::commands::{CommandCall, OpensPage, ids, run_page_target, task_target};
+use crate::state::{AppState, CardKind, PROJECTS, Route, RowItem, RunList, Subject, TaskList};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    HasRowMenu, item_state_icon, repository_mark_with_pixels, usine_mark_running_el,
-};
+use crate::ui::components::{HasRowMenu, item_state_icon, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::overview_needs::need_kind_label;
 use crate::ui::run::parts::harness_brand_mark;
 
 pub(super) use card::mount as mount_card;
-
-/// Between the parts of a row, and of the line of its project.
-const GAP: f32 = 8.0;
-const PROJECT_HEIGHT: f32 = 28.0;
-/// Before the marks of the projects and the rows, from the edge of the sidebar.
-const LEAD: f32 = 16.0;
-/// After the marks of the states.
-const TRAIL: f32 = 12.0;
 
 enum Progress {
     Waits {
@@ -58,15 +46,18 @@ struct Item {
     started_at: Option<String>,
 }
 
-/// Work in flight.
-struct Running {
+/// What waits for the operator, and the work in flight. Each project lists its own.
+pub(super) struct Runs {
     items: Vec<Item>,
 }
 
-impl Running {
-    fn collect(state: &AppState) -> Self {
-        let needs = state.overview.as_ref().map_or(&[][..], |o| o.needs_you());
+impl Runs {
+    pub(super) fn collect(state: &AppState) -> Self {
         let mut items: Vec<Item> = Vec::new();
+        if state.in_setup() {
+            return Self { items };
+        }
+        let needs = state.overview.as_ref().map_or(&[][..], |o| o.needs_you());
         for item in needs.iter().filter_map(|need| need_item(state, need)) {
             push_unseen(&mut items, item);
         }
@@ -76,82 +67,66 @@ impl Running {
         Self { items }
     }
 
-    fn section(&self, state: &AppState, theme: &UsineTheme) -> El {
-        Section::new(RUNNING, "Running")
-            .count(self.items.len())
-            .build(state, theme, || {
-                // Items of no known project come first, where no project's heading claims them.
-                let mut rows: Vec<El> = self.group(None, state, theme).collect();
-                for project in state.ordered_projects() {
-                    let pid = project.project_id();
-                    let mut items = self.group(Some(pid.as_ref()), state, theme).peekable();
-                    if items.peek().is_none() {
-                        continue;
-                    }
-                    let group = col()
-                        .role("group")
-                        .label(project.display_name().to_owned())
-                        .w_full()
-                        .pt(if rows.is_empty() { 0.0 } else { 6.0 })
-                        .child(project_line(project, state, theme))
-                        .children(items);
-                    rows.push(group);
-                }
-                // The rows reach both edges of the sidebar.
-                vec![col().mx(-super::LIST_PADDING).children(rows)]
-            })
+    fn of<'a>(&'a self, project: Option<&'a str>) -> impl Iterator<Item = &'a Item> {
+        let items = self.items.iter();
+        items.filter(move |item| item.project.as_deref() == project)
     }
 
-    fn group<'a>(
+    /// The rows of the runs of `project`, or of those without a known project.
+    pub(super) fn rows<'a>(
         &'a self,
         project: Option<&'a str>,
         state: &'a AppState,
-        theme: &'a UsineTheme,
-    ) -> impl Iterator<Item = El> + 'a {
-        self.items
-            .iter()
-            .filter(move |item| item.project.as_deref() == project)
-            .map(move |item| item_row(item, state, theme))
+    ) -> impl Iterator<Item = El> {
+        self.of(project)
+            .map(|item| item_row(item, state, &state.theme))
+    }
+
+    pub(super) fn any_without_project(&self) -> bool {
+        self.of(None).next().is_some()
+    }
+
+    /// How many items of `project` wait for the operator, and how many are in flight.
+    pub(super) fn count(&self, project: &str) -> (usize, usize) {
+        let waits = |item: &&Item| matches!(item.progress, Progress::Waits { .. });
+        let (waiting, running): (Vec<_>, Vec<_>) = self.of(Some(project)).partition(waits);
+        (waiting.len(), running.len())
+    }
+
+    /// Whether the run of the open run page has its row.
+    pub(super) fn lists_open_run(&self, state: &AppState) -> bool {
+        self.listed(state).any(|item| is_open(item, state))
+    }
+
+    /// The items that have a row now: none while their project is folded or the sidebar has no
+    /// projects.
+    fn listed<'a>(&'a self, state: &'a AppState) -> impl Iterator<Item = &'a Item> {
+        let shows = super::shows(state, PROJECTS);
+        let items = self.items.iter().filter(move |_| shows);
+        items.filter(|item| state.lists_runs_of(item.project.as_deref()))
     }
 }
 
-pub(super) fn section(state: &AppState) -> El {
-    Running::collect(state).section(state, &state.theme)
-}
-
-/// The items that have a row now: none while the section is folded or left out of the sidebar.
-fn listed_items(state: &AppState) -> Vec<Item> {
-    if !super::shows(state, RUNNING) || !state.sidebar_open(RUNNING) {
-        return Vec::new();
-    }
-    Running::collect(state).items
-}
-
-/// The row of a run in the section.
+/// The row of a run in the sidebar.
 pub(crate) struct RunRow {
     pub(crate) project: Option<String>,
 }
 
 pub(crate) fn run_row(state: &AppState, run: &str) -> Option<RunRow> {
-    let mut items = listed_items(state).into_iter();
+    let runs = Runs::collect(state);
+    let mut items = runs.listed(state);
     let item = items.find(|item| matches!(&item.target, Target::Run(id) if id == run))?;
     Some(RunRow {
-        project: item.project,
+        project: item.project.clone(),
     })
 }
 
-/// Whether the section has a row for this task, which has no run.
+/// Whether the sidebar has a row for this task, which has no run.
 pub(crate) fn lists_task(state: &AppState, item_key: &str) -> bool {
-    listed_items(state).iter().any(|item| {
+    Runs::collect(state).listed(state).any(|item| {
         matches!(&item.target, Target::Task { repository, number }
             if format!("{repository}#{number}") == item_key)
     })
-}
-
-/// Returns whether the section shows the run of the open run page.
-pub(super) fn lists_open_run(state: &AppState) -> bool {
-    matches!(state.route, Route::RunDetail { .. })
-        && listed_items(state).iter().any(|item| is_open(item, state))
 }
 
 fn push_unseen(items: &mut Vec<Item>, item: Item) {
@@ -184,48 +159,18 @@ fn card_anchor(key: &str) -> String {
     format!("{key}-card-anchor")
 }
 
-/// The name of the project whose rows follow.
-fn project_line(project: &ProjectView, state: &AppState, theme: &UsineTheme) -> El {
-    let repository = &project.repository;
-    row()
-        .w_full()
-        .h(PROJECT_HEIGHT)
-        .pl(LEAD)
-        .pr(TRAIL)
-        .gap(GAP)
-        .center_y()
-        .child(repository_mark_with_pixels(
-            repository,
-            16.0,
-            state.owner_avatar_pixels(repository),
-            theme,
-        ))
-        .child(
-            text(project.display_name().to_owned())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
-                .truncate()
-                .shrink()
-                .min_w(0.0)
-                .a11y_hidden(),
-        )
-}
-
 /// The state of an item in the slot of an icon: the running mark while an agent works, else a dot.
 fn state_mark(progress: &Progress, theme: &UsineTheme) -> El {
     let mark = match progress {
         Progress::Since { .. } => usine_mark_running_el(12.0, theme),
-        Progress::Waits { word, .. } => el()
-            .size(6.0, 6.0)
-            .radius(999.0)
-            .fill(waiting_color(word, theme)),
+        Progress::Waits { word, .. } => waiting_dot(waiting_color(word, theme)),
     };
-    row()
-        .size(16.0, 16.0)
-        .center()
-        .shrink_by(0.0)
-        .a11y_hidden()
-        .child(mark)
+    slot(mark).a11y_hidden()
+}
+
+/// Marks what waits for the operator.
+pub(super) fn waiting_dot(tone: Color) -> El {
+    el().size(6.0, 6.0).radius(999.0).shrink_by(0.0).fill(tone)
 }
 
 fn waiting_color(word: &str, theme: &UsineTheme) -> Color {
@@ -290,14 +235,17 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
 
     let label = item.subject.to_string();
     let number = item.subject.number().map(|number| format!("#{number}"));
-    let number = Span::new(0, number.map_or(0, |number| number.len())).color(muted);
+    let number = Span::new(0, number.map_or(0, |number| number.len()))
+        .color(muted)
+        .weight(theme.kit.ty.ui.weight);
+    let (font, ink) = if selected {
+        (theme.kit.ty.ui_medium, theme.colors.text)
+    } else {
+        (theme.kit.ty.ui, theme.colors.text_secondary)
+    };
     let title = text(label.clone())
-        .font(theme.kit.ty.ui)
-        .color(if selected {
-            theme.colors.text
-        } else {
-            theme.colors.text_secondary
-        })
+        .font(font)
+        .color(ink)
         .spans([number])
         .truncate()
         .grow(1.0)
@@ -320,15 +268,17 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
             .a11y_hidden()
     });
     let lit = of.as_ref().is_some_and(|of| state.row_menu_open(of));
-    let row = full_width_row(key, label, selected, lit, theme, command);
+    let page = command.clone();
+    let row = pressable(line(key, label, theme), selected, lit, theme)
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
+            s.run_command(command.clone(), tx);
+        })
+        .opens_page(page);
     let row = match of {
         Some(of) => row.row_menu(of),
         None => row,
     };
     row.description(word)
-        .pl(LEAD)
-        .pr(TRAIL)
-        .gap(GAP)
         .on_hover_change(move |s: &mut AppState, inside, tx: &mut Tx| {
             // `HoverCards` calls `live_only` unless the open card changes.
             s.hover_detail(&detail_key, inside);
@@ -364,12 +314,7 @@ fn lead_mark(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
         } => &icons::ISSUE,
         Subject::Source(_) | Subject::Loop { number: None, .. } => &icons::LOOPS,
     };
-    row()
-        .size(16.0, 16.0)
-        .center()
-        .shrink_by(0.0)
-        .a11y_hidden()
-        .child(icon(glyph, 14.0).color(theme.colors.text_muted))
+    slot(icon(glyph, 14.0).color(theme.colors.text_muted)).a11y_hidden()
 }
 
 fn attempt_item(state: &AppState, entry: &RunningAttemptView) -> Item {

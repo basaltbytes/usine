@@ -268,7 +268,7 @@ fn listed<'a>(state: &'a AppState, id: &str, list: &RunList) -> Option<ListedRun
     let mut running = state.desk.running.iter();
     match list {
         RunList::Sidebar => {
-            let row = sidebar::running::run_row(state, id)?;
+            let row = sidebar::runs::run_row(state, id)?;
             Some(ListedRun {
                 summary: state.current_run(id),
                 project: row.project,

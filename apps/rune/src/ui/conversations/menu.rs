@@ -120,26 +120,24 @@ pub(crate) fn archive_button(
 
 /// Shows `action` in the place of `rest` while the pointer or the keyboard is on the row, which
 /// has to be a hover group. `held` shows it without either. The space is the same in both states
-/// and takes no height from the action, so the row's text does not move.
-pub(crate) fn swap_on_hover(rest: El, action: El, held: bool) -> El {
+/// and takes no height from the action, so the row's text does not move. The action goes `reach`
+/// past the end of `rest`, which puts it in line with the icons at the end of other rows. The
+/// caller sets the least width, which leaves room for the action.
+pub(crate) fn swap_on_hover(rest: El, action: El, held: bool, reach: f32) -> El {
     let (rest_opacity, action_opacity) = if held { (0.0, 1.0) } else { (1.0, 0.0) };
     row()
-        .min_w(HOVER_ACTION)
         .center_y()
         .justify_end()
         .shrink_by(0.0)
         .child(rest.group_opacity(rest_opacity, 0.0))
         .child(
             row()
-                .pin(None, Some(0.0), Some(0.0), Some(0.0))
+                .pin(None, Some(0.0), Some(-reach), Some(0.0))
                 .center()
                 .child(action)
                 .group_opacity(action_opacity, 1.0),
         )
 }
-
-/// The side of a small icon button.
-const HOVER_ACTION: f32 = 24.0;
 
 /// The conversation of a row, for its menu.
 pub(crate) fn row_item(entry: &ConversationListEntry) -> RowItem {

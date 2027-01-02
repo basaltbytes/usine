@@ -3,13 +3,14 @@
 use rune::{El, text};
 
 use super::row::TreeRow;
-use super::{conversations, instance, projects, running};
+use super::{conversations, instance, projects};
 use crate::commands::ids;
 use crate::slots::Entry;
-use crate::state::{AppState, CONVERSATIONS, RUNNING, Route};
+use crate::state::{AppState, CONVERSATIONS, INSTANCE, PROJECTS, Route};
 use crate::theme::icons;
 use crate::ui::components::count_pill;
 
+/// The entries that scroll.
 pub(crate) fn entries() -> Vec<Entry<El>> {
     vec![
         Entry::new("new-conversation", new_conversation)
@@ -19,17 +20,20 @@ pub(crate) fn entries() -> Vec<Entry<El>> {
         Entry::new("setup", setup)
             .at(30)
             .visible(|s| s.in_setup() || s.route == Route::Setup),
-        Entry::new(RUNNING, running::section)
-            .at(40)
-            .visible(|s| !s.in_setup()),
         Entry::new(CONVERSATIONS, conversations::section)
             .at(50)
             .visible(AppState::shows_conversations),
-        Entry::new("projects", projects::section)
+        Entry::new(PROJECTS, projects::section)
             .at(60)
             .visible(projects::shows),
-        Entry::new("instance", instance::section)
-            .at(70)
+    ]
+}
+
+/// The entries that stay at the bottom, above the account row.
+pub(crate) fn bottom_entries() -> Vec<Entry<El>> {
+    vec![
+        Entry::new(INSTANCE, instance::section)
+            .at(10)
             .visible(instance::shows),
     ]
 }

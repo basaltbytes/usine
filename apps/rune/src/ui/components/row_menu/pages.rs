@@ -4,7 +4,7 @@ use usine_rune_core::api::types::is_pr_kind;
 
 use super::{Entry, Groups, RunCommand, copy_link, open_in_drawer, open_in_new_tab};
 use crate::commands::{CommandCall, ids, task_route};
-use crate::state::{AppState, PageList, Route};
+use crate::state::{AppState, PageList, Route, project_fold_key};
 use crate::theme::icons;
 use crate::ui::components::{is_http_or_https_url, open_external_url};
 use crate::ui::conversations::menu::archive_action;
@@ -148,7 +148,7 @@ pub(super) fn project(state: &AppState, id: &str) -> Option<Groups> {
         Entry::command("Tasks", &icons::TASKS, ids::NAV_TASKS.on(id)).access('t'),
         Entry::command("Loops", &icons::LOOPS, ids::NAV_LOOPS.on(id)).access('l'),
         Entry::command("Settings", &icons::GEAR, ids::NAV_PROJECT_SETTINGS.on(id)).access('s'),
-        fold(state, &sidebar::project_fold_key(id)),
+        fold(state, &project_fold_key(id)),
     ]])
 }
 

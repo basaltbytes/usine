@@ -119,7 +119,9 @@ pub use settings::{
     HistoryUiState, MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab,
     StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
-pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
+pub use sidebar::{
+    CONVERSATIONS, INSTANCE, PROJECTS, SidebarUiState, folded_project, project_fold_key,
+};
 pub use task::{
     BlobLoadCache, CachedFileDiff, Pending, PrCompareChoice, PrFilesCache, PrFilesKey,
     RunTextCache, StepOutputCache, TaskState, TaskTab, WalkthroughDiffMode, WalkthroughUiState,
