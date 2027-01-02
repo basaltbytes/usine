@@ -127,6 +127,11 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
             ("task-ci-handoff-run-142", "run.open:run-142"),
         ],
     ),
+    (
+        "board-not-found",
+        as_is,
+        &[("project-back-to-overview", "nav.overview")],
+    ),
     // One task.
     (
         "task",

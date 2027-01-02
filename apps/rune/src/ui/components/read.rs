@@ -2,8 +2,8 @@ use rune::{El, Tx, col, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::commands::{DetailKey, ReadError, TaskKey};
 
-use super::{Callout, page_header, page_scroll};
-use crate::commands::{OpensPage, ids};
+use super::{Callout, page_header, page_heading, page_scroll};
+use crate::commands::{CommandCall, OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 
@@ -27,18 +27,29 @@ pub fn loading_page(state: &AppState, key: &str, title: &str, panel: El, theme: 
 
 pub fn project_error(state: &AppState, project: &str, error: &ReadError, theme: &UsineTheme) -> El {
     let (title, message, action) = match error {
-        ReadError::NotFound => ("Project not found", project, None),
+        ReadError::NotFound => (
+            "Project not found",
+            format!(
+                "No project has the ID {project}. An instance admin creates a project with New project in the sidebar."
+            ),
+            back(
+                "project-back-to-overview",
+                "Back to Overview",
+                ids::NAV_OVERVIEW,
+                theme,
+            ),
+        ),
         ReadError::Failed(message) => (
             "Could not load project",
-            message.as_str(),
-            Some(retry("project-load-retry-btn", theme)),
+            message.clone(),
+            retry("project-load-retry-btn", theme),
         ),
     };
     error_page(
         state,
         "project-load-error-panel",
         title,
-        message,
+        &message,
         action,
         theme,
     )
@@ -53,20 +64,17 @@ pub fn task_error(
 ) -> El {
     let (title, message, action) = match error {
         ReadError::NotFound => {
-            let board = ids::NAV_BOARD.on(project);
-            let button = Button::new("Back to the board")
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Regular)
-                .on_press({
-                    let board = board.clone();
-                    move |state: &mut AppState, tx: &mut Tx| {
-                        state.follow_link_at_once(board.clone(), tx);
-                    }
-                })
-                .build(&theme.kit)
-                .opens_page(board)
-                .key("task-back-to-board");
-            ("Task not found", format!("{project} #{number}"), button)
+            let name = state
+                .project_by_id(project)
+                .map_or(project, |project| project.display_name());
+            let message = format!("#{number} is not among the newest items on the {name} board");
+            let button = back(
+                "task-back-to-board",
+                "Back to the board",
+                ids::NAV_BOARD.on(project),
+                theme,
+            );
+            ("Task not found", message, button)
         }
         ReadError::Failed(message) => (
             "Could not load task",
@@ -79,7 +87,7 @@ pub fn task_error(
         "task-load-error-panel",
         title,
         &message,
-        Some(action),
+        action,
         theme,
     )
 }
@@ -106,6 +114,28 @@ pub fn conversation_error(id: &str, in_panel: bool, error: &ReadError, theme: &U
         .key("conversation-load-error-panel")
 }
 
+/// A button that opens `page` in place of an error page.
+fn back(
+    key: &'static str,
+    label: &'static str,
+    page: impl Into<CommandCall>,
+    theme: &UsineTheme,
+) -> El {
+    let page = page.into();
+    Button::new(label)
+        .variant(ButtonVariant::Contrast)
+        .control_size(ControlSize::Regular)
+        .on_press({
+            let page = page.clone();
+            move |state: &mut AppState, tx: &mut Tx| {
+                state.follow_link_at_once(page.clone(), tx);
+            }
+        })
+        .build(&theme.kit)
+        .opens_page(page)
+        .key(key)
+}
+
 fn retry(key: &'static str, theme: &UsineTheme) -> El {
     retry_with(key, theme, AppState::reload_page)
 }
@@ -128,7 +158,7 @@ fn error_page(
     key: &str,
     title: &str,
     message: &str,
-    action: Option<El>,
+    action: El,
     theme: &UsineTheme,
 ) -> El {
     let subtitle = Callout::danger()
@@ -139,12 +169,11 @@ fn error_page(
     page_scroll(
         state,
         "read-error-scroll",
-        col().child(page_header(
-            state,
+        col().child(page_heading(
             text(title.to_owned()),
             None,
             Some(subtitle),
-            action,
+            Some(action),
             theme,
         )),
         theme,
