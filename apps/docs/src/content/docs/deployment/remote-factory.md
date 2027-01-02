@@ -55,7 +55,7 @@ About four runs are in flight at a time. The limit is the capacity of CI, not th
 
 The examples use the repository `acme/core`, a server named `factory`, and the address `https://factory.example-tailnet.ts.net`. Replace them, and every IP address, with your own.
 
-## 1. Checkout and SSH keys
+## Checkout and SSH keys
 
 The scripts that create the servers are in the usine repository. Use the commit that the newest pre-release was built from.
 
@@ -98,7 +98,7 @@ The scripts that create the servers are in the usine repository. Use the commit 
    hcloud ssh-key create --name usine-worker --public-key-from-file ~/.ssh/usine_worker.pub
    ```
 
-## 2. Tailnet
+## Tailnet
 
 1. In the Tailscale admin console, [turn on MagicDNS and HTTPS certificates](https://tailscale.com/kb/1153/enabling-https). The server's name then appears in a public certificate log, so choose a name that you can publish.
 2. Add these tags and grants to your [tailnet policy](https://tailscale.com/kb/1538/grants-syntax):
@@ -131,10 +131,10 @@ The scripts that create the servers are in the usine repository. Use the commit 
 
    Grants are additive. If your policy has a rule that lets every device connect to every other device, narrow it, or the agents' machines can connect to your own devices.
 
-3. Create an [auth key](https://tailscale.com/kb/1085/auth-keys) with the tag `tag:usine-gateway`. You use it once, for the [gateway](#3-gateway).
+3. Create an [auth key](https://tailscale.com/kb/1085/auth-keys) with the tag `tag:usine-gateway`. You use it once, for the [gateway](#gateway).
 4. Create an [OAuth client](https://tailscale.com/kb/1215/oauth-clients) with write access to `auth_keys` for the tag `tag:usine-attempt`. Save its client ID and secret. usine uses them to add each Boat machine to the tailnet.
 
-## 3. Gateway
+## Gateway
 
 The gateway is a second small server. It has your GitHub and model credentials, so the machines that run agents never get them: each attempt has a short-lived token that works only at the gateway. The gateway is also what lets Boat machines use a Claude subscription.
 
@@ -203,7 +203,7 @@ The gateway is a second small server. It has your GitHub and model credentials, 
 
 See [Configure a gateway](/guides/configure-a-gateway/) for its other settings.
 
-## 4. Server
+## Server
 
 1. Create the orchestrator's server in the same network:
 
@@ -273,7 +273,7 @@ See [Configure a gateway](/guides/configure-a-gateway/) for its other settings.
      --description "SSH from the orchestrator"
    ```
 
-## 5. Boat snapshot
+## Boat snapshot
 
 Each Boat machine starts from a snapshot that has Tailscale installed.
 
@@ -297,7 +297,7 @@ Each Boat machine starts from a snapshot that has Tailscale installed.
    Snapshot usine-attempt is verified and ready
    ```
 
-## 6. Loops, agents, and labels
+## Loops, agents, and labels
 
 On your computer, create a folder for the configuration. Keep it in a private Git repository; it contains no secrets.
 
@@ -413,7 +413,7 @@ plugins:
 
 - `lanes` are the columns of the board. usine creates the declared `labels` in the repository.
 - `max_concurrent_attempts` is the number of Boat machines that can run at once. Check that your Boat plan allows that many active sandboxes.
-- The keys that end in `_env` are names of variables. Their values go in [`.env` on the server](#7-files-and-secrets-on-the-server).
+- The keys that end in `_env` are names of variables. Their values go in [`.env` on the server](#files-and-secrets-on-the-server).
 - GitHub can't open your tailnet address. With `mode: deliveries`, usine reads the delivery history of its GitHub App instead, about every ten seconds, and polls each repository every 60 seconds.
 
 ### Agents
@@ -613,7 +613,7 @@ push. Do not rewrite the history of the branch.
 
 See [Write an issue loop](/guides/write-a-loop/), [Connect review and fix loops](/guides/review-fix-loops/), and the [loop reference](/reference/configuration/loops/) for every field.
 
-## 7. Files and secrets on the server
+## Files and secrets on the server
 
 1. On your computer, in the folder that contains `factory-config`, copy the configuration and the SSH keys:
 
@@ -634,7 +634,7 @@ See [Write an issue loop](/guides/write-a-loop/), [Connect review and fix loops]
    ssh factory
    ```
 
-4. Create `/home/usine/.ssh/config` with the `usine-gateway` entry from [Gateway](#3-gateway):
+4. Create `/home/usine/.ssh/config` with the `usine-gateway` entry from [Gateway](#gateway):
 
    ```text title="/home/usine/.ssh/config"
    Host usine-gateway
@@ -666,7 +666,7 @@ See [Write an issue loop](/guides/write-a-loop/), [Connect review and fix loops]
    chmod 600 .env
    ```
 
-## 8. First start and GitHub
+## First start and GitHub
 
 1. On the server, start the service and read its log:
 
@@ -724,9 +724,9 @@ Then open **Core > Loops**. The five loops are active, and the labels appear in 
 
 After a fix that needs no restart, select **Run preflight** on the worker's page.
 
-## 9. The first issue
+## The first issue
 
-Choose a small issue that says what is wrong, what you expect, and how to check it. For example, issue #42 in `acme/core`:
+Choose a small issue that says what is wrong, what you expect, and how to check it. For example, issue 42 in `acme/core`:
 
 ```markdown
 Title: Webhook delivery isn't retried after a timeout
@@ -752,7 +752,7 @@ Check: a test with a receiver that times out twice, then answers.
 3. Follow the agent in **Transcript**. Each new Boat machine first pulls the attempt image, and the run page shows **Preparing the attempt image** meanwhile. To use one machine for several attempts, set [`reuse`](/reference/configuration/workers/#provisioner) on the worker.
 4. Wait for the labels to change. The table shows an issue whose first review has findings:
 
-   | Event | Issue #42 | Pull request #43 | Loop |
+   | Event | Issue 42 | Pull request 43 | Loop |
    | --- | --- | --- | --- |
    | You add the label | `ready-for-agent` | | `start-dev` waits for approval |
    | You approve | `agent-in-progress` | | `start-dev` runs |
@@ -768,13 +768,13 @@ Check: a test with a receiver that times out twice, then answers.
    ```text
    [usine:outcome findings]
 
-   I reviewed pull request #43 and posted one blocking finding: the third retry is
+   I reviewed pull request 43 and posted one blocking finding: the third retry is
    scheduled after the delivery is already marked as failed.
    ```
 
 5. Open the task, read the diff in **Files**, and select **Merge**. usine refuses while a check hasn't passed, while a run of the task is active, or when the head isn't the commit that the page shows.
 
-GitHub closes issue #42 with the merge, and the card moves to **Done**.
+GitHub closes issue 42 with the merge, and the card moves to **Done**.
 
 ## Daily operation
 
@@ -889,7 +889,7 @@ Each part can change without the others. The loops, agents, and labels stay the 
 
 ### Setup without a gateway
 
-With an Anthropic API key, Boat workers need no gateway, no snapshot, and no Tailscale client. [Host usine on a Linux server](/guides/host-usine-on-linux/) replaces steps 2 to 4; install `@usine/server@next` there. Skip the snapshot in step 5 and everything about the gateway and Tailscale in step 7, and add `USINE_ANTHROPIC_API_KEY` to `.env`. The worker in `usine.yaml` is shorter:
+With an Anthropic API key, Boat workers need no gateway, no snapshot, and no Tailscale client. [Host usine on a Linux server](/guides/host-usine-on-linux/) replaces **Tailnet**, **Gateway**, and **Server**; install `@usine/server@next` there. Skip **Boat snapshot** and everything about the gateway and Tailscale in **Files and secrets on the server**, and add `USINE_ANTHROPIC_API_KEY` to `.env`. The worker in `usine.yaml` is shorter:
 
 ```yaml
 workers:
