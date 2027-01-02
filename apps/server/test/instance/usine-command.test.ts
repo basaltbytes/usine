@@ -29,6 +29,11 @@ describe("usineCommand", () => {
       jsonKey({ packageManager: "bun@1.3.0", scripts: { usine: "usine" }, dependencies }),
       "bun run usine up",
     ],
+    [
+      "installs the server with pnpm",
+      jsonKey({ packageManager: "pnpm@11.20.0", scripts: { usine: "usine" }, dependencies }),
+      "pnpm usine up",
+    ],
     // A package.json of something else doesn't install a local `usine`.
     ["doesn't install the server", jsonKey({ scripts: { build: "tsc" } }), "usine up"],
     // The next steps come after an install, which an unreadable package.json must not fail.

@@ -1,7 +1,7 @@
 import { MemberAccess } from "../../src/auth/access.ts";
 import { Effect, Option } from "effect";
 import { assert, it } from "@effect/vitest";
-import { seedOperator } from "../../src/auth/authentication.ts";
+import { seedOperator } from "../../src/auth/enrollment.ts";
 import { GitHubSignIn } from "../../src/auth/github.ts";
 import { AuthStore } from "../../src/auth/store.ts";
 import { alice, authFixture, bob, memberAccessOf } from "./fixture.ts";

@@ -111,6 +111,7 @@ export const authFixture = (
       authenticationLayer({
         origin: ServerOrigin.make(origin),
         uiUrl: Option.map(uiUrl, (url) => UiOrigin.make(url)),
+        signInLinkCommand: "npm run usine -- sign-in-link",
         origins: [UiOrigin.make("https://client.example"), AppOrigin.make("myapp://client")],
         localToken: Redacted.make(localSecret),
         trustedProxies,

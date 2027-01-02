@@ -9,8 +9,7 @@ import {
 } from "@usine/core/access";
 import type { OperationName } from "@usine/core/plugin";
 import { WebRoutes } from "@usine/api/web";
-import type { ClientOrigin, UiOrigin, UsineConfig } from "@usine/config/factory";
-import { OperatorLogin } from "@usine/core/operator";
+import type { ClientOrigin, UiOrigin } from "@usine/config/factory";
 import { Clock, Context, Effect, Layer, Option, Redacted, Ref, type Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { type PostingCredential, turnGrants } from "@usine/core/conversation";
@@ -202,6 +201,8 @@ export class Authentication extends Context.Service<
     >;
     readonly origin: ServerOrigin;
     readonly uiUrl: Option.Option<UiOrigin | ServerOrigin>;
+    /** The command that prints a one-time sign-in link when it runs in the instance folder. */
+    readonly signInLinkCommand: string;
     readonly origins: ReadonlyArray<ClientOrigin>;
     readonly githubAvailable: Effect.Effect<boolean>;
     /**
@@ -316,6 +317,7 @@ export class Authentication extends Context.Service<
 export const authenticationLayer = (options: {
   readonly origin: ServerOrigin;
   readonly uiUrl: Option.Option<UiOrigin | ServerOrigin>;
+  readonly signInLinkCommand: string;
   readonly origins: ReadonlyArray<ClientOrigin>;
   readonly localToken: Redacted.Redacted<string>;
   readonly trustedProxies: ReadonlyArray<IpNetwork.IpNetwork>;
@@ -386,7 +388,7 @@ export const authenticationLayer = (options: {
       const sole = yield* Ref.make(Option.none<GitHubUser>());
       const localHash = options.localToken.pipe(Redacted.value, secretHash);
       const csrf = (secret: string) => secretHash(`csrf:${secret}`);
-      const { uiUrl } = options;
+      const { uiUrl, signInLinkCommand } = options;
       const callback = `${options.origin}/api/auth/callback`;
       const prune = (now: number) => {
         for (const [key, link] of links) if (link.expires <= now) links.delete(key);
@@ -737,6 +739,7 @@ export const authenticationLayer = (options: {
         }).pipe(Effect.withSpan("Authentication.soleMemberSession")),
         origin: options.origin,
         uiUrl,
+        signInLinkCommand,
         origins: options.origins,
         githubAvailable: Effect.flatMap(Ref.get(sole), (only) =>
           Option.isSome(only) ? Effect.succeed(false) : github.available,
@@ -767,14 +770,17 @@ export const authenticationLayer = (options: {
           links.delete(hash);
           if (link === undefined || link.expires <= (yield* Clock.currentTimeMillis)) {
             yield* limit("invalid-consume-link");
-            return yield* apiError(SignInLinkInvalid, { reason: "expired" });
+            return yield* apiError(SignInLinkInvalid, { reason: "expired", signInLinkCommand });
           }
           const members = yield* store.members;
           if (Option.isSome(link.memberId)) {
             const memberId = link.memberId.value;
             const member = members.find((entry) => entry.id === memberId);
             if (member === undefined)
-              return yield* apiError(SignInLinkInvalid, { reason: "member_removed" });
+              return yield* apiError(SignInLinkInvalid, {
+                reason: "member_removed",
+                signInLinkCommand,
+              });
             return Option.isSome(as)
               ? yield* issue(member, "device", TokenName.make("Sign-in link"))
               : yield* issue(member, "session", TokenName.make("Browser"));
@@ -943,53 +949,3 @@ export const authenticationLayer = (options: {
       });
     }),
   );
-
-export const seedOperator = Effect.fn("Authentication.seedOperator")(function* (
-  login: Option.Option<OperatorLogin>,
-) {
-  const store = yield* AuthStore;
-  if ((yield* store.members).length > 0 || Option.isNone(login)) {
-    yield* Effect.logDebug(
-      "Operator enrollment skipped: members exist or no operator is configured",
-    );
-    return;
-  }
-  yield* Effect.annotateCurrentSpan({ login: login.value });
-  const github = yield* GitHubSignIn;
-  const user = yield* github.lookup(login.value).pipe(
-    Effect.asSome,
-    Effect.catch((error) =>
-      Effect.logWarning("Operator enrollment deferred until the next start", {
-        login: login.value,
-        code: error.code,
-      }).pipe(Effect.as(Option.none())),
-    ),
-  );
-  if (Option.isNone(user)) return;
-  yield* (yield* MemberAccess).enroll(
-    Member.make({
-      ...user.value,
-      addedBy: user.value.login,
-      addedAt: yield* Clock.currentTimeMillis,
-    }),
-  );
-});
-
-/**
- * Enrolls the members of a start. With the GitHub App, it removes what a personal identity added
- * before, then enrolls the configured `operator` when there are no members. With a personal
- * identity, it enrolls nobody: the runtime admits the token's account once the identity builds.
- */
-export const enrollAtStart = Effect.fn("Authentication.enrollAtStart")(function* (
-  config: Pick<UsineConfig, "github" | "operator">,
-) {
-  yield* Effect.annotateCurrentSpan({ identity: config.github.identity });
-  if (config.github.identity === "personal") {
-    yield* Effect.logDebug(
-      "Operator enrollment skipped: the account of the personal identity is enrolled once the identity builds",
-    );
-    return;
-  }
-  yield* (yield* MemberAccess).releasePersonalIdentity;
-  yield* seedOperator(config.operator);
-});

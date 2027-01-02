@@ -22,7 +22,11 @@ it("consumes a link opened while the sign-in page is already mounted and removes
   document.body.append(host);
   const root = createRoot(host);
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queries.setQueryData(signInQuery().queryKey, { github: false, uiUrl: null });
+  queries.setQueryData(signInQuery().queryKey, {
+    github: false,
+    uiUrl: null,
+    signInLinkCommand: "npm run usine -- sign-in-link",
+  });
   try {
     flushSync(() =>
       root.render(
@@ -38,7 +42,7 @@ it("consumes a link opened while the sign-in page is already mounted and removes
     await expect
       .element(
         page.getByText(
-          "This sign-in link expired or was already used. Run usine sign-in-link for a new link.",
+          "This sign-in link expired or was already used. Run npm run usine -- sign-in-link for a new link.",
         ),
       )
       .toBeVisible();
@@ -56,7 +60,8 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     await page.viewport(width, height);
     document.documentElement.classList.toggle("dark", theme === "dark");
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => Response.json({ github: true, uiUrl: null });
+    globalThis.fetch = async () =>
+      Response.json({ github: true, uiUrl: null, signInLinkCommand: "pnpm usine sign-in-link" });
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -75,6 +80,14 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       await expect
         .element(page.getByRole("button", { name: "Continue with GitHub" }))
         .toHaveAttribute("href", `${location.origin}/api/auth/github`);
+      await expect
+        .element(
+          page.getByText(
+            "Run pnpm usine sign-in-link in the instance folder to get a one-time sign-in link.",
+          ),
+        )
+        .toBeVisible();
+      await expect.element(page.getByRole("code")).toHaveTextContent("pnpm usine sign-in-link");
       await document.fonts.ready;
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
       await commands.configurationEditorScreenshot(`779-sign-in-${device}-${theme}`);

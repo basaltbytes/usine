@@ -19,7 +19,8 @@ import { webhookEndpoint } from "./webhooks.ts";
 import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
-import { Authentication, authenticationLayer, enrollAtStart } from "./auth/authentication.ts";
+import { Authentication, authenticationLayer } from "./auth/authentication.ts";
+import { enrollAtStart } from "./auth/enrollment.ts";
 import { GitHubSignIn, githubSignInLayer } from "./auth/github.ts";
 import { AuthStore } from "./auth/store.ts";
 import { sqliteAuthLayer } from "./auth/sqlite.ts";
@@ -113,6 +114,7 @@ import { withGracefulShutdown } from "./shutdown.ts";
 import { takeStopRequests } from "./input-requests.ts";
 import { instanceHandover } from "./handover.ts";
 import { leaveUnfinished } from "./instance/unfinished.ts";
+import { usineCommand } from "./instance/usine-command.ts";
 import { heldRuntime } from "./upgrade/hold.ts";
 import { warnIfSystemSleeps } from "./system-sleep.ts";
 import { tracingLayer } from "./tracing.ts";
@@ -172,7 +174,8 @@ const serve = Effect.fnUntraced(function* (options: {
     : Effect.succeedNone;
   yield* Console.log(
     Option.match(signInLink, {
-      onNone: () => "Run usine sign-in-link in the instance folder to sign in.",
+      onNone: () =>
+        `Run ${options.auth.authentication.signInLinkCommand} in the instance folder to sign in.`,
       onSome: (link) => `Sign in: ${link}`,
     }),
   );
@@ -642,10 +645,12 @@ export const up = (command: UpCommand) =>
           ),
         );
         const localToken = yield* writeAdminToken(directory);
+        const usine = yield* usineCommand(directory);
         const authContext = yield* Layer.build(
           authenticationLayer({
             origin,
             uiUrl: webUi(command),
+            signInLinkCommand: usine("sign-in-link"),
             origins: config.auth.origins,
             localToken,
             trustedProxies: config.auth.trustedProxies,

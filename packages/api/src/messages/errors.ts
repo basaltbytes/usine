@@ -492,7 +492,7 @@ export const errorEntries = {
   ),
   "auth.link_invalid": error(
     SignInLinkInvalid,
-    "{reason, select, member_removed {This sign-in link is no longer valid.} other {This sign-in link expired or was already used. Run usine sign-in-link for a new link.}}",
+    "{reason, select, member_removed {This sign-in link is no longer valid.} other {This sign-in link expired or was already used. Run {signInLinkCommand} for a new link.}}",
   ),
   "auth.setup_completed": error(SetupCompleted, "Setup has already completed."),
   "auth.rate_limited": error(

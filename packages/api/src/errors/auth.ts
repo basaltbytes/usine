@@ -62,10 +62,11 @@ export class SignInExpired extends ApiError<SignInExpired>()("auth.sign_in_expir
 
 /**
  * A one-time sign-in link that expired or was already used, or whose member was removed since it
- * was issued.
+ * was issued. `signInLinkCommand` prints a new link in the instance folder.
  */
 export class SignInLinkInvalid extends ApiError<SignInLinkInvalid>()("auth.link_invalid", 401, {
   reason: Schema.Literals(["expired", "member_removed"]),
+  signInLinkCommand: Schema.String,
 }) {}
 
 /** The instance has members, so the first enrollment of setup is over. */

@@ -389,6 +389,15 @@ describe("usine up --detach and usine restart", { timeout: SCENARIO_TIMEOUT_MS }
         const directory = instanceFolder();
         const files = instanceFiles(directory);
         const port = yield* freePort;
+        // As in a `create-usine` folder, where `usine` alone isn't a command.
+        writeFileSync(
+          join(directory, "package.json"),
+          jsonKey({
+            packageManager: "npm@11.6.0",
+            scripts: { usine: "usine" },
+            dependencies: { "@usine/server": "0.10.1" },
+          }),
+        );
         yield* runCli(directory, [
           "up",
           "--detach",
@@ -403,7 +412,11 @@ describe("usine up --detach and usine restart", { timeout: SCENARIO_TIMEOUT_MS }
         assert.strictEqual(status, 200);
         const log = readFileSync(files.log, "utf8");
         assert.strictEqual(log.match(/running in setup mode/gu)?.length, 1, log);
-        assert.include(log, "Run usine sign-in-link in the instance folder to sign in.");
+        assert.include(log, "Run npm run usine -- sign-in-link in the instance folder to sign in.");
+        const info = yield* run(
+          Effect.flatMap(adminGet(directory, port, "/api/auth/info"), ({ json }) => json),
+        );
+        assert.deepInclude(info, { signInLinkCommand: "npm run usine -- sign-in-link" });
 
         yield* runCli(directory, ["restart"]);
         const second = yield* probeInstance(directory).pipe(Effect.provide(services));

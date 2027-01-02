@@ -300,13 +300,18 @@ export const AuthApi = HttpApiGroup.make("authentication")
         "Public liveness check with the SQLite reader state; does not require instance setup.",
       ),
     HttpApiEndpoint.get("info", "/api/auth/info", {
-      success: Schema.Struct({ github: Schema.Boolean, uiUrl: Schema.NullOr(Schema.String) }),
+      success: Schema.Struct({
+        github: Schema.Boolean,
+        uiUrl: Schema.NullOr(Schema.String),
+        /** The command that prints a one-time sign-in link when it runs in the instance folder. */
+        signInLinkCommand: Schema.String,
+      }),
     })
       .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Read sign-in availability")
       .annotate(
         OpenApi.Description,
-        "Reports whether GitHub sign-in is available and the public UI origin, or null when there is no UI.",
+        "Reports whether GitHub sign-in is available, the public UI origin, or null when there is no UI, and the command that prints a one-time sign-in link in the instance folder, such as `npm run usine -- sign-in-link`.",
       ),
     HttpApiEndpoint.get("session", "/api/auth/session", {
       success: Schema.Struct({

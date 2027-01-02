@@ -99,3 +99,14 @@ describe("the OpenAPI document's descriptions", () => {
     expect(undeclared).toEqual([]);
   });
 });
+
+describe("GET /api/auth/info", () => {
+  // The sign-in page shows the command in a sentence, which has a gap when the key is absent.
+  it("always returns the sign-in link command", () => {
+    const response = document.paths["/api/auth/info"]?.get?.responses[200];
+    expect(response?.content?.["application/json"]?.schema).toMatchObject({
+      properties: { signInLinkCommand: { type: "string" } },
+      required: expect.arrayContaining(["signInLinkCommand"]),
+    });
+  });
+});
