@@ -19,7 +19,7 @@ use reqwest::redirect::Policy;
 use reqwest::{Client, ClientBuilder, Method, Response, StatusCode, Url};
 use tracing::info;
 
-use self::proxy::{ChosenProxy, HttpsProxy};
+use self::proxy::{Bypass, ChosenProxy, HttpsProxy};
 use super::one_line;
 use crate::env;
 
@@ -328,11 +328,6 @@ fn check_address(url: &Url, before: Option<&Url>, instances: &[Url]) -> Result<(
     Ok(())
 }
 
-/// Whether the host of `url` is a name without a dot, such as `build`.
-fn has_short_name(url: &Url) -> bool {
-    url.domain().is_some_and(|name| !name.contains('.'))
-}
-
 fn is_this_computer(url: &Url) -> bool {
     place_of(url).0 == "localhost"
 }
@@ -368,7 +363,7 @@ pub(crate) struct PluginHttp {
 /// What sends the requests that go through the proxy.
 struct Proxied {
     client: Client,
-    skips_short_names: bool,
+    bypass: Bypass,
 }
 
 /// How far a request got.
@@ -396,12 +391,9 @@ impl PluginHttp {
                 .user_agent(USER_AGENT)
         };
         let proxied = match proxy::choose(variable, system).await {
-            Some(ChosenProxy {
-                proxy,
-                skips_short_names,
-            }) => Some(Proxied {
+            Some(ChosenProxy { proxy, bypass }) => Some(Proxied {
                 client: client().proxy(proxy).build()?,
-                skips_short_names,
+                bypass,
             }),
             None => None,
         };
@@ -413,12 +405,7 @@ impl PluginHttp {
 
     fn client_for(&self, url: &Url) -> &Client {
         match &self.proxied {
-            Some(proxied)
-                if !(is_this_computer(url)
-                    || (proxied.skips_short_names && has_short_name(url))) =>
-            {
-                &proxied.client
-            }
+            Some(proxied) if !(is_this_computer(url) || proxied.bypass.has(url)) => &proxied.client,
             _ => &self.direct,
         }
     }

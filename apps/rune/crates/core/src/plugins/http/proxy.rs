@@ -7,24 +7,69 @@
 #[cfg(test)]
 mod tests;
 
-use reqwest::{NoProxy, Proxy};
+use reqwest::{NoProxy, Proxy, Url};
 use tracing::{info, warn};
+
+/// How Windows writes the hosts without a dot, such as `build`.
+const SHORT_NAMES: &str = "<local>";
 
 /// A proxy for `https` addresses, the only ones that leave this computer, as its source has it.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct HttpsProxy {
     address: String,
-    /// The hosts that don't use it, in the form of `NO_PROXY`.
-    except: Vec<String>,
-    skips_short_names: bool,
+    bypass: Bypass,
+    /// The ranges of addresses that don't use it, in the form of `NO_PROXY`.
+    networks: Vec<String>,
 }
 
 /// The proxy that requests to other computers use.
 pub(super) struct ChosenProxy {
     pub proxy: Proxy,
-    /// Whether a host without a dot, such as `build`, is reached without it. `NO_PROXY` can't say
-    /// this.
-    pub skips_short_names: bool,
+    pub bypass: Bypass,
+}
+
+/// The hosts that the settings of the system reach without the proxy. Each entry is
+/// [`SHORT_NAMES`], or a pattern for the whole host, in which `*` is any text. In `NO_PROXY`, a name
+/// also covers its subdomains, and `*` works only alone.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Bypass(Vec<String>);
+
+impl Bypass {
+    #[cfg(any(test, target_os = "macos", windows))]
+    fn new<'a>(entries: impl IntoIterator<Item = &'a str>) -> Self {
+        let entries = entries.into_iter().map(without_brackets);
+        Self(entries.map(str::to_lowercase).collect())
+    }
+
+    pub(super) fn has(&self, url: &Url) -> bool {
+        let host = without_brackets(url.host_str().unwrap_or_default());
+        self.0.iter().any(|entry| match entry.as_str() {
+            SHORT_NAMES => url.domain().is_some_and(|name| !name.contains('.')),
+            pattern => matches(pattern, host),
+        })
+    }
+}
+
+/// Takes the brackets off an IPv6 address, which the settings can have with or without them.
+fn without_brackets(host: &str) -> &str {
+    let inside = host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'));
+    inside.unwrap_or(host)
+}
+
+fn matches(pattern: &str, host: &str) -> bool {
+    let Some((start, rest)) = pattern.split_once('*') else {
+        return pattern == host;
+    };
+    let (middle, end) = rest.rsplit_once('*').unwrap_or(("", rest));
+    let Some(after_start) = host.strip_prefix(start) else {
+        return false;
+    };
+    let left = middle.split('*').try_fold(after_start, |left, part| {
+        left.split_once(part).map(|(_, left)| left)
+    });
+    left.is_some_and(|left| left.ends_with(end))
 }
 
 /// Returns the proxy that `variable` names, or else the one of `system`, which is read only then.
@@ -39,17 +84,16 @@ pub(super) async fn choose(
     let named = first(&["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]);
     let (source, chosen) = match named {
         Some(address) => {
-            let (except, skips_short_names) = (Vec::new(), false);
             let chosen = HttpsProxy {
                 address,
-                except,
-                skips_short_names,
+                bypass: Bypass::default(),
+                networks: Vec::new(),
             };
             ("environment", chosen)
         }
         None => ("system", system.await?),
     };
-    let mut except = chosen.except;
+    let mut except = chosen.networks;
     except.extend(first(&["NO_PROXY", "no_proxy"]));
     let proxy = Proxy::https(chosen.address)
         .inspect_err(|error| warn!(source, %error, "The proxy isn't valid"))
@@ -57,7 +101,7 @@ pub(super) async fn choose(
     info!(source, "Requests of scripts use a proxy");
     Some(ChosenProxy {
         proxy: proxy.no_proxy(NoProxy::from_string(&except.join(","))),
-        skips_short_names: chosen.skips_short_names,
+        bypass: chosen.bypass,
     })
 }
 
@@ -106,9 +150,8 @@ pub(super) async fn read() -> Option<HttpsProxy> {
 /// Reads what `scutil --proxy` prints.
 #[cfg(any(test, target_os = "macos"))]
 fn of_macos(printed: &str) -> Option<HttpsProxy> {
-    let (mut inside, mut except) = (Vec::new(), Vec::new());
+    let (mut inside, mut hosts, mut networks) = (Vec::new(), Vec::new(), Vec::new());
     let (mut is_on, mut host, mut port) = (false, None, None);
-    let mut skips_short_names = false;
     for line in printed.lines().map(str::trim) {
         if line == "}" {
             inside.pop();
@@ -123,8 +166,11 @@ fn of_macos(printed: &str) -> Option<HttpsProxy> {
             ([_], "HTTPSEnable") => is_on = value == "1",
             ([_], "HTTPSProxy") => host = Some(value),
             ([_], "HTTPSPort") => port = Some(value),
-            ([_], "ExcludeSimpleHostnames") => skips_short_names = value == "1",
-            ([_, "ExceptionsList"], _) => except.push(exception(value)),
+            ([_], "ExcludeSimpleHostnames") if value == "1" => hosts.push(SHORT_NAMES),
+            ([_, "ExceptionsList"], _) => match network(value) {
+                Some(network) => networks.push(network),
+                None => hosts.push(value),
+            },
             _ => {}
         }
     }
@@ -135,8 +181,8 @@ fn of_macos(printed: &str) -> Option<HttpsProxy> {
     };
     Some(HttpsProxy {
         address,
-        except,
-        skips_short_names,
+        bypass: Bypass::new(hosts),
+        networks,
     })
 }
 
@@ -149,33 +195,29 @@ fn of_windows(servers: &str, except: &str) -> Option<HttpsProxy> {
         Some((scheme, address)) => (scheme == "https").then_some(address),
         None => Some(server),
     })?;
-    let except = except.split(';').map(str::trim);
-    // Windows writes the hosts without a dot like this.
-    let (short_names, except): (Vec<_>, Vec<_>) =
-        except.partition(|entry| entry.eq_ignore_ascii_case("<local>"));
     (!address.is_empty()).then(|| HttpsProxy {
         address: address.to_owned(),
-        except: except.into_iter().map(exception).collect(),
-        skips_short_names: !short_names.is_empty(),
+        bypass: Bypass::new(except.split(';').map(str::trim)),
+        networks: Vec::new(),
     })
 }
 
-/// Turns `*.example.com`, `10.*`, and `169.254/16` into what `NO_PROXY` can have.
-#[cfg(any(test, target_os = "macos", windows))]
-fn exception(entry: &str) -> String {
+/// Reads a range of addresses, such as `169.254/16` or `10.1`, into the form of `NO_PROXY`. Returns
+/// `None` for a host.
+#[cfg(any(test, target_os = "macos"))]
+fn network(entry: &str) -> Option<String> {
     let (address, bits) = match entry.split_once('/') {
         Some((address, bits)) => (address, Some(bits)),
         None => (entry, None),
     };
-    let parts = address.split('.').take_while(|part| *part != "*");
-    let numbers: Result<Vec<u8>, _> = parts.map(str::parse).collect();
+    let numbers: Result<Vec<u8>, _> = address.split('.').map(str::parse).collect();
     match numbers {
-        Ok(mut numbers) if (1..4).contains(&numbers.len()) => {
+        Ok(mut numbers) if numbers.len() < 4 => {
             let bits = bits.map_or_else(|| (numbers.len() * 8).to_string(), str::to_owned);
             numbers.resize(4, 0);
             let numbers = numbers.iter().map(u8::to_string);
-            format!("{}/{bits}", numbers.collect::<Vec<_>>().join("."))
+            Some(format!("{}/{bits}", numbers.collect::<Vec<_>>().join(".")))
         }
-        _ => entry.strip_prefix("*.").unwrap_or(entry).to_owned(),
+        _ => bits.map(|_| entry.to_owned()),
     }
 }
