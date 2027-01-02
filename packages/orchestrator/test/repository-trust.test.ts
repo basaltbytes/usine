@@ -234,6 +234,20 @@ describe("the trust of an attempt's checkout", () => {
       { revision: head, event: ownBranch, stored: "unreadable" },
       ["Locked", "unknown"],
     ],
+    // Catches a fork's pull request that is trusted on the default branch because its item can't
+    // be read at that moment.
+    [
+      "the default branch in a run whose item can't be read",
+      { revision: DEFAULT_BRANCH_REVISION, event: fork, stored: "unreadable" },
+      ["Locked", "unknown"],
+    ],
+    // Catches a pull request without a reading, such as one stored before the upgrade, that passes
+    // for an issue on the default branch.
+    [
+      "the default branch in a run about a pull request whose origin nothing records",
+      { revision: DEFAULT_BRANCH_REVISION, stored: { kind: "pr", origin: {} } },
+      ["Locked", "unknown"],
+    ],
     [
       "a fork with the mode all",
       { mode: "all", revision: head, event: fork, stored: { kind: "pr", origin: fork } },

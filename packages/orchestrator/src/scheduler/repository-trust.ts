@@ -6,7 +6,8 @@ import {
 } from "@usine/core/attempt/trust";
 import type { ItemProjectionReader } from "@usine/engine/item-projection";
 import type { StepExecution } from "@usine/engine/step-executor";
-import { Effect, Option, type Schema } from "effect";
+import type { StreamCatalog } from "@usine/config/stream";
+import { Effect, Option, Result, type Schema } from "effect";
 import type { TriggerSources } from "../plugins/supervisor.ts";
 import { DEFAULT_BRANCH_REVISION } from "../trigger-submission.ts";
 
@@ -14,12 +15,14 @@ import { DEFAULT_BRANCH_REVISION } from "../trigger-submission.ts";
  * Returns the decision whether an Attempt loads the configuration of the repository that it checks
  * out, for the setting `mode`. A run about a pull request has the origin of that pull request, also
  * when it checks out the default branch: its agent can fetch the pull request's commit into the
- * checkout, and the harness then reads the configuration of that commit. For any other item, the
- * default branch is the repository's own, and another revision has the origin `unknown`.
+ * checkout, and the harness then reads the configuration of that commit. For an item of a stream
+ * without pull requests, the default branch is the repository's own, and another revision has the
+ * origin `unknown`. An item that can't be read, or whose stream isn't registered, is `unknown`.
  */
 export const repositoryTrustFor = (
   projections: Pick<ItemProjectionReader["Service"], "get">,
   sources: Pick<TriggerSources["Service"], "pullRequest">,
+  streams: Pick<StreamCatalog["Service"], "get">,
 ) => {
   const originOf = Effect.fn("WorkerScheduler.checkoutOrigin")(function* ({
     attempt,
@@ -29,22 +32,26 @@ export const repositoryTrustFor = (
   }: StepExecution) {
     const fields = { attemptId: attempt.id, itemKey };
     yield* Effect.annotateCurrentSpan(fields);
-    const item = yield* projections.get(itemKey).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Could not read the item whose commit the Attempt checks out", {
-          ...fields,
-          error,
-        }).pipe(Effect.as(Option.none())),
-      ),
-    );
+    const read = yield* Effect.result(projections.get(itemKey));
+    // An item that can't be read could be a fork's pull request.
+    if (Result.isFailure(read)) {
+      yield* Effect.logWarning("Could not read the item whose commit the Attempt checks out", {
+        ...fields,
+        error: read.failure,
+      });
+      return "unknown";
+    }
     const other: CheckoutOrigin = revision === DEFAULT_BRANCH_REVISION ? "repository" : "unknown";
-    if (Option.isNone(item)) return other;
-    const { source, stream, payload } = item.value;
-    // The stored item can have the origin that the payload of an older Event lacks.
+    if (Option.isNone(read.success)) return other;
+    const { source, stream, payload } = read.success.value;
+    const descriptor = streams.get(stream);
+    if (Option.isNone(descriptor)) return "unknown";
+    if (!descriptor.value.pullRequest) return other;
+    // The stored item can have the origin that the payload of an older Event lacks. A source that
+    // reads nothing, such as one whose plugin isn't running, leaves the origin `unknown`.
     const origins = [event.payload, payload].flatMap((from: Schema.Json) =>
       Option.toArray(sources.pullRequest(source, stream, from)).map(({ origin }) => origin),
     );
-    if (origins.length === 0) return other;
     if (origins.includes("fork")) return "fork";
     return origins.includes("repository") ? "repository" : "unknown";
   });

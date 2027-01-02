@@ -255,7 +255,7 @@ export const stepExecutorLayer = (
       // The machine of each Run's lease, which `execute` gives to the Run's Attempt.
       const projections = yield* ItemProjectionReader;
       const runMachines = yield* Ref.make<ReadonlyMap<RunId, RunMachine>>(new Map());
-      const trustOf = repositoryTrustFor(projections, sources);
+      const trustOf = repositoryTrustFor(projections, sources, streams);
       /** Returns the changes that refresh the views of a Run: its own and those of its Item. */
       const runChanges = Effect.fn("WorkerScheduler.runChanges")(function* (
         runId: RunId,
