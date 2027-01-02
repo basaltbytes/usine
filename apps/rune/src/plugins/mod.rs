@@ -11,6 +11,7 @@ mod cards;
 mod draw;
 mod engine;
 mod faults;
+mod fetch;
 mod files;
 mod frame;
 mod imports;
@@ -44,6 +45,8 @@ use crate::ui::desktop_plugins::create::Form;
 pub(crate) use cards::ShownPage;
 use engine::{Built, Cause, Compiler, Engine, Job, Running, TIME_LIMIT};
 use faults::{Limit, cut_problem};
+pub(crate) use fetch::Answers;
+use fetch::Usage;
 use log::{ScriptLine, ScriptLog};
 pub(crate) use register::AddedCommand;
 pub(crate) use sections::SectionItem;
@@ -72,6 +75,10 @@ pub struct PluginHost {
     route: Option<Route>,
     built: (mpsc::Sender<Built>, mpsc::Receiver<Built>),
     last_job: u64,
+    /// The number of the last request to another service.
+    last_fetch: u64,
+    /// Answers the requests to other services in place of the runtime, for a scene.
+    answers: Option<Answers>,
     compiler: Compiler,
     waker: Option<Waker>,
     /// Where the watchdog notes a script that blocks the window.
@@ -110,6 +117,8 @@ impl Default for PluginHost {
             route: None,
             built: mpsc::channel(),
             last_job: 0,
+            last_fetch: 0,
+            answers: None,
             compiler: Compiler::default(),
             waker: None,
             blocked_file: None,
@@ -149,6 +158,8 @@ pub(crate) struct HostedScript {
     wanted: Vec<Wanted>,
     /// When the script showed its latest toasts.
     toasts: Vec<f64>,
+    /// What it used of the limits of `http.fetch`.
+    fetched: Usage,
     spent: Spent,
 }
 
@@ -178,6 +189,8 @@ enum CommandLimit {
 struct Spent {
     /// How many commands it asked for.
     runs: usize,
+    /// Whether its log says that it asked for too many requests to other services.
+    fetched_too_much: bool,
     /// How long its calls ran, except its start and the commands that the user ran.
     time: Duration,
     /// How long the user's commands ran that had waited for its start.
@@ -249,6 +262,7 @@ impl HostedScript {
             stops: Vec::new(),
             wanted: Vec::new(),
             toasts: Vec::new(),
+            fetched: Usage::default(),
             spent: Spent::default(),
         }
     }
@@ -395,6 +409,18 @@ impl PluginHost {
     /// Leaves every script at its start, for a scene.
     pub(crate) fn hold_starts(&mut self) {
         self.compiler = Compiler::Held;
+    }
+
+    /// Has `answers` answer every request to another service, for a scene.
+    pub(crate) fn answer_with(&mut self, answers: Answers) {
+        self.answers = Some(answers);
+    }
+
+    /// Asks for a frame, in which the requests go out that waited for the window to show.
+    pub(crate) fn window_shows(&self) {
+        if let Some(waker) = &self.waker {
+            waker();
+        }
     }
 
     /// Tells the host that what scripts read can have changed.

@@ -83,7 +83,7 @@ pub(crate) fn plugin(
         "id": id,
         "name": name,
         "version": "0.1.0",
-        "contract": "0.6",
+        "contract": "0.7",
         "contributes": contributes,
     });
     plugin_from(PluginSource::Installed, id, &manifest, code)

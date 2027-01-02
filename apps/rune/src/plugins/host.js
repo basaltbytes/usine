@@ -215,6 +215,13 @@ return (host) => {
     };
   };
 
+  // `host.fetch` resolves also for an error, because the app can't reject with its code.
+  const answered = ({ code, message, status, headers, text }) => {
+    if (code) throw Object.assign(new Error(message), { name: "HttpError", code });
+    const ok = status >= 200 && status <= 299;
+    return { status, ok, headers, text, json: () => JSON.parse(text) };
+  };
+
   const desktop = {
     definePlugin(plugin) {
       if (!plugin || typeof plugin !== "object")
@@ -236,6 +243,19 @@ return (host) => {
       onChange(view, fn) {
         check("view", view);
         return listen(view, callable(fn, "data.onChange"));
+      },
+    }),
+    http: Object.freeze({
+      fetch(url, options) {
+        // Its answer would have the function draw again, and so send the request again.
+        if (ui.draws())
+          throw new Error("draw can't send a request. Send it from a timer or onPress.");
+        if (host.draws())
+          throw new Error("show can't send a request. Send it from a timer or a command.");
+        const { method, headers, body } = options ?? {};
+        const given = headers ?? {};
+        const pairs = typeof given === "object" ? Object.entries(given).flat() : null;
+        return host.fetch(url, String(method ?? "GET"), pairs, body).then(answered);
       },
     }),
     toast(text, options) {

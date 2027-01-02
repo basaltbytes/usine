@@ -20,6 +20,7 @@ use usine_rune_core::plugins::{ScriptId, cut, is_script_id, one_line};
 
 use super::engine::TIME_LIMIT;
 use super::faults::{HOST_FILE, Thrown};
+use super::fetch::{self, Asked};
 use super::nodes::{self, Look};
 use super::snapshots::{Snapshots, View};
 use super::version::UnknownFields;
@@ -155,6 +156,7 @@ pub(super) struct Shared {
     /// Each run of a command adds one at the most, so these need no limit. They don't wait among
     /// `requests`, which can be full.
     failures: RefCell<Vec<Failure>>,
+    pub fetches: Asked,
     /// Whether the script asked for more than [`MAX_REQUESTS`] since the host last looked.
     pub asked_too_much: Cell<bool>,
     /// Whether `init.js` added or removed something since the host last looked.
@@ -187,11 +189,12 @@ pub(super) struct Calls {
 }
 
 impl Shared {
-    pub fn new(snapshots: Rc<Snapshots>, look: Look) -> Self {
+    pub fn new(snapshots: Rc<Snapshots>, look: Look, fetches: Asked) -> Self {
         Self {
             snapshots,
             requests: RefCell::default(),
             failures: RefCell::default(),
+            fetches,
             asked_too_much: Cell::default(),
             changed: Cell::default(),
             prints: Cell::default(),
@@ -479,9 +482,12 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         Ok(())
     })?;
 
+    let fetch = fetch::function(host, shared, is_users)?;
+
     let ctx = host.ctx();
     let object = ctx.new_object(16);
     ctx.obj_set_str(object, "run", run);
+    ctx.obj_set_str(object, "fetch", fetch);
     ctx.obj_set_str(object, "isUsers", Val::bool(is_users));
     ctx.obj_set_str(object, "mostCharacters", Val::num(MAX_CHARACTERS as f64));
 

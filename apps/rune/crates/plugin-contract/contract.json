@@ -1,5 +1,5 @@
 {
-  "version": "0.6",
+  "version": "0.7",
   "modules": [
     {
       "name": "@usine/desktop",
@@ -28,6 +28,11 @@
           "name": "data.onChange",
           "signature": "(view: DataView, fn: () => void): Remove",
           "doc": "Calls `fn` after the data of `view` changes. A script has at most 64 listeners, with those of `app.onRoute`."
+        },
+        {
+          "name": "http.fetch",
+          "signature": "(url: string, options?: FetchOptions): Promise<FetchResponse>",
+          "doc": "Sends a request to another service. Only `init.js` can call it. The promise resolves for every status, also 404 and 500, and rejects with an `HttpError` when the request is refused or fails. The address starts with `https://`, or with `http://` for a service on this computer, and can't be a usine instance. A request has 15 seconds with all its redirects, of which it follows at most 10. The address, the headers, and the body have at most 1 MiB together, and the answer has at most 2 MiB. Four requests are in progress at the same time, and a script sends at most 60 in a minute. The `show` function of an entry and the function that draws a card, an inspector section, or a page can't call this."
         },
         {
           "name": "toast",
@@ -323,6 +328,92 @@
         { "name": "ran", "type": "boolean", "doc": "Whether the command ran." },
         { "name": "reason", "type": "string | null", "doc": "Why the command didn't run." }
       ]
+    },
+    {
+      "name": "FetchOptions",
+      "fields": [
+        {
+          "name": "method",
+          "type": "string",
+          "optional": true,
+          "doc": "`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, or `DELETE`, in upper or lower case. `GET` unless set."
+        },
+        {
+          "name": "headers",
+          "type": "Record<string, string>",
+          "optional": true,
+          "doc": "The headers by name. They're left out after a redirect to another scheme, host, or port. `Host`, `Cookie`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Upgrade`, and the names that start with `Proxy-` or `X-Usine-` aren't allowed."
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "optional": true,
+          "doc": "A text, such as the result of `JSON.stringify`. A `GET` or `HEAD` request can't have one."
+        }
+      ]
+    },
+    {
+      "name": "FetchResponse",
+      "fields": [
+        {
+          "name": "status",
+          "type": "number",
+          "doc": "The status, such as `200`."
+        },
+        {
+          "name": "ok",
+          "type": "boolean",
+          "doc": "Whether `status` is from 200 to 299."
+        },
+        {
+          "name": "headers",
+          "type": "Record<string, string>",
+          "doc": "The headers by lowercase name, without `set-cookie`. One that came several times has `, ` between its values."
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "The body, read as UTF-8."
+        },
+        {
+          "name": "json",
+          "type": "() => any",
+          "doc": "Reads the body as JSON. Throws a `SyntaxError` when it isn't."
+        }
+      ]
+    },
+    {
+      "name": "HttpError",
+      "doc": "The `Error` with the name `HttpError` that `http.fetch` rejects with.",
+      "fields": [
+        {
+          "name": "code",
+          "type": "HttpErrorCode",
+          "doc": "Why the request was refused or failed."
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "doc": "The reason in words, without the path, the query, and the headers."
+        }
+      ]
+    },
+    {
+      "name": "HttpErrorCode",
+      "values": [
+        "not_allowed",
+        "invalid_request",
+        "header_not_allowed",
+        "request_too_large",
+        "too_many_requests",
+        "not_secure",
+        "instance_not_allowed",
+        "too_many_redirects",
+        "timeout",
+        "response_too_large",
+        "connection_failed"
+      ],
+      "doc": "Why `http.fetch` failed."
     },
     {
       "name": "Item",

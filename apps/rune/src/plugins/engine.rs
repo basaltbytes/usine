@@ -16,6 +16,7 @@ use super::api::{self, Calls, Reading, Shared};
 use super::cards::Cards;
 use super::draw::{Drawn, Status};
 use super::faults::Limit;
+use super::fetch::{Asked, Fetches};
 use super::imports::Reach;
 use super::log::ScriptLog;
 use super::nodes::{Look, host_nodes};
@@ -194,6 +195,8 @@ pub(crate) struct Running {
     pub(super) status: Vec<(String, Drawn<Status>)>,
     /// What its sidebar sections showed last, by the script's own IDs.
     pub(super) sections: Vec<(String, Drawn<Section>)>,
+    /// The requests to other services that it waits for.
+    pub(super) fetches: Fetches,
     /// The revisions that its listeners know.
     pub(super) told: [u64; View::ALL.len()],
 }
@@ -270,7 +273,9 @@ impl Engine {
         let id = version.id().as_str();
         let is_users = version.declared().is_none();
         let look = Look::new(kit.theme.clone());
-        let shared = Rc::new(Shared::new(Rc::clone(&kit.snapshots), look.clone()));
+        let asked = Asked::new(version.id().clone(), Rc::clone(log));
+        let snapshots = Rc::clone(&kit.snapshots);
+        let shared = Rc::new(Shared::new(snapshots, look.clone(), asked));
         let speaks = Rc::new(Cell::new(false));
         let unknown = version.unknown_fields();
         let options = host_nodes(&look).fold(ScriptOptions::new(), ScriptOptions::node);

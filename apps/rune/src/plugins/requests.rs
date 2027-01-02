@@ -109,6 +109,10 @@ impl AppState {
     /// Does what the script `id` asked for since the last time. Returns whether there was
     /// anything, because the window then can look different.
     pub(super) fn serve_script(&mut self, id: &str, tx: &mut Tx) -> bool {
+        if let Some(engine) = self.desktop_plugins.engine(id) {
+            // Before the commands, which can have the script ask for more.
+            self.take_fetches(id, &engine, tx);
+        }
         let served = self.serve_requests(id, tx);
         self.show_failed_commands(tx);
         served

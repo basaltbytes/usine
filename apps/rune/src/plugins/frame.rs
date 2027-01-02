@@ -35,7 +35,7 @@ impl AppState {
             self.desktop_plugins.started_at = None;
             changed |= self.poll_scripts_once(now, tx);
             let mut scripts = self.desktop_plugins.scripts.iter();
-            if !scripts.any(|script| script.next.is_some()) {
+            if !scripts.any(|script| script.next.is_some() || script.fetched.has_answers()) {
                 return changed;
             }
         }
@@ -127,11 +127,19 @@ impl AppState {
     /// differ.
     fn poll_script(&mut self, id: &str, now: f64, tx: &mut Tx) -> bool {
         self.update_snapshots();
-        let Some(engine) = self.desktop_plugins.engine(id) else {
+        let host = &mut self.desktop_plugins;
+        let engine = host.engine(id);
+        let polled = engine
+            .as_ref()
+            .map(|engine| host.call_in_frame(id, engine, |engine| engine.poll(now, tx)));
+        // The poll gave the script its answers, and those of one that is gone never arrive.
+        if let Some(script) = host.get_mut(id) {
+            script.fetched.free_answered();
+        }
+        let (Some(engine), Some(polled)) = (engine, polled) else {
             return false;
         };
-        let host = &mut self.desktop_plugins;
-        let polled = host.call_in_frame(id, &engine, |engine| engine.poll(now, tx));
+        self.send_fetches(id);
         // Before a limit, other callbacks can have run to their end.
         let mut changed = self.serve_script(id, tx);
         match polled {

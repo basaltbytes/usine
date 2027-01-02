@@ -3,7 +3,7 @@
   "id": "workers",
   "name": "Workers",
   "version": "0.1.0",
-  "contract": "0.6",
+  "contract": "0.7",
   "contributes": {
     "pages": [{ "id": "all", "title": "Worker slots", "icon": "server" }],
     "slots": {

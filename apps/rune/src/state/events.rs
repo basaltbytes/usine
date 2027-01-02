@@ -40,7 +40,8 @@ impl AppState {
             event @ (BackendEvent::PluginFilesLoaded(_)
             | BackendEvent::PluginRemoved(_)
             | BackendEvent::PathReady(_)
-            | BackendEvent::DesktopPluginCreated { .. }) => self.on_plugin_event(event, tx),
+            | BackendEvent::DesktopPluginCreated { .. }
+            | BackendEvent::PluginFetched { .. }) => self.on_plugin_event(event, tx),
             BackendEvent::DeskLoadFailed(_)
             | BackendEvent::AttentionLoadFailed(_)
             | BackendEvent::ConfigurationLoadFailed(_)

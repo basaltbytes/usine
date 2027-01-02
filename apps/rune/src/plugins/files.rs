@@ -10,6 +10,7 @@ use usine_rune_core::plugins::{PluginFiles, USER, USER_NAME};
 
 use super::engine::{Built, Cause, Compiler, Engine, Job, Kit, Outcome, Running};
 use super::faults::{Limit, describe, notice};
+use super::fetch::Fetches;
 use super::snapshots::View;
 use super::version::Accepted;
 use super::watchdog::Watchdog;
@@ -258,6 +259,7 @@ impl AppState {
             unlisted: None,
             status: Vec::new(),
             sections: Vec::new(),
+            fetches: Fetches::default(),
             told: View::ALL.map(|view| kit.snapshots.revision(view)),
         }));
         let wanted = std::mem::take(&mut script.wanted);
