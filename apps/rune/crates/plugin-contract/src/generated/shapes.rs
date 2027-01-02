@@ -4,6 +4,18 @@ use crate::{Field, Shape};
 
 pub const SHAPES: &[Shape] = &[
     Shape {
+        name: "TextState",
+        fields: &[
+            Field { name: "value", optional: false },
+        ],
+    },
+    Shape {
+        name: "SwitchState",
+        fields: &[
+            Field { name: "value", optional: false },
+        ],
+    },
+    Shape {
         name: "RunResult",
         fields: &[
             Field { name: "ran", optional: false },
@@ -663,6 +675,23 @@ pub const SHAPES: &[Shape] = &[
             Field { name: "minH", optional: true },
             Field { name: "maxW", optional: true },
             Field { name: "maxH", optional: true },
+            Field { name: "grow", optional: true },
+            Field { name: "shrink", optional: true },
+            Field { name: "m", optional: true },
+            Field { name: "mx", optional: true },
+            Field { name: "my", optional: true },
+            Field { name: "mt", optional: true },
+            Field { name: "mr", optional: true },
+            Field { name: "mb", optional: true },
+            Field { name: "ml", optional: true },
+        ],
+    },
+    Shape {
+        name: "SwitchProps",
+        fields: &[
+            Field { name: "label", optional: false },
+            Field { name: "disabled", optional: true },
+            Field { name: "onChange", optional: true },
             Field { name: "grow", optional: true },
             Field { name: "shrink", optional: true },
             Field { name: "m", optional: true },

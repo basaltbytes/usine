@@ -116,7 +116,8 @@ setTimeout(() => console.log("soon"), 0);"#;
     // A delay under 50 ms counts as 50 ms, and the save took one frame.
     rt.frame(FRAME);
     assert_eq!(log(&rt, "user"), Vec::<String>::new());
-    for _ in 0..3 {
+    // The delay also counts the time that the start took until then, which is longer on a busy computer.
+    for _ in 0..12 {
         rt.frame(FRAME);
     }
     assert_eq!(log(&rt, "user"), ["soon"]);

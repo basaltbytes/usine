@@ -4,6 +4,56 @@ use super::{
     Content, Contract, FieldSource, FunctionSource, Listed, ShapeSource, mentions, sorted,
 };
 
+/// The words that TypeScript doesn't take as the name of a function.
+const RESERVED: &[&str] = &[
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "function",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "instanceof",
+    "interface",
+    "let",
+    "new",
+    "null",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "static",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "var",
+    "void",
+    "while",
+    "with",
+    "yield",
+];
+
 const HEADER: &str = "\
 // What scripts of the usine desktop app can import.
 // Generated from contract.json, manifest.json, and ui.json of usine-rune-plugin-contract.
@@ -134,7 +184,9 @@ fn imports(out: &mut String, contract: &Contract, from: &str, functions: &[Funct
     out.push_str(&format!("  import type {{ {used} }} from \"{from}\";\n\n"));
 }
 
+/// Writes a function with a reserved name under another one, and exports it with its own.
 fn functions(out: &mut String, functions: &[FunctionSource]) {
+    let mut renamed = Vec::new();
     let mut open: Option<&str> = None;
     for function in functions {
         let (group, name) = match function.name.split_once('.') {
@@ -150,14 +202,21 @@ fn functions(out: &mut String, functions: &[FunctionSource]) {
             }
             open = group;
         }
-        let (indent, keyword) = match group {
-            Some(_) => ("    ", ""),
-            None => ("  ", "export function "),
+        let (indent, declared) = match group {
+            Some(_) => ("    ", name.to_owned()),
+            None if RESERVED.contains(&name) => {
+                renamed.push(format!("{name}_ as {name}"));
+                ("  ", format!("function {name}_"))
+            }
+            None => ("  ", format!("export function {name}")),
         };
         doc(out, indent, function.doc.as_deref());
-        out.push_str(&format!("{indent}{keyword}{name}{};\n", function.signature));
+        out.push_str(&format!("{indent}{declared}{};\n", function.signature));
     }
     if open.is_some() {
         out.push_str("  };\n");
+    }
+    if !renamed.is_empty() {
+        out.push_str(&format!("  export {{ {} }};\n", renamed.join(", ")));
     }
 }

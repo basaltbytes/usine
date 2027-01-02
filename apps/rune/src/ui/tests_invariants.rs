@@ -468,6 +468,24 @@ fn plugin_nodes_recording() -> motion_gate::Recording {
     let mut r = Run::new(rt, 120.0);
     r.idle(1.0);
     r.step();
+    let switch = r.rt.elements().into_iter().find(|e| {
+        let is_form = e.path.contains("/plugin-page") && e.role == "switch";
+        is_form && e.label.as_deref() == Some("Only failed")
+    });
+    let [x, y, w, h] = switch.expect("the switch of the nodes").rect;
+    for _ in 0..2 {
+        r.act("move the switch of a script", |rt| {
+            rt.pointer_move(x + w / 2.0, y + h / 2.0);
+            rt.pointer_down(x + w / 2.0, y + h / 2.0);
+            rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        });
+        r.play(0.4);
+    }
+    // The first lines of the diff are in the window only without the form above them.
+    r.act("scroll past the form", |rt| {
+        rt.wheel(x, y + 200.0, -80.0);
+    });
+    r.play(0.8);
     let inside = r.rt.elements().into_iter();
     let lines = [
         "eu-hetzner-1",

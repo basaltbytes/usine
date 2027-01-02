@@ -89,7 +89,7 @@ An entry needs a declaration in `plugin.json` and a function with the same ID in
      "id": "ci-builds",
      "name": "CI builds",
      "version": "0.1.0",
-     "contract": "0.10",
+     "contract": "0.11",
      "contributes": {
        "commands": [{ "id": "greet", "title": "Say hello" }],
        "slots": {
@@ -229,6 +229,79 @@ The column **Last preflight** shows an age with `ui.relativeTime`. For the time 
 
 Both take a number of milliseconds, such as `Date.now()`, or an ISO 8601 time. The app keeps them current and doesn't call your function again, so you need no timer.
 
+## Keep a value
+
+A variable of `init.js` starts again at each save. To keep what the user sets, call `state` with a key and the value to start from, which is a text, `true`, or `false`. Read and set the property `value` of what it returns.
+
+`ui.switch` shows a state with `true` or `false`, and the user changes the value with it. In this `init.js`, a switch leaves only the failed runs on the card:
+
+```js title="init.js"
+import { commands, data, definePlugin, state, toast } from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
+
+const name = "CI builds";
+const failed = state("only-failed", false);
+
+const recentRuns = () => data.overview()?.recentRuns ?? [];
+
+export default definePlugin({
+  commands: {
+    greet: () => toast("Hello!"),
+  },
+  slots: {
+    overview: {
+      card: () => {
+        const shown = recentRuns().filter((run) => !failed.value || run.state === "failed");
+        return ui.col({ gap: 12 }, [
+          ui.switch(failed, { label: "Only failed" }),
+          shown.length === 0
+            ? ui.empty("No matching runs")
+            : ui.col({ gap: 4 }, ui.each(shown, "id", "state", (run) => ui.text(run.loop))),
+        ]);
+      },
+    },
+    status_bar: {
+      item: () => ({ text: name, command: "ci-builds.greet" }),
+    },
+    sidebar: {
+      "to-check": () => {
+        const runs = recentRuns().filter((run) => run.state === "failed");
+        if (runs.length === 0) return null;
+        return {
+          items: runs.map((run) => ({
+            label: run.item?.title ?? run.loop,
+            icon: "play",
+            command: "run.open",
+            target: run.id,
+          })),
+        };
+      },
+    },
+    "inspector.agent": {
+      "agent-runs": ({ agent }) => {
+        const runs = recentRuns().filter((run) => run.agent === agent.id);
+        if (runs.length === 0) return null;
+        return ui.col({ gap: 8 }, ui.each(runs, "id", "state", (run) => ui.text(run.loop)));
+      },
+    },
+  },
+});
+```
+
+Each function that reads `value` while it draws runs again when the value changes, so the switch needs no handler. To do something else after a change, give it `onChange: (on) => …`. Set `value` in a handler, a command, a timer, or a listener, but not in a function that draws. In `renderRow` of a `ui.virtualList`, you can't read a value: read it before the list.
+
+The key tells the value from the others of the script. For a switch on each item of a list, put the ID of the item in the key, as in ``state(`on-${worker.name}`, false)``. Another plugin with the same key has its own value.
+
+The value stays when you save the plugin, when a version has an error, and when the app starts the plugin again after a limit. It starts from the value in your code again in these cases:
+
+- You select **Reload** for the plugin, or run **Reload plugins**.
+- You turn the plugin off, or remove its folder.
+- The app connects to another instance.
+- The app restarts. It writes no value to disk.
+- You change the value in your code from a text to `true` or `false`, or the other way.
+
+[Customize the desktop app](/guides/customize-the-desktop-app/#functions) has the limits.
+
 ## Find an error
 
 When a version that you save has an error, the version before it keeps running. Read the error in one of these places:
@@ -245,7 +318,7 @@ These are the errors that you can meet first:
 | `init.js has no handler for the section to-check` | Add a function with this ID to `definePlugin`, in the same slot as in `plugin.json`. |
 | `plugin.json isn't JSON: …` | Correct the file at the line and column in the message. |
 | `contributes.commands[0].title is missing` | Add the field. The message names its place in `plugin.json`. |
-| `CI builds requires contract 0.9. This version of usine has 0.10.` | See [Contract version](#contract-version). |
+| `CI builds requires contract 0.10. This version of usine has 0.11.` | See [Contract version](#contract-version). |
 | `id can't be page, because usine uses it` | Rename the plugin. For the ID `page`, see [Contract version](#contract-version). |
 | `A plugin can't run run.retry` | Use a command that [plugins can run](#what-a-plugin-can-do). |
 

@@ -10,19 +10,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::Chord;
 use rune::time::{Instant, now};
 use rune_psychoscript::{Completer, Data, Host, HostCtx, JsError, JsFn, JsResult, JsVal, Val};
 use serde_json::Value;
-use usine_rune_core::config::is_id_like;
-use usine_rune_core::plugins::contract::{self, SlotUse};
-use usine_rune_core::plugins::{ScriptId, cut, is_script_id, one_line};
+use usine_rune_core::plugins::{cut, one_line};
 
+use super::checks::problem;
 use super::engine::TIME_LIMIT;
 use super::faults::{HOST_FILE, Thrown};
 use super::fetch::{self, Asked};
 use super::nodes::{self, Look};
 use super::snapshots::{Snapshots, View};
+use super::values::{self, States};
 use super::version::UnknownFields;
 use crate::commands::CommandCall;
 use crate::state::{duration_label_web, group_digits, relative_time_at};
@@ -93,6 +92,8 @@ pub(super) type Ages = BTreeMap<String, String>;
 pub(super) struct Reading {
     pub views: Vec<View>,
     pub ages: Ages,
+    /// The keys of the values of `state`.
+    pub states: BTreeSet<String>,
 }
 
 /// What the draw read that made a list. The rows of the list can hold it, also when the script has
@@ -101,6 +102,7 @@ pub(super) struct Reading {
 pub(super) struct Origin {
     pub views: Vec<View>,
     pub times: BTreeSet<String>,
+    pub states: BTreeSet<String>,
 }
 
 /// Why a row can't show.
@@ -157,6 +159,7 @@ pub(super) struct Shared {
     /// `requests`, which can be full.
     failures: RefCell<Vec<Failure>>,
     pub fetches: Asked,
+    pub states: Rc<States>,
     /// Whether the script asked for more than [`MAX_REQUESTS`] since the host last looked.
     pub asked_too_much: Cell<bool>,
     /// Whether `init.js` added or removed something since the host last looked.
@@ -189,12 +192,13 @@ pub(super) struct Calls {
 }
 
 impl Shared {
-    pub fn new(snapshots: Rc<Snapshots>, look: Look, fetches: Asked) -> Self {
+    pub fn new(snapshots: Rc<Snapshots>, look: Look, fetches: Asked, states: Rc<States>) -> Self {
         Self {
             snapshots,
             requests: RefCell::default(),
             failures: RefCell::default(),
             fetches,
+            states,
             asked_too_much: Cell::default(),
             changed: Cell::default(),
             prints: Cell::default(),
@@ -358,6 +362,12 @@ impl Shared {
         }
     }
 
+    pub fn note_state(&self, key: String) {
+        if let Some(reading) = self.reading.borrow_mut().as_mut() {
+            reading.states.insert(key);
+        }
+    }
+
     /// Returns the script's copy of `view`, which it can't change.
     fn view(&self, ctx: &mut HostCtx<'_>, view: View) -> Val {
         if let Some(reading) = self.reading.borrow_mut().as_mut()
@@ -483,11 +493,12 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     })?;
 
     let fetches = fetch::functions(host, shared)?;
+    let states = values::functions(host, shared);
 
     let ctx = host.ctx();
     let object = ctx.new_object(16);
     ctx.obj_set_str(object, "run", run);
-    for (name, function) in fetches {
+    for (name, function) in fetches.into_iter().chain(states) {
         ctx.obj_set_str(object, name, function);
     }
     ctx.obj_set_str(object, "isUsers", Val::bool(is_users));
@@ -579,6 +590,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         from.rows.origin.replace(Origin {
             views: views.iter().filter_map(|v| View::from_name(v)).collect(),
             times: texts(args.get(1)).into_iter().collect(),
+            states: texts(args.get(2)).into_iter().collect(),
         });
         Ok(Val::UNDEFINED)
     });
@@ -685,74 +697,6 @@ fn thrown(ctx: &mut HostCtx<'_>, value: Val, header: Val, shown: Val) -> Thrown 
         let inner = listed.strip_prefix('[').and_then(|it| it.strip_suffix(']'));
         inner.unwrap_or(&listed).to_owned()
     }))
-}
-
-/// Why `value` can't be a `kind`, for the error that the script gets.
-fn problem(ctx: &HostCtx<'_>, kind: &str, value: Val) -> Option<String> {
-    let given = ctx.as_str(value);
-    let shown = || match &given {
-        Some(text) => format!("\"{}\"", text.chars().take(60).collect::<String>()),
-        None => ctx.format_val(value),
-    };
-    let name = given.as_deref();
-    match kind {
-        "id" => match name.filter(|id| is_script_id(id)) {
-            None => Some(format!(
-                "{} can't be an ID. Use lowercase letters, digits, and hyphens.",
-                shown()
-            )),
-            Some(id) => (!is_id_like(&ScriptId::user().full(id)))
-                .then(|| format!("The ID {} is too long. Use at most 31 characters.", shown())),
-        },
-        "slot" => match name.and_then(contract::slot_use) {
-            Some(SlotUse::Shape(_)) => None,
-            Some(SlotUse::Closed(reason)) => {
-                Some(format!("Scripts can't add to {}: {reason}", shown()))
-            }
-            None => Some(format!("There is no slot {}", shown())),
-        },
-        "position" => {
-            let position = value.as_f64();
-            let fits =
-                position.is_some_and(|at| at.fract() == 0.0 && (0.0..=65535.0).contains(&at));
-            (!fits).then(|| {
-                format!(
-                    "The position {} isn't a whole number from 0 to 65535",
-                    shown()
-                )
-            })
-        }
-        "chord" => {
-            let fits = name.is_some_and(|chord| chord.parse::<Chord>().is_ok());
-            (!fits).then(|| format!("There is no key {}. Write it as mod+shift+u.", shown()))
-        }
-        "command" => {
-            let call = match name.map(|id| read_call(id, None)).transpose() {
-                Ok(call) => call,
-                Err(refusal) => return Some(refusal),
-            };
-            let fits = call.is_some_and(|call| {
-                is_id_like(&call.id.to_string()) && call.target.as_deref() != Some("")
-            });
-            (!fits).then(|| format!("{} isn't the ID of a command", shown()))
-        }
-        "icon" | "tone" | "color" | "style" | "role" => {
-            let names = match kind {
-                "icon" => contract::ICONS,
-                "tone" => contract::TONES,
-                "color" => contract::COLORS,
-                "style" => contract::TEXT_STYLES,
-                _ => contract::ROLES,
-            };
-            let fits = name.is_some_and(|name| names.contains(&name));
-            (!fits).then(|| format!("There is no {kind} {}", shown()))
-        }
-        _ => {
-            let view = name.and_then(View::from_name);
-            let fits = matches!(view, Some(View::Overview | View::Projects));
-            (!fits).then(|| format!("There is no data {}", shown()))
-        }
-    }
 }
 
 /// Writes 12500.5 as `12,500.5`.

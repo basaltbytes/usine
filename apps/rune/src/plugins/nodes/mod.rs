@@ -3,6 +3,7 @@
 
 mod charts;
 mod controls;
+mod forms;
 mod labels;
 mod look;
 mod table;
@@ -17,6 +18,7 @@ use serde::de::DeserializeOwned;
 use usine_rune_core::plugins::contract::{self, Shape};
 
 use super::draw;
+use super::values::States;
 use crate::slots::Tone;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
@@ -51,8 +53,17 @@ const TIMES: [(&str, BuildTime); 2] = [
     ("relativeTime", times::relative_time),
 ];
 
-/// The app's nodes in the current theme of `look`. Those that count show `clocks`.
-pub(super) fn host_nodes(look: &Look, clocks: Clocks) -> impl Iterator<Item = HostNode> {
+type BuildForm = fn(&NodeArgs, &Rc<States>) -> Result<El, String>;
+
+const FORMS: [(&str, BuildForm); 1] = [("switch", forms::switch)];
+
+/// The app's nodes in the current theme of `look`. Those that count show `clocks`, and those that
+/// the user changes show `states`.
+pub(super) fn host_nodes(
+    look: &Look,
+    clocks: Clocks,
+    states: Rc<States>,
+) -> impl Iterator<Item = HostNode> {
     let clocks = Rc::new(clocks);
     let times = TIMES.into_iter().map(move |(name, build)| {
         let (look, clocks) = (look.clone(), Rc::clone(&clocks));
@@ -68,7 +79,11 @@ pub(super) fn host_nodes(look: &Look, clocks: Clocks) -> impl Iterator<Item = Ho
         })
         .props(|_| true)
     });
-    nodes.chain(times)
+    let forms = FORMS.into_iter().map(move |(name, build)| {
+        let states = Rc::clone(&states);
+        HostNode::new(name, move |args| build(args, &states)).props(|_| true)
+    });
+    nodes.chain(times).chain(forms)
 }
 
 /// The shapes of the properties of the nodes and of their parts.
@@ -142,7 +157,8 @@ mod tests {
             "virtualList",
         ];
         let of_app = ui.functions.iter().filter(|name| !of_engine.contains(name));
-        let times = TIMES.iter().map(|(name, _)| name);
-        assert!(of_app.eq(NODES.iter().map(|(name, _)| name).chain(times)));
+        let others = TIMES.iter().map(|(name, _)| name);
+        let others = others.chain(FORMS.iter().map(|(name, _)| name));
+        assert!(of_app.eq(NODES.iter().map(|(name, _)| name).chain(others)));
     }
 }

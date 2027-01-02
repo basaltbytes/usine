@@ -8,6 +8,7 @@
 
 mod api;
 mod cards;
+mod checks;
 mod draw;
 mod engine;
 mod faults;
@@ -25,6 +26,7 @@ mod snapshots;
 #[cfg(test)]
 mod tests;
 pub mod trial;
+mod values;
 mod version;
 mod watchdog;
 
@@ -53,6 +55,7 @@ use log::{ScriptLine, ScriptLog};
 pub(crate) use register::AddedCommand;
 pub(crate) use sections::SectionItem;
 use snapshots::Snapshots;
+use values::Values;
 use version::Accepted;
 use watchdog::Watchdog;
 
@@ -168,6 +171,8 @@ pub(crate) struct HostedScript {
     toasts: Vec<f64>,
     /// What it used of the limits of `http.fetch`.
     fetched: Usage,
+    /// What it keeps with `state`.
+    values: Rc<Values>,
     spent: Spent,
 }
 
@@ -271,6 +276,7 @@ impl HostedScript {
             wanted: Vec::new(),
             toasts: Vec::new(),
             fetched: Usage::default(),
+            values: Rc::default(),
             spent: Spent::default(),
         }
     }
@@ -523,6 +529,14 @@ impl PluginHost {
     pub(crate) fn clear_log(&mut self, id: &str) {
         if let Some(script) = self.get(id) {
             script.log.borrow_mut().clear();
+        }
+    }
+
+    /// Has the states of the script `id`, or of every script, start from their initial values again.
+    pub(crate) fn clear_values(&self, id: Option<&str>) {
+        let scripts = self.scripts.iter();
+        for script in scripts.filter(|script| id.is_none_or(|id| script.id() == id)) {
+            script.values.clear();
         }
     }
 

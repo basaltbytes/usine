@@ -247,8 +247,28 @@ mod tests {
         let workers = include_str!("../../../../../../examples/desktop-plugins/workers/init.js");
         fs::write(&init, workers).expect("the example");
         assert_eq!(errors(&created), None, "the workers example");
-        fs::write(&init, format!("{code}toast(42);\n")).expect("an edit");
-        let errors = errors(&created).expect("an error");
-        assert!(errors.contains("TS2345"), "{errors}");
+        let form = r#"import { state } from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
+const failed = state("only-failed", false);
+const search = state("search", "");
+failed.value = !failed.value;
+search.value = search.value.trim();
+const changed = (/** @type {boolean} */ on) => on;
+export default () => ui.switch(failed, { label: "Only failed", onChange: changed });
+"#;
+        fs::write(&init, form).expect("a form");
+        assert_eq!(errors(&created), None, "a form");
+        for (code, refusal) in [
+            (format!("{code}toast(42);\n"), "TS2345"),
+            (format!("{form}failed.value = 'yes';\n"), "TS2322"),
+            (
+                format!("{form}ui.switch(search, {{ label: 'A' }});\n"),
+                "TS2345",
+            ),
+        ] {
+            fs::write(&init, code).expect("an edit");
+            let errors = errors(&created).expect("an error");
+            assert!(errors.contains(refusal), "{errors}");
+        }
     }
 }

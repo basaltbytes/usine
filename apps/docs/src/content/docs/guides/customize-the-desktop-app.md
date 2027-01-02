@@ -268,7 +268,7 @@ A plugin declares its pages in `plugin.json`. Each page needs a function with th
   "id": "ci-builds",
   "name": "CI builds",
   "version": "0.1.0",
-  "contract": "0.10",
+  "contract": "0.11",
   "contributes": {
     "pages": [{ "id": "runs", "title": "All recent runs", "icon": "history" }]
   }
@@ -359,9 +359,11 @@ The app has room for three messages, and its own, such as the error of a command
 
 `init.js` can have at most 100 commands, 32 entries in each slot, 32 pages, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands, 32 entries in each slot, and 32 pages. A script can have at most 64 listeners from `data.onChange` and `app.onRoute` together. If `init.js` adds one more entry, section, card, or page, or a script adds one more listener, the app leaves it out, and the script's log says so.
 
+With `state`, a script [keeps a value](/guides/write-a-desktop-plugin/#keep-a-value) when you save it. A script can have at most 1,000 states, and a text in one has at most 10,000 characters. The app cuts a longer text, and the script's log says so.
+
 The function of a status bar entry returns `null` to show nothing, or an object with the fields of [`StatusItem`](/reference/desktop-plugins/functions/#statusitem). Only `text` is required. Give at most one of `icon`, `dot`, and `meter`.
 
-The app calls this function again when data that it read changes, and after a timer or a listener of the script runs. An entry can therefore show a value that the script keeps, as in this clock:
+The app calls this function again when data or a state that it read changes, and after a timer or a listener of the script runs. An entry can therefore show a value that the script keeps, as in this clock:
 
 ```js title="init.js"
 let now = new Date();

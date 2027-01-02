@@ -161,11 +161,44 @@ return (host) => {
       failed(error);
     }
   };
-  const ui = host.makeUi(host, { check, callable, attempt, warn: engine.console.warn });
+  // The states of this run, by key and by the object that the script has.
+  const states = new Map();
+  const kept = new Map();
+  const ui = host.makeUi(host, {
+    check,
+    callable,
+    attempt,
+    stateOf: (state) => kept.get(state),
+    warn: engine.console.warn,
+  });
   const read = (view) => {
     if (ui.drawsRow()) throw new Error("Read data before the list");
     ui.noteView(view);
     return host.view(view);
+  };
+
+  const keeps = (key, initial) => {
+    const type = typeof initial;
+    const start = host.beginState(key, initial);
+    const state = Object.freeze({
+      get value() {
+        if (ui.drawsRow()) throw new Error("Read the state before the list");
+        ui.noteState(key);
+        return host.readState(key) ?? start;
+      },
+      set value(value) {
+        // What reads the value draws again, and so would set it in every frame.
+        if (ui.draws()) throw new Error("draw can't change a state. Change it in a handler.");
+        if (host.draws()) throw new Error("show can't change a state. Change it in a command.");
+        if (typeof value !== type) {
+          const needed = type === "string" ? "a text" : "true or false";
+          throw new TypeError(`state "${key}" needs ${needed}`);
+        }
+        host.setState(key, value);
+      },
+    });
+    kept.set(state, { key, initial: start });
+    return state;
   };
 
   // The window waits while the app registers these.
@@ -263,6 +296,23 @@ return (host) => {
         return host.fetch(url, [method, pairs, body]).then(answered);
       },
     }),
+    state(key, initial) {
+      check("state", key);
+      if (typeof initial !== "string" && typeof initial !== "boolean") {
+        throw new TypeError(`state "${key}" needs a text, true, or false`);
+      }
+      const known = states.get(key);
+      if (known) {
+        if (typeof kept.get(known).initial === typeof initial) return known;
+        throw new TypeError(`state "${key}" has another type already`);
+      }
+      if (states.size >= host.mostStates) {
+        throw new Error(`A script has at most ${host.number(host.mostStates)} states`);
+      }
+      const state = keeps(key, initial);
+      states.set(key, state);
+      return state;
+    },
     toast(text, options) {
       const tone = options && options.tone;
       host.toast(String(text), tone ? check("tone", tone) : "neutral");

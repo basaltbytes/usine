@@ -20,11 +20,11 @@ pub(super) fn showing(rt: &Runtime<AppState>, text: &str) -> ElementInfo {
     found.unwrap_or_else(|| panic!("no {text} in {:?}", texts(rt, "builds.a")))
 }
 
-fn middle([x, y, w, h]: [f32; 4]) -> (f32, f32) {
+pub(super) fn middle([x, y, w, h]: [f32; 4]) -> (f32, f32) {
     (x + w / 2.0, y + h / 2.0)
 }
 
-fn click(rt: &mut Runtime<AppState>, (x, y): (f32, f32)) {
+pub(super) fn click(rt: &mut Runtime<AppState>, (x, y): (f32, f32)) {
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -475,6 +475,7 @@ fn the_scene_of_the_nodes_shows_each_one() {
         ("bars", "Tokens for each hour"),
         ("elapsed", "42s"),
         ("relativeTime", "5m ago"),
+        ("switch", "Only failed"),
     ]);
     let (mut rt, _sent) = mount_scene("plugin-nodes", (1360.0, 860.0), |_| {});
     frame(&mut rt);

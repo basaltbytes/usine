@@ -495,6 +495,22 @@ The age of `at`, such as `5m ago`. The app keeps it current without a call into 
 
 Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
 
+### `switch`
+
+```ts wrap
+switch(state: SwitchState, props: SwitchProps): View
+```
+
+A switch with its label, which shows and changes a value of `state`. The key of the state is also the key of the node. Two switches with the same state always show the same. The app leaves out a switch that has too many nodes around it. When one of them is a `table`, six more fit on a card, eight on a page, and one in an inspector section, in the cell and around the table together. This counts `row`, `col`, and `box` nodes. A `heading` counts as two of them, and a `callout` as three.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `label` | `string` | Yes | The text before the switch, which assistive technology reads too. |
+| `disabled` | `boolean` | No | Shows the switch as unavailable, and ignores presses. The script can still change the value. |
+| `onChange` | `(on: boolean) => unknown` | No | Runs after the user moves the switch. The state has the new value already. |
+
+Shared properties: [`flex`](#group.flex), [`margin`](#group.margin)
+
 ## Shared properties
 
 ### <a id="group.control"></a>`control` properties
