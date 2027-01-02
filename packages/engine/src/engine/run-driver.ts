@@ -41,7 +41,14 @@ import type { FinishDecision } from "./lifecycle.ts";
 import { effectsFor } from "./effects.ts";
 import { outcomeResultFor } from "./outcome.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
-import { type HeldSlot, type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
+import {
+  finished,
+  type FinishedAttempt,
+  type HeldSlot,
+  type OpenAttempt,
+  reattaching,
+  startsNewAttempt,
+} from "./open-attempt.ts";
 import { currentEnvelopes, reattachedFor } from "./reattach.ts";
 import { startupRecoveryFor } from "./startup-recovery.ts";
 import { retryingStore } from "./store-retry.ts";
@@ -613,6 +620,22 @@ export class RunDriver extends Context.Service<
       });
 
       /**
+       * Records the stored result of `ended` and returns the resulting decision tag. Needs no Worker
+       * slot and claims no capacity group; the result still settles the group of the Attempt.
+       */
+      const recordStored = Effect.fn("RunDriver.recordStored")(function* (
+        { attempt, result }: FinishedAttempt,
+        submission: Submission,
+      ) {
+        yield* Effect.annotateCurrentSpan({ runId: attempt.runId, attemptId: attempt.id });
+        yield* capacity.gate(attempt.runId, Option.none(), () =>
+          Effect.succeed(Result.succeed({ attempt, result })),
+        );
+        const decision = yield* finishCompletion(attempt, result, submission);
+        return decision._tag;
+      });
+
+      /**
        * Runs one Attempt of the Run of `submission` in its slot and returns the resulting decision
        * tag. A new Attempt claims its capacity group first: while the group is at capacity, the Run
        * starts no Attempt and returns `WaitingForCapacity`, unless its `turn` came and no other Run
@@ -642,9 +665,9 @@ export class RunDriver extends Context.Service<
             return "WaitingForStop";
           }
         }
-        const ended = Option.flatMap(open, (found) =>
-          found._tag === "Finished" ? Option.some(Result.succeed(found)) : Option.none(),
-        );
+        // The parent task of a reattaching Run can finish while the Run waits for the slot.
+        const ended = finished(open);
+        if (Option.isSome(ended)) return yield* recordStored(ended.value, submission);
         const starts = startsNewAttempt(open);
         if (starts && nomination === "Later") return "WaitingForCapacity" as const;
         if (starts && (yield* pauseHold.pausedAfterSlot(runId, submission, worker, turn)))
@@ -656,17 +679,13 @@ export class RunDriver extends Context.Service<
         const ran = yield* capacity.gate(
           runId,
           starts ? Option.some({ loop: submission.loop, worker, turn, brain }) : Option.none(),
-          (observe) =>
-            Option.match(ended, {
-              onNone: () => runAttempt(runId, submission, lease, open, observe),
-              onSome: Effect.succeed,
-            }),
+          (observe) => runAttempt(runId, submission, lease, open, observe),
         );
         if (Option.isNone(ran)) return "WaitingForCapacity" as const;
         if (Result.isFailure(ran.value)) return ran.value.failure;
         const { attempt, result } = ran.value.success;
-        const finished = yield* finishCompletion(attempt, result, submission);
-        return finished._tag;
+        const decision = yield* finishCompletion(attempt, result, submission);
+        return decision._tag;
       });
 
       // `launch` traces it as the root span of the Run's own trace.
@@ -741,9 +760,21 @@ export class RunDriver extends Context.Service<
               return;
             }
           }
-          // A paused Loop starts no Attempt. One that already runs is reattached and finishes,
-          // and one whose parent task already finished records its stored result. A held Run
-          // left its capacity group, so it reads its Attempts and waits for its turn again; an
+          // A stored result needs no Worker, so it's recorded without a slot, whatever the Run's
+          // Workers are and even while they or its Loop are paused.
+          const ended = finished(open);
+          if (Option.isSome(ended)) {
+            yield* Effect.logInfo(
+              "The Run records the stored result of its open Attempt without waiting for a worker slot",
+              { runId, attemptId: ended.value.attempt.id, worker: ended.value.attempt.worker },
+            );
+            outcome = yield* admission.withAttempt(runId, Effect.void, () =>
+              recordStored(ended.value, submission),
+            );
+            continue;
+          }
+          // A paused Loop starts no Attempt. One that already runs is reattached and finishes. A held
+          // Run left its capacity group, so it reads its Attempts and waits for its turn again; an
           // operator retry that ended its wait ends that one too.
           if (startsNewAttempt(open)) {
             const hold = yield* pauseHold.awaitUnpaused(runId, submission, turn, open);
