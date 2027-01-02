@@ -194,7 +194,7 @@ settings:
 In **essential mode** (`web_pages: essential`), every member (including instance admins) sees:
 
 - **Overview** (without **Statistics**)
-- Each project's **Board**, **Tasks** list, and **Loops** (Flow view, list, and loop pages, where maintainers can edit loops and declared labels)
+- Each project's **All tasks**, **Board**, and **Loops** (Flow view, list, and loop pages, where maintainers can edit loops and declared labels)
 - Task pages, run drawers, and run pages (including actions such as **Approve**, **Retry**, and **Run again**)
 - **Conversations** and the header supervisor inbox while `GET /api/conversations/status` reports `ready` (permission requests offer **Allow once** and **Deny** only, because Standing grants is hidden)
 
