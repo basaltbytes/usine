@@ -46,6 +46,8 @@ Link to site routes, such as `/guides/follow-a-run/`. Update `astro.config.mjs` 
 
 `sidebar.mjs` lists guides in five task groups. Add each guide to its group and link it from that group's overview page. `node --test scripts/docs/sidebar.test.mjs` from the repository root compares the sidebar with every file under `guides/` and checks group overview links. The root `pnpm test` includes this check.
 
+The deployment tutorials are in `src/content/docs/deployment/`, with their own sidebar group in `astro.config.mjs`. Unlike a guide, a tutorial has every command of a complete setup on one page. Link each one from `deployment/index.md`.
+
 Custom styling lives in `src/styles/theme.css` (palette tokens, typography, clean tabs, Expressive Code copy controls, and 44-pixel mobile menu targets). After generating the site, `test/built-navigation.mjs` verifies that Starlight's `#starlight__sidebar` renders every guide group and its links. `test/built-desktop-plugins.mjs` verifies that each link to shared properties on the page of the desktop plugin nodes opens the section of its group.
 
 The [CI wait guide](src/content/docs/guides/review-fix-loops.md) covers workflow reruns and completion labels. The [CLI reference](src/content/docs/reference/cli.md) and [Operator API reference](src/content/docs/reference/operator-api.mdx) describe how to request a rerun.
