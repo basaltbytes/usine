@@ -425,6 +425,76 @@ The changes in a unified diff, such as the output of `git diff`. The names of th
 
 Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
 
+### `meter`
+
+```ts wrap
+meter(props: MeterProps): View
+```
+
+How much of a whole is in use, such as the slots of a worker. Whole numbers up to a `max` of 24 show as one bar for each unit, and others as a single bar with the share filled.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `value` | `number` | Yes | How much is in use. More than `max` fills the meter. |
+| `max` | `number` | Yes | How much there is. The meter is empty when it's 0. |
+| `label` | `string` | No | What assistive technology reads, such as `2 of 6 slots`. The two numbers unless set. |
+
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
+
+### `sparkline`
+
+```ts wrap
+sparkline(values: readonly number[], props?: ChartProps | null): View
+```
+
+A line from the first number to the last, between the lowest and the highest. Without a number, it draws nothing. It has at most 500 values.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `color` | `Color` | No | The color of the line or the bars. `accent` unless set. |
+| `label` | `string` | No | What assistive technology reads. Without it, the chart is hidden from it. |
+
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
+
+### `bars`
+
+```ts wrap
+bars(values: readonly number[], props?: ChartProps | null): View
+```
+
+A bar for each number, from zero to the highest. A number below zero counts as zero. Without a number, it draws nothing. It has at most 100 values.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `color` | `Color` | No | The color of the line or the bars. `accent` unless set. |
+| `label` | `string` | No | What assistive technology reads. Without it, the chart is hidden from it. |
+
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
+
+### `elapsed`
+
+```ts wrap
+elapsed(since: number | string, props?: ElapsedProps | null): View
+```
+
+The time since `since`, such as `25s` or `1 h 4 min`. The app counts on without a call into the script. `since` is a number of milliseconds since 1970, such as `Date.now()`, or an ISO 8601 time, such as the `startedAt` of a run. A time in the future shows `0s`.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `until` | `number \| string \| null` | No | The end, in the formats of `since`. With it, the node shows the time between the two and doesn't count. |
+
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
+
+### `relativeTime`
+
+```ts wrap
+relativeTime(at: number | string, props?: RelativeTimeProps | null): View
+```
+
+The age of `at`, such as `5m ago`. The app keeps it current without a call into the script. From 30 days on, it's a date. `at` is a number of milliseconds since 1970 or an ISO 8601 time. A time in the future shows `just now`.
+
+Shared properties: [`identity`](#group.identity), [`size`](#group.size), [`flex`](#group.flex), [`margin`](#group.margin)
+
 ## Shared properties
 
 ### <a id="group.control"></a>`control` properties

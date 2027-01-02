@@ -123,7 +123,8 @@ pub(super) fn capability_label(cap: &str) -> &str {
     }
 }
 
-pub(super) fn check_checked_at(check: &PreflightCheckView) -> Option<&str> {
+/// When `check` was made, or `None` when the server doesn't say.
+pub(crate) fn check_checked_at(check: &PreflightCheckView) -> Option<&str> {
     match check {
         PreflightCheckView::Passed { checked_at }
         | PreflightCheckView::Degraded { checked_at, .. }

@@ -11,6 +11,7 @@ use usine_rune_core::plugins::PageId;
 
 use crate::commands::page_call;
 use crate::state::{AppState, Route};
+use crate::ui::settings::workers::check_checked_at;
 use crate::ui::shell;
 
 /// What a script can read, each with a revision of its own.
@@ -149,6 +150,7 @@ fn overview(state: &AppState) -> Value {
             "used": worker.slots.leased,
             "capacity": worker.slots.capacity,
             "paused": worker.paused,
+            "preflightAt": worker.preflight.as_ref().and_then(check_checked_at),
         })
     });
     json!({

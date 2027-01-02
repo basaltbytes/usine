@@ -357,13 +357,17 @@ impl AppState {
 }
 
 impl PluginHost {
+    /// What the next start of a script needs.
     pub(super) fn kit(&mut self, theme: Provided<UsineTheme>) -> Kit {
+        self.runs += 1;
         let watchdog = &mut self.watchdog;
         if watchdog.is_none() {
             *watchdog = self.blocked_file.clone().map(Watchdog::new).map(Rc::new);
         }
         Kit {
             snapshots: Rc::clone(&self.snapshots),
+            clocks: Rc::clone(&self.clocks),
+            run: self.runs,
             waker: self.waker.clone(),
             watchdog: watchdog.clone(),
             theme,

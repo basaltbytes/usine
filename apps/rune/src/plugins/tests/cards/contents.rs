@@ -4,16 +4,17 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::nodes::drawn;
+use super::times::wakes;
 use super::*;
 use crate::ui::tests_design::{line_pixels, text_colors};
 
-fn named(rt: &Runtime<AppState>, key: &str) -> ElementInfo {
+pub(super) fn named(rt: &Runtime<AppState>, key: &str) -> ElementInfo {
     let mut inside = inside(rt, "builds.a").into_iter();
     let found = inside.find(|e| e.key.as_deref() == Some(key));
     found.unwrap_or_else(|| panic!("no {key}"))
 }
 
-fn showing(rt: &Runtime<AppState>, text: &str) -> ElementInfo {
+pub(super) fn showing(rt: &Runtime<AppState>, text: &str) -> ElementInfo {
     let mut inside = inside(rt, "builds.a").into_iter();
     let found = inside.find(|e| e.text.as_deref() == Some(text));
     found.unwrap_or_else(|| panic!("no {text} in {:?}", texts(rt, "builds.a")))
@@ -443,7 +444,8 @@ fn a_node_with_a_height_scrolls() {
     }
 }
 
-/// Catches a node that nobody sees beside the others, and one that fails there.
+/// Catches a node that nobody sees beside the others, one that fails there, and a clock that wakes
+/// the window of a scene, whose time is fixed.
 #[test]
 fn the_scene_of_the_nodes_shows_each_one() {
     // What each node shows, or what is in it.
@@ -468,6 +470,11 @@ fn the_scene_of_the_nodes_shows_each_one() {
         ("markdown", "cargo nextest run"),
         ("code", "    worker.capacity.saturating_sub(used)"),
         ("diff", "-        text.to_owned()"),
+        ("meter", "2 of 6 slots"),
+        ("sparkline", "Runs for each hour"),
+        ("bars", "Tokens for each hour"),
+        ("elapsed", "42s"),
+        ("relativeTime", "5m ago"),
     ]);
     let (mut rt, _sent) = mount_scene("plugin-nodes", (1360.0, 860.0), |_| {});
     frame(&mut rt);
@@ -482,6 +489,8 @@ fn the_scene_of_the_nodes_shows_each_one() {
     };
     let shown = on_page.iter().flat_map(|e| [&e.text, &e.label]).flatten();
     let shown: Vec<&String> = shown.collect();
+    let meters = on_page.iter().filter(|e| e.role == "meter");
+    let meters: Vec<&String> = meters.filter_map(|e| e.label.as_ref()).collect();
     let mut modules = contract::MODULES.iter();
     let ui = modules.find(|module| module.name == "@usine/desktop/ui");
     for node in ui.expect("the ui module").functions {
@@ -494,9 +503,12 @@ fn the_scene_of_the_nodes_shows_each_one() {
         }
         let sample = samples.get(node);
         let sample = sample.unwrap_or_else(|| panic!("no sample of {node}"));
+        // The text beside the meter says the same.
+        let shown = if *node == "meter" { &meters } else { &shown };
         let is_shown = shown
             .iter()
             .any(|text| text.lines().any(|line| line == *sample));
         assert!(is_shown, "{node}: no {sample} in {shown:?}");
     }
+    assert_eq!(wakes(&mut rt), [], "the time of a scene stands still");
 }

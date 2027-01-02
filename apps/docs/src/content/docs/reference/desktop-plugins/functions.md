@@ -275,6 +275,46 @@ diff(patch: string, props?: DiffProps | null): View
 
 The changes in a unified diff, such as the output of `git diff`. The names of the files set the colors of the code. A text without a hunk shows as `code`. The lines scroll when they're higher than `h` or `maxH`, or than 384 points without these. The app cuts the text after 200,000 characters.
 
+### `meter`
+
+```ts wrap
+meter(props: MeterProps): View
+```
+
+How much of a whole is in use, such as the slots of a worker. Whole numbers up to a `max` of 24 show as one bar for each unit, and others as a single bar with the share filled.
+
+### `sparkline`
+
+```ts wrap
+sparkline(values: readonly number[], props?: ChartProps | null): View
+```
+
+A line from the first number to the last, between the lowest and the highest. Without a number, it draws nothing. It has at most 500 values.
+
+### `bars`
+
+```ts wrap
+bars(values: readonly number[], props?: ChartProps | null): View
+```
+
+A bar for each number, from zero to the highest. A number below zero counts as zero. Without a number, it draws nothing. It has at most 100 values.
+
+### `elapsed`
+
+```ts wrap
+elapsed(since: number | string, props?: ElapsedProps | null): View
+```
+
+The time since `since`, such as `25s` or `1 h 4 min`. The app counts on without a call into the script. `since` is a number of milliseconds since 1970, such as `Date.now()`, or an ISO 8601 time, such as the `startedAt` of a run. A time in the future shows `0s`.
+
+### `relativeTime`
+
+```ts wrap
+relativeTime(at: number | string, props?: RelativeTimeProps | null): View
+```
+
+The age of `at`, such as `5m ago`. The app keeps it current without a call into the script. From 30 days on, it's a date. `at` is a number of milliseconds since 1970 or an ISO 8601 time. A time in the future shows `just now`.
+
 ## `@usine/desktop/init`
 
 For `init.js` only. A plugin declares its commands, entries, and pages in `plugin.json`.
@@ -580,6 +620,7 @@ An item that doesn't move.
 | `used` | `number` | Yes | The number of slots in use. |
 | `capacity` | `number` | Yes | The number of slots that the worker has. |
 | `paused` | `boolean` | Yes | Whether the worker is paused. |
+| `preflightAt` | `string \| null` | Yes | When the last preflight checked the worker, as an ISO 8601 time. `null` without one. |
 
 ### `Overview`
 

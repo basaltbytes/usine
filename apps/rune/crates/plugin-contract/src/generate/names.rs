@@ -1,15 +1,20 @@
-//! `src/generated.rs`.
+//! `src/generated.rs` and `src/generated/shapes.rs`.
 
 use super::{Content, Contract, FieldSource, ShapeSource};
 
+const HEADER: &str = "//! Generated from `contract.json`, `manifest.json`, and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.\n\n";
+
 pub(super) fn write(contract: &Contract) -> Result<String, String> {
-    let mut out = String::from(
+    let mut out = HEADER.to_owned();
+    out.push_str(
         "\
-//! Generated from `contract.json`, `manifest.json`, and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.
+mod shapes;
 
 use serde::Deserialize;
 
-use crate::{Declaration, DeclaredField, Field, Kind, Module, Shape, SlotUse};
+use crate::{Declaration, DeclaredField, Kind, Module, SlotUse};
+
+pub use shapes::SHAPES;
 
 ",
     );
@@ -24,22 +29,6 @@ use crate::{Declaration, DeclaredField, Field, Kind, Module, Shape, SlotUse};
             "    Module {{ name: {:?}, functions: &{names:?} }},\n",
             module.name
         ));
-    }
-    out.push_str("];\n\npub const SHAPES: &[Shape] = &[\n");
-    for shape in &contract.shapes {
-        let Content::Fields(fields) = &shape.content else {
-            continue;
-        };
-        out.push_str(&format!(
-            "    Shape {{\n        name: {:?},\n        fields: &[\n",
-            shape.name
-        ));
-        for FieldSource { name, optional, .. } in fields {
-            out.push_str(&format!(
-                "            Field {{ name: {name:?}, optional: {optional} }},\n"
-            ));
-        }
-        out.push_str("        ],\n    },\n");
     }
     out.push_str("];\n\n");
     for (name, words) in [
@@ -65,6 +54,29 @@ use crate::{Declaration, DeclaredField, Field, Kind, Module, Shape, SlotUse};
         declaration(&mut out, shape)?;
     }
     Ok(out)
+}
+
+/// The fields of each shape. They take a file of their own, because they are most of the lines.
+pub(super) fn shapes(contract: &Contract) -> String {
+    let mut out = HEADER.to_owned();
+    out.push_str("use crate::{Field, Shape};\n\npub const SHAPES: &[Shape] = &[\n");
+    for shape in &contract.shapes {
+        let Content::Fields(fields) = &shape.content else {
+            continue;
+        };
+        out.push_str(&format!(
+            "    Shape {{\n        name: {:?},\n        fields: &[\n",
+            shape.name
+        ));
+        for FieldSource { name, optional, .. } in fields {
+            out.push_str(&format!(
+                "            Field {{ name: {name:?}, optional: {optional} }},\n"
+            ));
+        }
+        out.push_str("        ],\n    },\n");
+    }
+    out.push_str("];\n");
+    out
 }
 
 /// The type of an object of `plugin.json`, and the table that its check reads.

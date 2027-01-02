@@ -26,6 +26,8 @@ impl ProgressBar {
     /// `name` is what a screen reader calls the bar. `part` is from 0 to 1, and `None` while
     /// nobody knows it.
     pub fn new(name: impl Into<String>, part: Option<f32>) -> Self {
+        // The kit draws NaN as an empty bar, which would hide a division by zero.
+        debug_assert!(part.is_none_or(f32::is_finite), "{part:?} is no part");
         Self {
             name: name.into(),
             part,

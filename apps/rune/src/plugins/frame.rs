@@ -11,6 +11,7 @@ use rune_psychoscript::{Data, LogLevel};
 use super::draw::{Basis, Decoded, Drawn, Shows, Status};
 use super::engine::{Cause, Compiler, Engine};
 use super::faults::{Limit, describe};
+use super::nodes::card_clocks;
 use super::register::EntryNames;
 use super::sections::Section;
 use super::snapshots::View;
@@ -20,6 +21,8 @@ use crate::state::AppState;
 use crate::ui::shell;
 
 const AGE_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5347);
+/// One timer for all clocks in the cards of scripts.
+const CLOCK_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5343);
 
 impl AppState {
     /// Starts the scripts that are ready, runs what is due in them, and has them draw the entries
@@ -62,6 +65,10 @@ impl AppState {
             }
         }
         if host.scripts.is_empty() {
+            // The window can keep the nodes of the last script for a while, and with them its clocks.
+            host.clocks.clear();
+            tx.cancel_wake(CLOCK_WAKE);
+            tx.cancel_wake(AGE_WAKE);
             self.report_ids_once(tx);
             return false;
         }
@@ -98,6 +105,7 @@ impl AppState {
             tx.wake_after(Duration::ZERO);
         }
         self.wake_for_ages(tx);
+        self.tick_clocks(tx);
         changed
     }
 
@@ -419,6 +427,30 @@ impl AppState {
         match next.filter(|_| self.deterministic_now_ms.is_none()) {
             Some(secs) => tx.wake_after_key(AGE_WAKE, Duration::from_secs(secs)),
             None => tx.cancel_wake(AGE_WAKE),
+        }
+    }
+
+    /// Has the clocks in the cards on screen show the time, and wakes the window when the next one is
+    /// due. This enters no script and builds no view.
+    fn tick_clocks(&self, tx: &mut Tx) {
+        if self.deterministic_now_ms.is_some() {
+            tx.cancel_wake(CLOCK_WAKE);
+            return;
+        }
+        let host = &self.desktop_plugins;
+        let on_screen = host.scripts.iter().flat_map(|script| {
+            let run = script.running().map(|running| running.engine.run);
+            run.into_iter().flat_map(|run| {
+                let cards = self.cards_on_screen(script.id()).into_iter();
+                cards.map(move |card| card_clocks(run, card.number))
+            })
+        });
+        let on_screen: Vec<String> = on_screen.collect();
+        let now = host.snapshots.now().timestamp_millis();
+        let is_shown = |key: &str| on_screen.iter().any(|card| key.starts_with(card));
+        match host.clocks.tick_held(now, is_shown) {
+            Some(cadence) => tx.wake_after_key(CLOCK_WAKE, cadence),
+            None => tx.cancel_wake(CLOCK_WAKE),
         }
     }
 

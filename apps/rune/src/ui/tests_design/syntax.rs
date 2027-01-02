@@ -50,18 +50,18 @@ fn assert_highlighted(rt: &mut Runtime<AppState>, panel: &str, code: &str) {
     assert!(colors.len() >= 3, "{panel} {code}: {colors:?}");
 }
 
+/// `color` as a captured pixel has it.
+pub(crate) fn pixel_of(color: Color) -> [u8; 4] {
+    let [r, g, b] = [color.r, color.g, color.b].map(srgb_encode);
+    [r, g, b, color.a].map(|c| (c * 255.0).round() as u8)
+}
+
 fn assert_token_color(pixels: &Pixels, code: &str, token: &str, color: Color) {
     // All samples are single-line, monospaced ASCII. Check only the token's columns.
     let width = pixels.size().0 as usize;
     let start = code.find(token).expect("token in line");
     let columns = start * width / code.len()..(start + token.len()) * width / code.len();
-    let expected = [
-        srgb_encode(color.r),
-        srgb_encode(color.g),
-        srgb_encode(color.b),
-        color.a,
-    ]
-    .map(|c| (c * 255.0).round() as u8);
+    let expected = pixel_of(color);
     let matches = pixels
         .rgba()
         .as_chunks::<4>()

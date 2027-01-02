@@ -5,6 +5,7 @@ return (host, { check, callable, attempt, warn }) => {
   const engine = host.engineNodes;
   // A script can replace these later.
   const { isError } = Error;
+  const { isFinite } = Number;
   const { toString: writeError } = Error.prototype;
   const { getOwnPropertyDescriptor, getPrototypeOf } = Object;
   // The card that draws now, or whose row does. A section of an inspector and a page count as cards.
@@ -157,6 +158,27 @@ return (host, { check, callable, attempt, warn }) => {
     return Array.from({ length: most }, (_, at) => cellOf(cells[at]));
   };
 
+  const chart = (node, most) => (values, given) => {
+    const fields = fieldsOf(node, "ChartProps", given);
+    if (!Array.isArray(values)) throw new TypeError(`ui.${node} needs a list of numbers`);
+    if (values.length > most) {
+      throw new TypeError(`ui.${node} has more than ${most} values: ${values.length}`);
+    }
+    // `forEach` would leave out the holes of a list.
+    for (let at = 0; at < values.length; at += 1) {
+      if (!isFinite(values[at])) {
+        throw new TypeError(`ui.${node}: values[${at}] must be a finite number`);
+      }
+    }
+    // A chart without a value takes no room, whatever its size and margins.
+    return engine[node](values.length === 0 ? { key: fields.key, values } : { ...fields, values });
+  };
+  // `name` is what the node calls its time. The app counts from it without the script.
+  const clock = (node, holder, name) => (time, given) => {
+    const fields = fieldsOf(node, holder, given);
+    return engine[node]({ ...fields, [name]: time, place: `${card.number}/${fields.key ?? ""}` });
+  };
+
   const SCROLLS = ["h", "maxH", "grow"];
   // A page that returns a list keeps its header in place: the app then scrolls the list, in the room
   // that is left. So the list itself has no height and doesn't scroll.
@@ -290,7 +312,7 @@ return (host, { check, callable, attempt, warn }) => {
         }
         // The app reads NaN and Infinity as no number at all, but refuses a text.
         for (const name of ["w", "grow"]) {
-          if (typeof own[name] === "number" && !Number.isFinite(own[name])) {
+          if (typeof own[name] === "number" && !isFinite(own[name])) {
             own[name] = String(own[name]);
           }
         }
@@ -309,6 +331,11 @@ return (host, { check, callable, attempt, warn }) => {
     markdown: document("markdown", "MarkdownProps"),
     code: document("code", "CodeProps"),
     diff: document("diff", "DiffProps"),
+    meter: (given) => engine.meter(fieldsOf("meter", "MeterProps", given)),
+    sparkline: chart("sparkline", 500),
+    bars: chart("bars", 100),
+    elapsed: clock("elapsed", "ElapsedProps", "since"),
+    relativeTime: clock("relativeTime", "RelativeTimeProps", "at"),
   };
 
   return {

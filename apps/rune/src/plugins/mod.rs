@@ -34,12 +34,14 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use chrono::{DateTime, Utc};
 use rune::Waker;
 pub(crate) use rune_psychoscript::LogLevel;
 use usine_rune_core::plugins::{Refusal, ScriptFiles, is_app_area};
 
 use crate::state::Route;
 use crate::ui::desktop_plugins::create::Form;
+use crate::ui::live_clock::LiveClockStore;
 
 pub(crate) use cards::ShownPage;
 use engine::{Built, Cause, Compiler, Engine, Job, Running, TIME_LIMIT};
@@ -66,6 +68,10 @@ pub struct PluginHost {
     /// The scripts whose entries are registered now.
     registered: Vec<String>,
     snapshots: Rc<Snapshots>,
+    /// The times that count in the cards of the scripts.
+    clocks: Rc<LiveClockStore>,
+    /// How often the host tried to start a script.
+    runs: u64,
     /// Whether the app's data can differ from `snapshots`.
     stale: bool,
     /// The page of `snapshots`.
@@ -106,6 +112,8 @@ impl Default for PluginHost {
             blocked: None,
             registered: Vec::new(),
             snapshots: Rc::default(),
+            clocks: Rc::default(),
+            runs: 0,
             stale: true,
             route: None,
             built: mpsc::channel(),
@@ -395,6 +403,13 @@ impl PluginHost {
     /// Leaves every script at its start, for a scene.
     pub(crate) fn hold_starts(&mut self) {
         self.compiler = Compiler::Held;
+    }
+
+    /// Stops the time that the nodes and the ages of scripts show at `now`, for a scene.
+    pub(crate) fn stop_clock(&mut self, now: DateTime<Utc>) {
+        let mut snapshots = Snapshots::default();
+        snapshots.clock = Rc::new(move || now);
+        self.snapshots = Rc::new(snapshots);
     }
 
     /// Tells the host that what scripts read can have changed.
