@@ -124,7 +124,9 @@ fn every_code_is_one_of_the_contract() {
     ];
     let names = codes.map(|code| format!("    | \"{}\"", code.name()));
     let declared = format!("type HttpErrorCode =\n{};", names.join("\n"));
-    assert!(contract::TYPES.contains(&declared), "{declared}");
+    // Git checks the file out with `\r\n` on Windows.
+    let types = contract::TYPES.replace("\r\n", "\n");
+    assert!(types.contains(&declared), "{declared}");
 }
 
 /// Catches a request that leaves the computer without encryption.
