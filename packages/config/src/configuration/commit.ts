@@ -419,9 +419,22 @@ export const validateStoredConfiguration = (
       if (Result.isSuccess(checked)) rules.push(checked.success);
       else invalidRules.push(checked.failure);
     }
-    const config = Result.map(core, (decoded) =>
-      UsineConfig.make({ ...decoded, rules, plugins: Record.fromEntries(entries) }),
-    );
+    const config = Result.isFailure(core)
+      ? core
+      : yield* UsineConfig.makeEffect({
+          ...core.success,
+          rules,
+          plugins: Record.fromEntries(entries),
+        }).pipe(
+          Effect.mapError((issue) =>
+            ConfigFileError.fromSchema(
+              InstancePath.make("settings:instance"),
+              new Schema.SchemaError(issue),
+            ),
+          ),
+          Effect.result,
+        );
+    if (Result.isSuccess(core) && Result.isFailure(config)) problems.push(config.failure);
 
     for (const entry of projects) {
       const value = Schema.decodeUnknownResult(Schema.Struct({ id: Schema.String }))(entry.value);

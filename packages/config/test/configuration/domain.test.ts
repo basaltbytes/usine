@@ -105,6 +105,44 @@ describe("configuration domain without layers", () => {
     }),
   );
 
+  // A draft with the same rule twice died with a schema defect instead of a typed error.
+  it.effect("returns ConfigurationInvalid for two rules with the same name", () =>
+    Effect.gen(function* () {
+      const draft = (
+        kind: ConfigurationEntityKey["kind"],
+        name: string,
+        value: Schema.JsonObject,
+      ) =>
+        ConfigurationEntity.make({
+          key: ConfigurationEntityKey.make({ kind, identifier: ConfigurationEntityId.make(name) }),
+          value,
+        });
+      const rule = (instruction: string) =>
+        draft("rule", "ready", {
+          name: "ready",
+          scope: { _tag: "Instance" },
+          trigger: { on: "github.issue", if: "true" },
+          instruction,
+        });
+      const instance = yield* fixture;
+      const entities = configurationEntities(instance);
+      const duplicate = {
+        file: "settings:instance",
+        message: "Supervisor rules require unique names and existing projects",
+      };
+      yield* validateConfiguration(parser, [...entities, rule("Answer.")]);
+
+      const rules = [...entities, rule("Answer."), rule("Close.")];
+      const error = yield* validateConfiguration(parser, rules).pipe(Effect.flip);
+      expect(error._tag).toBe("ConfigurationInvalid");
+      expect(error.problems).toMatchObject([duplicate]);
+
+      const label = draft("label", "missing/bug", { name: "bug" });
+      const both = yield* validateConfiguration(parser, [...rules, label]).pipe(Effect.flip);
+      expect(both.problems).toMatchObject([{ file: "label:missing/bug" }, duplicate]);
+    }),
+  );
+
   it.effect.each(["acme/one", `{ expression: '"acme/one"' }`])(
     "refuses a second schedule match when saving the loop or its project with repository %s",
     (repository) =>

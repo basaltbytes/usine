@@ -216,6 +216,22 @@ describe("usine up", { timeout: 120_000 }, () => {
   );
 });
 
+describe("usine config edit", { timeout: 120_000 }, () => {
+  // A command that loses the names of the loaded plugins takes the rule as waiting for echo, and
+  // saves a rule that never runs.
+  it.live("refuses a rule on a stream that its loaded plugin no longer has", () =>
+    Effect.gen(function* () {
+      const { directory, installEcho } = yield* echoInstance;
+      yield* installEcho({ ping: false });
+      const result = run(directory, ["edit", "rule", "ready"], "sed -i.bak s/Answer/Handle/");
+      assert.strictEqual(result.status, 1, result.stdout);
+      assert.include(result.stderr, "trigger.on");
+      const log = yield* config(directory, ["log"]);
+      assert.strictEqual(log.match(/^\d+\t/gmu)?.length, 1, log);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
 /** Checks that `usine plugin remove echo` refuses with `message` and changes nothing. */
 const assertRemovalRefused = Effect.fnUntraced(function* (
   directory: InstanceDirectory,
