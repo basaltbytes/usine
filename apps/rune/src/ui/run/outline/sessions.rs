@@ -1,6 +1,6 @@
 use crate::state::{AppState, OutlineSelection, RunState, day_time_label, full_time_label};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{state_dot, surface_card};
+use crate::ui::components::{inset_header_corners, state_dot, surface_card};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::harness_label_for;
 use crate::ui::transcript::{format_handoff_command, session_display_name, session_resume_info};
@@ -269,7 +269,7 @@ pub(super) fn session_row_el(
     // Dynamic ResumeDetails popover trigger when capabilities declare a handoff command and
     // this session has a saved harness session ID.
     if let Some(attempt) = &chapter.attempt
-        && let Some((resume, saved)) = session_resume_info(session, attempt, state)
+        && let Some((resume, saved)) = session_resume_info(session, state)
     {
         let trigger_key = format!("outline-resume-trigger-{}", session.key);
         let popover_open =
@@ -404,6 +404,17 @@ fn resume_popover_body(
         );
     }
 
+    // Until the attempt ends, its agent writes to the session, and a second writer can lose messages.
+    if attempt.outcome.is_none() {
+        return body.child(
+            text("Available after the attempt ends.")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .wrap()
+                .w_full(),
+        );
+    }
+
     let command = format_handoff_command(
         resume,
         &saved.id,
@@ -415,6 +426,7 @@ fn resume_popover_body(
 
     let cmd_box = surface_card(col(), theme)
         .w_full()
+        .border_layout()
         .child(
             row()
                 .w_full()
@@ -422,6 +434,7 @@ fn resume_popover_body(
                 .py(4.0)
                 .center_y()
                 .justify_between()
+                .corners(inset_header_corners(theme.kit.radius.sm))
                 .fill(theme.colors.panel)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(

@@ -1251,7 +1251,7 @@ mod tests {
     }
 
     #[test]
-    fn resume_details_popover_renders_dynamic_command_from_capabilities() {
+    fn resume_details_show_the_command_only_after_the_attempt_ends() {
         let (mut rt, _rx) = setup_workspace_runtime();
 
         let child_skey = session_key("att-2", "child-1");
@@ -1262,15 +1262,30 @@ mod tests {
         );
 
         click(&mut rt, &trigger_key);
+        let copy_key = format!("outline-resume-copy-{child_skey}");
+        let unavailable = "Available after the attempt ends.";
         let texts = collect_text(&rt);
+        assert!(texts.iter().any(|t| t == unavailable), "got: {texts:?}");
+        assert!(
+            !texts.iter().any(|t| t.contains("engine-alpha --resume")),
+            "a running attempt must not show the command; got: {texts:?}"
+        );
+        assert!(rt.find(&copy_key).is_none());
+
+        let run = rt.state.active_run.as_mut().unwrap();
+        let attempt = run.detail.as_mut().unwrap().run.attempts.last_mut();
+        attempt.unwrap().outcome = Some(AttemptOutcomeView::Canceled);
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        let texts = collect_text(&rt);
+        assert!(!texts.iter().any(|t| t == unavailable), "got: {texts:?}");
         let expected_cmd = "ssh -t -p 2222 ops@worker.example 'cd -- '\\''/srv/worktrees/att-2'\\'' && ENGINE_ALPHA_HOME='\\''/srv/homes/att-2'\\'' engine-alpha --resume '\\''hs-991'\\'''";
         assert!(
             texts.iter().any(|t| t == expected_cmd),
             "ResumeDetails popover must format SSH + homeVariable + dynamic harness command; got: {texts:?}"
         );
         assert!(
-            rt.find(&format!("outline-resume-copy-{child_skey}"))
-                .is_some(),
+            rt.find(&copy_key).is_some(),
             "ResumeDetails popover must expose Copy button"
         );
     }

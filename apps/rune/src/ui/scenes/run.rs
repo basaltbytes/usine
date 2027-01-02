@@ -4,7 +4,9 @@ use usine_rune_core::api::types::{
     AttemptOutcomeView, AttemptSummaryView, Can, FailureView, HandedOffView, MachineQuotaWaitView,
     MachineView, Message, PersonalTokenNotice, ProviderRetryView, ReconnectionView, RunCan,
     RunDetailView, RunStateView, RunSummaryView, UnconfirmedStopView, UpgradeWaitView,
+    WorkerAccessView,
 };
+use usine_rune_core::transcript::session_key;
 
 pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
     let allowed_for = |status: &str| {
@@ -243,6 +245,44 @@ pub(super) fn ended(state: &mut AppState, status: &str) {
             last.ended_at = Some("2026-12-08T21:40:00Z".into());
         }
         run.selection = Some(OutlineSelection::Task);
+    }
+}
+
+/// The resume details of the agent's session, open beside the outline.
+pub(super) fn resume_details(state: &mut AppState, attempt_ended: bool) {
+    if attempt_ended {
+        ended(state, "Succeeded");
+    } else {
+        super::scene_run(state);
+    }
+    if let Some(run) = &mut state.active_run
+        && let Some(detail) = &mut run.detail
+        && let Some(started) = detail.transcript.first_mut()
+    {
+        started.payload = serde_json::json!({
+            "_tag": "SessionEvent",
+            "event": {
+                "_tag": "SessionStarted",
+                "session": {
+                    "_tag": "ParentSession",
+                    "id": "sess-1",
+                    "agent": "coding-agent",
+                    "brain": demo_brain(),
+                },
+                "harnessSession": {
+                    "id": "0199b7a2-5c1e-7d40-9f3a-2b6c8e1d4a75",
+                    "cwd": "/srv/usine/worktrees/att-142-2",
+                },
+            }
+        });
+        run.selection = Some(OutlineSelection::Attempt {
+            attempt_id: started.attempt_id.clone(),
+            anchor: None,
+        });
+        run.resume_popover_session = Some(session_key(&started.attempt_id, "sess-1"));
+        if let Some(last) = detail.run.attempts.last_mut() {
+            last.worker_access = Some(WorkerAccessView::Local);
+        }
     }
 }
 

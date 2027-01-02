@@ -9,7 +9,7 @@ import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { AttemptView, LocalWorkerAccess, RunView } from "@usine/api/run";
+import { AttemptView, CanceledAttemptView, LocalWorkerAccess, RunView } from "@usine/api/run";
 import { SessionEventPayload, TranscriptEventView } from "@usine/api/transcript";
 import { runCan } from "~/lib/testing/run-can";
 import { runState } from "~/lib/testing/run-state";
@@ -49,6 +49,11 @@ export const liveAttempt = AttemptView.make({
   outcome: null,
   endedAt: null,
   salvage: null,
+});
+export const endedAttempt = AttemptView.make({
+  ...liveAttempt,
+  outcome: CanceledAttemptView.make({}),
+  endedAt: new Date(Date.UTC(2026, 8, 6, 12, 30, 0)).toISOString(),
 });
 export const runView = (id: RunId, attempts: ReadonlyArray<AttemptView>) =>
   RunView.make({

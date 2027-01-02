@@ -1,4 +1,4 @@
-import { resumeDetailsLoading } from "~/lib/runs/strings";
+import { resumeAfterAttempt, resumeDetailsLoading } from "~/lib/runs/strings";
 import { useQuery } from "@tanstack/react-query";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { ErrorAlert } from "~/components/error-alert";
@@ -24,10 +24,13 @@ const fromOperatorTerminal = (access: WorkerAccess | null, command: string): str
 
 type SessionHandoffProps = {
   readonly session: Pick<TranscriptSession, "session" | "harnessSession">;
-  readonly attempt: Pick<AttemptView, "worker" | "workerAccess">;
+  readonly attempt: Pick<AttemptView, "worker" | "workerAccess" | "outcome">;
 };
 
-/** Renders the command that resumes a child session from the operator's terminal on its Worker. */
+/**
+ * Renders the command that resumes a child session from the operator's terminal on its Worker. Until
+ * the Attempt ends, its agent writes to the session, and a second writer can lose messages.
+ */
 export const SessionHandoff = ({ session, attempt }: SessionHandoffProps) => {
   const capabilities = useQuery(capabilitiesQuery());
   if (capabilities.isPending) return <p role="status">{resumeDetailsLoading}</p>;
@@ -79,27 +82,33 @@ export const SessionHandoff = ({ session, attempt }: SessionHandoffProps) => {
           Worker <span className="font-mono">{worker}</span> is no longer in Instance &gt; Workers
         </p>
       )}
-      <CodeBlock code={command} language="bash" wrap>
-        <CodeBlockHeader>
-          <CodeBlockTitle>Resume this session</CodeBlockTitle>
-          <CopyButton value={command} label="Copy command" />
-        </CodeBlockHeader>
-      </CodeBlock>
-      {workerAccess?._tag === "Provisioned" ? (
+      {attempt.outcome === null ? (
+        <p>{resumeAfterAttempt}</p>
+      ) : (
         <>
-          <p>{`Run it on the attempt's ${providerLabel[workerAccess.provider]} machine, which is deleted with the attempt`}</p>
-          {/* A provisioned machine's child used its gateway's credential or the provisioner's API key. */}
-          {gatewayCredential && (
-            <p>The gateway credential or API key isn't available from your shell</p>
+          <CodeBlock code={command} language="bash" wrap>
+            <CodeBlockHeader>
+              <CodeBlockTitle>Resume this session</CodeBlockTitle>
+              <CopyButton value={command} label="Copy command" />
+            </CodeBlockHeader>
+          </CodeBlock>
+          {workerAccess?._tag === "Provisioned" ? (
+            <>
+              <p>{`Run it on the attempt's ${providerLabel[workerAccess.provider]} machine, which is deleted with the attempt`}</p>
+              {/* A provisioned machine's child used its gateway's credential or the provisioner's API key. */}
+              {gatewayCredential && (
+                <p>The gateway credential or API key isn't available from your shell</p>
+              )}
+            </>
+          ) : gatewayCredential ? (
+            <p>
+              The gateway credential isn't available from your shell. The worktree is removed at
+              attempt cleanup
+            </p>
+          ) : (
+            <p>Same harness login as the attempt. The worktree is removed at attempt cleanup</p>
           )}
         </>
-      ) : gatewayCredential ? (
-        <p>
-          The gateway credential isn't available from your shell. The worktree is removed at attempt
-          cleanup
-        </p>
-      ) : (
-        <p>Same harness login as the attempt. The worktree is removed at attempt cleanup</p>
       )}
     </div>
   );

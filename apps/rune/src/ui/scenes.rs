@@ -273,6 +273,8 @@ static SCENES: &[SceneEntry] = &[
     ("run-message-drawer-paused", |s| {
         message::in_drawer(s, message::Session::Paused)
     }),
+    ("run-resume-running", |s| run::resume_details(s, false)),
+    ("run-resume-ended", |s| run::resume_details(s, true)),
     ("run-trigger", run::trigger),
     ("run-tools", scene_run_tools),
     ("run-long-output", |s| run::long_output(s, false)),
@@ -752,7 +754,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                 dark: usine_rune_core::api::types::MarkDarkVariant::Mode("light".to_owned()),
             }),
             handoff: Some(ResumeCommandView {
-                command: "agent-cli --resume {session}".to_owned(),
+                command: "agent-cli --resume".to_owned(),
                 home_variable: None,
                 gateway: false,
             }),

@@ -56,4 +56,4 @@ An attempt fails if its last answer replies to you and the attempt produced no c
 
 `POST /api/runs/{runId}/intervene` takes more actions than the box. A `Steer` is a message after which the run doesn't wait: if the agent only answers it, the attempt ends with that answer. See the [Operator HTTP API](/reference/operator-api/).
 
-On the run page outline, sessions with a local checkout and local harness credential also offer a terminal icon (**Resume details**) with a copyable CLI command to resume the session locally. Gateway-authenticated Codex sessions omit this action because a local terminal does not have the gateway credential.
+On the run page outline, sessions with a local checkout and local harness credential also offer a terminal icon (**Resume details**) with a copyable CLI command to resume the session locally. The command is available after the attempt ends, with any outcome. Until then, **Resume details** shows **Available after the attempt ends.** Gateway-authenticated Codex sessions omit this action because a local terminal does not have the gateway credential.

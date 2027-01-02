@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use usine_rune_core::api::types::{
-    AttemptOutcomeView, AttemptView, ResumeCommandView, RunDetailView, WorkerAccessView,
+    AttemptOutcomeView, ResumeCommandView, RunDetailView, WorkerAccessView,
 };
 use usine_rune_core::transcript::{
     AttemptEnd, Chapter, ChapterRow, NavigableRow, ReaderDocument, TranscriptSession,
@@ -222,7 +222,6 @@ pub fn format_handoff_command(
 /// Returns whether a child session can display terminal resume details given `state.capabilities`.
 pub fn session_resume_info<'a>(
     session: &'a TranscriptSession,
-    attempt: &'a AttemptView,
     state: &'a AppState,
 ) -> Option<(
     &'a ResumeCommandView,
@@ -240,7 +239,6 @@ pub fn session_resume_info<'a>(
     {
         return None;
     }
-    let _ = attempt;
     let saved = session.harness_session.as_ref()?;
     Some((resume, saved))
 }
