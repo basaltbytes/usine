@@ -247,14 +247,14 @@ const Crumbs = ({ view, project, runId, overview, task }: CrumbsProps) => {
           <BreadcrumbSeparator />
           <BreadcrumbItem>
             {task === undefined ? (
-              <BreadcrumbPage>Tasks</BreadcrumbPage>
+              <BreadcrumbPage>{navigationCopy.allTasks}</BreadcrumbPage>
             ) : (
               <BreadcrumbLink
                 render={
                   <Link to="/projects/$project/tasks" params={{ project: projectId(project) }} />
                 }
               >
-                Tasks
+                {navigationCopy.allTasks}
               </BreadcrumbLink>
             )}
           </BreadcrumbItem>

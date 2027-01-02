@@ -9,6 +9,7 @@ import { Table, TableBody } from "~/components/ui/table";
 import { TaskListHeader, TaskListRow } from "~/features/tasks/components/list/row";
 import { TotalsLine } from "~/features/tasks/components/list/totals";
 import { useNow } from "~/hooks/use-now";
+import { navigationCopy } from "~/lib/configuration/strings";
 import { taskRows, taskTotals } from "~/lib/tasks/model";
 import { cn } from "~/lib/utils";
 
@@ -42,7 +43,7 @@ export const TaskList = ({ project, stalled, repository, onRepositoryChange }: T
   );
   return (
     <Page width="full" list>
-      <PageHeading title="Tasks" />
+      <PageHeading title={navigationCopy.allTasks} />
       {project.repositories.length > 1 && onRepositoryChange !== undefined && (
         <RepositoryFilter
           repositories={project.repositories}
