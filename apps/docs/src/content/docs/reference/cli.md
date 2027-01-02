@@ -349,7 +349,7 @@ usine plugin add @usine/plugin-sentry
 usine plugin add github:acme/usine-plugin-foo#v1.0.0
 ```
 
-Installs the plugin in the `plugins` folder with npm, loads it once, and stores its settings. It doesn't change the instance's `package.json`. Without a version, it takes the newest release whose range on `@usine/plugin` accepts the server's version, or the newest prerelease when no release does. When the plugin has an entry, the command replaces its version and keeps the entry. For the same repository and ref, it installs the commit in the lockfile again. Another ref replaces the commit.
+Installs the plugin in the `plugins` folder with npm, loads it once, and stores its settings. It doesn't change the instance's `package.json`. Without a version, it takes the newest release whose range on `@usine/plugin` accepts the server's version, or the newest prerelease when no release does. When the plugin has an entry, the command replaces its version and keeps the entry. For an npm package whose version is already installed, it writes the package's files again, which repairs damaged ones. For the same repository and ref, it installs the commit in the lockfile again. Another ref replaces the commit.
 
 When the command refuses the plugin, the installed plugins stay as they were. When you leave the editor without saving, or the settings are invalid, the plugin is installed without an entry. `usine config edit plugin <name>` then adds one.
 

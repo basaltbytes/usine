@@ -386,6 +386,16 @@ ${before}`,
     await instance.echoLoads("0.1.0");
     passed("a global server loads a plugin that usine plugin add installed: one copy of effect");
 
+    const entryFile = join(instance.plugins, "node_modules", ECHO, "dist", "plugin.js");
+    const intact = readFileSync(entryFile, "utf8");
+    for (const source of [ECHO, `${ECHO}@0.1.0`]) {
+      writeFileSync(entryFile, "export default");
+      assert.match(instance.usine("plugin", "add", source), /Installed echo 0\.1\.0\./u);
+      assert.equal(readFileSync(entryFile, "utf8"), intact);
+    }
+    await instance.echoLoads("0.1.0");
+    passed("usine plugin add repairs the damaged files of an installed version");
+
     publish(join(unpacked, "package"), (manifest) => {
       manifest.version = nextVersion;
     });
