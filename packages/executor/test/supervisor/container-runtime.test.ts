@@ -2,9 +2,9 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { collectCommand } from "../../src/child-command.ts";
+import { collectCommand, requireSuccess } from "../../src/child-command.ts";
 import { NodeServices } from "@effect/platform-node";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, beforeAll, describe, it } from "@effect/vitest";
 import { remoteCommandLine } from "@usine/agents/child-host";
 import {
   SeatRequest,
@@ -105,9 +105,42 @@ for (const pid of fs.readdirSync("/proc").filter((entry) => /^\d+$/.test(entry))
 `;
 const REVISION = CommitSha.make("0123456789abcdef0123456789abcdef01234567");
 
+/**
+ * Waits until `<runtime> info` succeeds. The tests read only the sandbox's first startup check,
+ * which fails when the runtime doesn't answer in time.
+ */
+const runtimeReady = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  yield* collectCommand(spawner, "preflight", selected, ["info"], {
+    forceKillAfter: "2 seconds",
+  }).pipe(
+    // The limit of the startup check, so that a call that hangs doesn't use up the whole wait.
+    Effect.timeout("15 seconds"),
+    Effect.flatMap((info) => requireSuccess("preflight", "localhost", selected, ["info"], info)),
+    Effect.tapError((error) =>
+      Effect.logInfo("The container runtime isn't ready", {
+        runtime: selected,
+        message: error.message,
+      }),
+    ),
+    Effect.retry(Schedule.fixed("2 seconds")),
+    Effect.timeoutOrElse({
+      duration: "120 seconds",
+      orElse: () =>
+        Effect.sync(() => assert.fail(`${selected} info didn't succeed within 120 seconds`)),
+    }),
+  );
+});
+
 describe.skipIf(Option.isNone(runtime))(
   "the supervisor sandbox on a real container runtime",
   () => {
+    beforeAll(
+      () => Effect.runPromise(runtimeReady.pipe(Effect.provide(NodeServices.layer))),
+      // Above the limit of the wait, whose error names the runtime.
+      130_000,
+    );
+
     it.live(
       "reads the source, but can't write it, read the instance folder, or reach another host",
       () =>
