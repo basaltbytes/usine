@@ -42,13 +42,14 @@ An agent shows **Waiting for you** if its turn ended in one of these cases:
 
 - An [`OperatorMessage` from the API](#use-the-api), or a message that you sent before an upgrade to this behavior, holds the agent.
 - The agent only answered you, and Claude Code or OpenCode dropped the input that starts the next turn.
+- Claude Code or OpenCode dropped your message that ended a hold.
 
 The run then waits:
 
 - To let the run go on, select **Resume**. If the agent finished its task, the run takes its report. If the agent only answered you, it continues its task first.
 - To ask for more, send another message. The agent answers it and goes on with its task.
 
-The time that the agent works on your message counts toward `max_attempt_minutes`. The time of a pause and of a hold doesn't count. The time that an agent waits for you without a hold, because the input for its next turn was dropped, counts.
+The time that the agent works on your message counts toward `max_attempt_minutes`. The time of a pause and of a hold doesn't count. The time that an agent waits for you without a hold, because the input or message for its next turn was dropped, counts.
 
 Pauses, waits, and unread messages survive a restart of the server. The attempt shows **Operator intervened**.
 

@@ -159,15 +159,16 @@ export const continuationPosted = (execution: Execution): Execution =>
     : execution;
 
 /**
- * Returns whether no execution goes on with the task after a reply, because OpenCode won't deliver
- * the inputs `dropped` and no other input is `pending`, and the execution after the check.
+ * Returns whether the idle `execution` has no input left that starts the next one, because `end`
+ * ended the last of it undelivered, and the execution after the check.
  */
-export const continuationDropped = (
+export const inputsDropped = (
   execution: Execution,
-  pending: Pending,
-  dropped: ReadonlyArray<number>,
+  end: InputsEnded,
 ): readonly [boolean, Execution] =>
-  execution._tag === "AwaitingContinuation" && dropped.length > 0 && unread(pending) === 0
+  (execution._tag === "AwaitingContinuation" || execution._tag === "Idle") &&
+  end.undelivered &&
+  unread(end.pending) === 0
     ? [true, Execution.Idle()]
     : [false, execution];
 
@@ -222,6 +223,8 @@ type InputEnd = "delivered" | "readByInterrupted" | "cancelled";
 export interface InputsEnded {
   readonly pending: Pending;
   readonly dropped: ReadonlyArray<number>;
+  /** Whether an input or a queued item ended that OpenCode won't deliver. */
+  readonly undelivered: boolean;
   /** How OpenCode ended the answered input before its post's answer, if it did. */
   readonly early: Option.Option<InputEnd>;
 }
@@ -273,6 +276,7 @@ export const answered = (pending: Pending, key: number, id: string): InputsEnded
         ),
       }),
       dropped: [],
+      undelivered: false,
       early: Option.none(),
     };
   const endedEarly = new Map(pending.endedEarly);
@@ -284,6 +288,7 @@ export const answered = (pending: Pending, key: number, id: string): InputsEnded
       inputs: pending.inputs.filter((input) => input.key !== key),
     }),
     dropped: end === "delivered" ? [] : [key],
+    undelivered: end !== "delivered",
     early: Option.some(end),
   };
 };
@@ -297,6 +302,7 @@ export const answered = (pending: Pending, key: number, id: string): InputsEnded
 export const failed = (pending: Pending, key: number): InputsEnded => ({
   pending: settled({ ...pending, inputs: pending.inputs.filter((input) => input.key !== key) }),
   dropped: isPending(pending, key) ? [key] : [],
+  undelivered: isPending(pending, key),
   early: Option.none(),
 });
 
@@ -332,6 +338,7 @@ export const delivered = (pending: Pending, id: string, execution: Execution): P
 export const cancelled = (pending: Pending, id: string): InputsEnded => ({
   pending: ended(pending, id, "cancelled"),
   dropped: pending.inputs.filter((input) => Option.contains(input.id, id)).map(({ key }) => key),
+  undelivered: true,
   early: Option.none(),
 });
 

@@ -837,3 +837,28 @@ for (const { restored, tool } of [
         assert.strictEqual(result.answeredOperator, !tool);
       }).pipe(Effect.scoped),
   );
+
+// Catches a restart that returns the idle report from before the steer that ended the Hold, and a
+// steer that the process never got, which the session then waits for.
+it.effect("goes on with an unread steer that a restart left beside an idle report", () =>
+  Effect.gen(function* () {
+    const { inputs, output, steer, events, result, write } = yield* restoredSteer({
+      idle: Option.some("Finished work."),
+    });
+    const sent = yield* Queue.take(inputs);
+    assert.strictEqual(sent.uuid, steer.id);
+    assert.strictEqual(sent.message.content, steer.message);
+    yield* write();
+    assert.isUndefined(result.pollUnsafe(), "the earlier report doesn't end the session");
+    yield* Queue.offerAll(output, [
+      state("running"),
+      assistant("Lint passed"),
+      { ...answered("Lint passed"), user_message_uuids: [steer.id] },
+      state("idle"),
+    ]);
+    yield* goesOn(inputs, output);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
+    const finished = (yield* Fiber.join(events)).filter((tag) => tag === "SessionFinished");
+    assert.lengthOf(finished, 1);
+  }).pipe(Effect.scoped),
+);

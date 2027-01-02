@@ -234,6 +234,8 @@ describe("shared continuation policy", () => {
     "paused",
     "idle",
     "released",
+    // A restart between the steer that ended the Hold and the turn that reads it.
+    "steered",
     "missing",
   ] as const) {
     it.effect(`reopens without a prompt and applies the ${state} recovery decision`, () => {
@@ -241,7 +243,8 @@ describe("shared continuation policy", () => {
         state === "working" ||
         state === "container" ||
         state === "interrupted" ||
-        state === "empty";
+        state === "empty" ||
+        state === "steered";
       const history: Array<ReadonlyArray<number>> = [];
       return Effect.gen(function* () {
         const sent: Array<{ message: string; id?: OperatorMessageId }> = [];
@@ -333,7 +336,10 @@ describe("shared continuation policy", () => {
           held: state === "held" || state === "idle",
           paused: state === "paused",
           idle:
-            state === "idle" || state === "released" ? Option.some("Saved result") : Option.none(),
+            state === "idle" || state === "released" || state === "steered"
+              ? Option.some("Saved result")
+              : Option.none(),
+          unread: state === "released" ? [] : request.unread,
         });
         if (state === "missing") {
           const absent = yield* adapter.resume(input, reference);
@@ -349,7 +355,8 @@ describe("shared continuation policy", () => {
           assert.lengthOf(sent, 0, "resume is only a native primitive");
           const running = yield* adapter.launch(input);
           yield* running.events.pipe(
-            Stream.take(continues ? input.inFlight.length : 2),
+            // The restored idle report comes before the calls that the recovery ends.
+            Stream.take(continues ? input.inFlight.length + (state === "steered" ? 1 : 0) : 2),
             Stream.runForEach((event) =>
               Effect.sync(() => {
                 events.push(event);

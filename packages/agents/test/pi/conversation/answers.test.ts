@@ -374,7 +374,8 @@ describe("answers to the operator", () => {
       const session = yield* askedFailing("lost-during-continuation", lost);
       const failure = yield* session.finish("Only the lockfile changed.").pipe(Effect.flip);
       assert.strictEqual(failure, lost);
-      assert.isUndefined(session.result.pollUnsafe());
+      const ended = yield* session.channel.isTerminal;
+      assert.isFalse(ended, "the harness still recovers the session");
     }),
   );
 

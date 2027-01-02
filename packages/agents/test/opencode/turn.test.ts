@@ -1,9 +1,10 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import { Interrupt, Steer } from "@usine/core/attempt/channel";
+import { Interrupt, OperatorMessage, Steer } from "@usine/core/attempt/channel";
 import { Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  accepted,
   assertPrompt,
   event,
   execution,
@@ -15,7 +16,9 @@ import {
   repliedOnly,
   SESSION,
   shell,
+  tokens,
 } from "./scripted-bridge.ts";
+import { CONTINUATION_TURN } from "../../src/harness/user-turn.ts";
 
 const CHILD = "ses_child";
 
@@ -100,6 +103,12 @@ describe("OpenCode turn", () => {
     }).pipe(Effect.scoped),
   );
 
+  /** The bound of a wait for the session, just below the test timeout of the package. */
+  const waitLimit = "4500 millis";
+
+  const queued = (id: string) => event("session.inbox.enqueued", { inboxID: id });
+  const dropped = (id: string) => event("session.inbox.cancelled", { inboxID: id });
+
   // Catches a run that hangs because OpenCode dropped the input that goes on with the task.
   it.live.each(["after it took the input", "before it answers the post"] as const)(
     "waits for the operator after a reply when OpenCode cancels the next input %s",
@@ -108,35 +117,118 @@ describe("OpenCode turn", () => {
         const { bridge, running, until } = yield* launched("OLD");
         const continued = yield* repliedOnly(bridge, running);
         const posted = bridge.reply(continued, 200, { data: { id: "msg_go_on" } });
-        const cancelled = [
-          event("session.inbox.enqueued", { inboxID: "msg_go_on" }),
-          event("session.inbox.cancelled", { inboxID: "msg_go_on" }),
-        ];
         if (when === "after it took the input") yield* posted;
-        for (const line of cancelled) yield* bridge.emit(line);
-        if (when === "before it answers the post") {
-          yield* Effect.sleep("50 millis");
-          yield* posted;
-        }
-        const idle = yield* until("SessionIdle").pipe(Effect.timeoutOption("2 seconds"));
-        assert(Option.isSome(idle), "the session waits for the operator");
-        assert(idle.value._tag === "SessionIdle");
-        assert.deepStrictEqual(idle.value.message, Option.some("STEERED"));
-        assert.isTrue(idle.value.answeredOperator);
-        const early = yield* running.result.pipe(Effect.timeoutOption("50 millis"));
-        assert(Option.isNone(early), "the reply isn't the report");
-        const next = yield* Effect.forkScoped(
-          running.intervene(Steer.make({ message: "Go on." }), () => Effect.void),
-        );
-        const sent = yield* bridge.request;
-        const id = assertPrompt(sent, "Go on.");
-        assert(Option.isSome(id));
-        yield* bridge.reply(sent, 200, { data: { id: id.value } });
-        yield* Fiber.join(next);
-        for (const line of execution(id.value, "ANSWERED")) yield* bridge.emit(line);
+        for (const line of [queued("msg_go_on"), dropped("msg_go_on")]) yield* bridge.emit(line);
+        if (when === "before it answers the post") yield* posted;
+        const idle = yield* until("SessionIdle").pipe(Effect.timeout(waitLimit));
+        assert(idle._tag === "SessionIdle");
+        assert.deepStrictEqual(idle.message, Option.some("STEERED"));
+        assert.isTrue(idle.answeredOperator);
+        const next = yield* accepted(bridge, running, Steer.make({ message: "Go on." }));
+        for (const line of execution(next, "ANSWERED")) yield* bridge.emit(line);
         yield* goesOn(bridge);
         assert.strictEqual((yield* running.result).message, "TASK DONE");
       }).pipe(Effect.scoped),
+  );
+
+  // Catches a run that hangs because a second input hides that OpenCode dropped the first one.
+  it.live.each([
+    { other: "steer", order: "before" },
+    { other: "steer", order: "after" },
+    { other: "notice", order: "before" },
+    { other: "notice", order: "after" },
+  ] as const)(
+    "waits for the operator when OpenCode cancels a $other $order the input after a reply",
+    ({ other, order }) =>
+      Effect.gen(function* () {
+        const { bridge, running, until } = yield* launched("OLD");
+        const continued = yield* repliedOnly(bridge, running);
+        yield* bridge.reply(continued, 200, { data: { id: "msg_go_on" } });
+        yield* bridge.emit(queued("msg_go_on"));
+        const id =
+          other === "notice"
+            ? "msg_notice"
+            : yield* accepted(bridge, running, Steer.make({ message: "Also check CI." }));
+        yield* bridge.emit(queued(id));
+        for (const ended of order === "before" ? [id, "msg_go_on"] : ["msg_go_on", id])
+          yield* bridge.emit(dropped(ended));
+        const idle = yield* until("SessionIdle").pipe(Effect.timeout(waitLimit));
+        assert(idle._tag === "SessionIdle");
+        assert.deepStrictEqual(idle.message, Option.some("STEERED"));
+      }).pipe(Effect.scoped),
+  );
+
+  // Catches a held run that hangs, or ends with its earlier answer, because OpenCode dropped the
+  // message from the box.
+  it.live("waits for the operator when OpenCode cancels the steer that ended the Hold", () =>
+    Effect.gen(function* () {
+      const { bridge, running, until } = yield* launched("OLD");
+      const question = yield* accepted(bridge, running, OperatorMessage.make({ message: "Why?" }));
+      for (const line of [...firstExecutionEnds, ...execution(question, "BECAUSE")])
+        yield* bridge.emit(line);
+      yield* until("SessionIdle");
+      const next = yield* accepted(
+        bridge,
+        running,
+        Steer.make({ message: "Also check CI.", release: true }),
+      );
+      for (const line of [queued(next), dropped(next)]) yield* bridge.emit(line);
+      const idle = yield* until("SessionIdle").pipe(Effect.timeout(waitLimit));
+      assert(idle._tag === "SessionIdle");
+      assert.deepStrictEqual(idle.message, Option.some("BECAUSE"));
+    }).pipe(Effect.scoped),
+  );
+
+  // Catches a run that hangs because the input after an earlier reply, which a turn took, still counts.
+  it.live("waits for the operator when OpenCode cancels the input after a second reply", () =>
+    Effect.gen(function* () {
+      const { bridge, running, until } = yield* launched("OLD");
+      const first = yield* repliedOnly(bridge, running);
+      yield* bridge.reply(first, 200, { data: { id: "msg_go_on" } });
+      yield* bridge.emit(event("session.execution.started"));
+      yield* bridge.emit(event("session.inbox.delivered", { inboxID: "msg_go_on" }));
+      const steer = yield* accepted(bridge, running, Steer.make({ message: "Why?" }));
+      for (const line of [
+        event("session.inbox.delivered", { inboxID: steer }),
+        event("session.text.ended", { text: "BECAUSE" }),
+        event("session.step.ended"),
+        event("session.execution.succeeded"),
+      ])
+        yield* bridge.emit(line);
+      const second = yield* bridge.request;
+      assertPrompt(second, CONTINUATION_TURN);
+      yield* bridge.reply(second, 200, { data: { id: "msg_go_on_2" } });
+      for (const line of [queued("msg_go_on_2"), dropped("msg_go_on_2")]) yield* bridge.emit(line);
+      const idle = yield* until("SessionIdle").pipe(Effect.timeout(waitLimit));
+      assert(idle._tag === "SessionIdle");
+      assert.deepStrictEqual(idle.message, Option.some("BECAUSE"));
+    }).pipe(Effect.scoped),
+  );
+
+  // Catches a session that reports idle while a queued notice still starts a turn.
+  it.live("waits for a queued notice when OpenCode cancels the input after a reply", () =>
+    Effect.gen(function* () {
+      const { bridge, running, until, seen, ended } = yield* launched("OLD");
+      const continued = yield* repliedOnly(bridge, running);
+      yield* bridge.reply(continued, 200, { data: { id: "msg_go_on" } });
+      for (const line of [
+        queued("msg_go_on"),
+        queued("msg_notice"),
+        dropped("msg_go_on"),
+        // The session handled the cancellation once it reports this usage.
+        event("session.usage.updated", { cost: 0.02, tokens: tokens(200, 20) }),
+      ])
+        yield* bridge.emit(line);
+      yield* until("SessionTokensUpdated");
+      yield* until("SessionTokensUpdated");
+      for (const line of execution("msg_notice", "NOTICED")) yield* bridge.emit(line);
+      assert.strictEqual((yield* running.result).message, "NOTICED");
+      yield* ended;
+      assert.notInclude(
+        seen.map(({ _tag }) => _tag),
+        "SessionIdle",
+      );
+    }).pipe(Effect.scoped),
   );
 
   it.live(

@@ -56,15 +56,20 @@ export type Answer = Data.TaggedEnum<{
   Idle: {
     readonly message: string;
     readonly limitPassed: boolean;
+    /** Whether the report only replies to the operator. */
+    readonly answersOperator: boolean;
     /**
-     * `supervision` if the report returns once no Hold or pause remains, or `message` if it only
-     * replies to the operator and the harness dropped the input that goes on with the task: the
-     * session then waits for the operator's next message, also without a Hold.
+     * `supervision` if the report returns once no Hold or pause remains, or `message` if the session
+     * waits for the operator's next message, also without a Hold: the harness dropped the input
+     * whose turn replaces the report, or a restart left that input unread.
      */
     readonly until: "supervision" | "message";
   };
 }>;
 export const Answer = Data.taggedEnum<Answer>();
+
+/** An idle report that the session keeps until the operator's next message. */
+export type AwaitedReport = Omit<Data.TaggedEnum.Value<Answer, "Idle">, "_tag" | "until">;
 
 /** Operator input that the harness accepted and that asks for a turn, until that turn answers. */
 interface TurnRequest {
@@ -72,6 +77,8 @@ interface TurnRequest {
   readonly read: boolean;
   /** Whether the input ended a pause. */
   readonly paused: boolean;
+  /** Whether the input ended a Hold that no later input or Release replaced. */
+  readonly released: boolean;
 }
 
 /**
@@ -144,8 +151,10 @@ interface WaitOptions<S extends WaitState> {
     message: string,
     beforeTurn?: Effect.Effect<void>,
   ) => Effect.Effect<void, AgentSessionError>;
-  /** Keeps `message`, a reply to the operator, as the idle report until the operator's next message. */
-  readonly awaitMessage: (message: string) => Effect.Effect<void>;
+  /** Whether an answer now replies to the operator. */
+  readonly repliesToOperator: Effect.Effect<boolean>;
+  /** Keeps `report` as the idle report until the operator's next message. */
+  readonly awaitMessage: (report: AwaitedReport) => Effect.Effect<void>;
   /** The minutes that a session that answered waits for its background work, or `None`. */
   readonly maxBackgroundWaitMinutes: Option.Option<number>;
 }
@@ -155,8 +164,7 @@ interface WaitOptions<S extends WaitState> {
  * period after the work ended, and the snapshots that the adapter reports.
  */
 export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => {
-  const { session, channel, state, mutex, scope, transition, finish, conclude, awaitMessage } =
-    options;
+  const { session, channel, state, mutex, scope, transition, finish, conclude } = options;
   /**
    * The wait for background work after an answer, or `None` for no limit. The limit is kept in
    * memory, so a session that was already waiting when the orchestrator restarted has none.
@@ -399,11 +407,11 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
   /**
    * Goes back to the answer from before a requested or reported turn, because no such turn follows.
    * A waiting answer waits again, within its first limit, and its grace period starts again if the
-   * work ended. A kept answer or an idle report returns if the operator ended the supervision
-   * meanwhile, except that a kept reply goes on with the task if a message ended the pause before its
-   * limit passed, and that an idle report until a message stays. An idle report brings back the pause
-   * that the input ended. Does nothing if no turn was requested or reported. The caller holds the
-   * mutex.
+   * work ended. A kept answer or an idle report returns if a Release ended the supervision meanwhile.
+   * If the input itself ended the Hold, the session waits for the operator's next message instead. A
+   * kept reply goes on with the task if a message ended the pause before its limit passed, and an idle
+   * report until a message stays. An idle report brings back the pause that the input ended. Does
+   * nothing if no turn was requested or reported. The caller holds the mutex.
    */
   const restoreAnswer = Effect.gen(function* () {
     const { answer, dropped, background, requested } = yield* Ref.get(state);
@@ -429,19 +437,31 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
       return;
     }
     const resumed = Option.exists(requested, ({ paused }) => paused);
+    const released = Option.exists(requested, (request) => request.released);
     yield* Answer.$match(dropped.value, {
       Waiting: ({ message, since }) =>
         awaitBackgroundWork(message, since).pipe(
           Effect.andThen(workEnded ? startGrace : Effect.void),
         ),
-      Kept: (kept) => keepAnswer(kept, resumed && !kept.limitPassed ? "conclude" : "return"),
-      Idle: ({ message, limitPassed, until }) =>
+      Kept: (kept) =>
+        released
+          ? Effect.flatMap(options.repliesToOperator, (answersOperator) =>
+              options.awaitMessage({
+                message: kept.message,
+                limitPassed: kept.limitPassed,
+                answersOperator,
+              }),
+            )
+          : keepAnswer(kept, resumed && !kept.limitPassed ? "conclude" : "return"),
+      Idle: ({ message, limitPassed, answersOperator, until }) =>
         transition((current) => ({
           ...current,
           paused: current.paused || resumed,
         })).pipe(
           Effect.andThen(
-            until === "message" ? awaitMessage(message) : finish(message, limitPassed),
+            released || until === "message"
+              ? options.awaitMessage({ message, limitPassed, answersOperator })
+              : finish(message, limitPassed),
           ),
         ),
     });

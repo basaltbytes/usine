@@ -11,18 +11,7 @@ import {
   type OperatorMessage,
   type Steer,
 } from "@usine/core/attempt/channel";
-import {
-  Array as Arr,
-  Context,
-  Deferred,
-  Effect,
-  Fiber,
-  Option,
-  Predicate,
-  Ref,
-  Result,
-  Semaphore,
-} from "effect";
+import { Array as Arr, Context, Deferred, Effect, Option, Ref, Result, Semaphore } from "effect";
 import {
   type AgentSessionError,
   type InterruptedTool,
@@ -43,7 +32,8 @@ import {
 } from "../receipts.ts";
 import type { SessionChannel } from "../session.ts";
 import { Answer, backgroundWait, waitEnded } from "./background.ts";
-import type { WaitEnd, WaitTimer } from "./background.ts";
+import type { WaitEnd } from "./background.ts";
+import { answerChanges } from "./answer-changes.ts";
 import { HarnessTurn, inputWait, pendingInput } from "./input.ts";
 import { concludeTurn, operatorReply } from "./reply.ts";
 import type { ConversationState, QueuedMessage } from "./state.ts";
@@ -109,9 +99,10 @@ interface ConversationOptions<S> {
  * unread. An answer replies to the operator when the session read an operator message or steer
  * after its last tool call. Without a Hold or pause, the session doesn't return such a reply: it
  * starts one turn with `CONTINUATION_TURN` and returns that turn's answer. If the harness drops that
- * input before a turn starts, the session reports the reply as idle and waits for the operator. A
- * Release, a ReturnAnswer, or a passed wait limit still returns a reply, with `answeredOperator`
- * true.
+ * input before a turn starts, the session reports the reply as idle and waits for the operator. It
+ * does the same with the answer from before a message that ended the Hold, if the harness drops that
+ * message. A Release, a ReturnAnswer, or a passed wait limit still returns a reply, with
+ * `answeredOperator` true.
  *
  * The adapter reports each snapshot of the session's background work with `reportBackground`, and
  * the conversation records each change with `BackgroundWorkUpdated`. An answer while the snapshot
@@ -387,95 +378,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     }),
   );
 
-  /**
-   * Applies `f` to the conversation state and returns the state before it. Every change of the
-   * answer goes through here, except a change of a waiting answer's timers: a `Waiting` answer that
-   * `f` replaces or drops stops its timers, except `running`, the timer that ends that wait and
-   * calls this. A `Waiting` answer with the same timers continues the same wait. The caller holds
-   * the mutex.
-   */
-  const transition = (f: (current: ConversationState) => ConversationState, running?: WaitTimer) =>
-    Effect.gen(function* () {
-      const [previous, next] = yield* Ref.modify(state, (current) => {
-        const updated = f(current);
-        return [[current, updated] as const, updated];
-      });
-      const replaced = Option.filter(
-        Option.filter(previous.answer, Answer.$is("Waiting")),
-        (waiting) =>
-          !Option.exists(
-            next.answer,
-            (answer) => Answer.$is("Waiting")(answer) && answer.timers === waiting.timers,
-          ),
-      );
-      if (Option.isNone(replaced)) return previous;
-      const { timers } = replaced.value;
-      yield* Fiber.interruptAll(
-        Arr.getSomes(
-          (["limit", "grace"] as const)
-            .filter((timer) => timer !== running)
-            .map((timer) => timers[timer]),
-        ),
-      );
-      // A dropped wait, or one that its own timer ends, logs why where it ends.
-      if (running === undefined && (Option.isSome(next.answer) || next.closing))
-        yield* Effect.logInfo(
-          next.closing
-            ? "A later final answer cancels the previous wait for background work"
-            : "A later answer replaces the answer that waits for background work; stopping its wait",
-          {
-            sessionId: session.id,
-            replacedBy: Option.match(next.answer, {
-              onNone: () => "Final",
-              onSome: ({ _tag }) => _tag,
-            }),
-            limit: Option.isSome(timers.limit),
-            grace: Option.isSome(timers.grace),
-          },
-        );
-      return previous;
-    });
-
-  /**
-   * Applies `f` to the state for operator input that the harness accepted, which asks for a turn. That
-   * turn's answer replaces the current one: a waiting answer stays until the turn starts, because
-   * its limit still returns it, and a kept answer or an idle report is dropped. Unless the harness
-   * `taken` the input with `read`, the dropped answer returns if the input ends without a turn.
-   * Returns the state before. The caller holds the mutex.
-   */
-  const requestTurn = (
-    taken: MessageTaken | "unsent",
-    f: (current: ConversationState) => ConversationState,
-  ) =>
-    Effect.gen(function* () {
-      const read = taken === "read";
-      const waits = Answer.$is("Waiting");
-      const previous = yield* transition((current) => ({
-        ...f(current),
-        answer: Option.filter(current.answer, waits),
-        dropped: read
-          ? Option.none()
-          : Option.orElse(
-              Option.filter(current.answer, Predicate.not(waits)),
-              () => current.dropped,
-            ),
-        requested: Option.some({
-          read: read || Option.exists(current.requested, (request) => request.read),
-          paused: current.paused || Option.exists(current.requested, ({ paused }) => paused),
-        }),
-      }));
-      const replaced = Option.orElse(previous.answer, () => previous.dropped);
-      if (Option.isSome(replaced))
-        yield* Effect.logInfo(
-          "The operator's input asks for a turn that replaces the last answer",
-          {
-            sessionId: session.id,
-            answer: replaced.value._tag,
-            taken,
-          },
-        );
-      return previous;
-    });
+  const { transition, requestTurn } = answerChanges({ session, state });
 
   const { repliesToOperator, ownInput, reportIdle, awaitMessage } = operatorReply({
     session,
@@ -495,8 +398,14 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     yield* Effect.annotateCurrentSpan({ sessionId: session.id });
     if (yield* channel.isTerminal) return;
     const { held, paused } = yield* Ref.get(state);
-    if (held || paused) return yield* reportIdle({ message, limitPassed, until: "supervision" });
     const answeredOperator = yield* repliesToOperator;
+    if (held || paused)
+      return yield* reportIdle({
+        message,
+        limitPassed,
+        answersOperator: answeredOperator,
+        until: "supervision",
+      });
     yield* transition((current) => ({ ...current, answer: Option.none(), closing: true }));
     yield* options.beforeFinish.pipe(Effect.tapError(channel.fail));
     yield* channel.finish(session, message, answeredOperator, limitPassed);
@@ -517,7 +426,14 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
           ...current,
           answer: Option.none(),
           dropped: pending
-            ? Option.some(Answer.Idle({ message: reply, limitPassed: false, until: "message" }))
+            ? Option.some(
+                Answer.Idle({
+                  message: reply,
+                  limitPassed: false,
+                  answersOperator: true,
+                  until: "message",
+                }),
+              )
             : Option.none(),
           requested: Option.none(),
           inbox: pending
@@ -537,6 +453,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     transition,
     finish,
     conclude,
+    repliesToOperator,
     awaitMessage,
     maxBackgroundWaitMinutes: options.maxBackgroundWaitMinutes,
   });
@@ -553,9 +470,16 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
   const endWaits = (reason: WaitEnd) =>
     Effect.andThen(input.ended(reason), wait.cancelWait(reason));
 
-  /** Ends a takeover: returns the idle report, or the kept answer, unless the session is paused. */
+  /**
+   * Ends a takeover: returns the idle report, or the kept answer, unless the session is paused. If
+   * operator input already replaced it, returns it once that input ends without a turn.
+   */
   const release = Effect.gen(function* () {
-    const current = yield* Ref.updateAndGet(state, (latest) => ({ ...latest, held: false }));
+    const current = yield* Ref.updateAndGet(state, (latest) => ({
+      ...latest,
+      held: false,
+      requested: Option.map(latest.requested, (request) => ({ ...request, released: false })),
+    }));
     if (current.paused) return "read" as const;
     if (Option.isNone(current.answer)) return yield* Effect.as(input.restart, "read" as const);
     yield* Answer.$match(current.answer.value, {
@@ -717,12 +641,21 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       sessionId: session.id,
     });
   }
-  // A reply that waits without a Hold or pause had no turn after it, so it isn't the report.
-  if (Option.isSome(restored.idle))
-    yield* restored.idleAnsweredOperator && !restored.held && !restored.paused
-      ? awaitMessage(restored.idle.value)
+  // Without a Hold or pause, a reply had no turn after it, and a message that the session hasn't read
+  // asks for one, so neither idle report is the report of the session.
+  if (Option.isSome(restored.idle)) {
+    const waits =
+      !restored.held &&
+      !restored.paused &&
+      (restored.idleAnsweredOperator || restored.unread.length > 0);
+    yield* waits
+      ? awaitMessage({
+          message: restored.idle.value,
+          limitPassed: false,
+          answersOperator: restored.idleAnsweredOperator,
+        })
       : finish(restored.idle.value);
-  else if (restored.paused) yield* finish("Session paused before restart");
+  } else if (restored.paused) yield* finish("Session paused before restart");
 
   /** Returns `message`, or waits for the background work that the latest snapshot lists. */
   const answer = (message: string) =>
@@ -911,19 +844,26 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
         } else yield* finish("Session interrupted before its turn returned");
       }
       const snapshot = yield* Ref.get(state);
+      const unsent = snapshot.inbox.unread.filter(({ delivery }) => delivery === "unsent");
+      const idle = Option.exists(snapshot.answer, Answer.$is("Idle"));
+      // A message that ended the supervision before a restart asks for the turn that it never got.
+      const superseded = idle && !snapshot.held && !snapshot.paused && unsent.length > 0;
+      if (superseded)
+        yield* Effect.logInfo(
+          "An unread operator message replaces the restored idle report; continuing the session",
+          { sessionId: session.id, unread: unsent.length },
+        );
       yield* policy.recover(
         {
           cause: Option.isSome(before.recovery) ? "process-lost" : "server-restart",
           retained: options.retained === true,
           held: snapshot.held,
           paused: snapshot.paused,
-          idle: Option.exists(snapshot.answer, Answer.$is("Idle")),
+          idle: idle && !superseded,
           empty,
         },
         tools,
-        snapshot.inbox.unread
-          .filter(({ delivery }) => delivery === "unsent")
-          .map(({ id, message }) => ({ id, message })),
+        unsent.map(({ id, message }) => ({ id, message })),
         channel.emit,
         (message, id) =>
           id === undefined
@@ -931,15 +871,15 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
             : send(message, id).pipe(Effect.flatMap((taken) => took(id, taken))),
       );
       // A held child gets no continuation, so the queued operator input starts its turn.
-      const unsent = guided
+      const queued = guided
         ? (yield* Ref.get(state)).inbox.unread.filter(({ delivery }) => delivery === "unsent")
         : [];
-      if (unsent.length > 0)
+      if (queued.length > 0)
         yield* Effect.logInfo(
           "The recovered session sends the operator input that was queued during the recovery",
-          { sessionId: session.id, unsent: unsent.length },
+          { sessionId: session.id, unsent: queued.length },
         );
-      for (const { id, message } of unsent) {
+      for (const { id, message } of queued) {
         const taken = yield* send(message, id);
         yield* took(id, taken);
       }

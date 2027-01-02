@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
 import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { type AgentSessionEvent, AgentSessionId, ChildSession } from "@usine/core/agent/session";
-import { Interrupt, Steer } from "@usine/core/attempt/channel";
+import { Interrupt, type OperatorMessage, Steer } from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
 import {
   type Cause,
@@ -400,20 +400,30 @@ export const execution = (id: string, text: string) => [
   event("session.execution.succeeded"),
 ];
 
+/** Sends `message` to the session, whose post OpenCode accepts, and returns its inbox ID. */
+export const accepted = (
+  bridge: ScriptedBridge,
+  running: RunningSession,
+  message: Steer | OperatorMessage,
+) =>
+  Effect.gen(function* () {
+    const sending = yield* Effect.forkScoped(running.intervene(message, () => Effect.void));
+    const posted = yield* bridge.request;
+    const id = assertPrompt(posted, message.message);
+    assert(Option.isSome(id));
+    yield* bridge.reply(posted, 200, { data: { id: id.value } });
+    yield* Fiber.join(sending);
+    return id.value;
+  });
+
 /**
  * Ends the first execution of `launched` with a steer that the next execution answers with only the
  * reply `STEERED`, and returns the request that then posts the input that goes on with the task.
  */
 export const repliedOnly = (bridge: ScriptedBridge, running: RunningSession) =>
   Effect.gen(function* () {
-    const guidance = Steer.make({ message: "Reply STEERED instead." });
-    const steering = yield* Effect.forkScoped(running.intervene(guidance, () => Effect.void));
-    const posted = yield* bridge.request;
-    const id = assertPrompt(posted, guidance.message);
-    assert(Option.isSome(id));
-    yield* bridge.reply(posted, 200, { data: { id: id.value } });
-    yield* Fiber.join(steering);
-    for (const line of [...firstExecutionEnds, ...execution(id.value, "STEERED")])
+    const id = yield* accepted(bridge, running, Steer.make({ message: "Reply STEERED instead." }));
+    for (const line of [...firstExecutionEnds, ...execution(id, "STEERED")])
       yield* bridge.emit(line);
     const continued = yield* bridge.request;
     assertPrompt(continued, CONTINUATION_TURN);

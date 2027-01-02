@@ -74,7 +74,6 @@ import { type RestoredInput, restoredInput } from "./restored.ts";
 import { type OpenCodeConnection, OpenCodeServer } from "./server.ts";
 import {
   answered,
-  continuationDropped,
   continuationPosted,
   delivered,
   emptyPending,
@@ -83,6 +82,7 @@ import {
   failed,
   inputPosted,
   type InputsEnded,
+  inputsDropped,
   interruptAnswered,
   type InterruptIntent,
   interruptRefused,
@@ -438,19 +438,19 @@ const makeOpenCodeSessions = Effect.gen(function* () {
 
     /**
      * Applies `end`, which records an answered, failed, or cancelled input, and returns the answer
-     * that waited for the inputs that OpenCode won't deliver. Goes back to a reply whose
-     * continuation OpenCode dropped, and ends a paused execution's turn that no late input keeps open
-     * anymore.
+     * that waited for the inputs that OpenCode won't deliver. Goes back to the last answer if OpenCode
+     * dropped all the input that replaces it, and ends a paused execution's turn that no late input
+     * keeps open anymore.
      */
     const endInputs = (end: (pending: Pending) => InputsEnded): Effect.Effect<void> =>
       Effect.gen(function* () {
         const { reason, early, stopped } = yield* Ref.modify(state, (latest) => {
-          const { pending, dropped, early } = end(latest.pending);
-          const [ends, afterLate] = lateInputsDropped(latest.execution, dropped);
-          const [stopped, execution] = continuationDropped(afterLate, pending, dropped);
+          const ended = end(latest.pending);
+          const [stopped, idle] = inputsDropped(latest.execution, ended);
+          const [ends, execution] = lateInputsDropped(idle, ended.dropped);
           return [
-            { reason: ends, early, stopped },
-            { ...latest, execution, pending },
+            { reason: ends, early: ended.early, stopped },
+            { ...latest, execution, pending: ended.pending },
           ];
         });
         if (Option.isSome(early))
@@ -461,7 +461,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
         yield* done.answerIfDue;
         if (stopped) {
           yield* Effect.logInfo(
-            "OpenCode won't deliver the input that goes on with the task; going back to the reply",
+            "OpenCode won't deliver the input that starts the next execution; going back to the last answer",
             { sessionId },
           );
           // A failed post runs under the conversation's lock, which settling takes.

@@ -3,7 +3,7 @@ import { type Data, Effect, Option, Predicate, Ref } from "effect";
 import { isProcessLoss } from "../../child-host/loss.ts";
 import { type AgentSessionError, hasReportMarker } from "../../runtime.ts";
 import type { SessionChannel } from "../session.ts";
-import { Answer } from "./background.ts";
+import { Answer, type AwaitedReport } from "./background.ts";
 import type { MessageTaken } from "./conversation.ts";
 import type { ConversationState } from "./state.ts";
 
@@ -45,14 +45,19 @@ export const operatorReply = ({ session, channel, state, transition }: ReplyOpti
       );
   });
 
-  /** Keeps `report` as the idle report, which waits for the operator. */
+  /**
+   * Keeps `report` as the idle report, which waits for the operator. A report that answers the
+   * operator still does after the session's own input, if no turn followed that input.
+   */
   const reportIdle = Effect.fn("SessionConversation.reportIdle")(function* (
     report: Omit<Data.TaggedEnum.Value<Answer, "Idle">, "_tag">,
   ) {
     yield* Effect.annotateCurrentSpan({ sessionId: session.id });
-    const answeredOperator = yield* repliesToOperator;
+    const { answersOperator: answeredOperator } = report;
+    const calls = yield* channel.toolCalls;
     const { held, paused } = yield* transition((current) => ({
       ...current,
+      operatorInput: answeredOperator ? Option.some(calls) : current.operatorInput,
       answer: Option.some(Answer.Idle(report)),
       dropped: Option.none(),
       requested: Option.none(),
@@ -71,13 +76,10 @@ export const operatorReply = ({ session, channel, state, transition }: ReplyOpti
   });
 
   /**
-   * Keeps `message`, a reply to the operator that no turn followed, as the idle report until the
-   * operator's next message, also without a Hold or pause.
+   * Keeps `report`, which no turn followed, as the idle report until the operator's next message,
+   * also without a Hold or pause.
    */
-  const awaitMessage = (message: string) =>
-    Effect.flatMap(channel.toolCalls, (calls) =>
-      transition((current) => ({ ...current, operatorInput: Option.some(calls) })),
-    ).pipe(Effect.andThen(reportIdle({ message, limitPassed: false, until: "message" })));
+  const awaitMessage = (report: AwaitedReport) => reportIdle({ ...report, until: "message" });
 
   return { repliesToOperator, ownInput, reportIdle, awaitMessage };
 };
