@@ -56,8 +56,8 @@ export interface AttemptGuardSeed {
   readonly tokens: ReadonlyMap<AgentSessionId, number>;
   /** The unsupervised time recorded by earlier guards, excluding time the orchestrator was stopped. */
   readonly unsupervised: Duration.Duration;
-  /** The parent and child Hold keys that survived the restart. */
-  readonly holds: ReadonlySet<string>;
+  /** The keys of the sessions that are still held or paused after the restart. */
+  readonly supervised: ReadonlySet<string>;
   /** The ceilings whose warning steer is already in the transcript. */
   readonly warned: ReadonlySet<RunawayCeiling>;
 }
@@ -86,8 +86,8 @@ const recordTokens = (
   return true;
 };
 
-/** Returns the Hold key: `"parent"` for the parent session, or the session ID for any other session. */
-const holdKey = (session: AttemptChannel.SessionTarget | AgentSession): string => {
+/** Returns the supervision key: `"parent"` for the parent session, or the session ID for any other session. */
+const supervisionKey = (session: AttemptChannel.SessionTarget | AgentSession): string => {
   switch (session._tag) {
     case "Parent":
     case "ParentSession":
@@ -101,26 +101,28 @@ const holdKey = (session: AttemptChannel.SessionTarget | AgentSession): string =
 };
 
 /**
- * Updates the held sessions from `envelope`. An intervention receipt places or removes its
- * target's Hold; a finished session is never held again, so a late receipt is ignored.
+ * Updates the supervised sessions, which are held, paused, or both, from `envelope`. An
+ * intervention receipt reports its target's Hold and pause; a finished session is never supervised
+ * again, so a late receipt is ignored.
  */
-const recordHolds = (
-  holds: Set<string>,
+const recordSupervision = (
+  supervised: Set<string>,
   ended: Set<string>,
   envelope: AttemptChannel.Envelope,
 ): void => {
   const payload = envelope.payload;
   if (payload._tag === "InterventionApplied") {
     const key = Option.getOrElse(payload.state.forwardedTo, () =>
-      holdKey(payload.intervention.target),
+      supervisionKey(payload.intervention.target),
     );
-    if (payload.state.held && !ended.has(key)) holds.add(key);
-    else holds.delete(key);
+    const { held, paused } = payload.state;
+    if ((held || paused) && !ended.has(key)) supervised.add(key);
+    else supervised.delete(key);
   }
   if (payload._tag === "SessionEvent" && payload.event._tag === "SessionFinished") {
-    const key = holdKey(payload.event.session);
+    const key = supervisionKey(payload.event.session);
     ended.add(key);
-    holds.delete(key);
+    supervised.delete(key);
   }
 };
 
@@ -148,21 +150,21 @@ export const guardSeed = (
 ): AttemptGuardSeed => {
   const tokens = new Map<AgentSessionId, number>();
   const warned = new Set<RunawayCeiling>();
-  const holds = new Set<string>();
+  const supervised = new Set<string>();
   const ended = new Set<string>();
   for (const envelope of transcript) {
-    recordHolds(holds, ended, envelope);
+    recordSupervision(supervised, ended, envelope);
     recordTokens(tokens, envelope);
     const sent = warnedCeiling(envelope);
     if (Option.isSome(sent)) warned.add(sent.value);
   }
-  return { tokens, unsupervised, holds, warned };
+  return { tokens, unsupervised, supervised, warned };
 };
 
 /**
  * Returns a watcher that sums the highest reported count per session, including the seed;
- * Holds don't pause it. `resume` checks the restored total immediately, so it can warn or trip
- * without another report (#178).
+ * Holds and pauses don't stop it. `resume` checks the restored total immediately, so it can warn or
+ * trip without another report (#178).
  */
 const tokenWatcher = (
   attemptId: AttemptId,
@@ -205,8 +207,8 @@ const tokenWatcher = (
 };
 
 /**
- * Returns a watcher that counts unsupervised milliseconds on top of the seed, paused while any
- * session is held. `watch` warns at the warning point unless the warning is already in the
+ * Returns a watcher that counts unsupervised milliseconds on top of the seed, stopped while any
+ * session is held or paused. `watch` warns at the warning point unless the warning is already in the
  * transcript, then trips at the limit. While running, it records the count every
  * `RECORD_INTERVAL` if it grew, and once more on interruption (#178).
  */
@@ -218,25 +220,25 @@ const wallClockWatcher = Effect.fn("AttemptGuard.wallClockWatcher")(function* (
   seed: AttemptGuardSeed,
 ) {
   const ended = new Set<string>();
-  const holds = new Set(seed.holds);
+  const supervised = new Set(seed.supervised);
   /** Signals `watch` when supervision changes; one pending signal is enough. */
   const changed = yield* Queue.sliding<void>(1);
   /** Whether `watch` has started; nothing is counted before. */
   let watching = false;
   /** The unsupervised milliseconds of completed intervals, including the seed. */
   let counted = Duration.toMillis(seed.unsupervised);
-  /** The start of the current unsupervised interval, or `None` while held or before `watch` runs. */
+  /** The start of the current unsupervised interval, or `None` while supervised or before `watch` runs. */
   let since = Option.none<number>();
   /** The unsupervised milliseconds last persisted, initially the seed's. */
   let recorded = counted;
   const usedAt = (now: number) =>
     counted + Option.match(since, { onNone: () => 0, onSome: (began) => now - began });
   /**
-   * Applies the current Holds at `now`: a Hold ends the current interval, and a release while
-   * `watch` runs starts one.
+   * Applies the current supervision at `now`: a Hold or a pause ends the current interval, and the
+   * end of the last one while `watch` runs starts one.
    */
   const supervise = (now: number) => {
-    if (holds.size > 0) {
+    if (supervised.size > 0) {
       counted = usedAt(now);
       since = Option.none();
     } else if (watching && Option.isNone(since)) {
@@ -245,25 +247,25 @@ const wallClockWatcher = Effect.fn("AttemptGuard.wallClockWatcher")(function* (
   };
   const observe: Observer = (envelope) =>
     Effect.gen(function* () {
-      const wasHeld = holds.size > 0;
-      recordHolds(holds, ended, envelope);
-      const isHeld = holds.size > 0;
-      if (wasHeld === isHeld) return;
+      const wasSupervised = supervised.size > 0;
+      recordSupervision(supervised, ended, envelope);
+      const isSupervised = supervised.size > 0;
+      if (wasSupervised === isSupervised) return;
       const now = yield* Clock.currentTimeMillis;
       supervise(now);
       yield* Effect.logInfo("Attempt wall-clock supervision changed", {
         attemptId,
-        heldSessions: holds.size,
-        parentHeld: holds.has("parent"),
+        supervisedSessions: supervised.size,
+        parentSupervised: supervised.has("parent"),
         unsupervisedMillis: counted,
       });
       yield* Queue.offer(changed, undefined);
     });
-  /** Waits until `until` unsupervised milliseconds are counted and returns the count. Never returns while held. */
+  /** Waits until `until` unsupervised milliseconds are counted and returns the count. Never returns while supervised. */
   const unsupervised = Effect.fn("AttemptGuard.unsupervised")(function* (until: number) {
     yield* Effect.annotateCurrentSpan({ attemptId, untilMillis: until });
     for (;;) {
-      if (holds.size > 0) {
+      if (supervised.size > 0) {
         yield* Queue.take(changed);
         continue;
       }
@@ -361,7 +363,7 @@ export interface AttemptGuard {
 
 /**
  * Arms the configured Attempt ceilings, each with one warning steer at `WARNING_FRACTION` of
- * its limit. Holds pause the wall clock; tokens keep accumulating. Counts continue from `seed`,
+ * its limit. Holds and pauses stop the wall clock; tokens keep accumulating. Counts continue from `seed`,
  * so a reattached Attempt trips at the same totals as without the restart. With no ceiling set,
  * `sink` is `io` and `tripped` never completes.
  */
