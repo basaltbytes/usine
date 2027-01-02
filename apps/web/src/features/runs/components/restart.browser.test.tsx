@@ -131,6 +131,7 @@ it("keeps a run running and reconnecting through a restart, then says that it re
                   projectTranscript([], view.run.attempts, [], new Set(), (harness) => harness),
                   view.run.attempts,
                   [],
+                  String,
                 )}
                 selection={{ _tag: "Event" }}
                 reading={null}

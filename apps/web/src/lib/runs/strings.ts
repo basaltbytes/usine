@@ -4,6 +4,8 @@ import type { Harness } from "@usine/core/agent/brain";
 import type { OutOfMemoryKills } from "@usine/core/attempt";
 import type { SalvagePushed } from "@usine/core/attempt/salvage";
 import type { AttemptStart } from "@usine/core/attempt/start";
+import type * as AttemptChannel from "@usine/core/attempt/channel";
+import type { Locked } from "@usine/core/attempt/trust";
 import type { ApprovalChannel, ApprovalDecision } from "@usine/core/run/approval";
 import type {
   FailureView,
@@ -261,6 +263,40 @@ export const messageDeliveryLabel = (delivery: MessageDelivery): string => {
 
 export const conflictingSalvageMessage = ({ ref, commit }: SalvagePushed): string =>
   `Not applied: the previous attempt's work on ${ref} at ${commit.slice(0, 7)} conflicts with the current revision. It is still on ${ref}`;
+
+const notLoadedReason = {
+  fork: "pull request from a fork",
+  setting: "repository_trust is none",
+  unknown: "origin of the pull request is unknown",
+} satisfies Record<Locked["reason"], string>;
+
+const untrustedCheckoutMessage = (
+  { reason, loadedBy }: Locked,
+  harnessLabel: (id: Harness) => string,
+): string =>
+  Option.match(loadedBy, {
+    onNone: () => `Repository configuration not loaded: ${notLoadedReason[reason]}`,
+    onSome: (harness) =>
+      `Repository configuration loaded without trust: ${harnessLabel(harness)} has no setting to turn it off`,
+  });
+
+/**
+ * Returns what an operator has to know about the start of an Attempt, one line each: previous work
+ * that isn't applied, then the repository's configuration in a checkout that isn't trusted.
+ * `harnessLabel` names a harness that loads that configuration anyway.
+ */
+export const attemptStartNotes = (
+  {
+    conflictingSalvage,
+    repositoryTrust,
+  }: Pick<AttemptChannel.Started, "conflictingSalvage" | "repositoryTrust">,
+  harnessLabel: (id: Harness) => string,
+): ReadonlyArray<string> => [
+  ...Option.toArray(Option.map(conflictingSalvage, conflictingSalvageMessage)),
+  ...Option.toArray(repositoryTrust).flatMap((trust) =>
+    trust._tag === "Locked" ? [untrustedCheckoutMessage(trust, harnessLabel)] : [],
+  ),
+];
 
 export const outOfMemoryLine = ({ kills, memoryMib }: OutOfMemoryKills): string =>
   `The kernel killed ${kills} ${kills === 1 ? "process" : "processes"} for memory across containers in this attempt. The last container with recorded kills had a ${memoryMib} MiB memory limit`;

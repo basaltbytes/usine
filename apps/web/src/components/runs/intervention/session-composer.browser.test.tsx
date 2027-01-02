@@ -73,6 +73,7 @@ const mount = (events: ReadonlyArray<TranscriptEventView>) => {
     projectTranscript(events, [liveAttempt], [], new Set(), String),
     [liveAttempt],
     events,
+    String,
   );
   const session = messagedSession(document, null);
   flushSync(() =>

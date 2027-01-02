@@ -27,6 +27,7 @@ export const useRunReader = (detail: RunDetailView) => {
       ),
       run.attempts,
       detail.transcript,
+      harnessLabel,
     ),
     new Map(githubChanges.data?.attempts.map(({ attemptId, changes }) => [attemptId, changes])),
     earlierUnloaded,

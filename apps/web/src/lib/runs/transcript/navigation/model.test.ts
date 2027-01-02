@@ -88,6 +88,7 @@ const document = (events: ReadonlyArray<TranscriptEventView>) =>
     projectTranscript(events, [], [], new Set(), (harness) => harness),
     [],
     events,
+    String,
   );
 const index = (events: ReadonlyArray<TranscriptEventView>) =>
   indexTranscriptUpdates(document(events));

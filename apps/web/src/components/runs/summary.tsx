@@ -35,6 +35,7 @@ const LiveSummary = ({ detail }: LiveSummaryProps) => {
     ),
     detail.run.attempts,
     detail.transcript,
+    harnessLabel,
   );
   const chapter = [...document.chapters].reverse().find(({ live }) => live);
   const message = document.chapters
