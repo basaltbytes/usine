@@ -195,7 +195,7 @@ npm reports a plugin of the previous major as a peer conflict, because its range
 
 npm then installs the plugin without `--legacy-peer-deps` or `--force`, and the server's plugin loader, which reads the plugin's own peer range, decides whether the plugin loads and through which adapter. `usine upgrade` removes an entry when the plugin's range accepts the release's `@usine/plugin` version, or when the instance doesn't declare the plugin. It leaves the other `overrides` entries as they are.
 
-The command updates the entries each time it runs, also when `@usine/server` is already pinned to the target release. In that case, if an entry changes, it installs, commits `package.json` and the lockfile, and asks you to run `usine restart` when the instance is running.
+The command updates the entries each time it runs, also when `@usine/server` is already pinned to the target release. In that case, if an entry changes, it installs, commits `package.json`, the lockfile, and `pnpm-workspace.yaml` if the install changed it, and asks you to run `usine restart` when the instance is running.
 
 ## Upgrade a global installation without a service manager
 
