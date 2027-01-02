@@ -79,7 +79,7 @@ A pull request counts as a fork's when its head branch is in another repository,
 
 The repository's hooks and MCP servers run on the worker with the agent's credentials, and its settings can change the environment of the harness, such as the address of the model provider. With `all`, this includes pull requests from forks: anyone who can open a pull request can then run code with these credentials, as soon as a loop runs on it.
 
-A change applies to new attempts. For each attempt, the server log has the decision, the value of the setting, and the reason.
+Change it in **Instance > Settings**. A change applies to new attempts. For each attempt, the server log has the decision, the value of the setting, and the reason.
 
 ```yaml
 settings:
