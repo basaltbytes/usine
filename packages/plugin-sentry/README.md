@@ -8,7 +8,7 @@ The `sentry` plugin for [usine](https://github.com/basaltbytes/usine). Install i
 2. Copy the integration's token into the instance's `.env`:
 
    ```sh
-   SENTRY_AUTH_TOKEN=<token>
+   SENTRY_TOKEN=<token>
    ```
 
 3. In the instance folder, install the plugin:
@@ -17,7 +17,7 @@ The `sentry` plugin for [usine](https://github.com/basaltbytes/usine). Install i
    usine plugin add @usine/plugin-sentry
    ```
 
-4. Fill in the entry that opens in your editor, then save it. Only `token`, `organization`, and `projects` are required. Set `token` to `SENTRY_AUTH_TOKEN`, the name of the variable.
+4. Fill in the entry that opens in your editor, then save it. Only `token`, `organization`, and `projects` are required. Set `token` to `SENTRY_TOKEN`, the name of the variable.
 5. Run `usine restart`.
 
 An entry with every setting, as the editor shows it:
@@ -25,7 +25,7 @@ An entry with every setting, as the editor shows it:
 ```yaml
 package: "@usine/plugin-sentry"
 secrets:
-  token: SENTRY_AUTH_TOKEN
+  token: SENTRY_TOKEN
   client_secret: SENTRY_CLIENT_SECRET
 organization: acme
 projects: [api, web]
