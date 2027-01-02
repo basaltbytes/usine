@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { AttemptId } from "@usine/core/attempt";
@@ -170,12 +171,28 @@ describe("the trust of an attempt's checkout", () => {
       { revision: DEFAULT_BRANCH_REVISION, stored: { kind: "issue", origin: {} } },
       ["Trusted", "repository-branch"],
     ],
-    // Catches a run about a fork's pull request, such as one on `usine.run`, that is locked
-    // although it checks out the default branch.
+    // Catches a run about a fork's pull request that is trusted because it starts on the default
+    // branch: its agent can fetch the fork's commit, and the harness then reads its configuration.
     [
       "the default branch in a run about a fork's pull request",
       { revision: DEFAULT_BRANCH_REVISION, event: fork, stored: { kind: "pr", origin: fork } },
+      ["Locked", "fork"],
+    ],
+    // Catches a run about the repository's own pull request that is locked on the default branch.
+    [
+      "the default branch in a run about a pull request from the repository",
+      {
+        revision: DEFAULT_BRANCH_REVISION,
+        event: ownBranch,
+        stored: { kind: "pr", origin: ownBranch },
+      },
       ["Trusted", "repository-branch"],
+    ],
+    // Catches a fork that one of the two payloads reports and the other one hides.
+    [
+      "a pull request that only the stored item reports as a fork's",
+      { revision: head, event: ownBranch, stored: { kind: "pr", origin: fork } },
+      ["Locked", "fork"],
     ],
     [
       "a pull request from a branch of the repository",

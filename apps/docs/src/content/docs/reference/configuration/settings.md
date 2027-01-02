@@ -75,7 +75,7 @@ A repository can have its own configuration for a harness, such as `AGENTS.md`, 
 
 The setting applies to agents on Claude Code and Codex. [Repository configuration](/reference/configuration/agents/#repository-configuration) lists what each harness loads.
 
-A pull request counts as a fork's when its head branch is in another repository, also when its author is a member. Issues and schedules check out the repository's default branch, so an issue from an outsider doesn't change what the agent loads. Its text still reaches the agent. If usine can't tell where the branch of a pull request is, the agent doesn't load the configuration.
+A pull request counts as a fork's when its head branch is in another repository, also when its author is a member. A run about such a pull request doesn't load the configuration, also when it checks out the default branch. Issues and schedules check out the repository's default branch, so an issue from an outsider doesn't change what the agent loads. Its text still reaches the agent. If usine can't tell where the branch of a pull request is, the agent doesn't load the configuration.
 
 The repository's hooks and MCP servers run on the worker with the agent's credentials, and its settings can change the environment of the harness, such as the address of the model provider. With `all`, this includes pull requests from forks: anyone who can open a pull request can then run code with these credentials, as soon as a loop runs on it.
 

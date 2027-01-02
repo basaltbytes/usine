@@ -12,9 +12,10 @@ import { DEFAULT_BRANCH_REVISION } from "../trigger-submission.ts";
 
 /**
  * Returns the decision whether an Attempt loads the configuration of the repository that it checks
- * out, for the setting `mode`. The default branch is the repository's own, whatever started the
- * run. Any other revision needs its item's source to say where it comes from: a source that reads
- * nothing leaves the origin `unknown`.
+ * out, for the setting `mode`. A run about a pull request has the origin of that pull request, also
+ * when it checks out the default branch: its agent can fetch the pull request's commit into the
+ * checkout, and the harness then reads the configuration of that commit. For any other item, the
+ * default branch is the repository's own, and another revision has the origin `unknown`.
  */
 export const repositoryTrustFor = (
   projections: Pick<ItemProjectionReader["Service"], "get">,
@@ -28,7 +29,6 @@ export const repositoryTrustFor = (
   }: StepExecution) {
     const fields = { attemptId: attempt.id, itemKey };
     yield* Effect.annotateCurrentSpan(fields);
-    if (revision === DEFAULT_BRANCH_REVISION) return "repository";
     const item = yield* projections.get(itemKey).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not read the item whose commit the Attempt checks out", {
@@ -37,16 +37,16 @@ export const repositoryTrustFor = (
         }).pipe(Effect.as(Option.none())),
       ),
     );
-    if (Option.isNone(item)) return "unknown";
+    const other: CheckoutOrigin = revision === DEFAULT_BRANCH_REVISION ? "repository" : "unknown";
+    if (Option.isNone(item)) return other;
     const { source, stream, payload } = item.value;
-    const originIn = (from: Schema.Json): CheckoutOrigin =>
-      Option.match(sources.pullRequest(source, stream, from), {
-        onNone: () => "unknown",
-        onSome: ({ origin }) => origin,
-      });
-    const started = originIn(event.payload);
     // The stored item can have the origin that the payload of an older Event lacks.
-    return started === "unknown" ? originIn(payload) : started;
+    const origins = [event.payload, payload].flatMap((from: Schema.Json) =>
+      Option.toArray(sources.pullRequest(source, stream, from)).map(({ origin }) => origin),
+    );
+    if (origins.length === 0) return other;
+    if (origins.includes("fork")) return "fork";
+    return origins.includes("repository") ? "repository" : "unknown";
   });
 
   return Effect.fn("WorkerScheduler.repositoryTrust")(function* (
