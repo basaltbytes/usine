@@ -216,7 +216,8 @@ return (host) => {
   };
 
   // Only such an object has its fields as entries. A list has numbers as names, and a Map has none.
-  const isRecord = (value) => [Object.prototype, null].includes(Object.getPrototypeOf(value));
+  const isRecord = (value) =>
+    value !== null && [Object.prototype, null].includes(Object.getPrototypeOf(value));
   // `host.fetch` resolves also for an error, because the app can't reject with its code.
   const answered = ({ wasSent, code, message, status, headers, text }) => {
     if (wasSent) host.received();
@@ -249,16 +250,17 @@ return (host) => {
       },
     }),
     http: Object.freeze({
-      fetch(url, options) {
+      fetch(url, options = {}) {
         // Its answer would have the function draw again, and so send the request again.
         if (ui.draws())
           throw new Error("draw can't send a request. Send it from a timer or onPress.");
         if (host.draws())
           throw new Error("show can't send a request. Send it from a timer or a command.");
-        const { method, headers, body } = options ?? {};
-        const given = headers ?? {};
-        const pairs = isRecord(given) ? Object.entries(given).flat() : null;
-        return host.fetch(url, method ?? "GET", pairs, body).then(answered);
+        // The app refuses a null here, as it refuses one that the script gave.
+        if (!isRecord(options)) return host.fetch(url, null).then(answered);
+        const { method = "GET", headers = {}, body } = options;
+        const pairs = isRecord(headers) ? Object.entries(headers).flat() : null;
+        return host.fetch(url, [method, pairs, body]).then(answered);
       },
     }),
     toast(text, options) {

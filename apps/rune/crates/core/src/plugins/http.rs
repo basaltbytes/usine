@@ -19,7 +19,9 @@ use reqwest::redirect::Policy;
 use reqwest::{Client, ClientBuilder, Method, Response, StatusCode, Url};
 use tracing::info;
 
+use self::proxy::{ChosenProxy, HttpsProxy};
 use super::one_line;
+use crate::env;
 
 /// The time for the connection, all redirects, and the body together.
 pub(crate) const TIME_LIMIT: Duration = Duration::from_secs(15);
@@ -156,6 +158,11 @@ impl HttpError {
     /// The refusal of every request of a plugin folder.
     pub fn not_allowed() -> Self {
         Self::new(HttpErrorCode::NotAllowed, "Plugins can't send requests")
+    }
+
+    /// The refusal of a request whose options aren't an object.
+    pub fn invalid_options() -> Self {
+        Self::invalid("The options must be an object")
     }
 
     /// The refusal of a request over the limit of `most` in a minute.
@@ -321,6 +328,11 @@ fn check_address(url: &Url, before: Option<&Url>, instances: &[Url]) -> Result<(
     Ok(())
 }
 
+/// Whether the host of `url` is a name without a dot, such as `build`.
+fn has_short_name(url: &Url) -> bool {
+    url.domain().is_some_and(|name| !name.contains('.'))
+}
+
 fn is_this_computer(url: &Url) -> bool {
     place_of(url).0 == "localhost"
 }
@@ -348,9 +360,15 @@ fn shown_host(url: &Url) -> String {
 
 /// Sends the requests of scripts. It has no token of an instance and keeps no cookie.
 pub(crate) struct PluginHttp {
-    /// For this computer, which no proxy reaches.
-    local: Client,
-    other: Client,
+    /// For this computer, which no proxy reaches, and for each host that needs no proxy.
+    direct: Client,
+    proxied: Option<Proxied>,
+}
+
+/// What sends the requests that go through the proxy.
+struct Proxied {
+    client: Client,
+    skips_short_names: bool,
 }
 
 /// How far a request got.
@@ -361,25 +379,48 @@ struct Progress {
 
 impl PluginHttp {
     pub(crate) async fn new() -> Result<Self, reqwest::Error> {
-        let proxy = proxy::of_system().await;
-        Self::from_base(|| match &proxy {
-            Some(proxy) => Client::builder().proxy(proxy.clone()),
-            None => Client::builder(),
-        })
+        Self::from_settings(Client::builder, env::proxy_variable, proxy::read()).await
     }
 
-    /// Makes both clients from what `base` returns. A test gives them a proxy or a certificate.
-    fn from_base(base: impl Fn() -> ClientBuilder) -> Result<Self, reqwest::Error> {
+    /// Makes the clients from what `base` returns, with the proxy that the environment `variable`s
+    /// or the settings of the `system` name.
+    async fn from_settings(
+        base: impl Fn() -> ClientBuilder,
+        variable: impl Fn(&str) -> Option<String>,
+        system: impl Future<Output = Option<HttpsProxy>>,
+    ) -> Result<Self, reqwest::Error> {
         let client = || {
             base()
                 .redirect(Policy::none())
                 .referer(false)
                 .user_agent(USER_AGENT)
         };
+        let proxied = match proxy::choose(variable, system).await {
+            Some(ChosenProxy {
+                proxy,
+                skips_short_names,
+            }) => Some(Proxied {
+                client: client().proxy(proxy).build()?,
+                skips_short_names,
+            }),
+            None => None,
+        };
         Ok(Self {
-            local: client().no_proxy().build()?,
-            other: client().build()?,
+            direct: client().no_proxy().build()?,
+            proxied,
         })
+    }
+
+    fn client_for(&self, url: &Url) -> &Client {
+        match &self.proxied {
+            Some(proxied)
+                if !(is_this_computer(url)
+                    || (proxied.skips_short_names && has_short_name(url))) =>
+            {
+                &proxied.client
+            }
+            _ => &self.direct,
+        }
     }
 
     /// Sends `request` of the script `plugin`, and follows its redirects for as long as something
@@ -443,12 +484,8 @@ impl PluginHttp {
     }
 
     async fn send(&self, request: &PluginRequest) -> Result<Response, HttpError> {
-        let client = if is_this_computer(&request.url) {
-            &self.local
-        } else {
-            &self.other
-        };
-        let mut sent = client
+        let mut sent = self
+            .client_for(&request.url)
             .request(request.method.clone(), request.url.clone())
             .headers(request.headers.clone());
         if let Some(body) = &request.body {

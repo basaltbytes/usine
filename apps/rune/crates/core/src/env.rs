@@ -32,17 +32,9 @@ pub fn update_base_url() -> Option<String> {
     std::env::var(UPDATE_BASE_URL_ENV).ok()
 }
 
-/// Whether the environment has a proxy for `https` addresses, which `reqwest` then uses.
-pub(crate) fn has_https_proxy() -> bool {
-    let names = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"];
-    let mut values = names.into_iter().filter_map(std::env::var_os);
-    values.any(|value| !value.is_empty())
-}
-
-/// The hosts that need no proxy, separated by commas.
-pub(crate) fn no_proxy() -> Option<String> {
-    let value = std::env::var("NO_PROXY").or_else(|_| std::env::var("no_proxy"));
-    value.ok()
+/// The value of a variable about proxies, such as `HTTPS_PROXY`.
+pub(crate) fn proxy_variable(name: &str) -> Option<String> {
+    std::env::var(name).ok()
 }
 
 pub(crate) fn is_successor() -> bool {

@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Weak, mpsc};
 
@@ -232,16 +231,22 @@ fn a_place_is_free_once_the_script_has_read_the_answer() {
     assert_eq!(paths(&later), ["/5", "/6", "/7", "/8"]);
 }
 
-/// Catches a loop in one call that fills the memory before the host looks.
+/// Catches a loop in one call that fills the memory before the host looks. A refusal at once comes
+/// before that of the next request, and one of the host after it.
 #[test]
 fn one_call_leaves_sixty_requests_at_the_most() {
-    let (mut rt, _sent) = mount(vec![asks_for(500)], &[]);
-    let script = rt.state.desktop_plugins.get("user").expect("script");
-    let engine = Rc::clone(&script.running().expect("it runs").engine);
-    rt.update(|_, tx| {
-        engine.run("go", "Load builds", tx).expect("it ran");
-        assert_eq!(engine.shared().fetches.count(), 60);
-    });
+    let asks = r#"for (let at = 1; at <= 61; at += 1) http.fetch(site).catch(tell);
+  http.fetch(site, { method: "TRACE" }).catch(tell);"#;
+    let (mut rt, _sent) = mount(vec![on_press(asks)], &[]);
+    press(&mut rt, 'U');
+    frame(&mut rt);
+    let told = log(&rt, "user").into_iter();
+    let told: Vec<_> = told.filter(|line| line.starts_with("HttpError")).collect();
+    let expected = [
+        format!("HttpError too_many_requests: {TOO_MANY}"),
+        "HttpError invalid_request: The method TRACE isn't allowed".to_owned(),
+    ];
+    assert_eq!(told, expected);
 }
 
 /// Catches a log with a line for each call that asks for too many requests in one frame.
@@ -455,6 +460,11 @@ fn a_request_needs_the_types_of_the_contract() {
     [site, { headers: ["one", "two"] }],
     [site, { headers: new Map([["X-Build", "12"]]) }],
     [site, { headers: { "X-Build": 12 } }],
+    [site, { method: null }],
+    [site, { headers: null }],
+    [site, { method: "POST", body: null }],
+    [site, null],
+    [site, "POST"],
   ]) http.fetch(url, options).catch(tell);"#;
     let (mut rt, mut sent) = mount(vec![on_press(asks)], &[]);
     press(&mut rt, 'U');
@@ -468,6 +478,11 @@ fn a_request_needs_the_types_of_the_contract() {
         "The headers must be an object",
         "The headers must be an object",
         "The header X-Build isn't valid",
+        "The method must be text",
+        "The headers must be an object",
+        "The body must be text. Use JSON.stringify.",
+        "The options must be an object",
+        "The options must be an object",
     ];
     let told = messages.map(|message| format!("HttpError invalid_request: {message}"));
     let expected: Vec<String> = messages
@@ -478,10 +493,11 @@ fn a_request_needs_the_types_of_the_contract() {
     assert_eq!(log(&rt, "user"), expected);
     assert!(out(&mut sent).is_empty());
 
-    let plain = on_press("http.fetch(site, { method: undefined, headers: null, body: null });");
-    save(&mut rt, plain);
+    let unset = "http.fetch(site, { method: undefined, headers: undefined, body: undefined });
+  http.fetch(site, undefined);";
+    save(&mut rt, on_press(unset));
     press(&mut rt, 'U');
-    assert_eq!(out(&mut sent).len(), 1);
+    assert_eq!(out(&mut sent).len(), 2);
 }
 
 /// Catches a request with too many headers that keeps its place, so that no later one goes out.

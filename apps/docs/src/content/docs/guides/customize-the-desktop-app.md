@@ -326,7 +326,7 @@ These rules apply to each request:
 - The address starts with `https://`. `http://` works only for a service on this computer: `localhost`, `127.0.0.1`, or `[::1]`.
 - The address can't be a usine instance that the app is connected to or has a saved connection for. To read the data of the instance, use `data`.
 - The app never adds a token or a cookie, and keeps no cookie of an answer.
-- Requests use the proxy of the environment variables, such as `HTTPS_PROXY`. Without one, they use the HTTPS proxy in the settings of macOS or Windows, which the app reads once, at the first request. The app doesn't read automatic proxy configuration. Requests to this computer use no proxy.
+- Requests use the proxy of the environment variables, such as `HTTPS_PROXY`. Without one, they use the HTTPS proxy in the settings of macOS or Windows, which the app reads once, at the first request. The exceptions in these settings apply, also the one for hosts without a dot, such as `https://build/`. The app doesn't read automatic proxy configuration. Requests to this computer use no proxy.
 - The app follows at most 10 redirects, but none from `https` to `http`. Your headers stay with the request only while the scheme, the host, and the port are the same.
 - A script has four requests in progress at the same time. The next ones wait. A script can send 60 requests in a minute, and a reload doesn't reset this count.
 - While the window is hidden, no new request goes out. The ones that wait go out when the window shows again.
@@ -338,7 +338,7 @@ If the app refuses a request, or the request fails, the promise rejects with an 
 | Code | Reason |
 | --- | --- |
 | `not_allowed` | A plugin sent the request. |
-| `invalid_request` | The address, the method, a header, or the body isn't valid, or `headers` isn't a plain object. `GET` and `HEAD` can't have a body. |
+| `invalid_request` | The address, the method, a header, or the body isn't valid, or the options or `headers` aren't a plain object. `GET` and `HEAD` can't have a body. |
 | `header_not_allowed` | The request has a header that a script can't set: `Host`, `Cookie`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Upgrade`, or one that starts with `Proxy-` or `X-Usine-`. |
 | `request_too_large` | The address, the headers, and the body have more than 1 MiB together, or the request has more than 1,000 headers. |
 | `too_many_requests` | The script sent 60 requests in the last minute. |

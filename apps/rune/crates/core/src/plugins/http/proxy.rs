@@ -1,41 +1,69 @@
-//! The proxy in the settings of macOS or Windows, for the requests that scripts send to other
-//! computers.
+//! The proxy for the requests that scripts send to other computers: the one of the environment
+//! variables, or else the one in the settings of macOS or Windows.
 //!
 //! `reqwest` reads only the environment variables. Its feature `system-proxy` would change every
 //! client of the app, also the ones for the instance and for updates.
 
+#[cfg(test)]
+mod tests;
+
 use reqwest::{NoProxy, Proxy};
 use tracing::{info, warn};
 
-use crate::env;
-
-/// What the system says about `https` addresses, the only ones that leave this computer.
+/// A proxy for `https` addresses, the only ones that leave this computer, as its source has it.
 #[derive(Debug, PartialEq, Eq)]
-struct SystemProxy {
+pub(super) struct HttpsProxy {
     address: String,
     /// The hosts that don't use it, in the form of `NO_PROXY`.
     except: Vec<String>,
+    skips_short_names: bool,
 }
 
-/// Returns the proxy of the system, or `None` when it has none or the environment sets one.
-pub(super) async fn of_system() -> Option<Proxy> {
-    if env::has_https_proxy() {
-        return None;
-    }
-    let SystemProxy {
-        address,
-        mut except,
-    } = read().await?;
-    except.extend(env::no_proxy());
-    let proxy = Proxy::https(address)
-        .inspect_err(|error| warn!(%error, "The proxy of the system isn't valid"))
+/// The proxy that requests to other computers use.
+pub(super) struct ChosenProxy {
+    pub proxy: Proxy,
+    /// Whether a host without a dot, such as `build`, is reached without it. `NO_PROXY` can't say
+    /// this.
+    pub skips_short_names: bool,
+}
+
+/// Returns the proxy that `variable` names, or else the one of `system`, which is read only then.
+pub(super) async fn choose(
+    variable: impl Fn(&str) -> Option<String>,
+    system: impl Future<Output = Option<HttpsProxy>>,
+) -> Option<ChosenProxy> {
+    let first = |names: &[&str]| {
+        let mut values = names.iter().filter_map(|name| variable(name));
+        values.find(|value| !value.is_empty())
+    };
+    let named = first(&["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]);
+    let (source, chosen) = match named {
+        Some(address) => {
+            let (except, skips_short_names) = (Vec::new(), false);
+            let chosen = HttpsProxy {
+                address,
+                except,
+                skips_short_names,
+            };
+            ("environment", chosen)
+        }
+        None => ("system", system.await?),
+    };
+    let mut except = chosen.except;
+    except.extend(first(&["NO_PROXY", "no_proxy"]));
+    let proxy = Proxy::https(chosen.address)
+        .inspect_err(|error| warn!(source, %error, "The proxy isn't valid"))
         .ok()?;
-    info!("Requests of scripts use the proxy of the system");
-    Some(proxy.no_proxy(NoProxy::from_string(&except.join(","))))
+    info!(source, "Requests of scripts use a proxy");
+    Some(ChosenProxy {
+        proxy: proxy.no_proxy(NoProxy::from_string(&except.join(","))),
+        skips_short_names: chosen.skips_short_names,
+    })
 }
 
+/// Reads the settings of the system.
 #[cfg(target_os = "macos")]
-async fn read() -> Option<SystemProxy> {
+pub(super) async fn read() -> Option<HttpsProxy> {
     const LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 
     let mut command = tokio::process::Command::new("/usr/sbin/scutil");
@@ -54,7 +82,7 @@ async fn read() -> Option<SystemProxy> {
 }
 
 #[cfg(windows)]
-async fn read() -> Option<SystemProxy> {
+pub(super) async fn read() -> Option<HttpsProxy> {
     const SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
 
     let settings = windows_registry::CURRENT_USER
@@ -71,15 +99,16 @@ async fn read() -> Option<SystemProxy> {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-async fn read() -> Option<SystemProxy> {
+pub(super) async fn read() -> Option<HttpsProxy> {
     None
 }
 
 /// Reads what `scutil --proxy` prints.
 #[cfg(any(test, target_os = "macos"))]
-fn of_macos(printed: &str) -> Option<SystemProxy> {
+fn of_macos(printed: &str) -> Option<HttpsProxy> {
     let (mut inside, mut except) = (Vec::new(), Vec::new());
     let (mut is_on, mut host, mut port) = (false, None, None);
+    let mut skips_short_names = false;
     for line in printed.lines().map(str::trim) {
         if line == "}" {
             inside.pop();
@@ -94,6 +123,7 @@ fn of_macos(printed: &str) -> Option<SystemProxy> {
             ([_], "HTTPSEnable") => is_on = value == "1",
             ([_], "HTTPSProxy") => host = Some(value),
             ([_], "HTTPSPort") => port = Some(value),
+            ([_], "ExcludeSimpleHostnames") => skips_short_names = value == "1",
             ([_, "ExceptionsList"], _) => except.push(exception(value)),
             _ => {}
         }
@@ -103,22 +133,30 @@ fn of_macos(printed: &str) -> Option<SystemProxy> {
         Some(port) => format!("{host}:{port}"),
         None => host.to_owned(),
     };
-    Some(SystemProxy { address, except })
+    Some(HttpsProxy {
+        address,
+        except,
+        skips_short_names,
+    })
 }
 
 /// Reads the values `ProxyServer` and `ProxyOverride` of the registry. The first is one address, or
 /// a list such as `http=a:80;https=b:81`.
 #[cfg(any(test, windows))]
-fn of_windows(servers: &str, except: &str) -> Option<SystemProxy> {
+fn of_windows(servers: &str, except: &str) -> Option<HttpsProxy> {
     let mut servers = servers.split(';').map(str::trim);
     let address = servers.find_map(|server| match server.split_once('=') {
         Some((scheme, address)) => (scheme == "https").then_some(address),
         None => Some(server),
     })?;
     let except = except.split(';').map(str::trim);
-    (!address.is_empty()).then(|| SystemProxy {
+    // Windows writes the hosts without a dot like this.
+    let (short_names, except): (Vec<_>, Vec<_>) =
+        except.partition(|entry| entry.eq_ignore_ascii_case("<local>"));
+    (!address.is_empty()).then(|| HttpsProxy {
         address: address.to_owned(),
-        except: except.map(exception).collect(),
+        except: except.into_iter().map(exception).collect(),
+        skips_short_names: !short_names.is_empty(),
     })
 }
 
@@ -140,54 +178,4 @@ fn exception(entry: &str) -> String {
         }
         _ => entry.strip_prefix("*.").unwrap_or(entry).to_owned(),
     }
-}
-
-/// Catches a proxy that is off or is only for `http` and that gets the requests, and one that gets
-/// those to a host of its exceptions.
-#[test]
-fn the_settings_of_each_system_name_the_proxy_and_its_exceptions() {
-    let printed = "<dictionary> {
-  ExceptionsList : <array> {
-    0 : *.local
-    1 : 169.254/16
-    2 : intranet.example.com
-  }
-  HTTPEnable : 1
-  HTTPPort : 80
-  HTTPProxy : http.example.com
-  HTTPSEnable : 1
-  HTTPSPort : 8443
-  HTTPSProxy : proxy.example.com
-  __SCOPED__ : <dictionary> {
-    en0 : <dictionary> {
-      HTTPSEnable : 0
-      HTTPSProxy : other.example.com
-    }
-  }
-}";
-    let proxy = |address: &str, except: &[&str]| {
-        let except = except.iter().map(|entry| (*entry).to_owned()).collect();
-        let address = address.to_owned();
-        Some(SystemProxy { address, except })
-    };
-    let except = ["local", "169.254.0.0/16", "intranet.example.com"];
-    assert_eq!(of_macos(printed), proxy("proxy.example.com:8443", &except));
-    let off = printed.replacen("HTTPSEnable : 1", "HTTPSEnable : 0", 1);
-    assert_eq!(of_macos(&off), None);
-    assert_eq!(of_macos("<dictionary> {\n}"), None);
-
-    assert_eq!(
-        of_windows("proxy.example.com:8080", "10.*;192.168.1.*;*.example.com"),
-        proxy(
-            "proxy.example.com:8080",
-            &["10.0.0.0/8", "192.168.1.0/24", "example.com"]
-        )
-    );
-    let by_scheme = "http=http.example.com:80;https=proxy.example.com:81";
-    assert_eq!(
-        of_windows(by_scheme, "10.1.2.3"),
-        proxy("proxy.example.com:81", &["10.1.2.3"])
-    );
-    assert_eq!(of_windows("http=http.example.com:80", ""), None);
-    assert_eq!(of_windows("", ""), None);
 }

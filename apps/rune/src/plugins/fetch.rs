@@ -72,12 +72,6 @@ impl Asked {
         self.unread.get() > 0
     }
 
-    /// How many requests wait for the host to look.
-    #[cfg(test)]
-    pub fn count(&self) -> usize {
-        self.requests.borrow().len()
-    }
-
     fn ask(&self, request: PluginRequest, done: Completer) {
         let mut requests = self.requests.borrow_mut();
         if requests.len() < MAX_IN_A_MINUTE {
@@ -146,7 +140,7 @@ pub(super) fn functions(
     let fetch = host.async_function("fetch", move |ctx, args, done| {
         let asked = &asking.fetches;
         let request = if asked.script.is_users() {
-            PluginRequest::new(given(ctx, &args))
+            given(ctx, &args).and_then(PluginRequest::new)
         } else {
             Err(HttpError::not_allowed())
         };
@@ -165,14 +159,19 @@ pub(super) fn functions(
     Ok([("fetch", fetch), ("received", received)])
 }
 
-/// Reads the address, the method, the list of the names and values of the headers in turn, and the
-/// body.
-fn given(ctx: &HostCtx<'_>, args: &[Val]) -> GivenRequest {
+/// Reads the address and the list of the options: the method, the list of the names and values of the
+/// headers in turn, and the body.
+fn given(ctx: &HostCtx<'_>, args: &[Val]) -> Result<GivenRequest, HttpError> {
     let argument = |at: usize| args.get(at).copied().unwrap_or(Val::UNDEFINED);
-    let body = argument(3);
-    let headers = ctx.array_len(argument(2)).map(|count| {
+    let options = argument(1);
+    if ctx.array_len(options).is_none() {
+        return Err(HttpError::invalid_options());
+    }
+    let option = |at| ctx.array_get(options, at).unwrap_or(Val::UNDEFINED);
+    let (method, pairs, body) = (option(0), option(1), option(2));
+    let headers = ctx.array_len(pairs).map(|count| {
         let text = |at| {
-            let item = ctx.array_get(argument(2), at);
+            let item = ctx.array_get(pairs, at);
             item.and_then(|item| ctx.as_str(item))
         };
         let names = (0..count).step_by(2);
@@ -180,16 +179,16 @@ fn given(ctx: &HostCtx<'_>, args: &[Val]) -> GivenRequest {
             .map(|at| (text(at).unwrap_or_default(), text(at + 1)))
             .collect()
     });
-    GivenRequest {
+    Ok(GivenRequest {
         url: ctx.as_str(argument(0)),
-        method: ctx.as_str(argument(1)),
+        method: ctx.as_str(method),
         headers,
         body: match ctx.as_str(body) {
             Some(text) => GivenBody::Text(text),
-            None if body.is_nullish() => GivenBody::Nothing,
+            None if body.is_undefined() => GivenBody::Nothing,
             None => GivenBody::Other,
         },
-    }
+    })
 }
 
 /// What the promise of `host.fetch` resolves to for a request that never went out.

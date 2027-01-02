@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use reqwest::{Certificate, Proxy};
+use reqwest::Certificate;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -21,7 +21,7 @@ use crate::plugins::contract;
 
 type Recorded = Arc<Mutex<Vec<RecordedRequest>>>;
 
-fn get(url: &str) -> GivenRequest {
+pub(super) fn get(url: &str) -> GivenRequest {
     GivenRequest {
         url: Some(url.to_owned()),
         method: Some("GET".to_owned()),
@@ -45,8 +45,10 @@ fn with_headers(headers: &[(&str, &str)]) -> Option<Vec<(String, Option<String>)
     Some(owned.collect())
 }
 
-fn clients() -> PluginHttp {
-    PluginHttp::from_base(Client::builder).expect("the clients")
+/// The clients of an app without a proxy.
+async fn clients(base: impl Fn() -> ClientBuilder) -> PluginHttp {
+    let clients = PluginHttp::from_settings(base, |_| None, async { None }).await;
+    clients.expect("the clients")
 }
 
 /// Sends `given` as the runtime does, with the instances at `instances`.
@@ -54,10 +56,10 @@ async fn fetch_beside(
     given: GivenRequest,
     instances: &[&str],
 ) -> Result<PluginResponse, HttpError> {
-    fetch_with(&clients(), given, instances).await
+    fetch_with(&clients(Client::builder).await, given, instances).await
 }
 
-async fn fetch_with(
+pub(super) async fn fetch_with(
     http: &PluginHttp,
     given: GivenRequest,
     instances: &[&str],
@@ -94,11 +96,11 @@ fn redirect(status: u16, to: &str) -> MockResponse {
     response
 }
 
-fn requests(recorded: &Recorded) -> Vec<RecordedRequest> {
+pub(super) fn requests(recorded: &Recorded) -> Vec<RecordedRequest> {
     recorded.lock().expect("the requests").clone()
 }
 
-fn port_of(origin: &str) -> &str {
+pub(super) fn port_of(origin: &str) -> &str {
     origin.rsplit_once(':').expect("a port").1
 }
 
@@ -174,35 +176,12 @@ async fn http_works_only_for_this_computer() {
     }
 }
 
-/// Catches a request to another computer that leaves without the proxy, and one to this computer
-/// that the proxy gets.
-#[tokio::test]
-async fn only_requests_to_other_computers_use_the_proxy() {
-    let (proxy, asked) = spawn_mock_http(|_| MockResponse::json(502, &json!("down"))).await;
-    let (local, reached) = spawn_mock_http(|_| MockResponse::no_content()).await;
-    let proxy = Proxy::all(&proxy).expect("a proxy");
-    let base = || Client::builder().proxy(proxy.clone());
-    let http = PluginHttp::from_base(base).expect("the clients");
-
-    let response = fetch_with(&http, get(&local), &[]).await;
-    assert_eq!(response.expect("a response").status, 204);
-    assert_eq!(requests(&reached).len(), 1);
-    assert!(requests(&asked).is_empty());
-
-    let failed = fetch_with(&http, get("https://ci.example.com/private"), &[]).await;
-    assert_eq!(refusal(failed).0, HttpErrorCode::ConnectionFailed);
-    let asked = requests(&asked).into_iter();
-    let asked: Vec<_> = asked.map(|sent| (sent.method, sent.target)).collect();
-    let tunnel = ("CONNECT".to_owned(), "ci.example.com:443".to_owned());
-    assert_eq!(asked, [tunnel]);
-}
-
 /// The certificate of `localhost`, which signs itself, and its key.
 const LOCALHOST: &[u8] = include_bytes!("tests/localhost.pem");
 
 /// Answers `http` and `https` on one port, and records the scheme and the request. The path
 /// `/to/<origin>` leads to `/end` of this origin with the same port.
-async fn spawn_both() -> (u16, Arc<Mutex<Vec<(&'static str, RecordedRequest)>>>) {
+pub(super) async fn spawn_both() -> (u16, Arc<Mutex<Vec<(&'static str, RecordedRequest)>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let port = listener.local_addr().expect("address").port();
     let certificate = CertificateDer::from_pem_slice(LOCALHOST).expect("a certificate");
@@ -256,7 +235,7 @@ async fn a_redirect_on_the_same_port_can_lead_to_another_origin() {
     let (port, recorded) = spawn_both().await;
     let trusted = Certificate::from_pem(LOCALHOST).expect("a certificate");
     let base = || Client::builder().add_root_certificate(trusted.clone());
-    let http = PluginHttp::from_base(base).expect("the clients");
+    let http = clients(base).await;
     let sent = async |from: &str, to: &str| {
         let given = GivenRequest {
             headers: with_headers(&[("Authorization", "secret")]),
@@ -453,7 +432,7 @@ async fn a_request_that_nobody_waits_for_follows_no_redirect() {
         .as_ref()
         .map(Arc::downgrade);
     let request = PluginRequest::new(get(&origin)).expect("a request");
-    let http = clients();
+    let http = clients(Client::builder).await;
     let holds = holds.expect("the script");
     let sent = http.fetch("user", request, &holds, &[], TIME_LIMIT);
     assert_eq!(sent.await.expect("a response").status, 307);
@@ -490,7 +469,7 @@ async fn the_time_limit_covers_the_body() {
     let head = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc";
     let origin = spawn_raw(head.into(), true).await;
     let request = PluginRequest::new(get(&origin)).expect("a request");
-    let (http, wanted) = (clients(), Arc::new(()));
+    let (http, wanted) = (clients(Client::builder).await, Arc::new(()));
     let wanted = Arc::downgrade(&wanted);
     let limit = Duration::from_secs(1);
     let sent = http.fetch("user", request, &wanted, &[], limit);
@@ -664,7 +643,7 @@ async fn cookies_are_neither_kept_nor_shown() {
         response
     })
     .await;
-    let http = clients();
+    let http = clients(Client::builder).await;
     let holds = Arc::new(());
     let wanted = Arc::downgrade(&holds);
     for _ in 0..2 {
