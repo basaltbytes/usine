@@ -15,39 +15,36 @@ import type { TranscriptSession } from "~/lib/runs/transcript/model";
 
 /**
  * Returns whether the session does nothing until the operator acts: it is paused, or its turn ended
- * under a Hold, which an `OperatorMessage` from the API places.
+ * and it returned no report.
  */
 export const sessionWaits = ({
   paused,
-  held,
   idle,
-}: Pick<TranscriptSession, "paused" | "held" | "idle">): boolean => paused || (held && idle);
+}: Pick<TranscriptSession, "paused" | "idle">): boolean => paused || idle;
 
 /**
- * Returns the requests, in their order, that give the session a message and let the run go on
- * without the operator. The Release ends the Hold of the turn that reads the message.
+ * Returns the request that gives the session a message and lets the run go on without the operator.
+ * It ends the Hold that an `OperatorMessage` from the API placed: a separate Release can come after
+ * the answer to the message, which then ends the run.
  */
-export const messageActions = (
+export const messageAction = (
   { held }: Pick<TranscriptSession, "held">,
   message: string,
-): ReadonlyArray<OperatorAction> => [Steer.make({ message }), ...(held ? [Release.make()] : [])];
+): OperatorAction => Steer.make(held ? { message, release: true } : { message });
 
 /**
- * Returns the requests, in their order, that let a session that waits go on.
+ * Returns the request that lets a session that waits go on.
  *
  * A Release ends the session with its last answer, so it goes alone only when that answer is the
  * report. A reply to the operator isn't one, so the session gets a message first. Only a message
  * ends a pause.
  */
-export const resumeActions = ({
+export const resumeAction = ({
   paused,
   held,
   answeredOperator,
-}: Pick<
-  TranscriptSession,
-  "paused" | "held" | "answeredOperator"
->): ReadonlyArray<OperatorAction> =>
-  paused || answeredOperator ? messageActions({ held }, resumeMessage) : [Release.make()];
+}: Pick<TranscriptSession, "paused" | "held" | "answeredOperator">): OperatorAction =>
+  paused || answeredOperator ? messageAction({ held }, resumeMessage) : Release.make();
 
 export const sessionTarget = ({ session }: TranscriptSession): SessionTarget =>
   session._tag === "ParentSession"

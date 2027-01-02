@@ -24,10 +24,7 @@
       "empty": { "button": "Pause", "sends": [{ "_tag": "Interrupt" }] },
       "text": {
         "button": "Send",
-        "sends": [
-          { "_tag": "Steer", "message": "Check a run that waits for CI." },
-          { "_tag": "Release" }
-        ]
+        "sends": [{ "_tag": "Steer", "message": "Check a run that waits for CI.", "release": true }]
       }
     },
     {
@@ -94,17 +91,14 @@
         "sends": [
           {
             "_tag": "Steer",
-            "message": "Continue the task. If it is complete, check the checkout and return your final report again."
-          },
-          { "_tag": "Release" }
+            "message": "Continue the task. If it is complete, check the checkout and return your final report again.",
+            "release": true
+          }
         ]
       },
       "text": {
         "button": "Send and resume",
-        "sends": [
-          { "_tag": "Steer", "message": "Check a run that waits for CI." },
-          { "_tag": "Release" }
-        ]
+        "sends": [{ "_tag": "Steer", "message": "Check a run that waits for CI.", "release": true }]
       }
     },
     {
@@ -122,17 +116,38 @@
         "sends": [
           {
             "_tag": "Steer",
-            "message": "Continue the task. If it is complete, check the checkout and return your final report again."
-          },
-          { "_tag": "Release" }
+            "message": "Continue the task. If it is complete, check the checkout and return your final report again.",
+            "release": true
+          }
         ]
       },
       "text": {
         "button": "Send and resume",
+        "sends": [{ "_tag": "Steer", "message": "Check a run that waits for CI.", "release": true }]
+      }
+    },
+    {
+      "name": "answered a message and got no next turn",
+      "transcript": [
+        {
+          "applied": { "_tag": "Steer", "message": "Why?" },
+          "state": { "held": false, "paused": false }
+        },
+        { "event": { "_tag": "SessionIdle", "message": "Because.", "answeredOperator": true } }
+      ],
+      "status": "Waiting for you",
+      "empty": {
+        "button": "Resume",
         "sends": [
-          { "_tag": "Steer", "message": "Check a run that waits for CI." },
-          { "_tag": "Release" }
+          {
+            "_tag": "Steer",
+            "message": "Continue the task. If it is complete, check the checkout and return your final report again."
+          }
         ]
+      },
+      "text": {
+        "button": "Send and resume",
+        "sends": [{ "_tag": "Steer", "message": "Check a run that waits for CI." }]
       }
     },
     {
@@ -148,10 +163,7 @@
       "empty": { "button": "Resume", "sends": [{ "_tag": "Release" }] },
       "text": {
         "button": "Send and resume",
-        "sends": [
-          { "_tag": "Steer", "message": "Check a run that waits for CI." },
-          { "_tag": "Release" }
-        ]
+        "sends": [{ "_tag": "Steer", "message": "Check a run that waits for CI.", "release": true }]
       }
     },
     {

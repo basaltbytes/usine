@@ -118,7 +118,11 @@ const Requests = Schema.Array(
     body: Schema.Struct({
       attemptId: Schema.String,
       target: Schema.Unknown,
-      action: Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String) }),
+      action: Schema.Struct({
+        _tag: Schema.String,
+        message: Schema.optionalKey(Schema.String),
+        release: Schema.optionalKey(Schema.Boolean),
+      }),
     }),
   }),
 );
@@ -204,6 +208,47 @@ it("sends with Enter, once, and takes a new line with Shift+Enter", async () => 
   expect(await actions()).toEqual([
     { _tag: "Steer", message: "Check the second approach\nwith me" },
   ]);
+});
+
+// Catches a box that shows Pause while its message is on the way, and one that loses the text typed
+// meanwhile.
+it("keeps what the operator types while a message is sent", async () => {
+  await commands.interventionResponses(200, true);
+  mount(transcript([]));
+  await box().fill("Go on");
+  await button("Send").click();
+  await expect.poll(actions).toEqual([{ _tag: "Steer", message: "Go on" }]);
+  await expect.element(button("Sending…")).toBeDisabled();
+  await box().fill("");
+  expect(buttons()).toEqual(["Sending…"]);
+  await box().fill("Also run the linter");
+  await userEvent.keyboard("{Enter}");
+  await commands.releaseInterventions();
+  await expect.element(button("Send")).toBeEnabled();
+  await expect.element(box()).toHaveValue("Also run the linter");
+  expect(await actions()).toHaveLength(1);
+});
+
+// Catches a pause or a resume that looks like a message on the way, or that clears the box.
+it.each([
+  { name: "Pause", events: [] },
+  {
+    name: "Resume",
+    events: [{ applied: { _tag: "Interrupt" }, state: { held: false, paused: true } }],
+  },
+])("keeps the draft typed during a $name", async ({ name, events }) => {
+  await commands.interventionResponses(200, true);
+  mount(transcript(events));
+  await button(name).click();
+  await expect.poll(actions).toHaveLength(1);
+  // The button's spinner also names it.
+  await expect.element(page.getByRole("button", { name, exact: false })).toBeDisabled();
+  await box().fill("Also run the linter");
+  const send = name === "Pause" ? "Send" : "Send and resume";
+  await expect.element(button(send)).toBeDisabled();
+  await commands.releaseInterventions();
+  await expect.element(button(send)).toBeEnabled();
+  await expect.element(box()).toHaveValue("Also run the linter");
 });
 
 // Catches the second click of a double-click on Send, which would pause the agent, because Pause

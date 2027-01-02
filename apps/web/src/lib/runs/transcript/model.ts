@@ -600,7 +600,6 @@ export const sessionActivityLabel = (session: TranscriptSession): string => {
     .find((entry) => entry._tag === "Tool" && entry.state._tag === "Running");
   // A command that runs when the operator pauses the session still finishes.
   if (session.paused) return tool === undefined ? "Paused" : "Pausing…";
-  if (session.held && session.idle) return "Waiting for you";
-  if (session.idle) return "Waiting for input";
+  if (session.idle) return "Waiting for you";
   return tool?._tag === "Tool" ? `Running ${tool.name}` : "Working";
 };

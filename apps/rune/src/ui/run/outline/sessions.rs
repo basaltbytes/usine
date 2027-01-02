@@ -170,7 +170,7 @@ pub(super) fn session_row_el(
 
     let dot_state = match session.status {
         SessionStatus::Live => {
-            if session.waits() || session.idle {
+            if session.waits() {
                 "Waiting"
             } else {
                 "Running"
@@ -186,8 +186,6 @@ pub(super) fn session_row_el(
                 session.activity_label.as_str(),
                 theme.ink(theme.colors.needs_you),
             ))
-        } else if session.idle {
-            Some(("Idle", theme.ink(theme.colors.needs_you)))
         } else {
             Some(("Live", theme.ink(theme.colors.run_active)))
         }

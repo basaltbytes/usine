@@ -10,8 +10,8 @@ import { api } from "~/lib/api";
 import { sendLabel } from "~/lib/conversations/strings";
 import { runDetailKey } from "~/lib/runs/queries";
 import {
-  messageActions,
-  resumeActions,
+  messageAction,
+  resumeAction,
   sessionTarget,
   sessionWaits,
 } from "~/lib/runs/session-control";
@@ -27,8 +27,8 @@ import { pauseKeys } from "~/lib/strings";
 type SessionComposerProps = { readonly runId: RunId; readonly session: TranscriptSession };
 
 interface SessionRequest {
-  readonly actions: ReadonlyArray<OperatorAction>;
-  /** The text of the box that the actions send, or `null` for a pause or a resume. */
+  readonly action: OperatorAction;
+  /** The text of the box that the action sends, or `null` for a pause or a resume. */
   readonly text: string | null;
 }
 
@@ -42,21 +42,17 @@ export const SessionComposer = ({ runId, session }: SessionComposerProps) => {
   const waits = sessionWaits(session);
   const agent = session.session.agent;
   const request = useMutation({
-    mutationFn: async ({ actions }: SessionRequest) => {
-      for (const action of actions) {
-        // oxlint-disable-next-line no-await-in-loop -- The Release ends the Hold of the turn that the message before it starts.
-        await api((client) =>
-          client.intervene({
-            params: { runId },
-            payload: SessionIntervention.make({
-              attemptId: session.attemptId,
-              target: sessionTarget(session),
-              action,
-            }),
+    mutationFn: ({ action }: SessionRequest) =>
+      api((client) =>
+        client.intervene({
+          params: { runId },
+          payload: SessionIntervention.make({
+            attemptId: session.attemptId,
+            target: sessionTarget(session),
+            action,
           }),
-        );
-      }
-    },
+        }),
+      ),
     onSuccess: (_result, { text }) => {
       if (text !== null) setDraft((current) => (current.trim() === text ? "" : current));
     },
@@ -76,10 +72,10 @@ export const SessionComposer = ({ runId, session }: SessionComposerProps) => {
   };
   const send = () => {
     const text = draft.trim();
-    ask({ actions: messageActions(session, text), text });
+    ask({ action: messageAction(session, text), text });
   };
   const toggle = () =>
-    ask({ actions: waits ? resumeActions(session) : [Interrupt.make()], text: null });
+    ask({ action: waits ? resumeAction(session) : Interrupt.make(), text: null });
   const sending = request.isPending && request.variables.text !== null;
   usePageCommands(
     request.isPending

@@ -24,9 +24,7 @@ impl std::fmt::Debug for InterveneKind {
             Self::Message { text, release } => action
                 .field("characters", &text.chars().count())
                 .field("release", release),
-            Self::Resume { message, release } => {
-                action.field("message", message).field("release", release)
-            }
+            Self::Resume { release } => action.field("release", release),
             Self::Interrupt | Self::Release | Self::ReturnAnswer => &mut action,
         }
         .finish()
@@ -703,7 +701,7 @@ mod tests {
                 release: true,
             },
         ] {
-            let requests = format!("{:?}", action.requests());
+            let request = format!("{:?}", action.request());
             let command = AppCommand::Intervene {
                 run_id: "run-1".to_owned(),
                 attempt_id: "att-1".to_owned(),
@@ -711,7 +709,7 @@ mod tests {
                 action,
                 review_request: None,
             };
-            for written in [format!("{command:?}"), requests] {
+            for written in [format!("{command:?}"), request] {
                 assert!(!written.contains("hunter2"), "{written}");
             }
         }

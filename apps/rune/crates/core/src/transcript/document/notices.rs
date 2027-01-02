@@ -682,7 +682,6 @@ pub(super) fn conflicting_salvage_message(value: Option<&Value>) -> Option<Strin
 
 pub(super) fn session_activity_label(
     status: SessionStatus,
-    held: bool,
     paused: bool,
     idle: bool,
     entries: &[ProjectedEntry],
@@ -703,11 +702,8 @@ pub(super) fn session_activity_label(
         }
         .to_owned();
     }
-    if held && idle {
-        return "Waiting for you".to_owned();
-    }
     if idle {
-        return "Waiting for input".to_owned();
+        return "Waiting for you".to_owned();
     }
     if let Some(tool) = running {
         format!("Running {}", tool.name)

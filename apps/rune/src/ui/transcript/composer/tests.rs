@@ -93,7 +93,7 @@ fn requests(rx: &mut Sent) -> Value {
     let mut sent = Vec::new();
     while let Ok(command) = rx.try_recv() {
         if let AppCommand::Intervene { action, .. } = command {
-            sent.extend(action.requests());
+            sent.push(action.request());
         }
     }
     serde_json::to_value(sent).expect("the requests")

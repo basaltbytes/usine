@@ -13,8 +13,7 @@ const sessionStatus = (
   session: TranscriptSession,
 ): { readonly text: string; readonly tone: string; readonly since?: string } | null => {
   if (session.status !== "Live") return null;
-  if (sessionWaits(session) || session.idle)
-    return { text: sessionActivityLabel(session), tone: "text-needs-you" };
+  if (sessionWaits(session)) return { text: sessionActivityLabel(session), tone: "text-needs-you" };
   return { text: "Working", tone: "text-run-active", since: session.receivedAt };
 };
 

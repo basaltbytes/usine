@@ -279,10 +279,7 @@ async fn only_a_sent_message_clears_the_box() {
         text: "Go on".into(),
         release: true,
     };
-    let resume = InterveneKind::Resume {
-        message: true,
-        release: true,
-    };
+    let resume = InterveneKind::Resume { release: true };
     let comment = InterveneKind::Steer("Why?".into());
     for (action, review_request, clears) in [
         (message, None, Some(true)),

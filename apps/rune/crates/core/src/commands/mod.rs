@@ -578,10 +578,8 @@ pub enum InterveneKind {
     Interrupt,
     Release,
     ReturnAnswer,
-    /// Lets a session that waits for the operator go on: tells it to continue, ends its Hold, or
-    /// does both in this order.
+    /// Tells a session that waits for the operator to continue. `release` ends its Hold.
     Resume {
-        message: bool,
         release: bool,
     },
 }

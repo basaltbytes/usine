@@ -141,6 +141,9 @@ pub enum OperatorActionPayload {
         message: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+        /// Whether the message also ends the Hold of the session.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        release: bool,
     },
     Interrupt,
     Release,
@@ -304,6 +307,7 @@ mod tests {
             action: OperatorActionPayload::Steer {
                 message: "Focus on tests".to_owned(),
                 id: None,
+                release: false,
             },
         };
         let s = serde_json::to_string(&req).expect("serialize");

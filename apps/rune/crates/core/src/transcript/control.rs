@@ -11,45 +11,42 @@ pub const RESUME_MESSAGE: &str =
     "Continue the task. If it is complete, check the checkout and return your final report again.";
 
 impl InterveneKind {
-    /// The requests that the server gets, in their order.
-    pub fn requests(&self) -> Vec<OperatorActionPayload> {
-        let steer = |message: &str| OperatorActionPayload::Steer {
+    /// The request that the server gets. A message ends the Hold itself: a separate Release can come
+    /// after the answer to the message, which then ends the run.
+    pub fn request(&self) -> OperatorActionPayload {
+        let steer = |message: &str, release: bool| OperatorActionPayload::Steer {
             message: message.to_owned(),
             id: None,
-        };
-        let then_release = |message: Option<OperatorActionPayload>, release: bool| {
-            let release = release.then_some(OperatorActionPayload::Release);
-            message.into_iter().chain(release).collect()
+            release,
         };
         match self {
-            Self::Steer(message) => vec![steer(message)],
-            Self::Message { text, release } => then_release(Some(steer(text)), *release),
-            Self::Interrupt => vec![OperatorActionPayload::Interrupt],
-            Self::Release => vec![OperatorActionPayload::Release],
-            Self::ReturnAnswer => vec![OperatorActionPayload::ReturnAnswer],
-            Self::Resume { message, release } => {
-                then_release(message.then(|| steer(RESUME_MESSAGE)), *release)
-            }
+            Self::Steer(message) => steer(message, false),
+            Self::Message { text, release } => steer(text, *release),
+            Self::Interrupt => OperatorActionPayload::Interrupt,
+            Self::Release => OperatorActionPayload::Release,
+            Self::ReturnAnswer => OperatorActionPayload::ReturnAnswer,
+            Self::Resume { release } => steer(RESUME_MESSAGE, *release),
         }
     }
 }
 
 impl TranscriptSession {
     /// Whether the session does nothing until the operator acts: it is paused, or its turn ended
-    /// under a Hold, which an `OperatorMessage` from the API places.
+    /// and it returned no report.
     pub fn waits(&self) -> bool {
-        self.paused || (self.held && self.idle)
+        self.paused || self.idle
     }
 
-    /// The requests that let a session that [waits](Self::waits) go on.
+    /// What lets a session that [waits](Self::waits) go on.
     ///
     /// A Release ends the session with its last answer, so it goes alone only when that answer is
-    /// the report. A reply to the operator isn't one: the session gets a message first, and the
-    /// Release then ends the Hold of the turn that the message starts.
+    /// the report. A reply to the operator isn't one, so the session gets a message. Only a message
+    /// ends a pause.
     pub fn resume(&self) -> InterveneKind {
-        InterveneKind::Resume {
-            message: self.paused || self.answered_operator,
-            release: self.held,
+        if self.paused || self.answered_operator {
+            InterveneKind::Resume { release: self.held }
+        } else {
+            InterveneKind::Release
         }
     }
 }
