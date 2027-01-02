@@ -140,6 +140,7 @@ impl RuntimeActor {
             AppCommand::ReloadConfig => self.reload_config(),
             cmd @ (AppCommand::LoadDesktopPlugins { .. }
             | AppCommand::SetPluginEnabled { .. }
+            | AppCommand::ApproveDesktopPlugin { .. }
             | AppCommand::PreparePluginPath(_)
             | AppCommand::CreateDesktopPlugin { .. }
             | AppCommand::PluginFetch { .. }) => self.handle_plugin_command(&cmd),

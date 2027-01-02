@@ -475,6 +475,7 @@ pub(in crate::runtime) fn test_actor_at(
         plugins: None,
         plugin_http: Arc::default(),
         blocked_plugin: None,
+        plugin_approvals: None,
         preconnected_local: None,
         updater_override: None,
     };
@@ -587,6 +588,7 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
         plugins: None,
         plugin_http: Arc::default(),
         blocked_plugin: None,
+        plugin_approvals: None,
         preconnected_local: None,
         updater_override: None,
     };
@@ -904,6 +906,7 @@ async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking
         plugins: None,
         plugin_http: Arc::default(),
         blocked_plugin: None,
+        plugin_approvals: None,
         preconnected_local: None,
         updater_override: None,
     };

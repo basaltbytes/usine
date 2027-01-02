@@ -1,10 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use super::preferences::App;
 use super::*;
 use crate::plugins::{
-    GivenBody, GivenRequest, HttpError, HttpErrorCode, PluginFiles, PluginRequest, PluginResponse,
-    blocked,
+    GivenBody, GivenRequest, HttpError, HttpErrorCode, Permissions, PluginFiles, PluginRequest,
+    PluginResponse, blocked,
 };
 
 impl App {
@@ -19,6 +20,39 @@ impl App {
             })
             .await
     }
+
+    /// What the user approved for each plugin, as the app hears it at launch.
+    async fn approvals(&self) -> Option<BTreeMap<String, Permissions>> {
+        self.disabled(0).await.approvals
+    }
+
+    fn approve(&self, id: &str, host: &str) {
+        self.handle.send(AppCommand::ApproveDesktopPlugin {
+            id: id.to_owned(),
+            permissions: get_from(host),
+        });
+    }
+}
+
+/// The permissions of a plugin that only gets data from `host`.
+fn get_from(host: &str) -> Permissions {
+    let saved = json!([{ "host": host, "methods": ["GET", "HEAD"] }]);
+    serde_json::from_value(saved).expect("permissions")
+}
+
+fn approved(plugins: &[(&str, &str)]) -> Option<BTreeMap<String, Permissions>> {
+    let plugins = plugins.iter();
+    Some(
+        plugins
+            .map(|(id, host)| ((*id).to_owned(), get_from(host)))
+            .collect(),
+    )
+}
+
+/// Puts `text` in the file of the approvals, as an earlier launch left it.
+fn write_approvals(file: &Path, text: &str) {
+    std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
+    std::fs::write(file, text).expect("the approvals");
 }
 
 /// Catches a script that blocks the window at each launch, so that the user can't turn it off.
@@ -156,6 +190,7 @@ async fn no_plugins_reads_no_script() {
     let app = App::launch_with(&tmp, "{}", options);
     let files = app.disabled(0).await;
     assert!(files.complete && files.scripts.is_empty());
+    assert_eq!(files.approvals, None);
     // A reader that runs answers this with what it read.
     let id = None;
     app.handle.send(AppCommand::LoadDesktopPlugins { id });
@@ -166,6 +201,98 @@ async fn no_plugins_reads_no_script() {
         _ => None,
     };
     assert_eq!(app.sink.wait_for(0, answer).await, 0);
+}
+
+/// Catches a question at each launch, and an approval that removes the one of another plugin.
+#[tokio::test]
+async fn approvals_are_there_at_the_next_launch() {
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::launch(&tmp, "{}");
+    assert_eq!(app.approvals().await, approved(&[]));
+    app.approve("builds", "old.example.com");
+    app.approve("deploys", "cd.example.com");
+    app.approve("builds", "ci.example.com");
+    app.handle.shutdown_and_wait();
+
+    let app = App::launch(&tmp, "{}");
+    let both = approved(&[("builds", "ci.example.com"), ("deploys", "cd.example.com")]);
+    assert_eq!(app.approvals().await, both);
+}
+
+/// Catches a broken file that stops the app, approves something, or blocks the next approval.
+#[tokio::test]
+async fn a_broken_file_approves_nothing_until_the_next_approval() {
+    let builds = json!([{ "host": "ci.example.com", "methods": ["GET"] }]);
+    for broken in [
+        "".to_owned(),
+        "{,".to_owned(),
+        "[]".to_owned(),
+        json!({ "user": null }).to_string(),
+        json!({ "user": [builds] }).to_string(),
+        json!({ "user": { "builds": builds, "deploys": ["cd.example.com"] } }).to_string(),
+    ] {
+        let tmp = TempDir::new().expect("temp dir");
+        let file = temp_paths(&tmp).plugin_approvals_file;
+        write_approvals(&file, &broken);
+        let app = App::launch(&tmp, "{}");
+        assert_eq!(app.approvals().await, approved(&[]), "{broken}");
+        let kept = std::fs::read_to_string(&file).expect("the file");
+        assert_eq!(kept, broken, "only an approval replaces the file");
+        app.approve("runs", "ci.example.com");
+        app.handle.shutdown_and_wait();
+
+        let app = App::launch(&tmp, "{}");
+        let runs = approved(&[("runs", "ci.example.com")]);
+        assert_eq!(app.approvals().await, runs, "{broken}");
+    }
+}
+
+/// Catches an approval that is lost without a word, and one that counts only once it is saved.
+#[tokio::test]
+async fn an_approval_that_is_not_saved_gives_a_message_and_still_counts() {
+    let tmp = TempDir::new().expect("temp dir");
+    let file = temp_paths(&tmp).plugin_approvals_file;
+    std::fs::create_dir_all(&file).expect("a folder in its place");
+    let app = App::launch(&tmp, "{}");
+    assert_eq!(app.approvals().await, approved(&[]));
+    app.approve("builds", "ci.example.com");
+    let cause = |event: &BackendEvent| match event {
+        BackendEvent::ActionFinished { label, error } if label == "Approval not saved" => {
+            error.clone()
+        }
+        _ => None,
+    };
+    let cause = app.sink.wait_for(0, cause).await;
+    assert!(cause.contains("approvals.json"), "{cause}");
+
+    std::fs::remove_dir(&file).expect("the folder goes");
+    app.approve("deploys", "cd.example.com");
+    app.handle.shutdown_and_wait();
+    let app = App::launch(&tmp, "{}");
+    let both = approved(&[("builds", "ci.example.com"), ("deploys", "cd.example.com")]);
+    assert_eq!(app.approvals().await, both);
+}
+
+/// Catches an older version of the app that deletes the approvals of a newer one.
+#[tokio::test]
+async fn an_approval_keeps_the_places_of_a_later_version() {
+    let tmp = TempDir::new().expect("temp dir");
+    let file = temp_paths(&tmp).plugin_approvals_file;
+    let later = json!({ "https://usine.example.com": { "builds": { "hosts": 2 } } });
+    write_approvals(&file, &json!({ "instances": later }).to_string());
+    let app = App::launch(&tmp, "{}");
+    assert_eq!(app.approvals().await, approved(&[]));
+    app.approve("ci-builds", "ci.example.com");
+    app.handle.shutdown_and_wait();
+
+    let saved = std::fs::read_to_string(&file).expect("the file");
+    assert_eq!(
+        serde_json::from_str::<Value>(&saved).expect("JSON"),
+        json!({
+            "user": { "ci-builds": [{ "host": "ci.example.com", "methods": ["GET", "HEAD"] }] },
+            "instances": later,
+        })
+    );
 }
 
 /// Asks for the address `to` in the name of `init.js`, and returns the answer.

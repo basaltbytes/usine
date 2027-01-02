@@ -2,6 +2,7 @@
 //!
 //! The app itself runs them. This module finds, checks, and watches their files.
 
+mod approvals;
 pub mod blocked;
 mod create;
 mod discover;
@@ -16,10 +17,11 @@ mod tests;
 mod text;
 mod watch;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub use usine_rune_plugin_contract as contract;
 
+pub(crate) use approvals::Approvals;
 pub use create::{NewPlugin, NotCreated};
 pub use discover::ScriptFolders;
 pub use http::{GivenBody, GivenRequest, HttpError, HttpErrorCode, PluginRequest, PluginResponse};
@@ -52,6 +54,9 @@ pub struct PluginFiles {
     pub restart: bool,
     /// Every script that `config.json` turns off.
     pub disabled: Option<BTreeSet<String>>,
+    /// The hosts that the user approved, by plugin of the plugins folder. Only the first event of a
+    /// launch that reads scripts has them.
+    pub approvals: Option<BTreeMap<String, Permissions>>,
     /// The script that blocked the window during the last launch. It is now off.
     pub blocked: Option<String>,
 }

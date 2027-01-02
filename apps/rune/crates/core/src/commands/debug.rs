@@ -215,6 +215,11 @@ impl std::fmt::Debug for AppCommand {
                 .field("id", id)
                 .field("enabled", enabled)
                 .finish(),
+            Self::ApproveDesktopPlugin { id, permissions } => f
+                .debug_struct("ApproveDesktopPlugin")
+                .field("id", id)
+                .field("permissions", permissions)
+                .finish(),
             Self::PreparePluginPath(reveal) => {
                 f.debug_tuple("PreparePluginPath").field(reveal).finish()
             }
