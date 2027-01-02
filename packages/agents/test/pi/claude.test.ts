@@ -21,6 +21,7 @@ import {
   request,
   scripted,
   turnDriver,
+  wentOn,
   workerCommands,
 } from "./claude/fixture.ts";
 import { Harness } from "@usine/core/agent/brain";
@@ -604,7 +605,8 @@ describe("Claude child backend", () => {
           assert.strictEqual(firstReceipt, first.id);
           yield* Queue.offer(output, { type: "result", subtype: "success", result: "Done" });
           yield* running.intervene(Release.make(), noDelivery);
-          assert.strictEqual((yield* running.result).message, "Done");
+          yield* Queue.offerAll(output, wentOn);
+          assert.strictEqual((yield* running.result).message, "Task done");
           const duplicate = yield* Queue.clear(receipts);
           assert.deepStrictEqual(duplicate, []);
         }).pipe(
@@ -1002,10 +1004,12 @@ describe("Claude child backend", () => {
                 ? { ...result, user_message_uuids: steers.map(({ id }) => id) }
                 : result,
             );
+            // A reply to the operator starts one more turn, which the session returns.
+            if (answered) yield* Queue.offerAll(output, wentOn);
             return yield* running.result;
           }).pipe(Effect.scoped, Effect.provide(claudeChild.pipe(Layer.provide(sdk))));
-          assert.strictEqual(result.message, "Done");
-          assert.strictEqual(result.answeredOperator, answered);
+          assert.strictEqual(result.message, answered ? "Task done" : "Done");
+          assert.isFalse(result.answeredOperator);
         }).pipe(Effect.scoped),
       );
 
@@ -1062,10 +1066,12 @@ describe("Claude child backend", () => {
             result: "Done",
             queued_turn_count: 0,
           });
+          const own = yield* Queue.take(inputs);
+          assert.strictEqual(own.message.content, CONTINUATION_MESSAGE);
+          yield* Queue.offerAll(output, wentOn);
           return yield* running.result;
         }).pipe(Effect.scoped, Effect.provide(claudeChild.pipe(Layer.provide(sdk))));
-        assert.strictEqual(result.message, "Done");
-        assert.isTrue(result.answeredOperator);
+        assert.strictEqual(result.message, "Task done", "the reply starts one more turn");
       }).pipe(Effect.scoped),
   );
 
@@ -1300,13 +1306,13 @@ describe("Claude child backend", () => {
             result: "Done",
             queued_turn_count: 0,
           });
+          yield* Queue.offerAll(output, wentOn);
           return yield* running.result;
         }).pipe(
           Effect.scoped,
           Effect.provide(claudeChild.pipe(Layer.provide(sdk), Layer.provideMerge(logs.layer))),
         );
-        assert.strictEqual(result.message, "Done");
-        assert.isTrue(result.answeredOperator);
+        assert.strictEqual(result.message, "Task done", "the reply starts one more turn");
       }).pipe(Effect.scoped),
   );
 
@@ -1574,6 +1580,7 @@ describe("Claude child backend", () => {
           result: "Done",
           queued_turn_count: 0,
         });
+        yield* Queue.offerAll(output(), wentOn);
         yield* until("SessionFinished");
         assert.lengthOf(
           taken.filter((tag) => tag === "ProviderAnswered"),
@@ -1582,8 +1589,7 @@ describe("Claude child backend", () => {
         );
         return yield* running.result;
       }).pipe(Effect.scoped, Effect.provide(claudeChild.pipe(Layer.provide(sdk))));
-      assert.strictEqual(result.message, "Done");
-      assert.isTrue(result.answeredOperator);
+      assert.strictEqual(result.message, "Task done", "the reply starts one more turn");
     }).pipe(Effect.scoped),
   );
 
@@ -1705,10 +1711,10 @@ describe("Claude child backend", () => {
           result: "Done",
           queued_turn_count: 0,
         });
+        yield* Queue.offerAll(output, wentOn);
         return yield* running.result;
       }).pipe(Effect.scoped, Effect.provide(claudeChild.pipe(Layer.provide(sdk))));
-      assert.strictEqual(result.message, "Done");
-      assert.isTrue(result.answeredOperator);
+      assert.strictEqual(result.message, "Task done", "the reply starts one more turn");
     }).pipe(Effect.scoped),
   );
 
@@ -2534,8 +2540,9 @@ describe("Claude child backend", () => {
             { type: "system", subtype: "session_state_changed", state: "running" },
             answered("CI is still running"),
             { type: "system", subtype: "session_state_changed", state: "idle" },
+            ...wentOn,
           ]);
-          assert.strictEqual((yield* Fiber.join(result)).message, "CI is still running");
+          assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
         }).pipe(
           Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
           Effect.scoped,
@@ -2804,8 +2811,10 @@ describe("Claude child backend", () => {
           yield* Queue.offerAll(outputs.at(-1)!, [
             { type: "system", subtype: "background_tasks_changed", tasks: [] },
             { type: "system", subtype: "session_state_changed", state: "idle" },
+            // The turn read the steer again and called no tool, so its answer is a reply.
+            ...wentOn,
           ]);
-          assert.strictEqual((yield* Fiber.join(result)).message, "Pushed the branch.");
+          assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
           const tokens = (yield* Fiber.join(transcript)).flatMap((event) =>
             event._tag === "SessionTokensUpdated" ? [event.totalTokens] : [],
           );
@@ -2855,8 +2864,8 @@ describe("Claude child backend", () => {
           yield* Queue.offer(outputs[0]!, lost);
           assert.strictEqual((yield* Queue.take(inputs)).message.content, CONTINUATION_MESSAGE);
           assert.strictEqual((yield* Queue.take(inputs)).uuid, second.id);
-          yield* Queue.offer(outputs.at(-1)!, answered("Lint passed"));
-          assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+          yield* Queue.offerAll(outputs.at(-1)!, [answered("Lint passed"), ...wentOn]);
+          assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
         }).pipe(Effect.provide(layer), Effect.scoped);
       }),
     );

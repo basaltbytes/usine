@@ -16,7 +16,8 @@ import {
 } from "../../src/runtime.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
 import { ConversationFactory } from "../../src/harness/conversation/conversation.ts";
-import { holdSend, endBackgroundWork } from "./waiting.ts";
+import { CONTINUATION_TURN } from "../../src/harness/user-turn.ts";
+import { answerOwnTurn, endBackgroundWork, holdSend } from "./waiting.ts";
 import type { SessionScenario } from "./transcript.ts";
 
 export const waitScript = `const fs = require('node:fs');
@@ -104,10 +105,16 @@ export const runScenario = (
       if (scenario === "restart") return yield* restart(base);
       const background = scenario === "background-ends-while-waiting";
       const usesTool = scenario !== "simple" && !background;
-      const duringSend =
-        scenario === "interrupt-during-send" || scenario === "cancelled-input"
-          ? yield* holdSend
+      const ownTurn =
+        scenario === "steer" || scenario === "cancelled-input"
+          ? yield* answerOwnTurn("REPLAY_GUIDED, and the task is done")
           : undefined;
+      const duringSend =
+        scenario === "interrupt-during-send"
+          ? yield* holdSend
+          : scenario === "cancelled-input" && ownTurn !== undefined
+            ? yield* holdSend.pipe(Effect.provideService(ConversationFactory, ownTurn.factory))
+            : undefined;
       if (usesTool) yield* fs.writeFileString(`${base.cwd}/wait.cjs`, waitScript);
       const request = usesTool
         ? ChildRequest.make({ ...base, prompt: waitingPrompt })
@@ -122,7 +129,9 @@ export const runScenario = (
         assert.include(failure.cause.stderrTail, "replayed early exit");
         return [];
       }
-      const factory = background ? yield* endBackgroundWork : duringSend?.factory;
+      const factory = background
+        ? yield* endBackgroundWork
+        : (duringSend?.factory ?? ownTurn?.factory);
       const launch = backend.launch(request);
       const running = yield* factory === undefined
         ? launch
@@ -241,6 +250,12 @@ export const runScenario = (
           : !usesTool || scenario === "transport-loss"
             ? "REPLAY_DONE"
             : "REPLAY_GUIDED";
+      if (ownTurn !== undefined)
+        assert.deepStrictEqual(
+          ownTurn.inputs,
+          [CONTINUATION_TURN],
+          "the reply to the steer starts one more turn",
+        );
       if (background) {
         const work = events.filter((event) => event._tag === "BackgroundWorkUpdated");
         assert.deepEqual(

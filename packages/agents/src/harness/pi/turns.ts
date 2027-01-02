@@ -160,6 +160,8 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
           ? startTurn(message).pipe(Effect.as("read" as const))
           : queueSteer(message),
       ),
+    // Pi's prompt returned, so a steering message would wait for a prompt that never comes.
+    startOwnTurn: startTurn,
     pause: Effect.void,
     beforeFinish: Effect.void,
     maxBackgroundWaitMinutes: options.maxBackgroundWaitMinutes,

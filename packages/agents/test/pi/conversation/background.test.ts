@@ -74,6 +74,7 @@ describe("background work", () => {
       assert.notInclude(emitted, "AnswerWaitEnded");
       yield* session.turnStarted;
       yield* session.reportBackground(nothingRuns);
+      yield* session.runTool("call-1");
       yield* session.finish("Checked the logs");
       assert.strictEqual((yield* Fiber.join(session.result)).message, "Checked the logs");
     }),
@@ -568,6 +569,7 @@ describe("background work", () => {
         yield* TestClock.adjust("1 day");
         assert.isUndefined(session.result.pollUnsafe(), "the old answer doesn't return");
         yield* session.turnStarted;
+        yield* session.runTool("call-1");
         yield* session.finish("CI passed");
         assert.strictEqual((yield* Fiber.join(session.result)).message, "CI passed");
       }),
@@ -714,6 +716,7 @@ describe("background work", () => {
       const channel = yield* sessionChannel({ sessionId: session.id, label: "Conversation test" });
       const sending = yield* Deferred.make<void>();
       const sent = yield* Deferred.make<void, SessionOperationError>();
+      const ownTurns: Array<string> = [];
       const controls = yield* sessionConversation({
         session,
         channel,
@@ -725,6 +728,10 @@ describe("background work", () => {
             Effect.andThen(Deferred.await(sent)),
             Effect.as("read" as const),
           ),
+        startOwnTurn: (message) =>
+          Effect.sync(() => {
+            ownTurns.push(message);
+          }),
         pause: Effect.void,
         beforeFinish: Effect.void,
         maxBackgroundWaitMinutes: Option.as(lost, 2),
@@ -744,7 +751,14 @@ describe("background work", () => {
           cause: "",
         }),
       );
-      return { channel, controls, lock, refuse, unlock: Deferred.succeed(sent, undefined) };
+      return {
+        channel,
+        controls,
+        lock,
+        ownTurns,
+        refuse,
+        unlock: Deferred.succeed(sent, undefined),
+      };
     });
 
   it.effect.each([
@@ -770,6 +784,7 @@ describe("background work", () => {
         yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
         assert.isUndefined(session.result.pollUnsafe(), "the steer's turn replaces the answer");
         yield* session.turnStarted;
+        yield* session.runTool("call-1");
         yield* session.finish("Checked the logs");
         assert.strictEqual((yield* Fiber.join(session.result)).message, "Checked the logs");
       }),
@@ -871,7 +886,7 @@ describe("background work", () => {
 
   it.effect("applies a snapshot after an answer that waits for the lock before it", () =>
     Effect.gen(function* () {
-      const { channel, controls, lock, unlock } = yield* lockedBySteer("snapshot-order");
+      const { controls, lock, ownTurns, unlock } = yield* lockedBySteer("snapshot-order");
       const steer = yield* lock;
       const answer = yield* controls
         .finish("Done")
@@ -883,11 +898,7 @@ describe("background work", () => {
       yield* Fiber.join(steer);
       yield* Fiber.join(answer);
       yield* Fiber.join(snapshot);
-      assert.strictEqual(
-        (yield* Deferred.await(channel.result)).message,
-        "Done",
-        "the answer came before the work, so it doesn't wait for it",
-      );
+      assert.lengthOf(ownTurns, 1, "the answer came before the work, so it doesn't wait for it");
     }),
   );
 

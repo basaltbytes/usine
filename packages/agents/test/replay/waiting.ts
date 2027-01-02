@@ -56,6 +56,35 @@ export const holdSend = Effect.gen(function* () {
 });
 
 /**
+ * The recorded traffic ends with the reply to the steer. Answers the turn that then goes on with the
+ * task with `answer`, in place of the harness, and lists that turn's input in `inputs`.
+ */
+export const answerOwnTurn = (answer: string) =>
+  Effect.gen(function* () {
+    const make = yield* ConversationFactory;
+    const inputs: Array<string> = [];
+    const factory: typeof make = (options) =>
+      Effect.gen(function* () {
+        const scope = yield* Effect.scope;
+        const asked = yield* Deferred.make<void>();
+        const conversation = yield* make({
+          ...options,
+          startOwnTurn: (message) =>
+            Effect.sync(() => {
+              inputs.push(message);
+            }).pipe(Effect.andThen(Deferred.succeed(asked, undefined)), Effect.asVoid),
+        });
+        yield* Deferred.await(asked).pipe(
+          Effect.andThen(conversation.finish(answer)),
+          Effect.orDie,
+          Effect.forkIn(scope),
+        );
+        return conversation;
+      });
+    return { factory, inputs };
+  });
+
+/**
  * Codex has no native work snapshots. Supply both harnesses with the same snapshots around
  * the adapter's actual answer, and run just the background timers on the test clock.
  */

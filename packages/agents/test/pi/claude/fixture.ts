@@ -275,6 +275,13 @@ export const assistant = (text: string) => ({
   type: "assistant",
   message: { model: "claude-sonnet-4-6", content: [{ type: "text", text }] },
 });
+/** The turn that goes on with the task after an answer that only replies to the operator. */
+export const wentOn = [
+  state("running"),
+  assistant("Task done"),
+  answered("Task done"),
+  state("idle"),
+];
 /** A turn that answers while a background command runs. */
 export const answeredWithWork = [
   state("running"),

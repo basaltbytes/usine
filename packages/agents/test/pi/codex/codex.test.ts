@@ -2,6 +2,7 @@ import {
   completionSpec,
   connectionLayer,
   finishedTurn,
+  ranCommand,
   request,
   successfulResponses,
   userMessage,
@@ -195,6 +196,50 @@ describe("Codex child backend", () => {
     }),
   );
 
+  // Catches a continuation that Codex queues for a turn that never starts.
+  it.effect("starts one more turn after a turn that only answered a steer", () =>
+    Effect.gen(function* () {
+      const { server, original, submitted } = yield* lostAppServer([]);
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(request());
+        const result = yield* Effect.forkScoped(running.result);
+        yield* running.intervene(Steer.make({ message: "Why this file?" }), noDelivery);
+        const answered = (turnId: string, text: string) => [
+          {
+            method: "item/completed",
+            params: {
+              threadId: "thread-1",
+              turnId,
+              item: { type: "agentMessage", id: `answer-${turnId}`, text },
+            },
+          },
+          {
+            method: "turn/completed",
+            params: { turn: { id: turnId, status: "completed", error: null } },
+          },
+        ];
+        yield* Queue.offerAll(original, [
+          {
+            method: "item/started",
+            params: {
+              threadId: "thread-1",
+              turnId: "turn-1",
+              item: userMessage("steer-1", "Why this file?"),
+            },
+          },
+          ...answered("turn-1", "It has the parser."),
+          ...answered("turn-2", "Task done"),
+        ]);
+        assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
+        assert.deepStrictEqual(
+          submitted.map(({ method }) => method),
+          ["turn/start", "turn/steer", "turn/start"],
+        );
+        assert.include(jsonKey(submitted[2]?.params), CONTINUATION_MESSAGE);
+      }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server))));
+    }).pipe(Effect.scoped),
+  );
+
   for (const savedAnswer of [false, true])
     it.effect(
       `reattaches an active saved turn without starting a second turn (saved answer: ${savedAnswer})`,
@@ -298,6 +343,8 @@ describe("Codex child backend", () => {
                   },
                 ]
               : []),
+            // The agent works after it reads the steers, so its answer is no reply to them.
+            ...ranCommand("active-turn"),
             {
               method: "turn/completed",
               params: { turn: { id: "active-turn", status: "completed", error: null } },
@@ -388,6 +435,7 @@ describe("Codex child backend", () => {
             },
           },
         })),
+        ...ranCommand("active-turn"),
         {
           method: "item/completed",
           params: {
@@ -3238,6 +3286,7 @@ describe("Codex child backend", () => {
           yield* echo("guidance-1");
           yield* echo("guidance-2");
           yield* Queue.take(receipts);
+          yield* Queue.offerAll(restored, ranCommand("turn-2"));
           yield* Queue.offer(restored, {
             method: "item/completed",
             params: {

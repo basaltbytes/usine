@@ -22,6 +22,7 @@ import {
   execution,
   firstExecutionEnds,
   forkedCheck,
+  goesOn,
   launched,
   type ScriptedBridge,
   scriptedBackend,
@@ -160,9 +161,10 @@ describe("OpenCode restart", () => {
           assert.deepStrictEqual(deliveries, []);
           for (const line of execution(id.value, "STEERED")) yield* reopened.emit(line);
         }
+        yield* goesOn(reopened);
         const result = yield* running.result;
         yield* ended;
-        assert.strictEqual(result.message, delivery === "delivered" ? "CONTINUED" : "STEERED");
+        assert.strictEqual(result.message, "TASK DONE");
         assert.deepStrictEqual(deliveries, [true]);
         assert.strictEqual(
           seen.filter(
@@ -192,8 +194,9 @@ describe("OpenCode restart", () => {
       yield* bridge.reply(lookup, 200, { data: { id: id.value, type: "user" } });
       const running = yield* Fiber.join(launching);
       for (const line of execution("msg_continue", "RESUMED")) yield* bridge.emit(line);
+      yield* goesOn(bridge);
       const result = yield* running.result;
-      assert.strictEqual(result.message, "RESUMED");
+      assert.strictEqual(result.message, "TASK DONE");
       const seen = yield* Stream.runCollect(running.events);
       assertReadOnce(seen, guidance);
     }).pipe(Effect.scoped),
@@ -225,8 +228,9 @@ describe("OpenCode restart", () => {
           assert(Option.isNone(early), "the resent steer still requires its execution");
           for (const line of execution(inputId, "STEERED")) yield* bridge.emit(line);
         }
+        if (status === "lost") yield* goesOn(bridge);
         const result = yield* running.result;
-        assert.strictEqual(result.message, status === "delivered" ? "RESUMED" : "STEERED");
+        assert.strictEqual(result.message, status === "delivered" ? "RESUMED" : "TASK DONE");
         const seen = yield* Stream.runCollect(running.events);
         assertReadOnce(seen, guidance);
       }).pipe(Effect.scoped),
@@ -265,8 +269,9 @@ describe("OpenCode restart", () => {
           event("session.execution.succeeded"),
         ])
           yield* bridge.emit(line);
+        yield* goesOn(bridge);
         const result = yield* running.result;
-        assert.strictEqual(result.message, "STEERED");
+        assert.strictEqual(result.message, "TASK DONE");
         const seen = yield* Stream.runCollect(running.events);
         assertReadOnce(seen, guidance);
       }).pipe(Effect.scoped),

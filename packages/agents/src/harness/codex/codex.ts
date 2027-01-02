@@ -533,6 +533,7 @@ const makeCodexSessions = Effect.gen(function* () {
       items,
       decode: codexReceipts,
       send: (message, _activity, id) => steer({ kind: "operator", message, id }),
+      startOwnTurn: (message) => steer({ kind: "own", message }),
       pause: Effect.flatMap(runsTools, (running) => (running ? Effect.void : interruptTurn())),
       beforeFinish: Effect.flatMap(Ref.get(state), ({ connection }) => connection.close),
       maxBackgroundWaitMinutes: spec.maxBackgroundWaitMinutes,

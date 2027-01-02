@@ -20,6 +20,7 @@ import {
   tasks,
   turnlessNotification,
   waiting,
+  wentOn,
 } from "./fixture.ts";
 
 /** An assistant message that Claude Code writes itself, without a model turn. */
@@ -109,8 +110,9 @@ it.effect("answers a steer that arrives between a turn's result and its idle sta
         { type: "assistant", message: { content: [{ type: "text", text: "Lint passed" }] } },
         answered("Lint passed"),
         state("idle"),
+        ...wentOn,
       ]);
-      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+      assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
     }).pipe(
       Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
       Effect.scoped,
@@ -166,8 +168,9 @@ it.effect.each([
         { type: "assistant", message: { content: [{ type: "text", text: "Lint passed" }] } },
         answered("Lint passed"),
         state("idle"),
+        ...wentOn,
       ]);
-      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+      assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
       assert.isTrue(secondRead);
     }).pipe(
       Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
@@ -228,8 +231,8 @@ it.effect("answers a steer that is being sent when Claude reports its idle state
       yield* Queue.offer(output, state("idle"));
       yield* Deferred.await(idleRead);
       yield* running.intervene(Steer.make({ message: "Also run the linter." }), noDelivery);
-      yield* Queue.offerAll(output, [answered("Lint passed"), state("idle")]);
-      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+      yield* Queue.offerAll(output, [answered("Lint passed"), state("idle"), ...wentOn]);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
     }).pipe(
       Effect.provideService(ConversationFactory, factory),
       Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
@@ -250,18 +253,19 @@ it.effect("reports a steer read on the turn after a notification without a turn"
         { type: "assistant", message: { content: [{ type: "text", text: "Lint passed" }] } },
         answered("Lint passed"),
         state("idle"),
+        ...wentOn,
       ]);
       const tags = (yield* Fiber.join(events)).map(({ _tag }) => _tag);
       assert.deepStrictEqual(
         tags.filter((tag) => tag === "TextOutput" || tag === "OperatorMessageRead"),
-        ["TextOutput", "OperatorMessageRead"],
+        ["TextOutput", "OperatorMessageRead", "TextOutput"],
       );
     }).pipe(Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk))), Effect.scoped);
   }),
 );
 
 it.effect.each([
-  { sent: "is accepted", max: Option.none<number>(), answer: "Lint passed" },
+  { sent: "is accepted", max: Option.none<number>(), answer: "Task done" },
   { sent: "is accepted under a wait limit", max: Option.some(6), answer: "Waiting for CI" },
 ])("answers a steer that $sent before the grace period ends", ({ max, answer }) =>
   Effect.gen(function* () {
@@ -284,6 +288,7 @@ it.effect.each([
           assistant("Lint passed"),
           answered("Lint passed"),
           state("idle"),
+          ...wentOn,
         ]);
       assert.strictEqual((yield* Fiber.join(result)).message, answer);
     }).pipe(
@@ -383,8 +388,9 @@ it.effect.each([
         assistant("Lint passed"),
         answered("Lint passed"),
         state("idle"),
+        ...wentOn,
       ]);
-      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+      assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
     }).pipe(
       Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
       Effect.scoped,

@@ -699,6 +699,7 @@ const makeAntigravitySessions = Effect.gen(function* () {
       policy,
       decode: (receipts: ReadonlyArray<Receipt>) => receipts,
       send: (message, _activity, id) => steer({ kind: "operator", message, id }),
+      startOwnTurn: (message) => steer({ kind: "own", message }),
       pause: Effect.flatMap(runsTools, (running) => (running ? Effect.void : cancelTurn())),
       beforeFinish: Effect.flatMap(Ref.get(state), ({ connection: conn }) => conn.close),
       maxBackgroundWaitMinutes: spec.maxBackgroundWaitMinutes,

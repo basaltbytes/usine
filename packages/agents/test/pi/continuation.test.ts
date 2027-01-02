@@ -278,6 +278,7 @@ describe("shared continuation policy", () => {
                 decode: () => [],
                 send: (message, _activity, id) =>
                   steer(message, id).pipe(Effect.as("queued" as const)),
+                startOwnTurn: () => Effect.void,
                 pause: Effect.void,
                 beforeFinish: Effect.void,
                 maxBackgroundWaitMinutes: Option.none(),

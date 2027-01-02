@@ -532,6 +532,7 @@ const makeClaudeSessions = Effect.gen(function* () {
       submitted,
       decode: claudeReceipts,
       send: (message, _activity, id) => send(message, id),
+      startOwnTurn: (message) => send(message),
       pause: Effect.void,
       beforeFinish: Effect.void,
       maxBackgroundWaitMinutes: spec.maxBackgroundWaitMinutes,

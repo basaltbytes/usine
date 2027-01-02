@@ -345,6 +345,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       retained: connection.retained,
       decode: openCodeReceipts,
       send: (message, _activity, messageId) => steer(message, messageId),
+      startOwnTurn: (message) => steer(message),
       pause: Effect.suspend(() => pauseExecution),
       beforeFinish: Effect.flatMap(Ref.get(state), (latest) => latest.connection.close),
       maxBackgroundWaitMinutes: spec.maxBackgroundWaitMinutes,

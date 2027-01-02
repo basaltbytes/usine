@@ -36,6 +36,7 @@ import {
   tasks,
   turnDriver,
   turnlessNotification,
+  wentOn,
   workerCommands,
 } from "./fixture.ts";
 
@@ -151,10 +152,10 @@ it.live("counts a steer folded into the turn of a reattached running process", (
         result: "Done",
         queued_turn_count: 0,
       });
+      yield* Queue.offerAll(output, wentOn);
       return yield* running.result;
     }).pipe(Effect.scoped, Effect.provide(layer));
-    assert.strictEqual(result.message, "Done");
-    assert.isTrue(result.answeredOperator);
+    assert.strictEqual(result.message, "Task done", "the reply starts one more turn");
   }).pipe(Effect.scoped),
 );
 
@@ -172,6 +173,7 @@ it.live("counts a steer that a reattached process got before usine restarted", (
         result: "Done",
         queued_turn_count: 0,
       });
+      yield* Queue.offerAll(output, wentOn);
       return (yield* Stream.runCollect(running.events)).map(({ _tag }) => _tag);
     }).pipe(Effect.scoped, Effect.provide(layer));
     assert.include(tags, "OperatorMessageRead");
@@ -202,8 +204,9 @@ it.effect("answers a restored steer that Claude reports long after a turn withou
         assistant("Lint passed"),
         { ...answered("Lint passed"), user_message_uuids: [steer.id] },
         state("idle"),
+        ...wentOn,
       ]);
-      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+      assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
     }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))));
   }).pipe(Effect.scoped),
 );
@@ -256,8 +259,9 @@ it.effect.each([
           assistant("Lint passed"),
           { ...answered("Lint passed"), ...named(steer.id) },
           ...states("idle"),
+          ...wentOn,
         ]);
-        assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+        assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
         const tags = (yield* Fiber.join(events)).map(({ _tag }) => _tag);
         assert.deepStrictEqual(
           tags.filter((tag) => ["BackgroundWorkUpdated", "OperatorMessageRead"].includes(tag)),
@@ -316,8 +320,9 @@ it.effect.each([
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
+      ...wentOn,
     ]);
-    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
     const read = (yield* Fiber.join(events)).filter((tag) => tag === "OperatorMessageRead");
     assert.lengthOf(read, 1);
   }).pipe(Effect.scoped),
@@ -363,8 +368,9 @@ it.effect("answers the second restored steer after a turn that Claude started fo
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
+      ...wentOn,
     ]);
-    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
     assert.deepStrictEqual(
       (yield* Fiber.join(events)).filter((tag) =>
         ["BackgroundWorkUpdated", "OperatorMessageRead"].includes(tag),
@@ -387,8 +393,9 @@ it.effect("reads both restored steers in a turn whose answer names only the seco
       { ...assistant("Both checked"), user_message_uuids: [second.id] },
       answered("Both checked"),
       state("idle"),
+      ...wentOn,
     ]);
-    assert.strictEqual((yield* Fiber.join(result)).message, "Both checked");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
     const read = (yield* Fiber.join(events)).filter((tag) => tag === "OperatorMessageRead");
     assert.lengthOf(read, 2);
   }).pipe(Effect.scoped),
@@ -452,8 +459,9 @@ it.effect.each([
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
+      ...wentOn,
     ]);
-    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
 
@@ -470,8 +478,9 @@ it.effect("answers a steer sent while Claude doesn't report an earlier one", () 
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
+      ...wentOn,
     ]);
-    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
 
@@ -514,8 +523,9 @@ it.effect("answers a later steer whose turn outlasts the wait limit of a lost on
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
+      ...wentOn,
     ]);
-    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
 
@@ -549,8 +559,9 @@ it.effect.each([
       assistant("Both checked"),
       answered("Both checked"),
       state("idle"),
+      ...wentOn,
     ]);
-    assert.strictEqual((yield* Fiber.join(result)).message, "Both checked");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
 
@@ -610,8 +621,9 @@ it.effect.each([
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
+      ...wentOn,
     ]);
-    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
 
@@ -643,8 +655,9 @@ it.effect("keeps a paused session open past the wait limit for a lost steer", ()
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
+      ...wentOn,
     ]);
-    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
 
@@ -665,8 +678,9 @@ it.effect("doesn't apply the wait limit of a lost process to the process that re
       assistant("Lint passed"),
       answered("Lint passed"),
       state("idle"),
+      ...wentOn,
     ]);
-    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
   }).pipe(Effect.scoped),
 );
 

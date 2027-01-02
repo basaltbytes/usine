@@ -97,6 +97,7 @@ describe("session supervision", () => {
               Effect.andThen(Deferred.await(delivered)),
               Effect.as("read" as const),
             ),
+          startOwnTurn: () => Effect.void,
           pause: Effect.void,
           beforeFinish: Effect.void,
           maxBackgroundWaitMinutes: Option.some(1),
@@ -147,6 +148,7 @@ describe("session supervision", () => {
         policy: policyOf(RestartState.make({ held: true, idle: Option.some("CI passed") })),
         decode: testReceipts,
         send: () => Effect.succeed("read"),
+        startOwnTurn: () => Effect.void,
         pause: Effect.void,
         beforeFinish: Deferred.succeed(finishing, undefined).pipe(
           Effect.andThen(Deferred.await(cleanedUp)),
@@ -336,6 +338,7 @@ describe("session supervision", () => {
         noDelivery,
       );
       assert.deepStrictEqual([state.held, state.paused], [false, false]);
+      yield* session.runTool("call-1");
       yield* session.finish("Corrected result");
       assert.strictEqual((yield* Fiber.join(session.result)).message, "Corrected result");
     }),

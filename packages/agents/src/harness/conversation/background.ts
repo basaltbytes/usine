@@ -120,6 +120,8 @@ interface WaitOptions<S extends WaitState> {
     message: string,
     limitPassed?: boolean,
   ) => Effect.Effect<void, AgentSessionError>;
+  /** Finishes with `message`, unless it only replies to the operator and a turn goes on with the task. */
+  readonly conclude: (message: string) => Effect.Effect<void, AgentSessionError>;
   /** The minutes that a session that answered waits for its background work, or `None`. */
   readonly maxBackgroundWaitMinutes: Option.Option<number>;
 }
@@ -129,7 +131,7 @@ interface WaitOptions<S extends WaitState> {
  * period after the work ended, and the snapshots that the adapter reports.
  */
 export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => {
-  const { session, channel, state, mutex, scope, transition, finish } = options;
+  const { session, channel, state, mutex, scope, transition, finish, conclude } = options;
   /**
    * The wait for background work after an answer, or `None` for no limit. The limit is kept in
    * memory, so a session that was already waiting when the orchestrator restarted has none.
@@ -224,6 +226,10 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
       return;
     }
     yield* transition((current) => ({ ...current, answer: Option.none() }), running);
+    if (endedBy === "grace") {
+      yield* Effect.logInfo(`${why}; its answer is due`, fields);
+      return yield* conclude(message);
+    }
     yield* (limitPassed ? Effect.logWarning : Effect.logInfo)(
       `${why}; returning its answer`,
       fields,
@@ -351,11 +357,18 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     );
   });
 
-  /** Keeps `kept` for a Release, or returns it if no Hold or pause remains. The caller holds the mutex. */
-  const keepAnswer = (kept: Data.TaggedEnum.Value<Answer, "Kept">) =>
+  /**
+   * Keeps `kept` for a Release, or returns it if no Hold or pause remains. If operator input ended
+   * the pause (`resumed`), a reply to the operator goes on with the task unless its limit passed.
+   * The caller holds the mutex.
+   */
+  const keepAnswer = (kept: Data.TaggedEnum.Value<Answer, "Kept">, resumed: boolean) =>
     Effect.gen(function* () {
       const { held, paused } = yield* Ref.get(state);
-      if (!held && !paused) return yield* finish(kept.message, kept.limitPassed);
+      if (!held && !paused)
+        return yield* resumed && !kept.limitPassed
+          ? conclude(kept.message)
+          : finish(kept.message, kept.limitPassed);
       yield* transition((current) => ({ ...current, answer: Option.some(kept) }));
     });
 
@@ -389,16 +402,17 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
       if (waits && workEnded) yield* startGrace;
       return;
     }
+    const resumed = Option.exists(requested, ({ paused }) => paused);
     yield* Answer.$match(dropped.value, {
       Waiting: ({ message, since }) =>
         awaitBackgroundWork(message, since).pipe(
           Effect.andThen(workEnded ? startGrace : Effect.void),
         ),
-      Kept: keepAnswer,
+      Kept: (kept) => keepAnswer(kept, resumed),
       Idle: ({ message, limitPassed }) =>
         transition((current) => ({
           ...current,
-          paused: current.paused || Option.exists(requested, ({ paused }) => paused),
+          paused: current.paused || resumed,
         })).pipe(Effect.andThen(finish(message, limitPassed))),
     });
   }).pipe(Effect.withSpan("SessionConversation.restoreAnswer"));

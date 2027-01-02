@@ -24,6 +24,7 @@ import {
   resetProcess,
   type Unread,
 } from "../../src/harness/receipts.ts";
+import { CONTINUATION_TURN } from "../../src/harness/user-turn.ts";
 import { sessionChannel } from "../../src/harness/session.ts";
 import type { UserMessageItem } from "../../src/protocol/codex/codex.ts";
 import { ChildSessionJournal, RestartState } from "../../src/runtime.ts";
@@ -574,6 +575,7 @@ describe("a harness adapter that supplies only a receipt decoder", () => {
         recover: () => Effect.void,
       };
       const channel = yield* sessionChannel({ sessionId: session.id, label: "Decoder test" });
+      const ownTurns: Array<string> = [];
       const conversation = yield* sessionConversation({
         session,
         channel,
@@ -587,6 +589,10 @@ describe("a harness adapter that supplies only a receipt decoder", () => {
           }),
         ],
         send: () => Effect.succeed("queued"),
+        startOwnTurn: (message) =>
+          Effect.sync(() => {
+            ownTurns.push(message);
+          }),
         pause: Effect.void,
         beforeFinish: Effect.void,
         maxBackgroundWaitMinutes: Option.none(),
@@ -612,6 +618,8 @@ describe("a harness adapter that supplies only a receipt decoder", () => {
       yield* conversation.observe({ record: "record-2", text: steer.message });
       yield* conversation.observe({ record: "record-2", text: steer.message });
       yield* conversation.finish("The tests pass.");
+      assert.deepStrictEqual(ownTurns, [CONTINUATION_TURN], "the answer replies to the operator");
+      yield* conversation.finish("Pushed the fix.");
       const result = yield* Deferred.await(channel.result);
       const events = yield* Queue.clear(channel.events);
       const onDeliveryRead = yield* Deferred.await(onDelivery);
@@ -624,7 +632,8 @@ describe("a harness adapter that supplies only a receipt decoder", () => {
         events.flatMap((event) => (event._tag === "OperatorMessageRead" ? [event.messageId] : [])),
         [restored.id, steer.id],
       );
-      assert.isTrue(result.answeredOperator);
+      assert.strictEqual(result.message, "Pushed the fix.");
+      assert.isFalse(result.answeredOperator);
     }).pipe(Effect.scoped),
   );
 });

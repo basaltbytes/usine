@@ -7,6 +7,7 @@ import {
   assertPrompt,
   event,
   firstExecutionEnds,
+  goesOn,
   interrupted,
   launched,
   oldExecutionEnds,
@@ -160,13 +161,14 @@ describe("OpenCode turn", () => {
               event("session.execution.succeeded"),
             ])
               yield* bridge.emit(line);
+          if (answer === "STEERED") yield* goesOn(bridge);
           const done = yield* running.result.pipe(Effect.timeoutOption("2 seconds"));
           assert(Option.isSome(done), "the turn ended");
           assert.strictEqual(
             done.value.message,
-            answer,
+            answer === "STEERED" ? "TASK DONE" : answer,
             answer === "STEERED"
-              ? "the successor that read the steer ends the turn"
+              ? "the turn after the successor that read the steer ends the session"
               : "the interrupted execution's answer ends the turn",
           );
         }).pipe(Effect.scoped),

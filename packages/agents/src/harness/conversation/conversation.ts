@@ -46,8 +46,9 @@ import type { SessionChannel } from "../session.ts";
 import { Answer, backgroundWait, waitEnded } from "./background.ts";
 import type { WaitEnd, WaitTimer } from "./background.ts";
 import { HarnessTurn, inputWait, pendingInput } from "./input.ts";
+import { concludeTurn, operatorReply } from "./reply.ts";
 import type { ConversationState, QueuedMessage } from "./state.ts";
-import { operatorTurn, type UserTurnText } from "../user-turn.ts";
+import { CONTINUATION_TURN, operatorTurn, type UserTurnText } from "../user-turn.ts";
 
 /**
  * How the harness accepted an operator message or own input: `read` if it starts the next turn of
@@ -80,6 +81,10 @@ interface ConversationOptions<S> {
     activity: "running" | "idle",
     id: OperatorMessageId,
   ) => Effect.Effect<MessageTaken, AgentSessionError>;
+  /** Starts a turn of a session whose turn ended, with the session's own input. */
+  readonly startOwnTurn: (
+    message: UserTurnText,
+  ) => Effect.Effect<MessageTaken | void, AgentSessionError>;
   /** Requests a pause at the harness's next boundary. */
   readonly pause: Effect.Effect<void, AgentSessionError>;
   /** Releases harness resources; runs only when the session is about to return. */
@@ -98,8 +103,10 @@ interface ConversationOptions<S> {
  * receipts, and `match` decides which queued operator messages they acknowledge. The conversation
  * reports each message that the session reads, at once or later, with `OperatorMessageRead`, and
  * a queued one also through its `onDelivery`; one still queued when the scope closes is reported
- * unread. The result's `answeredOperator` is true when the session read an operator message or
- * steer after its last tool call.
+ * unread. An answer replies to the operator when the session read an operator message or steer
+ * after its last tool call. Without a Hold or pause, the session doesn't return such a reply: it
+ * starts one turn with `CONTINUATION_TURN` and returns that turn's answer. A Release, a
+ * ReturnAnswer, or a passed wait limit still returns a reply, with `answeredOperator` true.
  *
  * The adapter reports each snapshot of the session's background work with `reportBackground`, and
  * the conversation records each change with `BackgroundWorkUpdated`. An answer while the snapshot
@@ -465,6 +472,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       return previous;
     });
 
+  const { repliesToOperator, ownInput } = operatorReply({ session, channel, state, transition });
+
   /**
    * Returns `message`, or keeps it as the idle report under operator supervision.
    * `limitPassed` marks an answer whose wait limit passed.
@@ -475,10 +484,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
   ) {
     yield* Effect.annotateCurrentSpan({ sessionId: session.id });
     if (yield* channel.isTerminal) return;
-    // The answer replies to the operator if no tool call started after the last operator input.
-    const calls = yield* channel.toolCalls;
-    const { held, paused, operatorInput } = yield* Ref.get(state);
-    const answeredOperator = Option.exists(operatorInput, (at) => at === calls);
+    const { held, paused } = yield* Ref.get(state);
+    const answeredOperator = yield* repliesToOperator;
     if (held || paused) {
       yield* transition((current) => ({
         ...current,
@@ -503,6 +510,25 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     yield* channel.finish(session, message, answeredOperator, limitPassed);
   });
 
+  const conclude = concludeTurn({
+    session,
+    channel,
+    state,
+    repliesToOperator,
+    finish,
+    startOwnTurn: Effect.suspend(() => sendOwn(CONTINUATION_TURN, options.startOwnTurn)),
+    started: Effect.gen(function* () {
+      yield* ownInput;
+      yield* transition((current) => ({
+        ...current,
+        answer: Option.none(),
+        dropped: Option.none(),
+        requested: Option.none(),
+      }));
+      yield* input.ended("new input");
+    }),
+  });
+
   const wait = backgroundWait({
     session,
     channel,
@@ -511,6 +537,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     scope,
     transition,
     finish,
+    conclude,
     maxBackgroundWaitMinutes: options.maxBackgroundWaitMinutes,
   });
 
@@ -698,7 +725,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     Effect.flatMap(Ref.get(state), ({ background }) =>
       Option.exists(background, Arr.isReadonlyArrayNonEmpty)
         ? wait.awaitBackgroundWork(message)
-        : finish(message),
+        : conclude(message),
     );
 
   /**
@@ -740,7 +767,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
   return {
     /**
      * Returns `message`, the answer of the session's last turn, or keeps it as the idle report
-     * under operator supervision. While the latest snapshot lists background work, the session
+     * under operator supervision. If it only replies to the operator, starts a turn that goes on
+     * with the task instead. While the latest snapshot lists background work, the session
      * first waits for that work, up to the configured limit: until the work starts a turn, or until
      * a snapshot lists none and no turn starts within `BACKGROUND_TURN_GRACE`.
      */
@@ -879,22 +907,6 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
         } else yield* finish("Session interrupted before its turn returned");
       }
       const snapshot = yield* Ref.get(state);
-      // Records the harness's own input: it resumes a session that last reported idle and doesn't
-      // reply to the operator.
-      const ownInput = Effect.gen(function* () {
-        const current = yield* transition((latest) => ({
-          ...latest,
-          answer: Option.filter(latest.answer, Predicate.not(Answer.$is("Idle"))),
-          idleReported: false,
-          operatorInput: Option.none(),
-        }));
-        if (current.idleReported) yield* channel.emit(SessionResumed.make({ session }));
-        if (Option.isSome(current.operatorInput))
-          yield* Effect.logInfo(
-            "The harness sent its own continuation input; the next answer no longer replies to the operator",
-            { sessionId: session.id },
-          );
-      });
       yield* policy.recover(
         {
           cause: Option.isSome(before.recovery) ? "process-lost" : "server-restart",

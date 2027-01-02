@@ -26,6 +26,7 @@ import {
 } from "../../src/harness/opencode/bridge/lines.ts";
 import { openCodeChildLayer } from "../../src/harness/opencode/opencode.ts";
 import { OpenCodeServer, type OpenCodeTarget } from "../../src/harness/opencode/server.ts";
+import { CONTINUATION_TURN } from "../../src/harness/user-turn.ts";
 import {
   ChildBackend,
   ChildRequest,
@@ -398,6 +399,18 @@ export const execution = (id: string, text: string) => [
   event("session.step.ended"),
   event("session.execution.succeeded"),
 ];
+
+/**
+ * Takes the prompt that goes on with the task after an execution that only replied to the operator,
+ * and answers it with an execution whose answer is `TASK DONE`.
+ */
+export const goesOn = (bridge: ScriptedBridge) =>
+  Effect.gen(function* () {
+    const continued = yield* bridge.request;
+    assertPrompt(continued, CONTINUATION_TURN);
+    yield* bridge.reply(continued, 200, { data: { id: "msg_go_on" } });
+    for (const line of execution("msg_go_on", "TASK DONE")) yield* bridge.emit(line);
+  });
 
 /** Whether `path` is the path of a query of `lookup`. */
 const readsLookup = (lookup: Lookup, path: string) =>
