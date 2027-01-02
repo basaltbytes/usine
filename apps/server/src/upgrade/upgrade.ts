@@ -22,6 +22,7 @@ import { runCommand, runInTerminal } from "../command.ts";
 import { startAgain, startedMessage } from "../detach.ts";
 import {
   type InstanceManifest,
+  InstanceManifestError,
   PackageManager,
   SERVER_PACKAGE,
   bumpPins,
@@ -294,23 +295,35 @@ const InstalledPackage = Schema.fromJsonString(Schema.Struct({ version: ReleaseV
 
 /**
  * Returns the release of `@usine/server` in the instance's own `node_modules`, which can differ from
- * the pin until the next install. `None` if no release is installed there.
+ * the pin until the next install. `None` if no release is installed there. Fails if the installed
+ * `package.json` can't be read or parsed.
  */
 const installedRelease = Effect.fn("Cli.installedRelease")(function* (
   directory: InstanceDirectory,
 ) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory });
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // Not `require.resolve`, which also searches the parent folders and NODE_PATH.
   const file = path.join(directory, "node_modules", SERVER_PACKAGE, "package.json");
-  return yield* fileSystem.readFileString(file).pipe(
-    Effect.flatMap(Schema.decodeEffect(InstalledPackage)),
-    Effect.map(({ version }) => version),
-    Effect.tapError((error) =>
-      Effect.logInfo("Could not read the installed release", { path: file, reason: error.message }),
+  const failure = (error: { readonly message: string }) =>
+    InstanceManifestError.make({ path: file, reason: error.message });
+  const text = yield* fileSystem.readFileString(file).pipe(
+    Effect.asSome,
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () =>
+        Effect.logInfo("No release is installed in the instance", { path: file }).pipe(
+          Effect.as(Option.none<string>()),
+        ),
     ),
-    Effect.option,
+    Effect.mapError(failure),
   );
+  if (Option.isNone(text)) return Option.none<ReleaseVersion>();
+  const { version } = yield* Schema.decodeEffect(InstalledPackage)(text.value).pipe(
+    Effect.mapError(failure),
+  );
+  return Option.some(version);
 });
 
 /** Resolves `spec` to a release of `@usine/server` on the registry. */
@@ -318,6 +331,7 @@ const resolveRelease = Effect.fn("Cli.resolveRelease")(function* (
   directory: InstanceDirectory,
   spec: string,
 ) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, spec });
   const version = yield* resolveVersion(directory, SERVER_PACKAGE, spec);
   return yield* Schema.decodeEffect(ReleaseVersion)(version).pipe(
     Effect.mapError(() =>
@@ -331,21 +345,22 @@ const resolveRelease = Effect.fn("Cli.resolveRelease")(function* (
 });
 
 /**
- * Returns why the `channel` release `target` is skipped: it is older than the pin or than the
+ * Returns why the `channel` release `target` is skipped: it is older than the exact pin or than the
  * installed release. `None` if it's older than neither.
  */
 const olderChannelRelease = (
   channel: string,
   target: ReleaseVersion,
-  pin: { readonly spec: string; readonly release: Option.Option<ReleaseVersion> },
+  pinned: Option.Option<ReleaseVersion>,
   installed: Option.Option<ReleaseVersion>,
 ): Option.Option<string> => {
   const older = (release: ReleaseVersion) => compareVersions(target, release) < 0;
-  const message = (current: string) =>
-    `The ${channel} release, ${target}, is older than the ${current}.`;
-  if (Option.exists(pin.release, older)) return Option.some(message(`pinned ${pin.spec}`));
-  return Option.map(Option.filter(installed, older), (release) =>
-    message(Option.isSome(pin.release) ? `installed ${release}` : `pinned ${pin.spec}`),
+  return Option.filter(pinned, older).pipe(
+    Option.map((release) => `pinned ${release}`),
+    Option.orElse(() =>
+      Option.map(Option.filter(installed, older), (release) => `installed ${release}`),
+    ),
+    Option.map((newer) => `The ${channel} release, ${target}, is older than the ${newer}.`),
   );
 };
 
@@ -445,7 +460,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
   const requested = Option.isSome(command.version);
   const older = requested
     ? Option.flatMap(installed, (release) => olderVersionRefusal(target, release))
-    : olderChannelRelease(spec, target, { spec: previous, release: pinned }, installed);
+    : olderChannelRelease(spec, target, pinned, installed);
   if (Option.isSome(older)) {
     yield* Effect.logInfo(
       requested ? "Refusing an older requested release" : "Skipping an older channel release",

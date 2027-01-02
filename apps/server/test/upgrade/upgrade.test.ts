@@ -72,6 +72,8 @@ if [ "$1" = view ]; then
       case "$2" in
         @usine/server@next) echo '"2.1.0-next.2"' ;;
         @usine/server@latest) echo '"2.0.0"' ;;
+        @usine/server@invalid) echo '"invalid"' ;;
+        @usine/server@2.1.0-next.1) echo '"2.1.0-next.1"' ;;
         @usine/server@2.1.0) echo '"2.1.0"' ;;
         @usine/server@2.0.0) echo '"2.0.0"' ;;
         @usine/server@1.5.0) echo '"1.5.0"' ;;
@@ -155,6 +157,15 @@ const options = LifecycleOptions.make({
   wait: false,
 });
 
+/** Creates an empty instance folder, which the test removes at its end. */
+const instanceFolder = () => {
+  const directory = InstanceDirectory.make(
+    mkdtempSync(join(sqliteTempDirectory(), "usine-upgrade-")),
+  );
+  folders.push(directory);
+  return directory;
+};
+
 const git = (directory: string, ...args: ReadonlyArray<string>) =>
   spawnSync("git", args, { cwd: directory, encoding: "utf8" }).stdout.trim();
 
@@ -187,10 +198,7 @@ const pinnedInstance = (
   } = {},
 ) =>
   Effect.gen(function* () {
-    const directory = InstanceDirectory.make(
-      mkdtempSync(join(sqliteTempDirectory(), "usine-upgrade-")),
-    );
-    folders.push(directory);
+    const directory = instanceFolder();
     for (const version of [...stored, engine, pin]) {
       writeFileSync(
         join(directory, "package.json"),
@@ -357,9 +365,64 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
     }).pipe(Effect.provide(services)),
   );
 
-  // Catches a skip that compares only the pin or only the installed release.
+  // Catches a comparison with the running version after an install without a restart.
+  it.live("compares a requested release with the installed one, not the running one", () =>
+    Effect.gen(function* () {
+      const { directory } = yield* pinnedInstance("2.1.0-next.1", { engine: "1.5.0" });
+
+      const refused = yield* upgrade(directory, requested("2.0.0")).pipe(Effect.flip);
+
+      assert(refused._tag === "UpgradeError");
+      assert.include(refused.message, "2.0.0 is older than the installed 2.1.0-next.1.");
+      assert.isFalse(existsSync(join(directory, "fake-npm.log")));
+      yield* stop(directory, options);
+    }).pipe(Effect.provide(services)),
+  );
+
+  // Catches a fallback to the pin, which can name another release than the installed one.
   it.live.each([
-    { pin: "^2.1.0-next.1", installed: "2.1.0-next.1", newer: "pinned ^2.1.0-next.1" },
+    { problem: "unreadable", pin: "2.1.0-next.1" },
+    { problem: "malformed", pin: "1.5.0" },
+  ])("stops before any change when the installed package.json is $problem", ({ problem, pin }) =>
+    Effect.gen(function* () {
+      const { directory } = yield* pinnedInstance("2.0.0");
+      yield* stop(directory, options);
+      const manifest = editPin(directory, pin);
+      const file = join(directory, "node_modules", "@usine", "server", "package.json");
+      rmSync(file);
+      // Reading a folder fails also when the tests run as root, which ignores the file mode.
+      if (problem === "unreadable") mkdirSync(file);
+      else writeFileSync(file, "{");
+
+      const error = yield* upgrade(directory, requested("2.0.0")).pipe(Effect.flip);
+
+      assert(error._tag === "InstanceManifestError");
+      assert.strictEqual(error.path, file);
+      assert.strictEqual(readFileSync(join(directory, "package.json"), "utf8"), manifest);
+      assert.isFalse(existsSync(join(directory, "fake-npm.log")));
+      assert.isFalse(existsSync(join(directory, ".usine", "backups")));
+    }).pipe(Effect.provide(services)),
+  );
+
+  // Catches a registry answer that isn't a version and that passes every comparison as equal.
+  it.live("installs nothing when the registry returns an invalid version", () =>
+    Effect.gen(function* () {
+      const { directory } = yield* pinnedInstance("2.0.0");
+      yield* stop(directory, options);
+
+      const error = yield* upgrade(directory, requested("invalid")).pipe(Effect.flip);
+
+      assert(error._tag === "PackageLookupError");
+      assert.strictEqual(error.reason, "invalid is not a release version");
+      assert.isFalse(existsSync(join(directory, "fake-npm.log")));
+    }).pipe(Effect.provide(services)),
+  );
+
+  // Catches a skip that compares only the pin or only the installed release, and one that names a
+  // tag or a range as the newer release.
+  it.live.each([
+    { pin: "latest", installed: "2.1.0-next.1", newer: "installed 2.1.0-next.1" },
+    { pin: "^2.0.0", installed: "2.1.0", newer: "installed 2.1.0" },
     { pin: "2.1.0-next.1", installed: "1.5.0", newer: "pinned 2.1.0-next.1" },
     { pin: "1.5.0", installed: "2.1.0-next.1", newer: "installed 2.1.0-next.1" },
   ])("skips latest over the pin $pin with $installed installed", ({ pin, installed, newer }) =>
@@ -676,10 +739,7 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
 
   it.live("names the checkout that a running engine comes from instead of moving a pin", () =>
     Effect.gen(function* () {
-      const directory = InstanceDirectory.make(
-        mkdtempSync(join(sqliteTempDirectory(), "usine-upgrade-")),
-      );
-      folders.push(directory);
+      const directory = instanceFolder();
       const launch = InstanceLaunch.make({
         node: process.execPath,
         nodeOptions: ["--experimental-strip-types", "--no-warnings"],
@@ -709,11 +769,9 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
     "gives the npm commands when the running engine is a global install behind a symlink",
     () =>
       Effect.gen(function* () {
-        const directory = InstanceDirectory.make(
-          mkdtempSync(join(sqliteTempDirectory(), "usine-upgrade-")),
-        );
+        const directory = instanceFolder();
         const prefix = mkdtempSync(join(tmpdir(), "usine-global-"));
-        folders.push(directory, prefix);
+        folders.push(prefix);
         const engine = join(prefix, "lib", "node_modules", "@usine", "server");
         mkdirSync(join(engine, "dist"), { recursive: true });
         mkdirSync(join(prefix, "bin"));
@@ -748,14 +806,12 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
   );
 
   // Catches a service-managed installation that isn't upgraded through its server, and an older
-  // release that reaches the server as an upgrade POST.
-  it.live("asks the server of a managed global install only for a newer release", () =>
+  // release that reaches the server as an upgrade POST. The server decides about the running one.
+  it.live("asks the server of a managed global install for any release that isn't older", () =>
     Effect.gen(function* () {
-      const directory = InstanceDirectory.make(
-        mkdtempSync(join(sqliteTempDirectory(), "usine-upgrade-")),
-      );
+      const directory = instanceFolder();
       const prefix = mkdtempSync(join(tmpdir(), "usine-global-"));
-      folders.push(directory, prefix);
+      folders.push(prefix);
       const engine = join(prefix, "lib", "node_modules", "@usine", "server");
       const script = join(engine, "dist", "main.js");
       mkdirSync(join(engine, "dist"), { recursive: true });
@@ -817,16 +873,17 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       assert.deepEqual(posts, []);
 
       yield* managed(requested("2.1.0"));
-      assert.deepEqual(posts, ['{"timing":"now","version":"2.1.0"}']);
+      yield* managed(requested("2.1.0-next.1"));
+      assert.deepEqual(posts, [
+        '{"timing":"now","version":"2.1.0"}',
+        '{"timing":"now","version":"2.1.0-next.1"}',
+      ]);
     }).pipe(Effect.provide(services)),
   );
 
   it.live("says how to upgrade a global install when a stopped instance has no package.json", () =>
     Effect.gen(function* () {
-      const directory = InstanceDirectory.make(
-        mkdtempSync(join(sqliteTempDirectory(), "usine-upgrade-")),
-      );
-      folders.push(directory);
+      const directory = instanceFolder();
 
       const refused = yield* upgrade(directory, implicit).pipe(Effect.flip);
 
@@ -868,10 +925,7 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
 
 it.live("authenticates system upgrade checks and requests with the local admin-token file", () =>
   Effect.gen(function* () {
-    const directory = InstanceDirectory.make(
-      mkdtempSync(join(sqliteTempDirectory(), "usine-system-upgrade-")),
-    );
-    folders.push(directory);
+    const directory = instanceFolder();
     mkdirSync(join(directory, ".usine"));
     const token = "u".repeat(43);
     writeFileSync(join(directory, ".usine", "admin-token"), token, { mode: 0o600 });

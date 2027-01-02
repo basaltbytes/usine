@@ -57,7 +57,7 @@ export class InstanceManifest extends Schema.Class<
   lockfiles: Schema.Array(Schema.String),
 }) {}
 
-/** The instance's `package.json` couldn't be read or parsed. */
+/** The `package.json` of the instance or of its installed server couldn't be read or parsed. */
 export class InstanceManifestError extends Schema.TaggedError<
   InstanceManifestError,
   Brand.Brand<"@usine/server/instance/manifest/InstanceManifestError">

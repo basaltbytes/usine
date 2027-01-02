@@ -394,7 +394,7 @@ it.live("does not drain or install when automatic mode changes to propose during
 );
 
 // Catches a comparison with the offered release instead of the requested one, a refusal for only one
-// timing, and one that comes after the preflight.
+// timing, one that comes after the preflight, and one of the running release itself.
 it.live.each(["idle", "now"] as const)(
   "refuses a requested release older than the running one before the preflight, with timing %s",
   (timing) =>
@@ -402,9 +402,10 @@ it.live.each(["idle", "now"] as const)(
       Effect.gen(function* () {
         const f = yield* fixture;
         const deferred = yield* Ref.make(false);
+        const running = ReleaseVersion.make("1.0.1");
         const offered = ReleaseVersion.make("1.0.2");
         const upgrades = yield* makeUpgrades({
-          running: "1.0.1",
+          running,
           settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "propose" }),
           platform: Result.succeed({
             ...f.platform,
@@ -427,6 +428,10 @@ it.live.each(["idle", "now"] as const)(
         const deferredState = yield* Ref.get(deferred);
         expect(deferredState).toBe(false);
         expect((yield* upgrades.status).phase).toBe("idle");
+        const same = yield* upgrades
+          .request(UpgradeRequest.make({ timing, version: Option.some(running) }))
+          .pipe(Effect.flip);
+        expect(same.message).toBe("Missing helper unit");
       }),
     ),
 );
