@@ -5,7 +5,7 @@ description: Create a plugin of the usine desktop app, then give it a card, a si
 
 A desktop plugin is a folder that adds commands, status bar entries, cards on **Overview**, and sections in the sidebar and the inspectors to the [desktop app](/guides/use-the-desktop-app/). You can copy the folder to another computer. In this guide, you create a plugin that works, then change it. The app applies each change when you save.
 
-For changes that only you need, [write `init.js`](/guides/customize-the-desktop-app/) instead. To add streams to an instance, see [Install a plugin](/guides/install-a-plugin/).
+For changes that only you need, [write `init.js`](/guides/customize-the-desktop-app/) instead. To add streams to an instance, use a server plugin: [Server and desktop plugins](/get-started/plugins/) compares the two kinds.
 
 ## Prerequisites
 

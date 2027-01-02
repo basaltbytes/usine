@@ -6,17 +6,19 @@ APIs in `0.x` can change between minor releases. The package depends only on `@u
 
 ## Installation
 
-Requires Node.js 22 or later. Declare `@usine/plugin` and `effect` as peer dependencies in your plugin's `package.json` so the server loads one copy of each at runtime.
+Requires Node.js 22 or later. Declare `@usine/plugin` and `effect` as peer dependencies in your plugin's `package.json` so the server loads one copy of each at runtime. Install `@usine/plugin` from the `next` channel, and the version of `effect` that the server uses:
 
 ```sh
-npm install --save-peer @usine/plugin effect
+npm install --save-peer @usine/plugin@next effect@4.1.7
 ```
 
 Or with pnpm:
 
 ```sh
-pnpm add --save-peer @usine/plugin effect
+pnpm add --save-peer @usine/plugin@next effect@4.1.7
 ```
+
+To check the version of `effect`, run `npm view @usine/server@next dependencies.effect`. If users install your plugin from a Git repository that builds it, add both packages to `devDependencies` too.
 
 ## Usage
 
@@ -77,6 +79,7 @@ For a standalone template with a trigger source, webhook verification, operation
 
 ## Documentation
 
+- [Write a server plugin](https://docs.usine.dev/guides/write-a-plugin/)
 - [Install a plugin](https://docs.usine.dev/guides/install-a-plugin/)
 - [Plugins reference](https://docs.usine.dev/reference/configuration/plugins/)
 

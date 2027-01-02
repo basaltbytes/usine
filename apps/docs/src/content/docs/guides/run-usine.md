@@ -27,9 +27,10 @@ Start an instance on your machine, in WSL2 on Windows, a Linux server, or an alw
 
 1. [Upgrade an instance](/guides/upgrade-an-instance/)
 2. [Install a plugin](/guides/install-a-plugin/)
-3. [Back up instance state](/guides/back-up-instance-state/)
-4. [Restore instance state](/guides/restore-instance-state/)
-5. [Move an instance to another machine](/guides/move-an-instance/)
+3. [Write a server plugin](/guides/write-a-plugin/)
+4. [Back up instance state](/guides/back-up-instance-state/)
+5. [Restore instance state](/guides/restore-instance-state/)
+6. [Move an instance to another machine](/guides/move-an-instance/)
 
 ## Advanced Hetzner setup
 

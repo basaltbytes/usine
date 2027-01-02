@@ -5,11 +5,14 @@ description: Install a plugin from npm or GitHub, fill in its settings and secre
 
 Install a plugin to give your loops the streams that it contributes. usine ships with the `github`, `schedule`, and `webhook` plugins. This guide installs another one, such as the `echo` example plugin. It works the same with a global server and in a folder from `npm create usine`.
 
+[Server and desktop plugins](/get-started/plugins/) explains what plugins can do and how usine loads them.
+
 A plugin runs in the usine server process with the orchestrator's authority: it can read every environment variable, `.usine/github-app.json`, and `.usine/runtime.sqlite`, and reach any host. Installing it runs its install scripts. Install a plugin only when you trust its author as much as usine. See [Trust](/reference/configuration/plugins/#trust).
 
 ## Prerequisites
 
 - A shell in the instance folder
+- The `usine plugin` command. If `usine plugin list` prints the list of all commands, [upgrade the instance](/guides/upgrade-an-instance/) with `usine upgrade --channel next`.
 - npm, also when you installed the instance folder with pnpm
 - For a plugin on GitHub, Git with access to the repository
 
@@ -77,7 +80,7 @@ Open **Instance > Plugins** in the web UI. If it shows **Page not shown**, set [
 
 - Its settings form.
 - Each secret with the variable that its entry maps it to and whether that variable is set. The page never shows a secret's value.
-- The hosts that it can reach, and what it uses of the instance, such as **Uses this instance's GitHub identity**.
+- The hosts that it can reach, and what it uses of the instance, such as **Uses the instance GitHub identity.**
 - Its streams.
 - Its operations with the right that each needs. An agent can run one of these only when its token lists it.
 - Its last preflight, with **Run preflight** to run it again now.
@@ -171,4 +174,4 @@ When you upgrade usine, `usine upgrade` checks each declared plugin against the 
 
 ## Write a plugin
 
-The `examples/plugins/echo` folder of the [usine repository](https://github.com/basaltbytes/usine/tree/main/examples/plugins/echo) is a plugin built outside the usine workspace, and the template for plugin authors. Its README shows how to build, install, and adapt it. The `@usine/plugin` package README describes the plugin contract.
+[Write a server plugin](/guides/write-a-plugin/) builds a small plugin from an empty folder, installs it, and publishes it. The [`echo` example](https://github.com/basaltbytes/usine/tree/main/examples/plugins/echo) in the usine repository also has a webhook, an operation, and a preflight. The `@usine/plugin` package README describes the plugin contract.
