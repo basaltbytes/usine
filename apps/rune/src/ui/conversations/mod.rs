@@ -180,7 +180,7 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     };
     let key = inbox::inbox_row_key(&listed[next].conversation.id);
     state.conversation_ui.inbox_focused_index = Some(next);
-    tx.keep_on_screen(&key);
+    tx.scroll_into_view_in(inbox::LIST_SCROLL, key);
     true
 }
 
