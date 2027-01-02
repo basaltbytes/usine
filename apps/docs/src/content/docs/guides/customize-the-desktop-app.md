@@ -268,7 +268,7 @@ A plugin declares its pages in `plugin.json`. Each page needs a function with th
   "id": "ci-builds",
   "name": "CI builds",
   "version": "0.1.0",
-  "contract": "0.9",
+  "contract": "0.10",
   "contributes": {
     "pages": [{ "id": "runs", "title": "All recent runs", "icon": "history" }]
   }

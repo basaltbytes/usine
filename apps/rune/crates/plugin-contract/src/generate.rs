@@ -405,6 +405,12 @@ fn files(contract: &Contract) -> Result<Vec<(&'static str, String)>, String> {
     ])
 }
 
+/// The declaration in the type of a list of hosts, as `HostDeclaration` in
+/// `(host | HostDeclaration)[]`.
+fn host_list(r#type: &str) -> Option<&str> {
+    r#type.strip_prefix("(host | ")?.strip_suffix(")[]")
+}
+
 /// Whether `name` is a word of the TypeScript in `code`.
 fn mentions(code: &str, name: &str) -> bool {
     code.split(|c| !in_identifier(c)).any(|word| word == name)
@@ -882,6 +888,31 @@ mod tests {
             ),
             format!("\n{table}\n| `shared` | `number` | No | Is shared. |\n")
         );
+    }
+
+    /// Catches an editor that marks the short form of a host as wrong, or accepts what the app
+    /// refuses.
+    #[test]
+    fn the_schema_has_both_forms_of_a_host() {
+        let contract = Contract::read(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("the contract");
+        let schema = schema::write(&contract).expect("the schema");
+        let schema: Value = serde_json::from_str(&schema).expect("JSON");
+        let egress = &schema["properties"]["egress"];
+        let host = &schema["$defs"]["HostDeclaration"]["properties"]["host"];
+        let [short, long] = egress["items"]["anyOf"]
+            .as_array()
+            .expect("forms")
+            .as_slice()
+        else {
+            panic!("two forms: {egress}");
+        };
+        assert_eq!(short["type"], "string");
+        for key in ["pattern", "maxLength"] {
+            assert!(!short[key].is_null(), "{key}");
+            assert_eq!(short[key], host[key]);
+        }
+        assert_eq!(long, &json!({ "$ref": "#/$defs/HostDeclaration" }));
+        assert_eq!(egress["maxItems"], 32);
     }
 
     /// Catches a declaration in `ui.json` that the generated files leave out without a word.

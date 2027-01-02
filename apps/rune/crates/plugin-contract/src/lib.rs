@@ -75,9 +75,25 @@ pub enum Kind {
     Position,
     /// One of [`ICONS`].
     Icon,
+    /// A lowercase host name, or `*.` and one, of at most [`MAX_HOST_LENGTH`] characters.
+    Host,
+    /// A list of one or more of [`METHODS`].
+    Methods,
     Object(&'static Declaration),
     List(&'static Declaration),
+    /// A list of at most [`MAX_HOSTS`] items. Each is the declaration, or a text that stands for one
+    /// with only this `host`.
+    Hosts(&'static Declaration),
 }
+
+/// The methods that a plugin can name for a host.
+pub const METHODS: &[&str] = &["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
+
+/// The most items of a list of hosts.
+pub const MAX_HOSTS: usize = 32;
+
+/// The most characters of a host.
+pub const MAX_HOST_LENGTH: usize = 253;
 
 /// How scripts can use the slot `name`.
 pub fn slot_use(name: &str) -> Option<SlotUse> {

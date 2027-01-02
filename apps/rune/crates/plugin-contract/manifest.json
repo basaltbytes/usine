@@ -141,6 +141,22 @@
     ]
   },
   {
+    "name": "HostDeclaration",
+    "fields": [
+      {
+        "name": "host",
+        "type": "host",
+        "doc": "A lowercase host name, such as `ci.example.com`, or `*.` and a name for every host below it, such as `*.example.com`. It has no scheme, port, or path. Every port is allowed."
+      },
+      {
+        "name": "methods",
+        "type": "method[]",
+        "optional": true,
+        "doc": "Which methods the host is for: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, or `DELETE`. `GET` and `HEAD` unless set."
+      }
+    ]
+  },
+  {
     "name": "Manifest",
     "doc": "What `plugin.json` holds.",
     "fields": [
@@ -163,6 +179,12 @@
         "type": "Contributes",
         "optional": true,
         "doc": "What the plugin adds to the app."
+      },
+      {
+        "name": "egress",
+        "type": "(host | HostDeclaration)[]",
+        "optional": true,
+        "doc": "The hosts for the requests of the plugin, at most 32. An item can also be a text with only the host. In this version, plugins can't send requests."
       }
     ]
   }

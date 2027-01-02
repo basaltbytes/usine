@@ -7,7 +7,7 @@ This page is generated from `contract.json`, `manifest.json`, and `ui.json` in `
 
 ## Contract version
 
-`0.9`
+`0.10`
 
 ## Fields
 
@@ -68,6 +68,13 @@ This page is generated from `contract.json`, `manifest.json`, and `ui.json` in `
 | `slots` | `SlotDeclarations` | No | What the plugin adds to each place of the window. |
 | `pages` | `PageDeclaration[]` | No | The pages that the plugin adds to the app. At most 32. |
 
+### `HostDeclaration`
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `host` | `host` | Yes | A lowercase host name, such as `ci.example.com`, or `*.` and a name for every host below it, such as `*.example.com`. It has no scheme, port, or path. Every port is allowed. |
+| `methods` | `method[]` | No | Which methods the host is for: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, or `DELETE`. `GET` and `HEAD` unless set. |
+
 ### `Manifest`
 
 What `plugin.json` holds.
@@ -80,6 +87,7 @@ What `plugin.json` holds.
 | `version` | `text` | Yes | The version that shows beside the name. |
 | `contract` | `text` | Yes | The version of the contract that the plugin is made for. |
 | `contributes` | `Contributes` | No | What the plugin adds to the app. |
+| `egress` | `(host \| HostDeclaration)[]` | No | The hosts for the requests of the plugin, at most 32. An item can also be a text with only the host. In this version, plugins can't send requests. |
 
 ## Slots
 
