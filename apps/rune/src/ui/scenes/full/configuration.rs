@@ -634,7 +634,7 @@ fn supervisor_rules() -> Vec<SupervisorRuleView> {
             active: false,
             quarantine: Some(ConfigFileError {
                 file: "rule:answer-pings".to_owned(),
-                stage: "schema".to_owned(),
+                stage: "plugin".to_owned(),
                 message: "The plugin of echo.ping isn't loaded.".to_owned(),
                 ..Default::default()
             }),

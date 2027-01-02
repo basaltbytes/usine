@@ -8,11 +8,15 @@ const stageLabel = {
   schema: "Invalid file name or field value",
   expression: "Invalid expression",
   reference: "Unknown agent, repository, or tag",
+  plugin: "Plugin not loaded",
 } satisfies Record<FileStage, string>;
 
 type FileErrorProps = {
   readonly error: ConfigFileError;
-  /** What the failure stops, followed by how to fix the file; omit it to show the failure alone. */
+  /**
+   * What the failure stops, followed by how to fix the file. Omit it to show the failure alone. An
+   * error of an unloaded plugin never shows it: its file needs no fix.
+   */
   readonly consequence?: string;
 };
 
@@ -29,7 +33,7 @@ export const FileError = ({ error, consequence }: FileErrorProps) => {
           </code>
         )}
       </div>
-      {consequence !== undefined && (
+      {consequence !== undefined && error.stage !== "plugin" && (
         <p className="text-muted-foreground">
           {consequence} Fix <code className="font-mono text-xs">{error.file}</code>, then reload the
           configuration.

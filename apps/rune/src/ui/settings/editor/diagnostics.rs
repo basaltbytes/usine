@@ -19,6 +19,7 @@ fn stage_label(stage: &str) -> &str {
         "schema" => "Invalid file name or field value",
         "expression" => "Invalid expression",
         "reference" => "Unknown agent, repository, or tag",
+        "plugin" => "Plugin not loaded",
         _ => "Configuration error",
     }
 }

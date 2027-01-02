@@ -735,9 +735,9 @@ fn rules_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
         {"name": "triage", "scope": {"_tag": "Project", "project": "core"}, "stream": "github.issue", "paused": true, "active": false},
         {"name": "failures", "scope": {"_tag": "Instance"}, "stream": "usine.need", "paused": false, "active": false},
         {"name": "pings", "scope": {"_tag": "Instance"}, "stream": "echo.ping", "paused": false, "active": false,
-         "quarantine": {"_tag": "ConfigFileError", "file": "rule:pings", "stage": "schema", "message": "The plugin of echo.ping isn't loaded."}},
+         "quarantine": {"_tag": "ConfigFileError", "file": "rule:pings", "stage": "plugin", "message": "The plugin of echo.ping isn't loaded."}},
         {"name": "paused-pings", "scope": {"_tag": "Instance"}, "stream": "echo.ping", "paused": true, "active": false,
-         "quarantine": {"_tag": "ConfigFileError", "file": "rule:paused-pings", "stage": "schema", "message": "The plugin of echo.ping isn't loaded."}}
+         "quarantine": {"_tag": "ConfigFileError", "file": "rule:paused-pings", "stage": "plugin", "message": "The plugin of echo.ping isn't loaded."}}
     ])).unwrap();
     state.server.phase = ServerPhase::Ready;
     let mut rt = Runtime::new(
