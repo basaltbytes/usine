@@ -756,17 +756,17 @@ describe("GitHubPolling", () => {
     }).pipe(Effect.provide(pollingLayer(client)));
   });
 
-  // Catches a hash that changes with the review's URL, which would open a new run for every pull
-  // request with a review when an instance upgrades.
-  it.effect("keeps review URLs in the payload and out of the content hash", () => {
+  // Catches a hash that changes with the review's URL or the fork flag, which would open a new run
+  // for every open pull request when an instance upgrades.
+  it.effect("keeps review URLs and the fork flag out of the content hash", () => {
     const url = "https://github.com/basaltbytes/usine/pull/30#pullrequestreview-7";
     let reviews = pullRequestPayload.reviews;
+    let origin = {};
     const client = HttpClient.make((request) =>
-      Effect.sync(() =>
-        response(request, {
-          data: { repository: { pullRequest: { ...pullRequestPayload, reviews } } },
-        }),
-      ),
+      Effect.sync(() => {
+        const pullRequest = { ...pullRequestPayload, ...origin, reviews };
+        return response(request, { data: { repository: { pullRequest } } });
+      }),
     );
     return Effect.gen(function* () {
       const polling = yield* GitHubPolling;
@@ -776,8 +776,10 @@ describe("GitHubPolling", () => {
       });
       const before = yield* polling.snapshot(repository, changed);
       reviews = { ...reviews, nodes: reviews.nodes.map((review) => ({ ...review, url })) };
+      origin = { isCrossRepository: true };
       const after = yield* polling.snapshot(repository, changed);
       assert(after._tag === "PullRequestSnapshot");
+      assert.isTrue(after.payload.isCrossRepository);
       assert.strictEqual(after.payload.reviews.nodes[0]?.url, url);
       assert.strictEqual(after.contentHash, before.contentHash);
     }).pipe(Effect.provide(pollingLayer(client)));
@@ -902,6 +904,7 @@ describe("GitHubPolling", () => {
       const reviewUrl = /reviews\(last: 20\) \{\s*totalCount\s*nodes \{([^{}]|\{[^{}]*\})*\burl\b/u;
       assert.match(String(body.query), reviewUrl);
       assert.match(String(body.query), /statusCheckRollup \{ state \}/u);
+      assert.match(String(body.query), /\bisCrossRepository\b/u);
     }).pipe(Effect.provide(pollingLayer(client)));
   });
 

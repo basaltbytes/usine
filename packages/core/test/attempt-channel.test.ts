@@ -23,6 +23,7 @@ import {
 import { AttemptTask, AttemptId } from "../src/attempt/attempt.ts";
 import * as AttemptChannel from "../src/attempt/channel.ts";
 import { AgentFailure } from "../src/attempt/failure.ts";
+import { repositoryTrust, trustsRepository } from "../src/attempt/trust.ts";
 import { RepositoryName, CommitSha, RepositoryRevision } from "../src/repository.ts";
 import { BotLogin } from "../src/worker.ts";
 import { Comment } from "../src/step/result.ts";
@@ -52,6 +53,7 @@ const spec = AttemptChannel.RunSpec.make({
   maxBackgroundWaitMinutes: Option.some(7),
   maxReattachMinutes: Option.some(15),
   allowUsageCredits: true,
+  repositoryTrust: Option.some(repositoryTrust("members", "repository")),
   resume: Option.none(),
   preparedAt: Option.some(DateTime.makeUnsafe("2026-08-30T11:59:00Z")),
   botLogin: Option.some(BotLogin.make("usine-basaltbytes[bot]")),
@@ -118,6 +120,7 @@ describe("attempt channel", () => {
         _tag: "Started",
         parentModel: null,
         conflictingSalvage: null,
+        repositoryTrust: null,
       });
       const roundTripped = yield* Schema.decodeEffect(json)(encoded);
       assert.deepStrictEqual(roundTripped, parentless);
@@ -278,6 +281,7 @@ describe("attempt channel", () => {
                 "maxBackgroundWaitMinutes",
                 "maxReattachMinutes",
                 "allowUsageCredits",
+                "repositoryTrust",
               ].includes(key),
           ),
         ),
@@ -314,6 +318,9 @@ describe("attempt channel", () => {
       // An Attempt stored before the usage-credits setting stops its children on usage credits.
       assert.isFalse(storedSpec.allowUsageCredits);
       assert.isTrue(limited.allowUsageCredits);
+      // An Attempt stored before the trust decision keeps the repository's configuration unloaded.
+      assert.isFalse(trustsRepository(storedSpec.repositoryTrust));
+      assert.isTrue(trustsRepository(limited.repositoryTrust));
       // An Attempt that an earlier version stored with a Pi parent still decodes.
       const parented = yield* Schema.decodeUnknownEffect(AttemptChannel.RunSpec)({
         ...decodedValue2,

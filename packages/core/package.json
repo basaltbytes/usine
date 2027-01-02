@@ -71,6 +71,10 @@
       "types": "./dist/attempt/start.d.ts",
       "default": "./dist/attempt/start.js"
     },
+    "./attempt/trust": {
+      "types": "./dist/attempt/trust.d.ts",
+      "default": "./dist/attempt/trust.js"
+    },
     "./event": {
       "types": "./dist/event.d.ts",
       "default": "./dist/event.js"

@@ -1,3 +1,4 @@
+import type { CheckoutOrigin } from "@usine/core/attempt/trust";
 import type { Source } from "@usine/core/expression";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
@@ -186,18 +187,21 @@ const PullRequestReading = Schema.Struct({
   changedFiles: PullRequestPayload.fields.changedFiles,
   headRefOid: CommitSha,
   reviews: PullRequestPayload.fields.reviews,
+  isCrossRepository: PullRequestPayload.fields.isCrossRepository,
 });
 
-/** What a pull request's payload says about its size and its reviews. */
+/** What a pull request's payload says about its size, its reviews, and where its branch is. */
 export interface GitHubPullRequestReading {
   readonly size: PullRequestSize;
   /** The page of the newest submitted review, or `None` without one. */
   readonly latestReview: Option.Option<URL>;
+  /** Where the head branch is; `unknown` in a payload from before usine read it. */
+  readonly origin: CheckoutOrigin;
 }
 
 /**
- * Returns the size and the newest review of the pull request that `payload` of `stream` describes,
- * or `None` for an issue and for a payload whose fields don't decode.
+ * Returns the size, the newest review, and the origin of the pull request that `payload` of
+ * `stream` describes, or `None` for an issue and for a payload whose fields don't decode.
  */
 export const gitHubPullRequest = (
   stream: StreamName,
@@ -206,7 +210,7 @@ export const gitHubPullRequest = (
   if (stream !== pullRequestStreamName) return Option.none();
   return Option.map(
     Schema.decodeUnknownOption(PullRequestReading)(payload),
-    ({ additions, deletions, changedFiles, headRefOid, reviews }) => {
+    ({ additions, deletions, changedFiles, headRefOid, reviews, isCrossRepository }) => {
       let newest: { readonly at: string; readonly url: string | undefined } | undefined;
       for (const { submittedAt, url } of reviews.nodes)
         // A pending review has no submission time.
@@ -217,6 +221,8 @@ export const gitHubPullRequest = (
         latestReview: Option.flatMap(Option.fromUndefinedOr(newest?.url), (url) =>
           Option.liftThrowable(() => new URL(url))(),
         ),
+        origin:
+          isCrossRepository === undefined ? "unknown" : isCrossRepository ? "fork" : "repository",
       };
     },
   );

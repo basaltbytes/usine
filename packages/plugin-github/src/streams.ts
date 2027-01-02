@@ -160,6 +160,7 @@ const pullRequest = objectType("PullRequestPayload", [
   ["baseRefOid", "string", "nullable"],
   ["headRefName", "string"],
   ["headRefOid", "string"],
+  ["isCrossRepository", "bool", "nullable"],
   ["additions", "int"],
   ["deletions", "int"],
   ["changedFiles", "int"],

@@ -228,6 +228,8 @@ export class ChildRequest extends Schema.Class<
    * Without it, the child ends with `AgentCapacityError` at the first such report.
    */
   allowUsageCredits: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+  /** Whether the child loads the checkout's own configuration; see `SessionSpec.trustsRepository`. */
+  trustsRepository: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 }) {}
 
 /** The final message a parent or child session returns. */

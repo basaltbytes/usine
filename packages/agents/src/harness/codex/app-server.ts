@@ -189,8 +189,8 @@ const EXIT_REPORT_GRACE = "1 second";
 // codexAppServerCommand returns a command synchronously, including its quoted TOML strings.
 // @effect-diagnostics-next-line schemaSync:off
 const quoteTomlString = Schema.encodeSync(Schema.fromJsonString(Schema.String));
-const repositoryTrustOverride = (cwd: string): string =>
-  `projects={${quoteTomlString(cwd)}={trust_level="untrusted"}}`;
+const repositoryTrustOverride = ({ confined, cwd, trustsRepository }: CodexClient): string =>
+  `projects={${quoteTomlString(cwd)}={trust_level="${trustsRepository === true && confined !== true ? "trusted" : "untrusted"}"}}`;
 /** Command-line overrides for every Codex invocation: disable nested agents, plugins, apps, startup update checks, and analytics. */
 export const codexConfigArgs: ReadonlyArray<string> = [
   "features.multi_agent=false",
@@ -225,7 +225,7 @@ const appServerArgs = (client: CodexClient) => [
   "app-server",
   "--stdio",
   "-c",
-  repositoryTrustOverride(client.cwd),
+  repositoryTrustOverride(client),
   // Every thread sets its own sandbox, so the full-access default only skips the startup check of
   // the Linux sandbox, which warns on each start in a container without user namespaces.
   ...(client.confined === true ? confinedConfigArgs : ["-c", 'sandbox_mode="danger-full-access"']),

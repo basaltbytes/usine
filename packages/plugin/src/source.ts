@@ -1,3 +1,4 @@
+import type { CheckoutOrigin } from "@usine/core/attempt/trust";
 import type { CycleGeneration } from "@usine/core/cycle-budget";
 import { Source } from "@usine/core/expression";
 import type { ItemKey, ItemRef } from "@usine/core/item";
@@ -89,6 +90,8 @@ export interface PullRequestReading {
   readonly size: PullRequestSize;
   /** The page of the newest submitted review, or `None` without one. */
   readonly latestReview: Option.Option<URL>;
+  /** Where the head branch is; `unknown` when the payload doesn't tell. */
+  readonly origin: CheckoutOrigin;
 }
 
 /** An unpaused loop on one of the source's streams, as the core reads it each cycle. */
@@ -261,8 +264,8 @@ export interface TriggerSource {
     (loop: SubscribedLoop, policy: Source, payload: Schema.Json) => ApprovalNotes
   >;
   /**
-   * Reads a pull request's size and newest review from its payload, or `None` for an item that
-   * isn't a pull request; a pure function. Omitted by a source that reports no size.
+   * Reads a pull request's size, newest review, and origin from its payload, or `None` for an item
+   * that isn't a pull request; a pure function. Omitted by a source that reports none of them.
    */
   readonly pullRequest?: (
     stream: StreamName,

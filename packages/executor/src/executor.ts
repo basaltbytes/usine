@@ -11,6 +11,7 @@ import { ChildSessionBudget } from "@usine/core/agent/session";
 import { AttemptTask, AttemptId, type StopReason } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AttemptFailure } from "@usine/core/attempt/failure";
+import { RepositoryTrust } from "@usine/core/attempt/trust";
 import { LoopName, LoopPermissions } from "@usine/core/loop";
 import { SalvagePushed, SalvageRef } from "@usine/core/attempt/salvage";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
@@ -345,6 +346,13 @@ export class CheckoutRequest extends Schema.Class<
   ),
   /** Whether children may keep working on usage credits; copied into the RunSpec. */
   allowUsageCredits: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+  /**
+   * Whether the children load the repository's own configuration; copied into the RunSpec, which a
+   * reattachment reads instead of this field.
+   */
+  repositoryTrust: Schema.Option(RepositoryTrust).pipe(
+    Schema.withConstructorDefault(Effect.succeed(Option.none<RepositoryTrust>())),
+  ),
   /** The ref that unfinished work is pushed to if the Attempt doesn't succeed. */
   salvageRef: SalvageRef,
   /** The previous Attempt's pushed salvage, checked out instead of `revision`. */

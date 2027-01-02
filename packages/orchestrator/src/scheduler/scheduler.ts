@@ -65,6 +65,7 @@ import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { addedRosters, reloadChecks, rosterFor, rostersOf, type WorkerRosters } from "./roster.ts";
 import { provisioningPausesFor } from "./provisioning.ts";
 import { reattachmentsFor, withinLimitOf } from "./reattachments.ts";
+import { repositoryTrustFor } from "./repository-trust.ts";
 import { logSavedTargets, targetsField } from "./saved-targets.ts";
 import {
   openWorkers,
@@ -254,6 +255,7 @@ export const stepExecutorLayer = (
       // The machine of each Run's lease, which `execute` gives to the Run's Attempt.
       const projections = yield* ItemProjectionReader;
       const runMachines = yield* Ref.make<ReadonlyMap<RunId, RunMachine>>(new Map());
+      const trustOf = repositoryTrustFor(projections, sources);
       /** Returns the changes that refresh the views of a Run: its own and those of its Item. */
       const runChanges = Effect.fn("WorkerScheduler.runChanges")(function* (
         runId: RunId,
@@ -975,6 +977,10 @@ export const stepExecutorLayer = (
           );
           // Only exe.dev writes to GitHub through another bot than the author of the commits.
           const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
+          // A reattached Attempt keeps the decision in its stored spec.
+          const repositoryTrust = reattach
+            ? Option.none()
+            : yield* trustOf(execution, settings.repositoryTrust).pipe(Effect.asSome);
           const machine = machineForAttempt(execution).pipe(withinLimitOf(reattachment));
           yield* machine.pipe(Effect.mapError(asAttemptFailure));
           const prepared = yield* executor
@@ -995,6 +1001,7 @@ export const stepExecutorLayer = (
                 maxBackgroundWaitMinutes: settings.maxBackgroundWaitMinutes,
                 maxReattachMinutes: settings.maxReattachMinutes,
                 allowUsageCredits: settings.allowUsageCredits,
+                repositoryTrust,
                 salvageRef: salvageRefFor(execution.run.id, execution.attempt.number),
                 resume: execution.resume,
                 reattach: execution.reattach,

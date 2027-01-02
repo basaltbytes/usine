@@ -125,6 +125,11 @@ export const PullRequestPayload = Schema.Struct({
   baseRefOid: Schema.optionalKey(CommitSha),
   headRefName: Schema.String,
   headRefOid: Schema.NonEmptyString,
+  /**
+   * Whether the head branch is in another repository. Absent from payloads stored before usine read
+   * it, and left out of the content hash.
+   */
+  isCrossRepository: Schema.optionalKey(Schema.Boolean),
   additions: NonNegativeInt,
   deletions: NonNegativeInt,
   changedFiles: NonNegativeInt,
