@@ -11,7 +11,7 @@ import type {
   WorkerConfigurationView,
 } from "@usine/api/configuration";
 import type { StatisticsWindow } from "@usine/api/statistics";
-import type { ConfigurationEntityKind } from "@usine/core/configuration";
+import type { ConfigurationEntityKind, FileStage } from "@usine/core/configuration";
 import type { RevisionStep } from "@usine/api/configuration";
 import { windowPhrase } from "~/lib/strings";
 
@@ -24,6 +24,17 @@ export const workerKindLabel = {
   ssh: "SSH",
   cloudflare: "Cloudflare",
 } satisfies Record<WorkerKind, string>;
+
+/** The title of a configuration file error, by the stage that failed. */
+export const fileStageLabel = {
+  read: "Could not read the file",
+  yaml: "Frontmatter is not valid YAML",
+  frontmatter: "Frontmatter block missing or not closed",
+  schema: "Invalid file name or field value",
+  expression: "Invalid expression",
+  reference: "Unknown agent, repository, or tag",
+  plugin: "Plugin not loaded",
+} satisfies Record<FileStage, string>;
 
 /** The heading of what a Worker's last machine preflight found missing that Attempts run without. */
 export const preflightFindingsLabel = "Preflight findings";

@@ -16,7 +16,7 @@ import {
 } from "../parser.ts";
 import { PluginEntryFromYaml } from "../plugin/plugin.ts";
 import { loopProject, repositoryProject } from "../project/operations.ts";
-import { labelIdentifier } from "./entities.ts";
+import { declaredPluginNames, labelIdentifier } from "./entities.ts";
 import {
   ConfigurationChange,
   type ConfigurationEntity,
@@ -123,7 +123,10 @@ export const depthQuarantine = (entities: ReadonlyArray<ConfigurationEntity>) =>
  */
 export const retiredLoops = (
   entities: ReadonlyArray<ConfigurationEntity>,
-  parser: Pick<ConfigParser["Service"], "unknownStream" | "invalidEffects" | "allowsLabelChanges">,
+  parser: Pick<
+    ConfigParser["Service"],
+    "unloadedStream" | "unknownStream" | "invalidEffects" | "allowsLabelChanges"
+  >,
 ): RetiredLoops => {
   const settings = Object.fromEntries(
     entities.flatMap(({ key, value }) =>
@@ -135,6 +138,7 @@ export const retiredLoops = (
     ),
   );
   const tooDeep = depthQuarantine(entities);
+  const declared = declaredPluginNames(entities);
   const kept: Array<ConfigurationEntity> = [];
   const quarantined: Array<QuarantinedStoredLoop> = [];
   for (const entity of entities) {
@@ -143,6 +147,7 @@ export const retiredLoops = (
       entity.key.kind === "loop"
         ? retiredLoopKeys(file, entity.value, "stored").pipe(
             Option.orElse(() => tooDeep(entity)),
+            Option.orElse(() => parser.unloadedStream(file, entity.value, declared)),
             Option.orElse(() => parser.unknownStream(file, entity.value)),
             Option.orElse(() =>
               Option.flatMap(

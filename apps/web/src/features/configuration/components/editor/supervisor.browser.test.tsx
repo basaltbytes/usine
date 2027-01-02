@@ -248,7 +248,7 @@ it.each([
     };
     const quarantine = ConfigFileError.make({
       file: InstancePath.make("rule:ready"),
-      stage: "schema",
+      stage: "plugin",
       expression: Option.none(),
       message: "The plugin of echo.ping isn't loaded.",
     });

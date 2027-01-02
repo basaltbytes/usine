@@ -19,8 +19,9 @@ import { AppSlug } from "@usine/github/github-app";
 import { AccessProblem as AccessProblemView } from "@usine/api/github";
 import { Notice } from "@usine/core/display";
 import { accessProblemNotice } from "@usine/orchestrator/operator";
-import { DateTime, Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, Fiber, Layer, Schedule, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import { afterEach, assert, describe, it } from "@effect/vitest";
 import { freePort } from "./support/port.ts";
 import { Port, SERVER_HOST } from "../src/cli.ts";
@@ -63,7 +64,7 @@ const instanceFolder = () => {
 
 const PortAddress = Schema.Struct({ port: Port });
 
-/** A response of `GET /api/github` or `GET /api/github/access`. */
+/** A response of the operator API. */
 interface Answer {
   readonly status: number;
   readonly body: Schema.Json;
@@ -80,16 +81,18 @@ const checkedNow: Answer = {
 };
 
 /**
- * Serves `GET /api/views/navigation` with `runs`, `GET /api/github` with `github`, and
- * `GET /api/github/access` with `access` on a free port, as a running instance would, and records
- * each requested path in `requested`. Without `runs`, it answers HTTP 404 for the view, as an
- * instance of a release from before the views does.
+ * Serves `GET /api/views/navigation` with `runs`, `GET /api/github` with `github`,
+ * `GET /api/github/access` with `access`, and `GET /api/configuration/plugins` with `plugins` on a
+ * free port, as a running instance would, and records each requested path in `requested`. Without
+ * `runs`, it answers HTTP 404 for the view and the plugins, as an instance of a release from before
+ * them does. It never answers a request for `plugins` that are `"stalled"`.
  */
 const fakeOperatorApi = (
   runs: ReadonlyArray<{ id: string; state: Schema.Json }> | null,
   github: Answer = appIdentity,
   access: Answer = checkedNow,
   requested: Array<string> = [],
+  plugins: Answer | "stalled" = { status: 200, body: { plugins: [] } },
 ) =>
   Effect.gen(function* () {
     const server = createServer((request, response) => {
@@ -99,7 +102,10 @@ const fakeOperatorApi = (
           ? github
           : request.url === "/api/github/access"
             ? access
-            : undefined;
+            : request.url === "/api/configuration/plugins" && runs !== null
+              ? plugins
+              : undefined;
+      if (answer === "stalled") return;
       if (answer !== undefined) {
         response.writeHead(answer.status, { "content-type": "application/json" });
         response.end(jsonKey(answer.body));
@@ -344,6 +350,88 @@ describe("usine status", () => {
       }),
   );
 
+  // The status looked normal while a plugin's loops and rules started nothing.
+  it.live.each([
+    {
+      case: "one plugin",
+      loads: { github: "Loaded", sentry: "Refused" },
+      line: "sentry isn't loaded",
+    },
+    {
+      case: "two plugins",
+      loads: { github: "Loaded", sentry: "Refused", echo: "Failed" },
+      line: "sentry, echo aren't loaded",
+    },
+    { case: "no plugin", loads: { github: "Loaded", sentry: "Loaded" }, line: null },
+  ])("names the plugins that aren't loaded: $case", ({ loads, line }) =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const plugins: Answer = {
+        status: 200,
+        body: { plugins: Object.entries(loads).map(([name, load]) => ({ name, load })) },
+      };
+      const port = yield* fakeOperatorApi([], appIdentity, checkedNow, [], plugins);
+      const { lines } = yield* statusWhileHeld(directory, port);
+      assert.deepStrictEqual(
+        lines.filter((entry) => entry.startsWith("  plugins ")),
+        line === null ? [] : [`  plugins   ${line}`],
+      );
+    }),
+  );
+
+  // An operator took a failed read of the plugins for an instance with all plugins loaded.
+  it.live("says that the plugins are unavailable when the operator API refuses the request", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const plugins: Answer = {
+        status: 503,
+        body: { code: "setup.pending", message: "Finish setup to read the plugins." },
+      };
+      const port = yield* fakeOperatorApi([], appIdentity, checkedNow, [], plugins);
+      const { lines } = yield* statusWhileHeld(directory, port);
+      assert.include(
+        lines,
+        "  plugins   unavailable: Finish setup to read the plugins. (setup.pending)",
+      );
+    }),
+  );
+
+  // A load state of a later release was reported as a plugin that isn't loaded, and an empty
+  // name gave a line that named no plugin.
+  it.live.each([
+    { case: "an unknown load state", plugin: { name: "echo", load: "Pending" } },
+    { case: "an empty name", plugin: { name: "", load: "Failed" } },
+  ])("says that the plugins are unavailable when one has $case", ({ plugin }) =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const plugins: Answer = { status: 200, body: { plugins: [plugin] } };
+      const port = yield* fakeOperatorApi([], appIdentity, checkedNow, [], plugins);
+      const { lines } = yield* statusWhileHeld(directory, port);
+      const line = lines.find((entry) => entry.startsWith("  plugins "));
+      assert.match(line ?? "", /^ {2}plugins {3}unavailable: /u);
+    }),
+  );
+
+  // The command waited without end for an instance that accepts the request and never answers.
+  it.effect("says that the plugins are unavailable when the operator API stalls", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const requested: Array<string> = [];
+      const port = yield* fakeOperatorApi([], appIdentity, checkedNow, requested, "stalled");
+      const report = yield* Effect.forkChild(statusWhileHeld(directory, port));
+      yield* Effect.sync(() => requested.includes("/api/configuration/plugins")).pipe(
+        Effect.repeat({ until: (sent) => sent, schedule: Schedule.spaced("10 millis") }),
+        // Below the test timeout of 5 seconds, so a request that is never sent fails here.
+        Effect.timeout("4 seconds"),
+        TestClock.withLive,
+      );
+      yield* TestClock.adjust("5 seconds");
+      const { lines } = yield* Fiber.join(report);
+      const line = lines.find((entry) => entry.startsWith("  plugins "));
+      assert.match(line ?? "", /^ {2}plugins {3}unavailable: /u);
+    }),
+  );
+
   it.live("says that the runs are unavailable when the operator API doesn't answer", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
@@ -358,7 +446,7 @@ describe("usine status", () => {
   );
 
   it.live(
-    "says that an instance of an older release, without the views, doesn't list its runs",
+    "says that an instance of an older release, without the views, doesn't list its runs or plugins",
     () =>
       Effect.gen(function* () {
         const directory = instanceFolder();
@@ -367,6 +455,10 @@ describe("usine status", () => {
         assert.include(
           report.lines,
           "  runs      unknown: the running usine is older than this CLI's release",
+        );
+        assert.include(
+          report.lines,
+          "  plugins   unknown: the running usine is older than this CLI's release",
         );
         const error = yield* listRuns(port, directory).pipe(Effect.flip, Effect.provide(services));
         assert.instanceOf(error, OlderInstanceError);

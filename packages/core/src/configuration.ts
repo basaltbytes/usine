@@ -53,10 +53,14 @@ export const InstancePath = Schema.NonEmptyString.pipe(Schema.brand("InstancePat
 
 export type InstancePath = typeof InstancePath.Type;
 
-/** The loading or validation stage that produced a configuration diagnostic. */
+/**
+ * The loading or validation stage that produced a configuration diagnostic. `plugin` is the
+ * diagnostic of a stored loop or supervisor rule whose plugin isn't loaded.
+ */
 export const FileStage = Schema.Literals([
   "expression",
   "frontmatter",
+  "plugin",
   "read",
   "reference",
   "schema",

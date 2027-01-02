@@ -75,7 +75,7 @@ import {
   type PluginEntry,
   pluginEntryProblems,
 } from "./plugin/plugin.ts";
-import { pluginOfStream, StreamCatalog } from "./stream/catalog.ts";
+import { StreamCatalog } from "./stream/catalog.ts";
 import {
   AUTHORED_KEY_NAMES,
   type LoopKeyNames,
@@ -83,6 +83,7 @@ import {
   streamRules,
   unknownStreamProblem,
 } from "./stream/rules.ts";
+import { unloadedStreamError } from "./stream/unloaded.ts";
 import { flatTrigger, StreamNameFromAlias, triggerCondition } from "./stream/trigger.ts";
 import { UsineConfig } from "./factory.ts";
 import { ValidSelector } from "./selector.ts";
@@ -1266,19 +1267,8 @@ export const makeConfigParser = (
           : Option.some(unknownStreamError(file, streams, stream)),
     ),
   unloadedStream: (file, value, declared) =>
-    Option.flatMap(
-      Option.map(decodeStreamName(value), ({ trigger }) => trigger.on),
-      (stream) => {
-        const plugin = pluginOfStream(stream) ?? stream;
-        const named = declared.has(plugin) || plugins.bundled.some((bundled) => bundled === plugin);
-        return !named ||
-          Option.isSome(streams.get(stream)) ||
-          plugins.loaded.some((name) => name === plugin) ||
-          // The server's own streams belong to no plugin.
-          streams.streams.some(({ name }) => pluginOfStream(name) === plugin)
-          ? Option.none()
-          : Option.some(unknownStreamError(file, streams, stream));
-      },
+    Option.flatMap(decodeStreamName(value), ({ trigger }) =>
+      unloadedStreamError(file, trigger.on, declared, streams, plugins),
     ),
   renderPrompt: Effect.fn("ConfigParser.renderPrompt")(
     (loop: LoopFile, context: Schema.JsonObject) => render(engine, streams, loop, context),

@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { ConfigurationEntityView, ConfigurationView, PluginsView } from "@usine/api/configuration";
 import { InstanceDirectory } from "@usine/core/instance";
 import { jsonKey } from "@usine/core/json-key";
-import { Effect, FileSystem, Path, Schedule, Schema } from "effect";
+import { Effect, FileSystem, Layer, Path, Schedule, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
@@ -95,21 +95,27 @@ const echoInstance = Effect.gen(function* () {
   return { directory, installEcho };
 });
 
+/** Starts the instance on `port` until the scope closes, and returns its client once it's ready. */
+const started = Effect.fnUntraced(function* (directory: string, port: number) {
+  const server = yield* spawnUp(directory, port);
+  yield* Effect.addFinalizer(() => server.stop);
+  const http = yield* HttpClient.HttpClient;
+  const client = HttpClient.filterStatusOk(http);
+  const origin = `http://127.0.0.1:${port}`;
+  yield* client.get(`${origin}/api/ready`).pipe(
+    Effect.timeout("2 seconds"),
+    Effect.retry({ schedule: Schedule.spaced("200 millis"), times: 100 }),
+    Effect.tapError(() => Effect.sync(() => assert.fail(server.output()))),
+  );
+  return { client, origin };
+});
+
 /** Starts the instance, waits until it's ready, and returns what it loaded once it has stopped. */
 const loadedAtStart = Effect.fnUntraced(
   function* (directory: string) {
     const fileSystem = yield* FileSystem.FileSystem;
     const port = yield* freePort;
-    const server = yield* spawnUp(directory, port);
-    yield* Effect.addFinalizer(() => server.stop);
-    const http = yield* HttpClient.HttpClient;
-    const client = HttpClient.filterStatusOk(http);
-    const origin = `http://127.0.0.1:${port}`;
-    yield* client.get(`${origin}/api/ready`).pipe(
-      Effect.timeout("2 seconds"),
-      Effect.retry({ schedule: Schedule.spaced("200 millis"), times: 100 }),
-      Effect.tapError(() => Effect.sync(() => assert.fail(server.output()))),
-    );
+    const { client, origin } = yield* started(directory, port);
     const token = yield* fileSystem.readFileString(`${directory}/.usine/admin-token`);
     const read = <A>(route: string, schema: Schema.Codec<A, unknown>) =>
       HttpClientRequest.get(`${origin}${route}`).pipe(
@@ -229,6 +235,51 @@ describe("usine config edit", { timeout: 120_000 }, () => {
       const log = yield* config(directory, ["log"]);
       assert.strictEqual(log.match(/^\d+\t/gmu)?.length, 1, log);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("the commands of an instance whose plugin isn't loaded", { timeout: 120_000 }, () => {
+  /** Returns the rows of `usine plugin list` that have the mark, by the name of their plugin. */
+  const marked = (directory: string) => {
+    const { status, stdout, stderr } = runCli(directory, ["plugin", "list"]);
+    assert.strictEqual(status, 0, stderr);
+    assert.match(stdout, /^echo .*$/mu);
+    return [...stdout.matchAll(/^(\S+) .* not loaded$/gmu)].map(([, name]) => name);
+  };
+
+  // The export looked complete, and an instance created from the folder lacked the loop and the rule.
+  it.live("names the loop and the rule that usine config export leaves out", () =>
+    Effect.gen(function* () {
+      const { directory, installEcho } = yield* echoInstance;
+      const complete = yield* config(directory, ["export", "complete"]);
+      assert.notInclude(complete, "Not exported");
+      yield* installEcho({ range: "^99.0.0" });
+      const partial = yield* config(directory, ["export", "partial"]);
+      assert.match(
+        partial,
+        /^Exported revision 1 to .*\nNot exported: loop app\/pings, rule ready\.$/mu,
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("marks the plugin in usine plugin list, and names it in usine status", () =>
+    Effect.gen(function* () {
+      const { directory, installEcho } = yield* echoInstance;
+      assert.deepStrictEqual(marked(directory), []);
+      // The plugin is imported, and then refuses the stored greeting.
+      yield* installEcho({ settings: "greeting: Schema.Number" });
+      assert.deepStrictEqual(marked(directory), ["echo"]);
+      yield* installEcho({ range: "^99.0.0" });
+      assert.deepStrictEqual(marked(directory), ["echo"]);
+
+      const port = yield* freePort;
+      yield* started(directory, port);
+      // The running server takes the repaired package only at its next start.
+      yield* installEcho({});
+      assert.deepStrictEqual(marked(directory), ["echo"]);
+      const { stdout } = runCli(directory, ["status"]);
+      assert.match(stdout, /^ {2}plugins {3}echo isn't loaded$/mu);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, FetchHttpClient.layer))),
   );
 });
 

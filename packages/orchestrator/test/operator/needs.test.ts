@@ -488,6 +488,15 @@ describe("needNotice", () => {
     }
   });
 
+  // The sentence asked to fix a correct file, and to reload with a command that doesn't exist.
+  it("shows only the file and its problem for a file that isn't loaded", () => {
+    const file = complete(everyKind()).find((need) => need._tag === "ConfigFileNeed");
+    assert.strictEqual(
+      file?.notice.message,
+      "projects/alpha/loops/implement.md: Expected a trigger.",
+    );
+  });
+
   it("shows charged and refunded runs separately for each loop in a budget notice", () => {
     const budget = complete(everyKind()).find((need) => need._tag === "CycleBudgetNeed");
     assert.include(budget?.notice.message ?? "", `${loop}: 3 charged, 2 refunded`);

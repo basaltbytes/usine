@@ -370,7 +370,7 @@ export const needNotice = (
       notice("usine.config_file_not_loaded", "error", {
         kind,
         file: error.file,
-        message: error.message.replace(/\.$/u, ""),
+        message: error.message,
       }),
     WorkerQuotaNeed: ({ worker, message }) =>
       notice("usine.worker_quota_reached", "warning", { worker, message }),

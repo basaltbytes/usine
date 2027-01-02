@@ -171,6 +171,30 @@ describe("Loops page", () => {
     assert.include(page, "Pause");
   });
 
+  // The page called a correct loop invalid, and asked to fix its file and reload.
+  it("titles a loop whose plugin isn't loaded as such, and asks for no fix of its file", async () => {
+    const configuration = Schema.decodeUnknownSync(ConfigurationView)({
+      ...configurationJson,
+      quarantinedLoops: configurationJson.quarantinedLoops.map((loop) => ({
+        ...loop,
+        error: {
+          _tag: "ConfigFileError",
+          file: loop.file,
+          stage: "plugin",
+          message: "The plugin of sentry.issue isn't loaded.",
+        },
+      })),
+    });
+    const page = text(
+      await render(() => (
+        <LoopDetail project="usine" name="ghost" configuration={configuration} pause={null} />
+      )),
+    );
+    assert.include(page, "Plugin not loaded The plugin of sentry.issue isn't loaded.");
+    assert.notInclude(page, "Invalid file name or field value");
+    assert.notInclude(page, "reload the configuration");
+  });
+
   it("shows a selector as the file states it", async () => {
     const markup = await render(() => (
       <LoopDetail

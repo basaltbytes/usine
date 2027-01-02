@@ -2,6 +2,8 @@ import { createRequire } from "node:module";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { PluginName } from "@usine/core/plugin";
 import { Effect, Option, Schema } from "effect";
+import { readUnloadedPlugins } from "../instance/operator-api.ts";
+import { probeInstance } from "../instance/state.ts";
 import { usineCommand } from "../instance/usine-command.ts";
 import { pluginDependencies, readPluginsManifest } from "./folder.ts";
 import {
@@ -12,6 +14,7 @@ import {
   homeVersion,
   installedVersion,
   listedDependencies,
+  loadPlugins,
   loadUndeclared,
   pluginHome,
 } from "./loader.ts";
@@ -144,6 +147,33 @@ export const readPlugins = Effect.fn("Plugins.read")(function* (directory: Insta
       });
       return plugin;
     }),
+  );
+});
+
+/**
+ * Returns the names of the plugins that the instance in `directory` doesn't load: those that its
+ * running server reports, or, when no server answers, those that the loader refuses or fails now.
+ */
+export const unloadedPlugins = Effect.fn("Plugins.unloaded")(function* (
+  directory: InstanceDirectory,
+) {
+  const state = yield* probeInstance(directory);
+  if (state._tag === "Running") {
+    const reported = yield* readUnloadedPlugins(state.record.launch.port, directory).pipe(
+      Effect.tapError((error) =>
+        Effect.logInfo("The running instance doesn't list its plugins; loading them to check", {
+          errorTag: error._tag,
+        }),
+      ),
+      Effect.option,
+    );
+    if (Option.isSome(reported)) return new Set<string>(reported.value);
+  }
+  const declared = yield* readDeclaredPlugins(directory);
+  const input = yield* loaderInput(directory, declared);
+  const loads = yield* loadPlugins(input);
+  return new Set<string>(
+    loads.flatMap(({ _tag, origin }) => (_tag === "Loaded" ? [] : [origin.name])),
   );
 });
 

@@ -183,7 +183,7 @@ export const needData = {
   "usine.config_file_not_loaded": Schema.Struct({
     kind: Schema.Literals(["loop", "agent"]),
     file: Schema.String,
-    /** Why the file didn't load, without a final period. */
+    /** Why the file didn't load. */
     message: Schema.String,
   }),
   "usine.worker_quota_reached": Schema.Struct({ worker: Schema.String, message: Schema.String }),
@@ -351,7 +351,7 @@ export const needEntries: {
   },
   "usine.config_file_not_loaded": {
     title: "{kind, select, loop {Loop file not loaded} other {Agent file not loaded}}",
-    template: "{file}: {message}. Fix the file, then reload the configuration.",
+    template: "{file}: {message}",
   },
   "usine.worker_quota_reached": {
     title: "{worker}: cloud quota reached",

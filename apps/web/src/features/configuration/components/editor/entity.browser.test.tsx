@@ -14,7 +14,7 @@ import { RegistryTag } from "@usine/core/repository";
 import { ContainerLimits } from "@usine/core/worker";
 import { Schema } from "effect";
 import { hashKey, type QueryClient } from "@tanstack/react-query";
-import { ConfigurationView } from "@usine/api/configuration";
+import { ConfigurationEntityView, ConfigurationView } from "@usine/api/configuration";
 import { renderCore } from "@usine/api/messages";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi, type MockInstance } from "vitest";
@@ -338,6 +338,35 @@ it("opens a quarantined loop with its stored text and the message that quarantin
     .toHaveValue(quarantinedLoopText);
   await expect.element(page.getByText(quarantinedLoopMessage, { exact: true })).toBeVisible();
   await expect.element(page.getByText(editorCopy.quarantined, { exact: true })).toBeVisible();
+});
+
+// The editor asked to fix a loop that was correct.
+it("titles a loop whose plugin isn't loaded as such, and asks for no fix", async () => {
+  const message = "The plugin of sentry.issue isn't loaded.";
+  const loop = Schema.decodeSync(ConfigurationEntityView)({
+    key: { kind: "loop", identifier: "ghost" },
+    value: {},
+    text: '---\ntrigger:\n  on: sentry.issue\n  if: "true"\nagent: developer\n---\nImplement.\n',
+    number: 2,
+    can: {
+      replaceConfigurationEntity: { allowed: true },
+      deleteConfigurationEntity: { allowed: true },
+    },
+    quarantine: {
+      _tag: "ConfigFileError",
+      file: "projects/usine/loops/ghost.md",
+      stage: "plugin",
+      message,
+    },
+  });
+  client.setQueryData(entityQuery(loop.key).queryKey, loop);
+  await mount("/projects/usine/loops/ghost");
+  await editText();
+  await expect.element(page.getByText(message, { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Plugin not loaded", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByText(editorCopy.quarantined, { exact: true }))
+    .not.toBeInTheDocument();
 });
 
 it("discards a canceled lookup for an existing name while another creation is pending", async () => {

@@ -19,6 +19,7 @@ import {
   listRuns,
   readGitHubAccess,
   readGitHubIdentity,
+  readUnloadedPlugins,
 } from "./instance/operator-api.ts";
 import { type InstanceState, probeInstance } from "./instance/state.ts";
 import { supervisingService } from "./instance/service.ts";
@@ -120,6 +121,23 @@ const gitHubLines = Effect.fn("Cli.statusGitHub")(function* (
   return [field("github", identityLine), ...accessStatus.map(continued)];
 });
 
+const OLDER_INSTANCE = "unknown: the running usine is older than this CLI's release";
+
+/** Returns the line that names the plugins that aren't loaded, or `None` when all are. */
+const pluginsLine = (port: Port, directory: InstanceDirectory) =>
+  readUnloadedPlugins(port, directory).pipe(
+    Effect.map((names) =>
+      names.length === 0
+        ? Option.none<string>()
+        : Option.some(`${names.join(", ")} ${names.length === 1 ? "isn't" : "aren't"} loaded`),
+    ),
+    Effect.catchTags({
+      OperatorApiError: (error) => Effect.succeedSome(`unavailable: ${error.reason}`),
+      OlderInstanceError: () => Effect.succeedSome(OLDER_INSTANCE),
+    }),
+    Effect.map(Option.map((value) => field("plugins", value))),
+  );
+
 /**
  * Reports a verified supervising service, or `None` for an unsupervised process.
  */
@@ -193,11 +211,11 @@ const runningLines = Effect.fn("Cli.statusRunning")(function* (
     Effect.map(openRuns),
     Effect.catchTags({
       OperatorApiError: (error) => Effect.succeed(`unavailable: ${error.reason}`),
-      OlderInstanceError: () =>
-        Effect.succeed("unknown: the running usine is older than this CLI's release"),
+      OlderInstanceError: () => Effect.succeed(OLDER_INSTANCE),
     }),
   );
   const github = yield* gitHubLines(record.launch.port, directory, now);
+  const plugins = yield* pluginsLine(record.launch.port, directory);
   const instancePath = yield* realPathOrSelf(directory);
   const scriptPath = yield* realPathOrSelf(record.launch.script);
   const installed = installedInInstance(instancePath, scriptPath);
@@ -216,6 +234,7 @@ const runningLines = Effect.fn("Cli.statusRunning")(function* (
     ...github,
     field("started", `${DateTime.formatIso(record.startedAt)} (${ago(record.startedAt, now)})`),
     ...Option.toArray(serviceStatus),
+    ...Option.toArray(plugins),
     field("runs", runs),
   ];
   // The same entry point at another version means that the install changed after the start.
@@ -270,7 +289,7 @@ const reportOf = Effect.fn("Cli.statusReport")(function* (
 });
 
 /**
- * Reads whether `usine up` runs in the instance folder, with up to three requests to its operator
+ * Reads whether `usine up` runs in the instance folder, with up to four requests to its operator
  * API and, for an engine installed from a pin, one `npm view`.
  */
 export const status = Effect.fn("Cli.status")(function* (directory: InstanceDirectory) {

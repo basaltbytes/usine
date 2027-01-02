@@ -139,7 +139,9 @@ export const EntityEditor = ({
       {mode._tag === "edit" && mode.initial.quarantine !== undefined && (
         <div className="flex flex-col gap-2">
           <FileError error={mode.initial.quarantine} />
-          <p className="text-muted-foreground">{editorCopy.quarantined}</p>
+          {mode.initial.quarantine.stage !== "plugin" && (
+            <p className="text-muted-foreground">{editorCopy.quarantined}</p>
+          )}
         </div>
       )}
       {mode._tag === "edit" && (
