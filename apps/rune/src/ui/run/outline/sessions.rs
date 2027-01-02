@@ -1,6 +1,6 @@
 use crate::state::{AppState, OutlineSelection, RunState, day_time_label, full_time_label};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{state_dot, surface_card};
+use crate::ui::components::{inset_header_corners, state_dot, surface_card};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::harness_label_for;
 use crate::ui::transcript::{format_handoff_command, session_display_name, session_resume_info};
@@ -426,6 +426,7 @@ fn resume_popover_body(
 
     let cmd_box = surface_card(col(), theme)
         .w_full()
+        .border_layout()
         .child(
             row()
                 .w_full()
@@ -433,6 +434,7 @@ fn resume_popover_body(
                 .py(4.0)
                 .center_y()
                 .justify_between()
+                .corners(inset_header_corners(theme.kit.radius.sm))
                 .fill(theme.colors.panel)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
