@@ -423,13 +423,13 @@ Comments that you haven't sent and the text of the open box stay on this compute
 
 ## Check when a page last updated
 
-Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup**, **Conversations**, and the pages of runs omit this line. On every page, hover over the refresh button in the toolbar to see when the app last updated it. Select the button to read the page again.
+Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup**, **Conversations**, the pages of runs, and the pages for a project or task that is missing or failed to load omit this line. On every page, hover over the refresh button in the toolbar to see when the app last updated it. Select the button to read the page again.
 
 While the app loads a task or run, placeholder lines show where the details will appear. An empty board, task list, or conversation list explains how to get started. If the app can't load a task, a red alert shows the error. Select **Retry** to request the task again.
 
 If a read keeps failing for more than a minute, the header shows the latest error. The app keeps the last available data on screen. While live updates are disconnected, the app checks the active page every minute.
 
-- If **Board** or **All tasks** can't load a project, select **Retry**. **Project not found** means the server couldn't find the requested project.
+- If **Board** or **All tasks** can't load a project, select **Retry**. If you see **Project not found**, no project has the ID in the alert. Select **Back to Overview** to open **Overview**.
 - If you see **Task not found**, select **Back to the board** to open the project's board. If only the description fails to load, you can still inspect the task and its run history.
 - If you see **GitHub not connected**, select **Finish setup** to open **Setup**.
 

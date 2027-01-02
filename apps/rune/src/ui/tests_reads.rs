@@ -82,7 +82,6 @@ fn board_and_tasks_report_initial_errors_and_retry_the_matching_read() {
 fn successful_background_read_restores_the_board_and_shows_its_first_update_time() {
     let (mut rt, _) = mount_scene("board-error", SIZE, |_| {});
     assert!(shows(&rt, "Could not load project"));
-    assert_eq!(status(&rt), "Waiting for the first refresh");
 
     rt.update(|s, tx| {
         let board = s.project_by_id("core").unwrap().clone();
@@ -122,9 +121,59 @@ fn returning_to_agents_shows_the_saved_configuration_read_time() {
     assert_eq!(status(&rt), format!("Last updated {time}"));
 }
 
+/// Catches a missing project that shows only its ID, or that leaves no way out of the page.
+#[test]
+fn missing_project_says_what_is_missing_and_returns_to_overview() {
+    for full in [false, true] {
+        let scene = if full { "tasks" } else { "board" };
+        let (mut rt, _rx) = mount_scene(scene, SIZE, |s| {
+            s.refresh.board_updated.clear();
+            s.refresh.tasks_updated.clear();
+            s.projects_full.clear();
+        });
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::ProjectLoadFailed {
+                    project: "core".into(),
+                    full,
+                    error: ReadError::NotFound,
+                },
+                tx,
+            );
+        });
+        rt.frame(0.0);
+        assert!(
+            shows(
+                &rt,
+                "No project has the ID core. An instance admin creates a project with New project in the sidebar."
+            ),
+            "{scene}"
+        );
+        click(&mut rt, "project-back-to-overview");
+        assert_eq!(rt.state.route, Route::Overview, "{scene}");
+        assert!(!shows(&rt, "Project not found"), "{scene}");
+    }
+}
+
+/// Catches an error page that says it still waits for the read that failed.
+#[test]
+fn error_pages_have_no_refresh_line() {
+    for (scene, title) in [
+        ("board-not-found", "Project not found"),
+        ("board-error", "Could not load project"),
+        ("task-not-found", "Task not found"),
+        ("task-failed", "Could not load task"),
+    ] {
+        let (rt, _rx) = mount_scene(scene, SIZE, |s| s.refresh.last_updated = None);
+        assert!(shows(&rt, title), "{scene}");
+        assert!(rt.find("refresh-status").is_none(), "{scene}");
+    }
+}
+
 #[test]
 fn missing_task_replaces_cached_task_and_returns_to_its_project_board() {
     let (mut rt, _) = mount_scene("task", SIZE, |s| {
+        s.projects.get_mut("core").unwrap().name = Some("Core platform".into());
         let key = s.active_task.as_ref().unwrap().key.clone();
         s.apply_backend_event(
             BackendEvent::TaskLoadFailed {
@@ -135,6 +184,10 @@ fn missing_task_replaces_cached_task_and_returns_to_its_project_board() {
         );
     });
     assert!(shows(&rt, "Task not found"));
+    assert!(shows(
+        &rt,
+        "#142 is not among the newest items on the Core platform board"
+    ));
     assert!(rt.find("task-detail-content").is_none());
     click(&mut rt, "task-back-to-board");
     assert_eq!(
