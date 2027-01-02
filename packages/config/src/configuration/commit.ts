@@ -31,6 +31,7 @@ import {
   AgentJson,
   configurationDiff,
   configurationEntities,
+  declaredPluginNames,
   labelIdentifier,
   LoopJson,
   quarantinedStoredLoops,
@@ -133,7 +134,7 @@ export const configurationWarnings = (
 
 /** A stored loop that validation rejects, with each of its problems. */
 interface InvalidLoop {
-  /** The loop with its problems joined in one error. */
+  /** The loop with its problems joined in one error, or with the error of its unloaded plugin. */
   readonly loop: QuarantinedStoredLoop;
   readonly problems: Arr.NonEmptyReadonlyArray<ConfigFileError>;
 }
@@ -151,15 +152,21 @@ const joinedProblems = (
     details: problems.flatMap(({ details, message }) => details ?? [{ path: [], message }]),
   });
 
+/** Returns the loop `entity`, whose stream can be one of the `declared` plugins, as invalid. */
 const invalidLoop = (
+  parser: ConfigParser["Service"],
   entity: ConfigurationEntity,
+  declared: ReadonlySet<string>,
   problems: Arr.NonEmptyReadonlyArray<ConfigFileError>,
 ): InvalidLoop => {
   const file = loopPath(LoopName.make(entity.key.identifier));
-  return {
-    loop: QuarantinedStoredLoop.make({ file, error: joinedProblems(file, problems), entity }),
-    problems,
-  };
+  // As in a read of the store, keys that the operator must rewrite come before the plugin.
+  const error = Option.isSome(retiredLoopKeys(file, entity.value, "stored"))
+    ? joinedProblems(file, problems)
+    : Option.getOrElse(parser.unloadedStream(file, entity.value, declared), () =>
+        joinedProblems(file, problems),
+      );
+  return { loop: QuarantinedStoredLoop.make({ file, error, entity }), problems };
 };
 
 /** A stored supervisor rule that validation rejects. */
@@ -203,18 +210,6 @@ const schemaProblems = (
   return Arr.isReadonlyArrayNonEmpty(problems) ? problems : Arr.of(joined);
 };
 
-/** Returns the error of `rule` whose stream no loaded plugin has. */
-const unloadedRuleProblem = (file: InstancePath, { trigger }: SupervisorRule) => {
-  const message = `The plugin of ${trigger.on} isn't loaded.`;
-  return ConfigFileError.make({
-    file,
-    stage: "schema",
-    expression: Option.none(),
-    message,
-    details: [{ path: ["trigger", "on"], message }],
-  });
-};
-
 /** Checks the stored rule `entity` of a configuration with `projects`, on its own. */
 // Stryker disable next-line StringLiteral: The span name only labels traces of rule validation.
 const checkStoredRule = Effect.fn("Configuration.checkStoredRule")(function* (
@@ -254,17 +249,20 @@ const checkStoredRule = Effect.fn("Configuration.checkStoredRule")(function* (
   // whether the plugin is loaded or not. The value just decoded, so it encodes.
   const value = yield* Effect.orDie(Schema.encodeEffect(SupervisorRule)(rule));
   const plugin = pluginOfStream(rule.trigger.on) ?? rule.trigger.on;
-  const unloaded = Option.isSome(parser.unloadedStream(file, value, new Set([plugin])));
+  const unloaded = parser.unloadedStream(file, value, new Set([plugin]));
   return Result.fail({
     rule: QuarantinedRule.make({
       error: joinedProblems(
         file,
-        unloaded ? Arr.append(own, unloadedRuleProblem(file, rule)) : problems,
+        Option.match(unloaded, {
+          onNone: () => problems,
+          onSome: (error) => Arr.append(own, error),
+        }),
       ),
       entity: ConfigurationEntity.make({ key: entity.key, value }),
     }),
     problems,
-    withoutPlugin: unloaded ? own : problems,
+    withoutPlugin: Option.isSome(unloaded) ? own : problems,
   });
 });
 
@@ -455,6 +453,7 @@ export const validateStoredConfiguration = (
     const agents: Array<AgentFile> = [];
     const loops: Array<LoopFile> = [];
     const invalidLoops: Array<InvalidLoop> = [];
+    const declared = declaredPluginNames(entities);
     for (const entry of entities) {
       const { kind, identifier } = entry.key;
       if (
@@ -516,7 +515,8 @@ export const validateStoredConfiguration = (
           ? Option.toArray(loopProjectProblem(config.success, LoopName.make(entry.key.identifier)))
           : []),
       ];
-      if (Arr.isArrayNonEmpty(found)) invalidLoops.push(invalidLoop(entry, found));
+      if (Arr.isArrayNonEmpty(found))
+        invalidLoops.push(invalidLoop(parser, entry, declared, found));
       else loops.push(...Option.toArray(loop));
     }
     const toleratedRefusals: Array<BrainRefusal> = [];
@@ -852,9 +852,7 @@ const apply = (
     // Validation quarantines a stored loop again if it still rejects it. A changed loop on a stream
     // of a declared or bundled plugin that isn't loaded stays out of validation, and so does a loop
     // that a lower depth limit quarantines.
-    const declared = new Set<string>(
-      [...entities.values()].flatMap(({ key }) => (key.kind === "plugin" ? [key.identifier] : [])),
-    );
+    const declared = declaredPluginNames(entities.values());
     const unregistered = [...entities.values()].flatMap((entity) => {
       if (entity.key.kind !== "loop" || !seen.has(entity.key.key)) return [];
       const file = loopPath(LoopName.make(entity.key.identifier));

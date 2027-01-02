@@ -27,6 +27,7 @@ import {
   ConfigurationStore,
   storedEntities,
 } from "../../src/configuration/store.ts";
+import { commit } from "../../src/configuration/commit.ts";
 import { sqliteConfigurationLayer } from "../../src/configuration/sqlite/store.ts";
 import { EffectRegistry } from "../../src/effect.ts";
 import { ConfigParser } from "../../src/parser.ts";
@@ -148,37 +149,39 @@ const readWithWarnings = (store: ConfigurationStore["Service"]) =>
     return { configuration, warnings };
   });
 
+/** Provides the parser of `server`. */
+const parserLayer = ({ streams, plugins, running }: Server) =>
+  Layer.fresh(ConfigParser.layer).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        MarcbachmannCelLayer,
+        StreamCatalog.make(streams),
+        Layer.succeed(EffectRegistry, { specs: [] }),
+        Layer.succeed(PluginCatalog, {
+          ...testPlugins,
+          plugins: [
+            ...testPlugins.plugins.filter(
+              ({ name }) => !plugins.some((plugin) => plugin.name === name),
+            ),
+            ...plugins,
+          ],
+          loaded: [...testPlugins.loaded, ...running],
+        }),
+      ),
+    ),
+  );
+
+const parserOf = (server: Server) =>
+  Effect.map(Layer.build(parserLayer(server)), Context.get(ConfigParser));
+
 /** Stores a configuration with echo's entry and a paused rule, and returns how to open its store. */
 const storedEcho = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
   const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
-  const open = ({ streams, plugins, running }: Server) =>
+  const open = (server: Server) =>
     Layer.build(
-      sqliteConfigurationLayer.pipe(
-        Layer.provide(
-          Layer.fresh(ConfigParser.layer).pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                MarcbachmannCelLayer,
-                StreamCatalog.make(streams),
-                Layer.succeed(EffectRegistry, { specs: [] }),
-                Layer.succeed(PluginCatalog, {
-                  ...testPlugins,
-                  plugins: [
-                    ...testPlugins.plugins.filter(
-                      ({ name }) => !plugins.some((plugin) => plugin.name === name),
-                    ),
-                    ...plugins,
-                  ],
-                  loaded: [...testPlugins.loaded, ...running],
-                }),
-              ),
-            ),
-          ),
-        ),
-        Layer.provide(sqlite),
-      ),
+      sqliteConfigurationLayer.pipe(Layer.provide(parserLayer(server)), Layer.provide(sqlite)),
     ).pipe(Effect.map((services) => Context.get(services, ConfigurationStore)));
   const store = yield* open(loaded);
   yield* store.commit({
@@ -247,6 +250,79 @@ describe("a stored configuration that a plugin no longer accepts", () => {
       expect(instanceOf(restored).config.rules.map(({ name, paused }) => [name, paused])).toEqual([
         ["ready", true],
       ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // The loop showed the registered streams and asked to fix a file that was correct.
+  it.live("names the plugin of a loop, and the registered streams only for an unknown stream", () =>
+    Effect.gen(function* () {
+      const { open, write } = yield* storedEcho;
+      const loop = (name: string) =>
+        change("loop", name, {
+          name,
+          trigger: { on: "echo.ping", if: "item.text == 'ready'" },
+          selector: { _tag: "None" },
+          approval: "none",
+          priority: { _tag: "None" },
+          agent: "developer",
+          step: "run",
+          body: "Answer the ping.",
+        });
+      const first = yield* open(loaded);
+      yield* first.commit({
+        expected: (yield* first.read).number,
+        changes: [
+          change("agent", "developer", {
+            name: "developer",
+            harness: "codex",
+            model: "gpt-6.1-sol",
+            options: { effort: "high" },
+            persona: "Work.",
+          }),
+          loop("app/pings"),
+          loop("app/unknown"),
+        ],
+        ...metadata,
+      });
+      yield* write("loop:app/unknown", "trigger.on", '"sentry.issue"');
+
+      const store = yield* open(unloaded);
+      const { configuration, warnings } = yield* readWithWarnings(store);
+      const loops = (found: Configuration) =>
+        Object.fromEntries(
+          instanceOf(found).quarantinedLoops.map(({ file, error }) => [file, error]),
+        );
+      const waiting = {
+        stage: "plugin",
+        message: "The plugin of echo.ping isn't loaded.",
+        details: [{ path: ["trigger", "on"] }],
+      };
+      const unknown = {
+        stage: "schema",
+        message: expect.stringContaining("Expected a registered stream: github.issue"),
+      };
+      expect(loops(configuration)).toMatchObject({
+        "projects/app/loops/pings.md": waiting,
+        "projects/app/loops/unknown.md": unknown,
+      });
+      expect(warnings).toContainEqual([
+        "A stored loop isn't loaded",
+        { file: "projects/app/loops/pings.md", message: waiting.message },
+      ]);
+
+      // A save validates the quarantined loops again, and returns what the instance then shows.
+      const parser = yield* parserOf(unloaded);
+      const saved = yield* commit(
+        parser,
+        configuration,
+        configuration.number,
+        [label("ready")],
+        metadata,
+      );
+      expect(loops(saved.configuration)).toMatchObject({
+        "projects/app/loops/pings.md": waiting,
+        "projects/app/loops/unknown.md": unknown,
+      });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

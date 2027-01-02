@@ -393,10 +393,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         return yield* ConfigurationInvalid.make({ problems: unmovedProblems });
       const quarantined = [...retired, ...instance.quarantinedLoops];
       for (const { file, error } of quarantined)
-        yield* Effect.logWarning(
-          "Quarantined a stored loop that the current rules reject; rewrite it as the message says",
-          { file, message: error.message },
-        );
+        yield* Effect.logWarning("A stored loop isn't loaded", { file, message: error.message });
       for (const { error, entity } of instance.quarantinedRules)
         yield* Effect.logWarning(
           "Quarantined a stored supervisor rule that validation rejects; it starts no turn",
