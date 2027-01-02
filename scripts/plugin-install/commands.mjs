@@ -727,7 +727,7 @@ projects: [api]
     );
     await instance.started(async ({ loads, log }) => {
       assert.equal(loads.echo?.load, "Loaded", loads.echo?.reason);
-      assert.match(log(), /usine plugin add usine-plugin-echo@0\.1\.0/u);
+      assert.match(log(), /To move it, run npm run usine -- plugin add usine-plugin-echo@0\.1\.0/u);
     });
     assert.equal(instance.listed("echo")[3], "instance package.json");
     const exported = (name) => {
