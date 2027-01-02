@@ -175,7 +175,7 @@ jobs:
           workspaces: "apps/rune -> target"
           key: macos-arm64
       - name: Download staged @usine/server
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-staged-server
           path: ${{ runner.temp }}/staged-server/desktop-staged-server
@@ -271,7 +271,7 @@ jobs:
           workspaces: "apps/rune -> target"
           key: macos-x64
       - name: Download staged @usine/server
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-staged-server
           path: ${{ runner.temp }}/staged-server/desktop-staged-server
@@ -360,12 +360,12 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Download unsigned arm64 artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-unsigned-macos-arm64
           path: ${{ runner.temp }}/unsigned/desktop-unsigned-macos-arm64
       - name: Download unsigned x64 artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-unsigned-macos-x64
           path: ${{ runner.temp }}/unsigned/desktop-unsigned-macos-x64
@@ -468,12 +468,12 @@ jobs:
           ref: ${{ needs.plan.outputs.commit_sha }}
           persist-credentials: false
       - name: Download signed arm64 artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-macos-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-arm64
       - name: Download signed x64 artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-macos-x64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-x64
@@ -538,7 +538,7 @@ jobs:
           workspaces: "apps/rune -> target"
           key: linux-x64-bookworm
       - name: Download staged @usine/server
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-staged-server
           path: ${{ runner.temp }}/staged-server/desktop-staged-server
@@ -592,7 +592,7 @@ jobs:
           workspaces: "apps/rune -> target"
           key: linux-arm64-bookworm
       - name: Download staged @usine/server
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-staged-server
           path: ${{ runner.temp }}/staged-server/desktop-staged-server
@@ -642,12 +642,12 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Download unsigned Linux x64 artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-unsigned-linux-x64
           path: ${{ runner.temp }}/unsigned/desktop-unsigned-linux-x64
       - name: Download unsigned Linux arm64 artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-unsigned-linux-arm64
           path: ${{ runner.temp }}/unsigned/desktop-unsigned-linux-arm64
@@ -755,12 +755,12 @@ jobs:
           ref: ${{ needs.plan.outputs.commit_sha }}
           persist-credentials: false
       - name: Download signed Linux x64 artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-linux-x64
           path: ${{ runner.temp }}/signed/desktop-signed-linux-x64
       - name: Download signed Linux arm64 artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-linux-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-linux-arm64
@@ -798,7 +798,7 @@ jobs:
         with:
           workspaces: "apps/rune -> target"
           key: windows-${{ env.ARCH }}
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-staged-server
           path: staged
@@ -899,12 +899,12 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - if: steps.credentials.outputs.signed == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-unsigned-windows-x64
           path: input/x64
       - if: steps.credentials.outputs.signed == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-unsigned-windows-arm64
           path: input/arm64
@@ -983,7 +983,7 @@ jobs:
       - *windows-checkout
       - &download-signed-app
         if: needs.sign-windows.outputs.signed == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-windows-${{ matrix.arch }}-app
           path: app
@@ -1028,11 +1028,11 @@ jobs:
       FILE_ARM64: engine.exe
     steps:
       - *signing-checkout
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-windows-x64-engine
           path: input/x64
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-windows-arm64-engine
           path: input/arm64
@@ -1094,7 +1094,7 @@ jobs:
       - *download-signed-app
       - *verify-signed-app
       - if: env.SIGNED == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-windows-${{ matrix.arch }}-signed-engine
           path: engine
@@ -1104,7 +1104,7 @@ jobs:
           USINE_DIGESTS: .=${{ needs.sign-windows-engine.outputs[format('digest_{0}', matrix.arch)] }}
         run: .github/release/verify-artifacts.sh engine
       - if: env.SIGNED == 'false'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-unsigned-windows-${{ matrix.arch }}
           path: app
@@ -1143,11 +1143,11 @@ jobs:
       FILE_ARM64: usine-${{ needs.plan.outputs.version }}-windows-arm64-setup.exe
     steps:
       - *signing-checkout
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-unsigned-windows-x64-installer
           path: input/x64
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-unsigned-windows-arm64-installer
           path: input/arm64
@@ -1182,7 +1182,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - *windows-checkout
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-windows-${{ matrix.arch }}
           path: signed
@@ -1308,37 +1308,37 @@ jobs:
           echo "should_publish=true" >> "$GITHUB_OUTPUT"
       - name: Download signed arm64 artifacts
         if: steps.guard.outputs.should_publish == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-macos-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-arm64
       - name: Download signed x64 artifacts
         if: steps.guard.outputs.should_publish == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-macos-x64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-x64
       - name: Download signed Linux x64 artifacts
         if: steps.guard.outputs.should_publish == 'true' && steps.guard.outputs.include_linux == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-linux-x64
           path: ${{ runner.temp }}/signed/desktop-signed-linux-x64
       - name: Download signed Linux arm64 artifacts
         if: steps.guard.outputs.should_publish == 'true' && steps.guard.outputs.include_linux == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-linux-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-linux-arm64
       - name: Download signed Windows x64 artifacts
         if: steps.guard.outputs.should_publish == 'true' && steps.guard.outputs.include_windows == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-windows-x64
           path: ${{ runner.temp }}/signed/desktop-signed-windows-x64
       - name: Download signed Windows arm64 artifacts
         if: steps.guard.outputs.should_publish == 'true' && steps.guard.outputs.include_windows == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-windows-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-windows-arm64
@@ -1397,12 +1397,12 @@ jobs:
           ref: ${{ needs.plan.outputs.commit_sha }}
           persist-credentials: false
       - name: Download signed arm64 artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-macos-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-arm64
       - name: Download signed x64 artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-macos-x64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-x64
@@ -1473,7 +1473,7 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Download staged Homebrew cask
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-homebrew-cask
           path: ${{ runner.temp }}/homebrew/desktop-homebrew-cask
@@ -1531,36 +1531,36 @@ jobs:
           node-version: 24
           check-latest: true
       - name: Download signed arm64 artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-macos-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-arm64
       - name: Download signed x64 artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-macos-x64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-x64
       - name: Download signed Linux x64 artifacts
         if: needs.publish-versioned.outputs.include_linux == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-linux-x64
           path: ${{ runner.temp }}/signed/desktop-signed-linux-x64
       - name: Download signed Linux arm64 artifacts
         if: needs.publish-versioned.outputs.include_linux == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-linux-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-linux-arm64
       - name: Download signed Windows x64 artifacts
         if: needs.publish-versioned.outputs.include_windows == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-windows-x64
           path: ${{ runner.temp }}/signed/desktop-signed-windows-x64
       - name: Download signed Windows arm64 artifacts
         if: needs.publish-versioned.outputs.include_windows == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-signed-windows-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-windows-arm64
