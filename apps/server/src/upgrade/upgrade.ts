@@ -1,6 +1,10 @@
+import semver from "semver";
 import { instanceUpgradeChannel } from "./channel.ts";
 import { requestSystemUpgrade } from "./client.ts";
+import { UpgradeError } from "./control.ts";
+import { olderVersionRefusal } from "./older.ts";
 import type { InstanceDirectory } from "@usine/core/instance";
+import { ReleaseVersion } from "@usine/core/upgrade";
 import {
   type Brand,
   Console,
@@ -18,6 +22,7 @@ import { runCommand, runInTerminal } from "../command.ts";
 import { startAgain, startedMessage } from "../detach.ts";
 import {
   type InstanceManifest,
+  InstanceManifestError,
   PackageManager,
   SERVER_PACKAGE,
   bumpPins,
@@ -33,7 +38,7 @@ import { InstanceLaunch, type InstanceRecord, instanceFiles } from "../instance/
 import { probeInstance } from "../instance/state.ts";
 import { ServiceUnit, supervisingService } from "../instance/service.ts";
 import { CONTRACT_PACKAGE } from "../plugins/loader.ts";
-import { dependenciesOf, resolveVersion } from "../registry.ts";
+import { PackageLookupError, dependenciesOf, resolveVersion } from "../registry.ts";
 import { planPlugins, pluginLines, refuseIncompatiblePlugins } from "./plugins.ts";
 import {
   UnrecordedInstanceError,
@@ -282,6 +287,87 @@ const updateOverrides = Effect.fn("Cli.updatePluginOverrides")(function* (
 const printLines = (lines: ReadonlyArray<string>) =>
   Effect.forEach(lines, (line) => Console.log(line), { discard: true });
 
+/** Returns the release that an exact `spec` names, or `None` for a range or a tag. */
+const exactRelease = (spec: string): Option.Option<ReleaseVersion> =>
+  Schema.decodeOption(ReleaseVersion)(spec).pipe(
+    // `semver.valid` also accepts a leading `v`, but drops the build metadata.
+    Option.orElse(() => Schema.decodeUnknownOption(ReleaseVersion)(semver.valid(spec))),
+  );
+
+const InstalledPackage = Schema.fromJsonString(Schema.Struct({ version: ReleaseVersion }));
+
+/**
+ * Returns the release of `@usine/server` in the instance's own `node_modules`, which can differ from
+ * the pin until the next install. `None` if no release is installed there. Fails if the installed
+ * `package.json` can't be read or parsed.
+ */
+const installedRelease = Effect.fn("Cli.installedRelease")(function* (
+  directory: InstanceDirectory,
+) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory });
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  // Not `require.resolve`, which also searches the parent folders and NODE_PATH.
+  const file = path.join(directory, "node_modules", SERVER_PACKAGE, "package.json");
+  const failure = (error: { readonly message: string }) =>
+    InstanceManifestError.make({ path: file, reason: error.message });
+  const text = yield* fileSystem.readFileString(file).pipe(
+    Effect.asSome,
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () =>
+        Effect.logInfo("No release is installed in the instance", { path: file }).pipe(
+          Effect.as(Option.none<string>()),
+        ),
+    ),
+    Effect.mapError(failure),
+  );
+  if (Option.isNone(text)) return Option.none<ReleaseVersion>();
+  const { version } = yield* Schema.decodeEffect(InstalledPackage)(text.value).pipe(
+    Effect.mapError(failure),
+  );
+  return Option.some(version);
+});
+
+/** Resolves `spec` to a release of `@usine/server` on the registry. */
+const resolveRelease = Effect.fn("Cli.resolveRelease")(function* (
+  directory: InstanceDirectory,
+  spec: string,
+) {
+  yield* Effect.annotateCurrentSpan({ instanceDirectory: directory, spec });
+  const version = yield* resolveVersion(directory, SERVER_PACKAGE, spec);
+  return yield* Schema.decodeEffect(ReleaseVersion)(version).pipe(
+    Effect.mapError(() =>
+      PackageLookupError.make({
+        packageName: SERVER_PACKAGE,
+        spec,
+        reason: `${version} is not a release version`,
+      }),
+    ),
+  );
+});
+
+/**
+ * Returns why the `channel` release `target` is skipped: it is older than the release that the pin
+ * `previous` names exactly, or than the installed release. `None` if it's older than neither.
+ */
+const olderChannelRelease = (
+  channel: string,
+  target: ReleaseVersion,
+  previous: string,
+  pinned: Option.Option<ReleaseVersion>,
+  installed: Option.Option<ReleaseVersion>,
+): Option.Option<string> => {
+  const older = (release: ReleaseVersion) => compareVersions(target, release) < 0;
+  return Option.filter(pinned, older).pipe(
+    Option.map(() => `pinned ${previous}`),
+    Option.orElse(() =>
+      Option.map(Option.filter(installed, older), (release) => `installed ${release}`),
+    ),
+    Option.map((newer) => `The ${channel} release, ${target}, is older than the ${newer}.`),
+  );
+};
+
 const targetLabel = (command: UpgradeCommand, spec: string) =>
   (Option.isSome(command.version) ? "requested" : spec).padEnd(10);
 
@@ -290,7 +376,8 @@ const runningLine = (record: InstanceRecord, from: string) =>
 
 /**
  * Updates the instance's pins of `@usine/server` and its dependencies to the requested release or
- * the configured channel. Refuses when a plugin doesn't accept the release's `@usine/plugin`.
+ * the configured channel. Refuses a requested release that is older than the installed one, and skips
+ * an older channel release. Refuses when a plugin doesn't accept the release's `@usine/plugin`.
  * Writes the `overrides` entries of the plugins that an adapter serves, also when
  * the pin is already at the release. Stops the instance, backs up the stores to
  * `.usine/backups/`, installs with the instance's package manager, commits the pin change, and starts the
@@ -361,18 +448,31 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
     : yield* instanceUpgradeChannel(directory);
   yield* Effect.annotateCurrentSpan({ spec });
   const previous = pin.value.spec;
-  const target = yield* resolveVersion(directory, SERVER_PACKAGE, spec);
-  const older = Option.isNone(command.version) && compareVersions(target, previous) < 0;
-  const olderMessage = `The ${spec} release, ${target}, is older than the pinned ${previous}.`;
-  if (older) {
-    yield* Effect.logInfo("Skipping an older channel release", {
+  const target = yield* resolveRelease(directory, spec);
+  const pinned = exactRelease(previous);
+  const installed = yield* installedRelease(directory).pipe(
+    Effect.map(Option.orElse(() => pinned)),
+  );
+  if (Option.isNone(installed)) {
+    yield* Effect.logWarning("Could not find the installed release to compare with the target", {
       directory,
       spec,
       target,
       previous,
     });
+  }
+  const requested = Option.isSome(command.version);
+  const older = requested
+    ? Option.flatMap(installed, (release) => olderVersionRefusal(target, release))
+    : olderChannelRelease(spec, target, previous, pinned, installed);
+  if (Option.isSome(older)) {
+    yield* Effect.logInfo(
+      requested ? "Refusing an older requested release" : "Skipping an older channel release",
+      { directory, spec, target, previous, installed: Option.getOrUndefined(installed) },
+    );
     if (!command.check) {
-      return yield* Console.log(`${olderMessage} To change the pin, run usine upgrade <version>.`);
+      if (requested) return yield* UpgradeError.make({ message: older.value });
+      return yield* Console.log(older.value);
     }
   }
 
@@ -393,7 +493,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
       `${targetLabel(command, spec)}${target}`,
       ...pluginLines(plugins),
     ]);
-    if (older) return yield* Console.log(olderMessage);
+    if (Option.isSome(older)) return yield* Console.log(older.value);
     if (previous === target) return yield* Console.log("The pin is up to date.");
     if (yield* Effect.isFailure(refuseIncompatiblePlugins(target, plugins))) return;
     return yield* Console.log(

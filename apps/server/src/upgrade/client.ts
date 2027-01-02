@@ -12,6 +12,7 @@ import { compareVersions, SERVER_PACKAGE } from "../instance/manifest.ts";
 import type { InstanceRecord } from "../instance/record.ts";
 import { resolveVersion } from "../registry.ts";
 import { UpgradeError } from "./control.ts";
+import { olderVersionRefusal } from "./older.ts";
 
 export const requestSystemUpgrade = Effect.fn("Cli.requestSystemUpgrade")(
   function* (directory: InstanceDirectory, record: InstanceRecord, command: UpgradeCommand) {
@@ -26,6 +27,21 @@ export const requestSystemUpgrade = Effect.fn("Cli.requestSystemUpgrade")(
       Effect.flatMap(Schema.decodeUnknownEffect(ReleaseVersion)),
     );
     yield* Console.log(`Running ${record.version}; ${spec}: ${target}.`);
+    const refusal = Option.isSome(command.version)
+      ? Option.flatMap(Schema.decodeOption(ReleaseVersion)(record.version), (installed) =>
+          olderVersionRefusal(target, installed),
+        )
+      : Option.none<string>();
+    if (Option.isSome(refusal)) {
+      yield* Effect.logInfo("Refusing an older requested release", {
+        directory,
+        spec,
+        target,
+        previous: record.version,
+      });
+      if (command.check) return yield* Console.log(refusal.value);
+      return yield* UpgradeError.make({ message: refusal.value });
+    }
     if (command.check) return;
     if (Option.isNone(command.version) && compareVersions(target, record.version) <= 0) {
       yield* Console.log("The server is up to date.");

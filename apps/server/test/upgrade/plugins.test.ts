@@ -28,6 +28,7 @@ import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 import { LifecycleOptions, UpgradeCommand } from "../../src/cli.ts";
 import { failureMessage } from "../../src/failure-message.ts";
 import { CONTRACT_PACKAGE, installedVersion } from "../../src/plugins/loader.ts";
+import { PackageLookupError } from "../../src/registry.ts";
 import { PluginUpgradeSources, releaseAdapters } from "../../src/upgrade/plugins.ts";
 import { upgrade } from "../../src/upgrade/upgrade.ts";
 
@@ -267,6 +268,29 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
         assert.strictEqual(git(directory, "log", "--format=%s"), "Create the instance");
         assert.strictEqual(git(directory, "status", "--porcelain"), "");
       }),
+  );
+
+  // Catches a refusal that comes after the plugin check, whose registry error would replace it.
+  it.live("refuses an older release before it looks up a declared plugin", () =>
+    Effect.gen(function* () {
+      const manifest = { name: "factory", dependencies: { "@usine/server": "0.6.0" } };
+      const directory = instance(manifest, { remote: "remote-plugin" });
+      const unreachable = Layer.succeed(PluginUpgradeSources)({
+        releaseContract: (_directory, spec) =>
+          Effect.fail(
+            PackageLookupError.make({ packageName: "@usine/server", spec, reason: "timed out" }),
+          ),
+        publishedRange: () => Effect.succeedNone,
+      });
+
+      const refused = yield* upgrade(directory, upgradeTo("0.5.0")).pipe(
+        Effect.flip,
+        Effect.provide([NodeServices.layer, FetchHttpClient.layer, unreachable]),
+      );
+
+      assert.strictEqual(refused._tag, "UpgradeError");
+      assert.include(failureMessage(refused), "0.5.0 is older than the installed 0.6.0.");
+    }),
   );
 
   it.live("omits the upgrade hint and refuses 1.0.0 when a plugin accepts only 0.x", () =>

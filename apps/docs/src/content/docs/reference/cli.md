@@ -190,7 +190,9 @@ usine upgrade
 
 For an instance-local pin or a managed global installation, `usine upgrade` uses `settings.upgrade_channel` (`latest` by default). For a local pin, the CLI reads the stored setting even when the instance is stopped. If it can't read the setting, it logs a warning and uses `latest`.
 
-With a local pin, `--check` shows the channel and its newest release. If the pin is newer, `usine upgrade` leaves it unchanged. An explicit `<version>` or `--channel` overrides the setting for one command and can select an older release.
+With a local pin, `--check` shows the channel and its newest release. If the pin or the installed release is newer, `usine upgrade` leaves the pin unchanged and exits with status 0. An explicit `<version>` or `--channel` overrides the setting for one command.
+
+On a local pin and on a managed global installation, `usine upgrade <version>` and `usine upgrade --channel <channel>` refuse a release older than the installed one and exit with status 1. With `--check`, they print the refusal and exit with status 0. To go back, [restore a backup](/guides/restore-instance-state/).
 
 For an unmanaged global installation, `usine upgrade --check` defaults to `latest`. You can check a release, but `usine upgrade` can't install it.
 
