@@ -162,24 +162,21 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     };
 
     let last = listed.len() - 1;
-    let current = state
-        .conversation_ui
-        .inbox_focused_index
-        .or_else(|| {
-            let active_id = state
-                .active_conversation
-                .as_ref()
-                .map(|c| c.conversation.id.as_str())?;
-            listed
-                .iter()
-                .position(|entry| entry.conversation.id == active_id)
-        })
-        .unwrap_or(0);
+    let current = state.conversation_ui.inbox_focused_index.or_else(|| {
+        let active_id = state
+            .active_conversation
+            .as_ref()
+            .map(|c| c.conversation.id.as_str())?;
+        listed
+            .iter()
+            .position(|entry| entry.conversation.id == active_id)
+    });
 
-    let next = if step > 0 {
-        (current + 1).min(last)
-    } else {
-        current.saturating_sub(1).min(last)
+    let next = match current {
+        Some(current) if step > 0 => (current + 1).min(last),
+        Some(current) => current.saturating_sub(1).min(last),
+        None if step > 0 => 0,
+        None => last,
     };
     let key = inbox::inbox_row_key(&listed[next].conversation.id);
     state.conversation_ui.inbox_focused_index = Some(next);
@@ -223,3 +220,6 @@ pub fn scope_mark_el(
             .a11y_hidden()
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -238,6 +238,10 @@ The menu lists only what you can do with that item now, such as **Approve**, **M
 
 While the menu is open, press the letter beside an entry to select it. If you [set a shortcut](#change-keyboard-shortcuts) for an entry of that item, the menu shows it before the letter, for example `Ctrl+J or O`. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry.
 
+### Select a conversation with the keyboard
+
+In the supervisor inbox, press **Down arrow** or `J` to move down the list, and **Up arrow** or `K` to move up. When no conversation is selected, the first press selects the first conversation or the last one. Press **Enter** to open the selected conversation, and **Escape** to return to the inbox.
+
 ### Archive and filter conversations
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
