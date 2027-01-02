@@ -1,11 +1,12 @@
-//! The Instance rows, always listed: agents and workers as foldable groups, then the instance's pages.
+//! The Instance section at the bottom of the sidebar: agents and workers as foldable groups, then the
+//! instance's pages.
 
 use rune::{El, Icon, text};
 use usine_rune_core::api::types::OperatorView;
 
-use super::row::{PageRow, TreeRow, labelled_section, set_open};
+use super::row::{PageRow, Section, TreeRow, set_open};
 use crate::commands::{CommandCall, CommandId, OpensPage, ids};
-use crate::state::{AppState, Route, RowItem};
+use crate::state::{AppState, INSTANCE, Route, RowItem};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{HasRowMenu, brand_mark_el, tone_dot};
 use crate::ui::markdown::sanitize_key_segment;
@@ -29,24 +30,26 @@ pub(super) fn shows(state: &AppState) -> bool {
 
 pub(super) fn section(state: &AppState) -> El {
     let theme = &state.theme;
-    let mut rows = Vec::new();
-    if lists_groups(state) {
-        rows.extend(agents(state, theme));
-        rows.extend(workers(state, theme));
-    }
-    rows.extend(pages(state).into_iter().map(|page| page.build(0, state)));
-    labelled_section("instance", "Instance", None, rows, theme)
+    Section::new(INSTANCE, "Instance").build(state, theme, || {
+        let mut rows = Vec::new();
+        if has_groups(state) {
+            rows.extend(agents(state, theme));
+            rows.extend(workers(state, theme));
+        }
+        rows.extend(pages(state).into_iter().map(|page| page.build(state)));
+        rows
+    })
 }
 
-/// Whether the agents and the workers have their rows.
-pub(super) fn lists_groups(state: &AppState) -> bool {
+/// Whether the section has the agents and the workers.
+pub(super) fn has_groups(state: &AppState) -> bool {
     shows_configuration(state) && state.is_admin()
 }
 
 /// The rows after the agents and the workers.
 fn pages(state: &AppState) -> Vec<PageRow> {
     let mut rows = Vec::new();
-    if lists_groups(state) {
+    if has_groups(state) {
         rows.push(PageRow {
             label: "Plugins",
             glyph: &icons::PLUG,
@@ -88,7 +91,8 @@ fn pages(state: &AppState) -> Vec<PageRow> {
     rows
 }
 
-pub(super) fn lists_page(state: &AppState, page: &CommandCall) -> bool {
+/// Whether the section has a row for `page`, if it is open.
+pub(super) fn has_page(state: &AppState, page: &CommandCall) -> bool {
     pages(state).iter().any(|row| row.page == *page)
 }
 
@@ -251,5 +255,5 @@ fn entity_row(
     open: CommandCall,
     theme: &UsineTheme,
 ) -> El {
-    row.nested(1).selected(selected).build(key, theme, open)
+    row.selected(selected).build(key, theme, open)
 }

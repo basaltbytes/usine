@@ -178,9 +178,11 @@ impl<T> Slot<T> {
 
 /// Every slot of the window, and the one of the menu bar.
 pub struct Slots {
-    /// The tree between the sidebar's brand row and its account row. An entry is a row or a
-    /// section with its rows.
+    /// The list under the sidebar's brand row, which scrolls. An entry is a row or a section with
+    /// its rows.
     pub sidebar: Slot<El>,
+    /// What stays between that list and the account row. An entry is a section with its rows.
+    pub sidebar_bottom: Slot<El>,
     pub status_bar: Slot<StatusItem>,
     /// The inspector of an agent's page. An entry adds any number of sections.
     pub agent_inspector: Slot<Vec<InspectorSection>>,
@@ -200,6 +202,7 @@ impl Default for Slots {
     fn default() -> Self {
         Self {
             sidebar: Slot::with(shell::sidebar::entries()),
+            sidebar_bottom: Slot::with(shell::sidebar::bottom_entries()),
             status_bar: Slot::with(shell::status_bar::entries()),
             agent_inspector: Slot::with(settings::agents::inspector_entries()),
             worker_inspector: Slot::with(settings::workers::inspector_entries()),
@@ -212,9 +215,10 @@ impl Default for Slots {
 
 impl Slots {
     /// Each slot under its name in `config.json`.
-    pub(crate) fn named(&mut self) -> [(&'static str, &mut dyn AnySlot); 7] {
+    pub(crate) fn named(&mut self) -> [(&'static str, &mut dyn AnySlot); 8] {
         [
             ("sidebar", &mut self.sidebar),
+            ("sidebar.bottom", &mut self.sidebar_bottom),
             ("status_bar", &mut self.status_bar),
             ("inspector.agent", &mut self.agent_inspector),
             ("inspector.worker", &mut self.worker_inspector),

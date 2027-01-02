@@ -1,19 +1,20 @@
-//! The card beside a row of the Running section: what the row has no room for.
+//! The card beside the row of a run: what the row has no room for.
 
 use rune::{Align, El, Side, Span, Tx, col, icon, row, text};
 use rune_kit::HoverCard;
 use usine_rune_core::api::types::CurrentCallView;
 use usine_rune_core::transcript::{ToolCategory, present_tool};
 
-use super::{Item, Progress, card_anchor, state_mark, target_key};
+use super::{Item, Progress, Runs, card_anchor, state_mark, target_key};
 use crate::state::{AppState, CardKind, Subject, clock_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::mount_hover_card;
 use crate::ui::run::parts::{harness_mark, model_label, short_loop_name};
+use crate::ui::shell::sidebar::LIST_PADDING;
 
 const WIDTH: f32 = 288.0;
-/// Between the row and the card.
-const GAP: f32 = 12.0;
+/// Between the row, which ends before the edge of the sidebar, and the card.
+const GAP: f32 = LIST_PADDING + 12.0;
 const ICON_GAP: f32 = 8.0;
 
 /// Mounts the card of the row under the pointer. It goes with its row.
@@ -25,7 +26,7 @@ pub(in crate::ui::shell::sidebar) fn mount(
     let Some(owner) = state.hover_cards.open(CardKind::RunningRow) else {
         return;
     };
-    let items = super::Running::collect(state).items;
+    let items = Runs::collect(state).items;
     let Some(item) = items.iter().find(|item| target_key(&item.target) == owner) else {
         return;
     };

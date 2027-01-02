@@ -445,8 +445,8 @@ export default definePlugin({{
 #[test]
 fn a_script_folds_only_the_groups_that_the_sidebar_has() {
     for (target, has) in [
-        ("running", true),
         ("conversations", true),
+        ("instance", true),
         ("agents", true),
         ("workers", true),
         ("project:core", true),
@@ -501,18 +501,17 @@ fn a_script_folds_no_group_that_its_section_does_not_list() {
 /// Catches a script that folds a group which the user's layout leaves out of the sidebar.
 #[test]
 fn a_script_folds_no_group_that_the_layout_leaves_out() {
-    let sections = ["running", "conversations", "projects", "instance"];
-    for (left_out, targets) in [
-        ("running", &["running"][..]),
-        ("conversations", &["conversations"]),
-        ("projects", &["project:core"]),
-        ("instance", &["agents", "workers"]),
+    for (layout, targets) in [
+        (json!({ "sidebar": ["projects"] }), &["conversations"][..]),
+        (json!({ "sidebar": ["conversations"] }), &["project:core"]),
+        (
+            json!({ "sidebar.bottom": [] }),
+            &["instance", "agents", "workers"],
+        ),
     ] {
-        let mut layout = sections.to_vec();
-        layout.retain(|section| *section != left_out);
         for target in targets {
             assert_folds(target, false, |rt| {
-                configure(rt, json!({}), json!({ "sidebar": layout }));
+                configure(rt, json!({}), layout.clone());
             });
         }
     }

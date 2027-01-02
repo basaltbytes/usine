@@ -126,7 +126,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         return crate::ui::components::read::loading_page(
             state,
             "tasks-loading-scroll",
-            "Tasks",
+            "All tasks",
             loading_skeleton_panel("Loading tasks…", 4, theme),
             theme,
         );
@@ -149,7 +149,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
 
     let header = page_header(
         state,
-        text("Tasks"),
+        text("All tasks"),
         None,
         None,
         Some(

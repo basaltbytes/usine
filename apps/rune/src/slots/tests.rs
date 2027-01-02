@@ -82,6 +82,7 @@ fn a_layout_orders_the_status_bar_and_hides_what_it_leaves_out() {
 fn the_sidebar_overview_and_inspectors_follow_their_own_lists() {
     let layout = json!({
         "sidebar": ["projects", "overview"],
+        "sidebar.bottom": [],
         "overview": ["recent-runs", "needs-attention"],
         "inspector.agent": ["history", "execution"],
         "inspector.worker": ["history", "logins"],
@@ -157,7 +158,8 @@ fn a_text_that_is_not_an_id_is_never_quoted() {
 fn a_listed_entry_stays_hidden_from_a_user_who_cannot_see_it() {
     let layout = json!({
         "status_bar": ["slots", "running"],
-        "sidebar": ["instance", "conversations", "overview"],
+        "sidebar": ["conversations", "overview"],
+        "sidebar.bottom": ["instance"],
         "overview": ["statistics", "running"],
     });
     let (mut rt, _rx) = mount("sidebar");
@@ -194,29 +196,6 @@ fn an_entry_registered_later_takes_its_place_runs_its_command_and_leaves_again()
         .unregister(&Owner::App, "acme.builds");
     refresh(&mut rt);
     assert_eq!(status_bar(&rt), ["running"]);
-}
-
-/// Catches a sidebar that highlights nothing for the open run once Running is hidden.
-#[test]
-fn the_project_of_the_open_run_is_highlighted_when_the_layout_hides_running() {
-    let (mut rt, _rx) = mount("sidebar");
-    open_page(
-        &mut rt.state,
-        Route::RunDetail {
-            project: Some("core".to_owned()),
-            run_id: "run-142".to_owned(),
-        },
-    );
-    refresh(&mut rt);
-    let selected = |rt: &Runtime<AppState>| {
-        let rows = rt.elements().into_iter().filter(|e| e.item_selected);
-        let keys = rows.filter_map(|e| e.key);
-        keys.filter(|key| key.starts_with("nav-"))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(selected(&rt), ["nav-run-run-142"]);
-    arrange(&mut rt, json!({ "sidebar": ["projects"] }));
-    assert_eq!(selected(&rt), ["nav-project-core"]);
 }
 
 /// Catches an entry of the app that is gone until a restart once a script that replaced it

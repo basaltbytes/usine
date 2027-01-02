@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use rune::{Anim, Chord, Color, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use crate::commands::{CommandCall, OpensPage, ids};
 use crate::state::{AppState, PageList, RowItem};
@@ -11,28 +12,27 @@ use crate::ui::components::{HasRowMenu, keycaps, keycaps_on};
 
 const ROW_HEIGHT: f32 = 28.0;
 const SUB_LABEL_HEIGHT: f32 = 22.0;
-const INDENT: f32 = 14.0;
 const PADDING_X: f32 = 8.0;
+/// Between the parts of a row.
+const GAP: f32 = 8.0;
+/// The side of what starts or ends a row: an icon, a mark, or a chevron.
+pub(super) const SLOT: f32 = 16.0;
 const CHEVRON: f32 = 12.0;
-const CHEVRON_GAP: f32 = 5.0;
+/// How far a small icon button goes past a slot with the same middle, on each side.
+pub(super) const BUTTON_REACH: f32 = 2.0;
 
-/// What a row shows in the space before its icon.
-enum Chevron {
-    None,
-    /// Keeps the row's icon in line with the icons of foldable rows.
-    Blank,
-    Fold {
-        key: String,
-        open: bool,
-        /// Whether pressing the row itself opens a page, so that only the chevron folds it.
-        button: bool,
-    },
+/// How the group under a row folds.
+struct Fold {
+    key: String,
+    open: bool,
+    /// Whether pressing the row itself opens a page, so that only the chevron folds it.
+    button: bool,
 }
 
-/// One row of the tree: chevron, mark, label, then trailing detail.
+/// One row of the tree: mark, label, trailing detail, then the chevron.
 pub(super) struct TreeRow {
     label: String,
-    chevron: Chevron,
+    fold: Option<Fold>,
     mark: Option<El>,
     glyph: Option<&'static Icon>,
     detail: Option<El>,
@@ -43,14 +43,13 @@ pub(super) struct TreeRow {
     selected: bool,
     lit: bool,
     quiet: bool,
-    depth: u8,
 }
 
 impl TreeRow {
     pub(super) fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
-            chevron: Chevron::None,
+            fold: None,
             mark: None,
             glyph: None,
             detail: None,
@@ -61,34 +60,26 @@ impl TreeRow {
             selected: false,
             lit: false,
             quiet: false,
-            depth: 0,
         }
-    }
-
-    /// Places the row inside the tree, `depth` levels under a section.
-    pub(super) fn nested(mut self, depth: u8) -> Self {
-        self.chevron = Chevron::Blank;
-        self.depth = depth;
-        self
     }
 
     /// Shows whether the group under this row, saved as `key`, is open. Pressing the row folds it.
     pub(super) fn fold(mut self, key: impl Into<String>, open: bool) -> Self {
-        self.chevron = Chevron::Fold {
+        self.fold = Some(Fold {
             key: key.into(),
             open,
             button: false,
-        };
+        });
         self
     }
 
     /// Like [`Self::fold`], for a row that opens a page: the chevron folds it.
     pub(super) fn fold_with_chevron(mut self, key: impl Into<String>, open: bool) -> Self {
-        self.chevron = Chevron::Fold {
+        self.fold = Some(Fold {
             key: key.into(),
             open,
             button: true,
-        };
+        });
         self
     }
 
@@ -205,26 +196,9 @@ impl TreeRow {
         theme: &UsineTheme,
         on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
     ) -> El {
-        let k = &theme.kit;
         let (selected, lit) = (self.selected, self.lit);
-        let line = self
-            .build_inert(key, theme)
-            .hover_motion(Anim::INSTANT, Anim::INSTANT)
-            .focusable(true)
-            // Rune draws no ring of its own inside a list, whose edge would clip one around the row.
-            .focus_ring(2.0, -2.0, k.c.border_focus)
-            .focus_selected(selected);
-        // Shows what a trailing control keeps for the pointer or the keyboard.
-        let line = k.interactive(line).hover_group();
-        let line = if selected {
-            // It is lit already, and more light would leave its details too weak.
-            line.fill(k.c.pressed).hover(Color::TRANSPARENT)
-        } else if lit {
-            line.fill(k.c.hover)
-        } else {
-            line
-        };
-        line.on_press(on_press)
+        let line = self.build_inert(key, theme);
+        pressable(line, selected, lit, theme).on_press(on_press)
     }
 
     /// Builds a row that a press does nothing on.
@@ -246,18 +220,8 @@ impl TreeRow {
             false => icon(glyph, 16.0).color(glyph_ink),
         });
         // As wide as an icon, so that the labels of a list start at the same place.
-        let slot = |mark| row().size(16.0, 16.0).shrink_by(0.0).center().child(mark);
         let mark = self.mark.or(glyph).map(slot);
-        let mut line = row()
-            .key(key)
-            .label(self.label.clone())
-            .w_full()
-            .h(ROW_HEIGHT)
-            .pl(PADDING_X + f32::from(self.depth) * INDENT)
-            .pr(PADDING_X)
-            .gap(CHEVRON_GAP)
-            .center_y()
-            .radius(k.radius.md);
+        let mut line = line(key, self.label.clone(), theme);
         if let Some(description) = self.description {
             line = line.description(description);
         }
@@ -267,109 +231,86 @@ impl TreeRow {
         if let Some(help) = self.help {
             line = line.help(help);
         }
-        let chevron = match self.chevron {
-            Chevron::None => None,
-            Chevron::Blank => Some(chevron_slot()),
-            Chevron::Fold { key, open, button } => {
-                line = fold_keys(line, key.clone(), open);
-                if button {
-                    // Assistive technology presses an expanded row to collapse it. This one
-                    // would open its page, so the chevron carries the state.
-                    let label = format!("{} {}", if open { "Fold" } else { "Unfold" }, self.label);
-                    let action = key.clone();
-                    line = line.a11y_action("fold", label.clone(), move |s: &mut AppState, tx| {
-                        set_open(s, &action, !open, tx);
-                    });
-                    Some(
-                        chevron(open, theme)
-                            .key(format!("nav-fold-{key}"))
-                            .label(label)
-                            .on_press(move |s: &mut AppState, tx: &mut Tx| {
-                                set_open(s, &key, !open, tx);
-                            })
-                            .role("button")
-                            .expanded(open)
-                            .focusable(false),
-                    )
-                } else {
-                    line = line.expanded(open);
-                    Some(chevron(open, theme))
-                }
+        let chevron = match self.fold {
+            None => None,
+            Some(fold) if !fold.button => {
+                line = fold_keys(line, fold.key, fold.open).expanded(fold.open);
+                Some(chevron(fold.open, theme))
+            }
+            Some(Fold { key, open, .. }) => {
+                // Assistive technology presses an expanded row to collapse it. This one would open
+                // its page, so the chevron carries the state.
+                let label = format!("{} {}", if open { "Fold" } else { "Unfold" }, self.label);
+                let action = key.clone();
+                line = fold_keys(line, key.clone(), open).a11y_action(
+                    "fold",
+                    label.clone(),
+                    move |s: &mut AppState, tx| set_open(s, &action, !open, tx),
+                );
+                Some(fold_button(key, label, open, theme))
             }
         };
-        line.children(chevron)
+        line.children(mark.map(El::a11y_hidden))
             .child(
-                row()
+                text(self.label)
+                    .font(font)
+                    .color(ink)
+                    .truncate()
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .gap(8.0)
-                    .center_y()
-                    .children(mark.map(El::a11y_hidden))
-                    .child(
-                        text(self.label)
-                            .font(font)
-                            .color(ink)
-                            .truncate()
-                            .grow(1.0)
-                            .shrink()
-                            .min_w(0.0)
-                            .a11y_hidden(),
-                    )
-                    .children(self.detail.map(|el| {
-                        let ink = theme.row_detail_ink(self.selected);
-                        detail(el, ink, theme)
-                    }))
-                    .children(self.trailing)
-                    .children(self.shortcut.map(|shortcut| {
-                        if self.selected {
-                            let fill = painted(k.c.pressed, theme.colors.panel);
-                            keycaps_on(shortcut, fill, theme)
-                        } else {
-                            keycaps(shortcut, theme)
-                        }
-                    })),
+                    .a11y_hidden(),
             )
-            .role("listitem")
+            .children(self.detail.map(|el| {
+                let ink = theme.row_detail_ink(self.selected);
+                detail(el, ink, theme)
+            }))
+            .children(self.trailing)
+            .children(self.shortcut.map(|shortcut| {
+                if self.selected {
+                    let fill = painted(k.c.pressed, theme.colors.panel);
+                    keycaps_on(shortcut, fill, theme)
+                } else {
+                    keycaps(shortcut, theme)
+                }
+            }))
+            .children(chevron)
     }
 }
 
-/// The frame of a row that reaches both edges of the sidebar and runs `command` on a press. While
-/// `lit`, it looks as under the pointer. The caller adds the paddings and what the row shows.
-pub(super) fn full_width_row(
-    key: String,
-    label: String,
-    selected: bool,
-    lit: bool,
-    theme: &UsineTheme,
-    command: impl Into<CommandCall>,
-) -> El {
-    let k = &theme.kit;
-    let command = command.into();
-    let page = command.clone();
-    let line = row()
+/// The frame of a row. The caller adds what the row shows.
+pub(super) fn line(key: String, label: String, theme: &UsineTheme) -> El {
+    row()
         .key(key)
+        .role("listitem")
         .label(label)
         .w_full()
         .h(ROW_HEIGHT)
+        .px(PADDING_X)
+        .gap(GAP)
         .center_y()
+        .radius(theme.kit.radius.md)
+}
+
+/// Makes `line` a control, which looks as under the pointer while `lit`. The caller adds the press.
+pub(super) fn pressable(line: El, selected: bool, lit: bool, theme: &UsineTheme) -> El {
+    let k = &theme.kit;
+    let line = line
         .hover_motion(Anim::INSTANT, Anim::INSTANT)
         .focusable(true)
+        // Rune draws no ring of its own inside a list, whose edge would clip one around the row.
         .focus_ring(2.0, -2.0, k.c.border_focus)
         .focus_selected(selected);
-    let line = k.interactive(line);
-    let line = if selected {
+    // Shows what a trailing control keeps for the pointer or the keyboard.
+    let line = k.interactive(line).hover_group();
+    if selected {
+        // It is lit already, and more light would leave its details too weak.
         line.fill(k.c.pressed).hover(Color::TRANSPARENT)
     } else if lit {
         line.fill(k.c.hover)
     } else {
         line
-    };
-    line.on_press(move |s: &mut AppState, tx: &mut Tx| {
-        s.run_command(command.clone(), tx);
-    })
-    .opens_page(page)
-    .role("listitem")
+    }
 }
 
 /// A row that opens a page and has no details of its own.
@@ -382,30 +323,47 @@ pub(super) struct PageRow {
 }
 
 impl PageRow {
-    pub(super) fn build(self, depth: u8, state: &AppState) -> El {
+    pub(super) fn build(self, state: &AppState) -> El {
         TreeRow::new(self.label)
-            .nested(depth)
             .icon(self.glyph)
             .selected(self.selected)
             .build_page(self.key, state, self.page)
     }
 }
 
-fn chevron_slot() -> El {
-    row().size(CHEVRON, 16.0).center().shrink_by(0.0)
+/// The space of an icon, with `mark` in its middle.
+pub(super) fn slot(mark: El) -> El {
+    row().size(SLOT, SLOT).center().shrink_by(0.0).child(mark)
 }
 
-fn chevron(open: bool, theme: &UsineTheme) -> El {
+fn chevron_icon(open: bool, theme: &UsineTheme) -> El {
     let glyph = if open {
         &icons::CHEVRON_DOWN
     } else {
         &icons::CHEVRON_RIGHT
     };
-    chevron_slot().child(
-        icon(glyph, CHEVRON)
-            .color(theme.colors.text_faint)
-            .a11y_hidden(),
-    )
+    icon(glyph, CHEVRON)
+        .color(theme.colors.text_faint)
+        .a11y_hidden()
+}
+
+fn chevron(open: bool, theme: &UsineTheme) -> El {
+    slot(chevron_icon(open, theme))
+}
+
+/// A chevron that takes its own presses, in a row that opens a page.
+fn fold_button(key: String, label: String, open: bool, theme: &UsineTheme) -> El {
+    let id = format!("nav-fold-{key}");
+    IconButton::from_el(chevron_icon(open, theme))
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label(label)
+        .on_press(move |s: &mut AppState, tx: &mut Tx| set_open(s, &key, !open, tx))
+        .build(&theme.kit)
+        .key(id)
+        .expanded(open)
+        .focusable(false)
+        .mx(-BUTTON_REACH)
 }
 
 /// Folds or unfolds the group saved as `key`.
@@ -454,13 +412,12 @@ pub(super) fn detail(label: El, ink: Color, theme: &UsineTheme) -> El {
         .a11y_hidden()
 }
 
-/// The heading above the rows of one project inside a section.
+/// A line of a section that has no rows to list.
 pub(super) fn sub_label(label: &str, theme: &UsineTheme) -> El {
     row()
         .w_full()
         .h(SUB_LABEL_HEIGHT)
-        .pl(PADDING_X + INDENT)
-        .pr(PADDING_X)
+        .px(PADDING_X)
         .center_y()
         .child(
             text(label.to_owned())
@@ -482,17 +439,15 @@ fn section_group(key: &str, title: &str, theme: &UsineTheme) -> El {
         .motion(theme.kit.motion.disclosure)
 }
 
-fn section_title(title: &str, lead: El, theme: &UsineTheme) -> El {
-    let title = text(title)
+fn section_title(title: &str, theme: &UsineTheme) -> El {
+    text(title)
         .font(theme.kit.ty.small_medium)
         .color(theme.colors.text_muted)
         .group_color(theme.colors.text)
         .truncate()
         .shrink()
         .min_w(0.0)
-        .a11y_hidden();
-    let line = row().gap(3.0).center_y().shrink().min_w(0.0);
-    line.child(lead).child(title)
+        .a11y_hidden()
 }
 
 /// A section that doesn't fold: a faint label at the sidebar's left edge that separates its rows
@@ -516,7 +471,7 @@ pub(super) fn labelled_section(
                 .color(theme.detail_ink)
                 .a11y_hidden(),
         )
-        .children(action);
+        .children(action.map(|action| action.mr(-BUTTON_REACH)));
     section_group(key, title, theme).child(label).children(rows)
 }
 
@@ -524,7 +479,6 @@ pub(super) fn labelled_section(
 pub(super) struct Section {
     key: Cow<'static, str>,
     title: Cow<'static, str>,
-    count: Option<usize>,
     actions: Vec<El>,
     unread: bool,
 }
@@ -538,15 +492,9 @@ impl Section {
         Self {
             key: key.into(),
             title: title.into(),
-            count: None,
             actions: Vec::new(),
             unread: false,
         }
-    }
-
-    pub(super) fn count(mut self, count: usize) -> Self {
-        self.count = Some(count);
-        self
     }
 
     /// Adds a button that shows while the pointer or the keyboard is on the header.
@@ -578,15 +526,10 @@ impl Section {
         let key = self.key;
         let open = state.sidebar_open(&key);
         let unread = self.unread && !open;
-        let description = if unread {
-            "Unread".to_owned()
-        } else {
-            self.count.map(|n| format!("{n} items")).unwrap_or_default()
-        };
         let header = row()
             .key("section-header")
             .label(self.title.as_ref())
-            .description(description)
+            .description(if unread { "Unread" } else { "" })
             .w_full()
             .h(ROW_HEIGHT)
             .px(PADDING_X)
@@ -595,14 +538,14 @@ impl Section {
             .radius(theme.kit.radius.sm)
             .hover_group()
             .hover_motion(Anim::INSTANT, Anim::INSTANT)
-            .child(section_title(&self.title, chevron(open, theme), theme))
-            .children(
-                self.count
-                    .map(|n| detail(text(n.to_string()), theme.detail_ink, theme)),
-            )
+            .child(section_title(&self.title, theme))
             .children(unread.then(|| unread_dot(theme)))
             .child(el().grow(1.0))
-            .children(self.actions)
+            .children(
+                (!self.actions.is_empty())
+                    .then(|| row().gap(4.0).mr(-BUTTON_REACH).children(self.actions)),
+            )
+            .child(chevron(open, theme))
             .on_press({
                 let key = key.clone();
                 move |s: &mut AppState, tx: &mut Tx| set_open(s, &key, !open, tx)

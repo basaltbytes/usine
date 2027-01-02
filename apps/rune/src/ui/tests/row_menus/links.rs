@@ -59,19 +59,19 @@ fn an_entry_copies_what_its_row_stands_for() {
         ),
         // The app knows this run only from its entry in Needs attention.
         (
-            "sidebar",
+            "sidebar-instance-folded",
             "nav-run-run-27",
             "copy-link",
             page("/projects/billing/runs/run-27"),
         ),
         (
-            "sidebar",
+            "sidebar-instance-folded",
             "nav-run-run-31",
             "copy-link",
             page("/projects/billing/runs/run-31"),
         ),
         (
-            "sidebar",
+            "sidebar-instance-folded",
             "nav-loops-core",
             "copy-link",
             page("/projects/core/loops"),

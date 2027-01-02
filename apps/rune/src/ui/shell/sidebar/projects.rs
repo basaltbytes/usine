@@ -1,35 +1,29 @@
-//! The Projects rows, always listed: each project and its pages.
+//! The Projects rows, always listed: each project with its runs and its pages.
 
-use rune::{El, Tx, text};
+use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{OperatorView, ProjectView};
 
 use super::row::{PageRow, TreeRow, fold_command, labelled_section, set_open};
-use super::running;
+use super::runs::{Runs, waiting_dot};
 use crate::commands::{CommandCall, CommandId, OpensPage, ids};
-use crate::state::{AppState, Route, RowItem};
+use crate::state::{AppState, PROJECTS, Route, RowItem, project_fold_key};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{HasRowMenu, repository_mark_with_pixels, with_shortcut_help};
+use crate::ui::components::{
+    HasRowMenu, repository_mark_with_pixels, usine_mark_running_el, with_shortcut_help,
+};
 
-/// Goes before the ID of a project in its fold key.
-const FOLD: &str = "project:";
-
-/// The key under which the rows of the project `id` fold.
-pub(crate) fn fold_key(id: &str) -> String {
-    format!("{FOLD}{id}")
-}
-
-/// The project whose rows fold under `key`.
-pub(super) fn folded_by(key: &str) -> Option<&str> {
-    key.strip_prefix(FOLD)
-}
+/// Between the rows of an open project and the next project.
+const PROJECT_GAP: f32 = 6.0;
 
 fn can_create(state: &AppState) -> bool {
     !state.in_setup() && state.shows_view(OperatorView::Configuration) && state.is_admin()
 }
 
 pub(super) fn shows(state: &AppState) -> bool {
-    can_create(state) || !state.ordered_projects().is_empty()
+    can_create(state)
+        || !state.ordered_projects().is_empty()
+        || Runs::collect(state).any_without_project()
 }
 
 pub(super) fn section(state: &AppState) -> El {
@@ -48,28 +42,38 @@ pub(super) fn section(state: &AppState) -> El {
             .key("nav-new-project");
         with_shortcut_help(button, state.chord(ids::PROJECT_NEW))
     });
-    let run_listed = running::lists_open_run(state);
-    let rows = state
-        .ordered_projects()
-        .into_iter()
-        .flat_map(|project| project_rows(state, project, run_listed, theme))
-        .collect();
-    labelled_section("projects", "Projects", new_project, rows, theme)
+    let runs = Runs::collect(state);
+    // Runs of no known project come first, where no project's row claims them.
+    let mut rows: Vec<El> = runs.rows(None, state).collect();
+    let mut apart = !rows.is_empty();
+    for project in state.ordered_projects() {
+        let open = state.sidebar_open(&project_fold_key(&project.project_id()));
+        let group = col()
+            .role("group")
+            .label(project.display_name().to_owned())
+            .w_full()
+            .pt(if apart { PROJECT_GAP } else { 0.0 })
+            .children(project_rows(state, project, open, &runs, theme));
+        rows.push(group);
+        apart = open;
+    }
+    labelled_section(PROJECTS, "Projects", new_project, rows, theme)
 }
 
 fn project_rows(
     state: &AppState,
     project: &ProjectView,
-    run_listed: bool,
+    open: bool,
+    runs: &Runs,
     theme: &UsineTheme,
 ) -> Vec<El> {
     let pid = project.project_id().into_owned();
-    let fold_key = fold_key(&pid);
-    let open = state.sidebar_open(&fold_key);
+    let fold_key = project_fold_key(&pid);
     let current = state.route.active_project() == Some(pid.as_str());
-    // A run listed in the Running section is highlighted there.
+    // The open run has its own row, unless its project is folded or it has ended.
     let on_run = matches!(state.route, Route::RunDetail { .. });
-    let selected = current && if on_run { !run_listed } else { !open };
+    let has_row = open && (!on_run || runs.lists_open_run(state));
+    let selected = current && !has_row;
 
     let of = RowItem::Project(pid.clone());
     let mut head = TreeRow::new(project.display_name())
@@ -82,16 +86,21 @@ fn project_rows(
         ))
         .selected(selected)
         .lit(state.row_menu_open(&of));
-    let needs = state.project_needs_count(&pid);
-    if needs > 0 {
-        let count = text(needs.to_string())
-            .font(theme.tabular_sm())
-            .color(theme.ink(theme.colors.needs_you))
-            .shrink_by(0.0)
-            .a11y_hidden();
-        head = head
-            .trailing(count)
-            .description(format!("{needs} need attention"));
+    let (waiting, running) = runs.count(&pid);
+    // An item that needs attention can have no run, and so no row.
+    let needs = state.project_needs_count(&pid).max(waiting);
+    let counts = Counts {
+        needs: if open && needs == waiting { 0 } else { needs },
+        running: if open { 0 } else { running },
+    };
+    if counts.needs > 0 || counts.running > 0 {
+        head = head.trailing(counts.build(selected, theme));
+    }
+    let spoken = [(needs, "need attention"), (running, "running")];
+    let spoken = spoken.into_iter().filter(|(count, _)| *count > 0);
+    let spoken: Vec<String> = spoken.map(|(n, what)| format!("{n} {what}")).collect();
+    if !spoken.is_empty() {
+        head = head.description(spoken.join(", "));
     }
     if project.repositories.len() > 1 {
         head = head.help(format!("{} repositories", project.repositories.len()));
@@ -102,12 +111,45 @@ fn project_rows(
     });
     let head = head.row_menu(of);
     let mut rows = vec![with_shortcut_help(head, state.chord(fold))];
-    if !open {
-        return rows;
+    if open {
+        rows.extend(runs.rows(Some(&pid), state));
+        rows.extend(pages(state, &pid).map(|page| page.build(state)));
     }
-
-    rows.extend(pages(state, &pid).map(|page| page.build(1, state)));
     rows
+}
+
+/// What the row of a project says about the work that has no row under it.
+struct Counts {
+    needs: usize,
+    running: usize,
+}
+
+impl Counts {
+    fn build(self, selected: bool, theme: &UsineTheme) -> El {
+        let count = |mark: El, count: usize, font: TextStyle, ink: Color| {
+            let number = text(count.to_string()).font(font).color(ink);
+            (count > 0).then(|| row().gap(4.0).center_y().child(mark).child(number))
+        };
+        let tone = theme.colors.needs_you;
+        let detail = theme.row_detail_ink(selected);
+        row()
+            .gap(8.0)
+            .center_y()
+            .shrink_by(0.0)
+            .a11y_hidden()
+            .children(count(
+                waiting_dot(tone),
+                self.needs,
+                theme.tabular_sm(),
+                theme.ink(tone),
+            ))
+            .children(count(
+                usine_mark_running_el(12.0, theme),
+                self.running,
+                theme.tabular_xs(),
+                detail,
+            ))
+    }
 }
 
 /// The rows of a project's pages, while it isn't folded.
@@ -121,11 +163,11 @@ fn pages(state: &AppState, pid: &str) -> impl Iterator<Item = PageRow> {
         page: page.on(pid),
     };
     let route = &state.route;
-    let board = matches!(route, Route::Board { project } if owns(project));
     let tasks = matches!(
         route,
         Route::Tasks { project } | Route::TaskDetail { project, .. } if owns(project)
     );
+    let board = matches!(route, Route::Board { project } if owns(project));
     let loops = matches!(route, Route::Loops { project } if owns(project));
     let settings = matches!(
         route,
@@ -145,8 +187,8 @@ fn pages(state: &AppState, pid: &str) -> impl Iterator<Item = PageRow> {
     );
     let shows_settings = state.shows_view(OperatorView::ProjectConfiguration);
     [
+        row("All tasks", &icons::TASKS, "tasks", tasks, ids::NAV_TASKS),
         row("Board", &icons::BOARD, "board", board, ids::NAV_BOARD),
-        row("Tasks", &icons::TASKS, "tasks", tasks, ids::NAV_TASKS),
         row("Loops", &icons::LOOPS, "loops", loops, ids::NAV_LOOPS),
     ]
     .into_iter()
@@ -157,6 +199,7 @@ fn pages(state: &AppState, pid: &str) -> impl Iterator<Item = PageRow> {
 pub(super) fn lists_page(state: &AppState, page: &CommandCall) -> bool {
     state.ordered_projects().into_iter().any(|project| {
         let pid = project.project_id();
-        state.sidebar_open(&fold_key(&pid)) && pages(state, &pid).any(|row| row.page == *page)
+        state.sidebar_open(&project_fold_key(&pid))
+            && pages(state, &pid).any(|row| row.page == *page)
     })
 }

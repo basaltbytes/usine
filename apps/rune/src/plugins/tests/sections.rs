@@ -253,7 +253,7 @@ addEntry("sidebar", { id: "steps", title: "Steps", show: () => ({ items: [{ labe
 #[test]
 fn a_section_that_has_nothing_to_show_leaves_nothing() {
     let (without, _sent) = mount(Vec::new(), &[]);
-    let next = "section-running";
+    let next = "section-projects";
     let (rt, _sent) = mount(vec![lists("", "() => null")], &[]);
     assert_eq!(status(&rt, "builds"), Status::On);
     assert!(rt.find("section-builds.queue").is_none());
@@ -596,7 +596,7 @@ fn an_item_that_the_app_does_not_take_as_it_is_says_so_once() {
 fn init_js_adds_and_removes_a_section_that_the_user_orders_and_hides() {
     let init = r#"import { addCommand, addEntry } from "@usine/desktop/init";
 const show = () => ({ items: [{ label: "Item" }] });
-const remove = addEntry("sidebar", { id: "mine", title: "Mine", position: 45, show });
+const remove = addEntry("sidebar", { id: "mine", title: "Mine", position: 65, show });
 addEntry("status_bar", { id: "mine", show: () => ({ text: "Bar" }) });
 addCommand({ id: "remove", title: "Remove", key: "mod+shift+u", run: remove });
 try { addEntry("sidebar", { id: "untitled", show }); } catch (error) { console.log(error.message); }"#;
@@ -604,17 +604,17 @@ try { addEntry("sidebar", { id: "untitled", show }); } catch (error) { console.l
     assert_eq!(log(&rt, "user"), ["The section untitled needs a title"]);
     assert_eq!(section(&rt, "user.mine"), ["Mine", "Item"]);
     assert_eq!(entry(&rt, "user.mine").as_deref(), Some("Bar"));
-    let (mine, running) = ("section-user.mine", "section-running");
-    assert!(top_of(&rt, mine) > top_of(&rt, running));
+    let (mine, projects) = ("section-user.mine", "section-projects");
+    assert!(top_of(&rt, mine) > top_of(&rt, projects));
 
     configure(
         &mut rt,
         json!({}),
-        json!({ "sidebar": ["user.mine", "running"] }),
+        json!({ "sidebar": ["user.mine", "projects"] }),
     );
     wait(&mut rt, 1.0);
-    assert!(top_of(&rt, mine) < top_of(&rt, running));
-    configure(&mut rt, json!({}), json!({ "sidebar": ["running"] }));
+    assert!(top_of(&rt, mine) < top_of(&rt, projects));
+    configure(&mut rt, json!({}), json!({ "sidebar": ["projects"] }));
     wait(&mut rt, 1.0);
     assert!(rt.find(mine).is_none());
 
