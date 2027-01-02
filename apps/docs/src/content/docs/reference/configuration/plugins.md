@@ -227,7 +227,7 @@ Install the plugin with `usine plugin add @usine/plugin-sentry`, and fill in its
 plugins:
   sentry:
     package: "@usine/plugin-sentry"
-    secrets: { token: SENTRY_AUTH_TOKEN, client_secret: SENTRY_CLIENT_SECRET }
+    secrets: { token: SENTRY_TOKEN, client_secret: SENTRY_CLIENT_SECRET }
     organization: acme
     projects: [api, web]
     poll_minutes: 5

@@ -29,6 +29,8 @@ In a folder that installs the server itself, such as one from `npm create usine`
    usine plugin add usine-plugin-echo
    ```
 
+   `usine-plugin-echo` stands for the package of your plugin; `@usine/plugin-sentry` is one that is published.
+
    Without a version, you get the newest version for your server. To choose one, add it: `usine-plugin-echo@1.2.0`.
 
    To install a plugin from GitHub, give its repository, with a tag, a branch, or a commit if you want one:
@@ -71,7 +73,7 @@ In a folder that installs the server itself, such as one from `npm create usine`
 
 ## Check the result
 
-Open **Instance > Plugins** in the web UI. The page lists each plugin with its package, its version, and its status: **Running** or **Stopped** for a plugin that loaded, or **Refused** or **Failed** for one that didn't. Select the plugin to see the following:
+Open **Instance > Plugins** in the web UI. If it shows **Page not shown**, set [`web_pages: all`](/reference/configuration/settings/#web-pages) with `usine config edit settings instance`. The page lists each plugin with its package, its version, and its status: **Running** or **Stopped** for a plugin that loaded, or **Refused** or **Failed** for one that didn't. Select the plugin to see the following:
 
 - Its settings form.
 - Each secret with the variable that its entry maps it to and whether that variable is set. The page never shows a secret's value.

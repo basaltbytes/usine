@@ -65,6 +65,29 @@ it.effect("declares only documented tools and checks access to each project", ()
     }
   }),
 );
+it.effect("serves the default that each unset setting takes", () =>
+  Effect.gen(function* () {
+    const { settings } = yield* manifestJson(plugin);
+    const { properties } = yield* Schema.decodeUnknownEffect(
+      Schema.Struct({
+        properties: Schema.Record(
+          Schema.String,
+          Schema.Struct({ default: Schema.optionalKey(Schema.Json) }),
+        ),
+      }),
+    )(settings);
+    const unset = yield* Schema.decodeEffect(Settings)({
+      organization: "acme",
+      projects: ["api"],
+    });
+    assert.deepStrictEqual(properties, {
+      organization: {},
+      projects: {},
+      poll_minutes: { default: unset.pollMinutes },
+      base_url: { default: unset.baseUrl },
+    });
+  }),
+);
 it.effect("offers both token repairs and clears the failure on a successful recheck", () => {
   let status = 401;
   return Effect.gen(function* () {
