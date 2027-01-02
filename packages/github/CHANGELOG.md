@@ -1,5 +1,99 @@
 # @usine/github
 
+## 0.9.0
+
+### Minor Changes
+
+- 3b170af: usine keeps a log of what the factory does: runs and their attempts, checks, label changes, board moves, issues and pull requests, and loop pauses, each with who caused it. `GET /api/activity` reads it page by page, with filters for the category, project, item, run, and failures, and MCP clients and the supervisor get it as the `activity` tool. An entry is kept for 90 days, and an upgrade fills the log from the runs, approvals, board moves, and merges that the database already has. The change stream announces each entry with the new kind `activity-entry`; a client built before it treats the kind as unknown and reads everything again. `GET /api/projects/:project/checks/:repository/:head` reads the single checks of a commit from GitHub. `@usine/core/activity`, `@usine/engine/activity`, and `@usine/api/activity` are new, `ItemActivity` in `@usine/engine/item-projection` turns the change of an item into entries, `BoardMoveRecord` has `movedBy`, `writer`, and `answer`, `BoardMoves.record` returns the ID of the move for the new `BoardMoves.answer`, which also adds the entry of an accepted move, `LoopLabelRecord` has `state`, and `GitHubChecks` has `all`.
+- 38a8040: A CI attempt whose jobs GitHub canceled, such as one that a watchdog canceled or whose job reached its time limit, is no longer recorded as a CI failure. The run starts no fix, spends no cycle, and waits for a rerun until the CI timeout. When the rerun passes, usine applies the completion labels. Without a rerun, the run needs attention, but statistics don't count it as an agent failure. A run's only failed job counts as a gate job, which starts no fix, if the workflow file lists a canceled or unfinished job in its `needs`, directly or through skipped jobs. A green check rollup no longer applies the completion labels while a workflow run on the head has failed. `WorkflowJob` in `@usine/github/checks` has `canceled` and `needs`, and its `failed` excludes canceled jobs. Job IDs in `@usine/github/checks` have the brand `WorkflowJobId`, and run IDs `WorkflowRunId`. `CiIncomplete` has `canceled`, and `InfraFailure` has `ciCanceled`.
+- 473b47b: `ItemProjectionReader.unsettled` and `TriggerIntake.unsettled` return item keys and stored payloads together. `GitHubPolling.checkOpenIssues` compares the stored update times with GitHub and reports changed and missing issues separately in one batched check.
+- e474c90: A **Cycle budget exhausted** entry for a pull request shows, in the web UI and the desktop app, its added and removed lines at the first run of the cycle and now, how many times the added lines grew if they grew by more than half, and a link to the latest review. `CycleBudgetNeed` has these facts in `growth` and `latestReviewUrl`, and a source plugin can report them with the optional handler `pullRequest`.
+- c095ea5: New `@usine/github/failure-streaks` subpath: the streak rule that decides when a repository's failed GitHub reads are reported. `advance` counts each repository's observations in a row with a GitHub failure and reports them from the third, reports any other failure at once, and keeps a streak through a rate-limited or skipped observation. It is generic over the failure type, so the GitHub plugin's polls and the core's CI reconciles each keep their own streaks.
+- c095ea5: New `@usine/github/plugin` subpath: `PluginGitHub`, the GitHub client that the server lends to a plugin that lists `github` in `uses`, and `GitHubFacts`, the facts that the plugin's settings check reads. The client sends requests as the instance's identity and never returns its token. Each method that names a repository fails with `RepositoryNotRegisteredError`, without a request, for a repository outside the registry. `app.deliveries` returns the App's deliveries that name a registered repository as `RepositoryDelivery` values, with the newest ID of the read. New `@usine/github/rest` subpath: `GitHubRest` sends a REST request as the instance's identity.
+- c095ea5: The `github` plugin's source uses only the plugin contract and the `github` host service: it reads its loops and repositories from its subscriptions, creates declared labels and keeps the label catalog in its cursor, and checks its settings, refusing webhooks with a personal identity at `webhooks.mode`. `@usine/github/items` and `@usine/github/failure` hold the item formats and failure helpers that the core and the plugin share, including `latestPollAt` and `failureGotToken`, the one rule for whether a failed request got the token, `RefreshHint.Item` names its stream, the supervisor starts a running plugin again when its settings change, and `@usine/orchestrator/label-reconciler` is removed.
+- 905f42e: Every need on `/api/overview` arrives complete: `attention` is the key that a dismissal records, `projects` lists the projects that it affects among those the reader can read, and `notice` carries its code, data, severity, title, sentence, and the buttons that open its fix, so a client draws a need of any kind without its own copy. The server writes the text of each need kind, and a GitHub token entry, a GitHub access entry whose problem names no repository, and failing access checks affect every project, so for an instance admin every project shows that it needs you while one lasts. A project's status counts only the needs that the reader receives. `GET /api/github/access`, `POST /api/github/access/check`, and setup answer each access problem as `{ problem, notice }` (`AccessProblemEntry` in `@usine/api/github`). After a dismissal, Needs attention moves the entry at once and the project badges follow the next overview read. `FIX_GITHUB_ACCESS_GUIDE` moves from `@usine/github/diagnosis` to `@usine/core/github-identity`.
+- b26993c: The notices of needs and of GitHub access problems render their titles and sentences from the core's catalog in `@usine/api/messages`, and their `data` is the data of the code's entry. An access problem's notice no longer dates the installation request or the suspension; its data no longer holds the problem's JSON, which the entry's `problem` keeps. `@usine/github/diagnosis` no longer has `accessProblemCopy` and `accessProblemText`; `@usine/orchestrator/operator` exports `accessProblemText` with `accessProblemNotice`. The plugin registry reads `coreNamespaces` from `@usine/api/messages`.
+- 6ea04e5: Create a GitHub issue with its initial labels in one request through `GitHubIssueWriter`.
+- db87691: Set `charge: false` on a successful loop outcome to refund its cycle. CI fixes qualify when every failed check run and commit status also fails on the base head. Setup requests optional read access to commit statuses for CI refunds on private repositories. Each loop can refund up to three runs per item between budget resets. The fix task names those checks and the base commit. Needs attention and the desk show refunded runs separately.
+- 861d35a: Agents on Claude Code and Codex now load the repository's own configuration by default: instruction files, skills, and settings, and on Claude Code also hooks and MCP servers. Pull requests from forks are excluded. Set `settings.repository_trust` to `none` to get the earlier behavior, or to `all` to include forks. `if` conditions and prompts on `github.pr` can read `item.isCrossRepository`, and the `pullRequest` handler of a source plugin must return `origin`.
+- 3f9b7bd: Project operators can rerun GitHub Actions workflows from **Needs attention**, `usine rerun-workflow`, or a supervisor permission request. The new `operator.rerunWorkflow` endpoint supports all jobs or failed jobs and their dependents. The GitHub App needs the optional `actions: write` permission. After incomplete CI passes on the same head, usine applies the recorded completion labels and resolves the failure.
+- a9d333a: The run page and the run drawer have one short header: the issue's number and title, then the state with its time, what asks for the approval or why the run failed, the worker, the loop, and the model with the harness's icon. The rest is in a card on the state and in the **More actions** menu, where **Cancel run** asks once more in place. The sidebar of the web app has a **Running** group with what waits for you and the runs in progress, each with a card that shows the tool call in progress. Codex has the OpenAI mark. For API clients, `approvalReason` of a run and of `ApprovalNeed` is replaced by `approvalDecision`, an `ApprovalDecision` of `@usine/core/run/approval` with the condition, what decided it, and who set each label; runs opened before the upgrade have `null`. `RunningAttemptView` has `currentCall`, and `ApprovalNeed`, `RunFailureNeed`, `BackgroundWaitNeed`, and `CycleBudgetNeed` have `brain`, `worker`, and `startedAt`, with `outOfMemory` on a failure. A plugin's `approval` handler returns `labels` and `askLabel` in place of `notes`, and `required` with a `basis`.
+- 7555b53: Loops can select a work repository by name or expression. Sources own their item keys and describe the items shown on run pages. The SQLite upgrade preserves existing item history, pending resets, and step outputs. `CodeHost` supplies repository URLs and attempt credentials. Agents report issues they open with `[usine:issue <number>]`. usine verifies the issues and links them to the originating run and item. If verification fails, the attempt stops without an automatic retry to avoid opening duplicates.
+- 50e4ee3: Instance admins can start supervisor turns from matching factory events and repository items. Rules start paused, use their saver's current access, and share an optional daily limit. New and upgraded instances have no rules by default.
+
+### Patch Changes
+
+- ef995b1: The HTTP contract that clients use is in the new package `@usine/api`, published at its own version, 0.1.0, which depends only on `@usine/core` and `effect`. `UsineApi` at its root is the whole instance API; `@usine/api/operator`, `/auth`, `/setup`, `/providers` and `/changes` hold the groups, and `/overview`, `/board`, `/task`, `/run`, `/transcript`, `/desk`, `/needs`, `/configuration`, `/statistics`, `/conversation`, `/workers`, `/upgrade` and `/github` hold the view schemas. `@usine/orchestrator/operator` no longer re-exports the view schemas, and `@usine/orchestrator/operator/http` keeps only server helpers. `@usine/core` adds `attention`, `checks`, `configuration`, `expression`, `trigger`, `files`, `pull-request` and `run/submission`, and takes the schemas that views embed from `@usine/config`, `@usine/engine`, `@usine/executor`, `@usine/agents`, `@usine/expression` and `@usine/github`, which re-export them. `ProviderStatus` and `ProviderLoginView` move from `@usine/gateway` to `@usine/api/providers`. The server answers the sign-in, setup and provider endpoints from their declared groups, so each answer is encoded with its declared schema. The wire JSON, cookies, redirects and the OpenAPI document are unchanged, with two differences in status on those endpoints: a request body over 4 MiB gets HTTP 413 with an empty body instead of HTTP 400 with an `AuthenticationError` body, and a body that doesn't decode gets HTTP 400 before the HTTP 409 and HTTP 503 checks, such as adding a member while the instance acts as a personal identity, or a setup or provider request while the server has no setup or provider service.
+- b411dc8: Rewrote all published package READMEs into concise npm landing pages covering package overview, installation, usage examples, exported subpaths, documentation links, contributing steps, and license.
+- 94fdae5: Schemas that a plugin names are now declared in `@usine/core` and re-exported from their former subpaths, so imports don't change: `Source` and `Environment` with its parts from `@usine/expression/expression-engine`, the submission results and `RevokeScope` from `@usine/engine/engine`, `CursorKey` from `@usine/engine/cursor`, `DeclaredLabel` and `GitHubLabelColor` from `@usine/config/label`, and `RepositoryLabel`, `RepositoryLabelName`, and `RepositoryLabelColor` from `@usine/github/polling`. `@usine/expression` now depends on `@usine/core`.
+- f6f5d85: When your GitHub login can't read a repository in `usine.yaml`, the message in setup says how to correct a wrong name: edit `usine.yaml`, then run `usine config import .` in the instance folder.
+- 391e708: Shorten and clarify field descriptions, status messages, setup messages, and empty states across the Settings and Setup screens in the web and desktop apps.
+- 354dc56: When your GitHub login can't read a repository, the message in setup also gives the command for a folder from `create-usine`: `npm run usine -- config import .`.
+- Updated dependencies [3b170af]
+- Updated dependencies [ae9702f]
+- Updated dependencies [ef995b1]
+- Updated dependencies [4d9c518]
+- Updated dependencies [7df6dae]
+- Updated dependencies [905f42e]
+- Updated dependencies [38a8040]
+- Updated dependencies [5cf410b]
+- Updated dependencies [1bc3ee2]
+- Updated dependencies [b411dc8]
+- Updated dependencies [67b375c]
+- Updated dependencies [4d3a5c1]
+- Updated dependencies [2102e22]
+- Updated dependencies [fae950b]
+- Updated dependencies [5658c02]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [c400b70]
+- Updated dependencies [33f1ddd]
+- Updated dependencies [0abd87c]
+- Updated dependencies [e474c90]
+- Updated dependencies [b26993c]
+- Updated dependencies [fd9827e]
+- Updated dependencies [4c63f56]
+- Updated dependencies [4dbdfbd]
+- Updated dependencies [5c4e320]
+- Updated dependencies [b8d63b9]
+- Updated dependencies [249ba15]
+- Updated dependencies [499b12f]
+- Updated dependencies [9d93c9f]
+- Updated dependencies [344afc0]
+- Updated dependencies [905f42e]
+- Updated dependencies [bb72fb4]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [693902a]
+- Updated dependencies [1736da4]
+- Updated dependencies [586f618]
+- Updated dependencies [56ce3d3]
+- Updated dependencies [3756f0b]
+- Updated dependencies [db87691]
+- Updated dependencies [634ca4e]
+- Updated dependencies [861d35a]
+- Updated dependencies [3f9b7bd]
+- Updated dependencies [5658c02]
+- Updated dependencies [db87691]
+- Updated dependencies [a9d333a]
+- Updated dependencies [d46eda4]
+- Updated dependencies [58faf80]
+- Updated dependencies [026a1a1]
+- Updated dependencies [7555b53]
+- Updated dependencies [cfdb0ee]
+- Updated dependencies [1e1b721]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [50e4ee3]
+- Updated dependencies [52f73d9]
+- Updated dependencies [28a98b1]
+- Updated dependencies [91b8765]
+- Updated dependencies [b971c8c]
+- Updated dependencies [580c61f]
+- Updated dependencies [0937b22]
+- Updated dependencies [b26993c]
+- Updated dependencies [bec6fea]
+  - @usine/core@0.11.0
+
 ## 0.8.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@usine/plugin",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The usine plugin contract: a plugin's manifest of streams, settings, secrets, messages, webhook and operations, the source that produces its events, its settings check, and the host services it receives.",
   "license": "AGPL-3.0-only",
   "repository": {

@@ -1,5 +1,117 @@
 # @usine/agents
 
+## 0.9.0
+
+### Minor Changes
+
+- a6e76f2: Antigravity can use its boxd-managed sign-in on workers with `provisioner.managed_sign_ins: true` instead of a gateway slot or an API key. This sign-in gives the attempt's code a Google refresh token, so use it only for repositories and loops that you trust.
+- ae9702f: Add the Antigravity harness (`antigravity`, using the `agy` CLI over ACP) and the Google model provider (`google`, using `GEMINI_API_KEY` and the Gemini Developer API) for local workers, SSH and container workers, the LLM gateway, and Cloudflare sandboxes. Pi and OpenCode also accept `google/<model>` brains through the Google provider, and worker images install `agy` 1.6.5 alongside the other bundled harnesses.
+- dd0b939: Antigravity can use your Google sign-in on headless SSH workers and in SSH attempt containers without an OS keyring. The sign-in file contains a Google refresh token that the attempt's code can read, so use it only for repositories and loops that you trust.
+- 4d9c518: boxd workers can now set `provisioner.managed_sign_ins: true` with `provisioner.isolated: false` to run Claude Code and Codex with boxd-managed sign-ins (`boxd manage integrations connect`) instead of a gateway slot or an API key.
+- 7df6dae: **Breaking**: agent files, their `decision` settings, and `settings.supervisor` have `options` in place of `effort`: write `options: { effort: high }` where you had `effort: high`. The first start moves the stored efforts, and `usine config import` refuses a folder that still has `effort`, so export the folder again or edit its files.
+- 68fd65f: The `send` callback of `ContinuationPolicy.recover` requires `UserTurnText`. Import `taskTurn` and `operatorTurn` from `@usine/agents/continuation` to send a rendered task or operator guidance. Recovery keeps tool output in `ToolFinished` and sends only a status line for each recovered call.
+- 08a7b86: A Claude Code session returns the answer of the last turn that its input started, and no earlier one. A session that reattaches to a running process after a server restart waits for the turn of a message that Claude Code hasn't read, instead of returning the answer of the turn before it, unless Claude Code reports no session state: such a version's first result covers the message if it doesn't name the messages that it read. A turn that reads a message during a tool call and then goes idle without a result fails the session with "The agent session ended without an answer" instead of waiting forever, unless another message can still start a turn. If Claude Code cancels a queued message, or completes it without a model turn, a held session reports its last answer idle again, a session that was idle in a pause until the message resumed it is paused again and returns nothing until another message, and a session whose last result counted that message returns that result. `RunningSession.steer` is removed: call `RunningSession.intervene(Steer.make({ message }), onDelivery)`. The stub in `@usine/durable/testing` no longer has it.
+- 67b375c: The supervisor role accepts a third placement, `computer`, on the `host-login` route. There, Claude Code only reads and searches the session's directory, opens the resolved paths that usine checked, and attaches no file that a message mentions. Codex runs in its read-only sandbox without network access, from a home of its own that has a link to the member's `auth.json` and none of their rules, hooks, or MCP servers. It can read files outside the directory. A session is refused when Codex loads rules from the computer's system folder, because a rule can run a command outside the sandbox. A harness needs a minimum version there instead of the exact tested release.
+  
+  `HarnessRuntime.inspect` reports a harness's version, kind of sign-in, and models without a model call, and `HarnessRuntime.computerEnvironment` prepares a harness's own folder on a computer. `runSupervisorTurn` fails with `SupervisorSessionMissing` when Claude Code or Codex no longer has the saved session. `SupervisorPlacement.run` returns a `SupervisorAnswer`, and `hostToolSet` serves a turn's toolkit over a connection.
+- 5658c02: An agent that continues after a server restart is told what it lost: "The server restarted. Your background commands stopped and `/tmp` is empty." Outside a container, where `/tmp` stays, the message names only the background commands. Such a continuation doesn't count toward the limit of three continuations within ten minutes, so an attempt survives any number of restarts. The transcript shows **Server restarted** where the conversation continues, from the new optional key `serverRestarted` of `SessionStarted`.
+- fd9827e: usine sends the effort of an agent, a decision brain, or the supervisor to its harness as written. An effort is any text of 1 to 64 characters, so a level that a new harness version adds works without a usine upgrade, and an agent's effort that the harness refuses fails the attempt with the harness's own message, without a retry. If the harness refuses the effort of a decision brain, the attempt completes with the child's report, as for any other failed decision. `off` still turns thinking off for Claude Code. The web and desktop forms accept any effort and suggest the usual ones. Earlier versions translated some efforts, so the first start replaces the stored ones with the value that the harness received, in one configuration revision: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode, in agents, decision brains, and `settings.supervisor`. In the packages, `Effort` is a branded string schema, a request that Codex or OpenCode refuses fails with the new `HarnessRefusedError`, and `EFFORTS` and `UnsupportedEffortError` are removed.
+- 93a9fa8: Claude Code, Codex, and Pi sessions report the latest request's input tokens and the model's context window when both are available.
+- 5c4e320: Worker preflight returns the models that Claude Code, Codex, and OpenCode offer. `HarnessReady.models` has a `HarnessModels` from `@usine/core/agent/capability`: the harness, the model's provider, and every model name that a launch accepts, such as `opus` and the model that it stands for. Claude Code and Codex list the models on every credential route, with the credential that an attempt would use; behind a gateway, preflight uses a short-lived anonymous attachment. If Claude Code or Codex can't list its models, preflight passes without a list and logs the reason at Info, unless OpenAI refuses Codex's credential, which fails the login check. OpenCode needs its list for its own checks, so its preflight fails without one. `PreflightReport.models` has the lists of a worker, and `progress` of `WorkerCapabilityError` and `ExecutorOperationError`, a `HarnessProgress`, has the brains that a failed preflight passed before the failure, and their lists, also when a later check fails or a deadline stops the preflight. `Executor.preflight` and `WorkerMachines.create` take the brains of decision sessions, whose providers' models they list without requiring the brains. A Cloudflare worker lists the models of each provider in a new preflight sandbox that gets only that provider's key, and its preflight fails if it can't confirm that the key is gone. Worker preflight no longer refuses an OpenCode model that OpenCode doesn't list when it lists other models of the provider; launch still refuses it. A `ProbeTarget` can set `modelHost`, an effect that acquires the host that lists the models, and `modelPolicy`, which selects whether preflight lists the models and refuses a model that isn't listed.
+- 08a7b86: `settings.max_background_wait_minutes` also limits how long an idle Claude Code child waits for the turn of a message that it was sent, such as one that was lost while the orchestrator restarted. When the limit passes, the child fails with "The agent started no turn for a message within the wait limit", and usine salvages its uncommitted work. The time counts from when Claude Code reports that it is idle, or from the release of a held child, and starts again when a later message ends without a turn. It doesn't run while Claude Code works on another message. A Claude Code version that doesn't report when it is idle has no such limit. Without the setting, the child still waits until Claude Code reports the message or you send another one.
+- 344afc0: An SSH worker whose `container.image` has a moving tag, such as `ghcr.io/basaltbytes/usine-worker:desktop`, pulls the image before each new attempt as well as at preflight, so the next attempt after a build uses the new image. A moving tag has no digit; a worker with a versioned tag or a digest pulls as before. A configuration save doesn't pull a moving tag: it checks the image on the machine. Before an attempt uses a new image, usine checks its user ID and the attempt's harness, and an image that can't run attempts holds the worker until a preflight that starts after the failure passes. When a pull changes the image, the server logs the old and the new digest, and the worker's page in the web and desktop apps shows the digest in use.
+- 693902a: The gateway accepts Pi's `POST /openai-responses/v1/codex/responses` with a ChatGPT login and refuses it with an API key. The provider catalog defines this path as a subscription alias for `/v1/responses`. Pi's gateway subscription recipe configures Pi to send a placeholder JWT and read the caller token from `USINE_GATEWAY_TOKEN`. In-process Pi sessions use the host login and record the billing pool that Pi reports.
+- 1736da4: Loops can give agents plugin tools through `tools`, restrict each tool with `with`, and set a per-attempt `tool_budget`. Handlers use the plugin’s credentials on the server. The run page shows actions alongside loop effects. Failed actions appear in Needs attention without a retry option.
+- 861d35a: Agents on Claude Code and Codex now load the repository's own configuration by default: instruction files, skills, and settings, and on Claude Code also hooks and MCP servers. Pull requests from forks are excluded. Set `settings.repository_trust` to `none` to get the earlier behavior, or to `all` to include forks. `if` conditions and prompts on `github.pr` can read `item.isCrossRepository`, and the `pullRequest` handler of a source plugin must return `origin`.
+- f0ec7b5: `SupervisorPlacementService`, the placement of turns on the instance, has `changes`, a stream of `unavailable` and each change of it, and `recheck`, which starts a new startup check when the last one failed. It extends the new `TurnPlacementService`, which the placement of a member's computer implements without them.
+- db87691: Needs attention lists a session’s remaining background work after its answer has waited 15 minutes. Operators can select **Return the answer now** to stop that work and return the stored answer. The default wait remains unlimited.
+- 026a1a1: Session transcripts include `ReasoningOutput` events for completed thinking blocks from Claude Code and Pi and completed reasoning items from Codex. The event keeps the text that the harness provides separate from assistant messages and the final answer.
+- cfdb0ee: Attach screenshots and files to supervisor conversations by pasting, dropping, or selecting them in the message box. Readers can preview images and download files. Each turn receives supported content directly or a path to the file in its workspace on either placement.
+- b971c8c: `options.effort` is optional in an agent, its `decision`, and `settings.supervisor`: without it, the harness uses its own default effort, which the apps show as **Default**. **Breaking**: the brains in the views of the operator API have `options`, a list of `{ id, label, value, valueLabel }`, in place of `effort`, which is now the option with the ID `effort`.
+
+### Patch Changes
+
+- 65ca26d: `@usine/agents` depends on an exact version of `undici`, so an install no longer picks a newer release on its own.
+- ef995b1: The HTTP contract that clients use is in the new package `@usine/api`, published at its own version, 0.1.0, which depends only on `@usine/core` and `effect`. `UsineApi` at its root is the whole instance API; `@usine/api/operator`, `/auth`, `/setup`, `/providers` and `/changes` hold the groups, and `/overview`, `/board`, `/task`, `/run`, `/transcript`, `/desk`, `/needs`, `/configuration`, `/statistics`, `/conversation`, `/workers`, `/upgrade` and `/github` hold the view schemas. `@usine/orchestrator/operator` no longer re-exports the view schemas, and `@usine/orchestrator/operator/http` keeps only server helpers. `@usine/core` adds `attention`, `checks`, `configuration`, `expression`, `trigger`, `files`, `pull-request` and `run/submission`, and takes the schemas that views embed from `@usine/config`, `@usine/engine`, `@usine/executor`, `@usine/agents`, `@usine/expression` and `@usine/github`, which re-export them. `ProviderStatus` and `ProviderLoginView` move from `@usine/gateway` to `@usine/api/providers`. The server answers the sign-in, setup and provider endpoints from their declared groups, so each answer is encoded with its declared schema. The wire JSON, cookies, redirects and the OpenAPI document are unchanged, with two differences in status on those endpoints: a request body over 4 MiB gets HTTP 413 with an empty body instead of HTTP 400 with an `AuthenticationError` body, and a body that doesn't decode gets HTTP 400 before the HTTP 409 and HTTP 503 checks, such as adding a member while the instance acts as a personal identity, or a setup or provider request while the server has no setup or provider service.
+- dd0b939: Closing a child session on a remote worker no longer waits forever when the worker accepts the stop command or the remove command but doesn't answer. usine gives up on a command after 30 seconds and logs a warning.
+- 1bc3ee2: An attempt no longer ends as a success with nothing pushed when Claude Code restarts while a background command runs. The restarted process first reports that command with an empty result without a model turn; the session skips it and answers the message that continues the work. If such a result, or only an idle signal, ends a turn that follows an answer that waits for background work, the session still returns that answer. Any other successful empty result of Claude Code fails the session with "The agent session ended without an answer", unless queued user turns follow it, and so does a turn that the model answered in and that goes idle without a result, unless a message that starts another turn is pending. A message that arrives after a turn's result and before Claude Code is idle, or within the five minutes after the background work ends, gets its own answer instead of the earlier one, and a process restart sends it again if Claude Code didn't read it. If Claude Code cancels the message, the message is reported unread and the session returns the earlier answer. When a loop requires CI and a session ends as a success without its branch on origin, the attempt fails with "The agent session ended without pushing its branch.", and its checkout is salvaged. A run whose checkout is still at the head of the pull request that started it isn't affected. usine retries the attempt once, from the salvage if it was pushed, unless the attempt reported issues or the run has no automatic attempts left. A restart keeps the failure. The message names the processes that the kernel killed for memory in the attempt's container, with the memory limit. `@usine/core/attempt/failure` has `InfraFailure.branchUnpushed`, which `agentFinished` excludes, and `isBranchUnpushed`, `@usine/core/attempt` has `describeOutOfMemoryKills`, and `@usine/core/ci` has `startingHead` and `unpushedBranchFailure`. `AttemptRuntime.recordResult` and `AttemptJournal.recordResult` also accept an `AttemptFailure`, which `finished` returns as `FailureRecorded`.
+- b411dc8: Rewrote all published package READMEs into concise npm landing pages covering package overview, installation, usage examples, exported subpaths, documentation links, contributing steps, and license.
+- 14edee7: Workers install Codex CLI 0.177.1, which offers `gpt-6.3-astra`, and the Codex app-server decoders come from the 0.177.1 schema. In the images, preflight accepts 0.177.1 and 0.164.0, and refuses 0.172.0. The attempt image is `ghcr.io/basaltbytes/usine-worker:claude-2.1.335-codex-0.177.1-opencode-2.3.2-c6e8fa487431`, and the Cloudflare sandbox image and Hetzner workers install the same release. Codex prices `gpt-6.3-astra` at the standard tier, with long-context rates for requests above 272,000 input tokens.
+- 50f06bb: A local worker, and an SSH worker without a container runtime, accept Codex CLI 0.164.0 or any later release, so the current release from npm, 0.180.0, passes the version check. The attempt image and the Cloudflare sandbox image still require an exact release.
+- d4f63fe: With a ChatGPT login through the gateway, a worker's Codex reads its model list from the gateway, which returns the login's catalog, so a model newer than the catalog bundled in the CLI, such as `gpt-6.3-astra` on Codex 0.177.1, launches. With an API key, the host login, or the Cloudflare sandbox, Codex still lists its bundled catalog. When Codex lists no models at all, for example after a failed catalog request, the launch skips the model check and logs a warning that names the model and the CLI version, instead of failing with an unknown model. A harness credential can declare a `gatewaySubscription` wiring for a gateway that holds a subscription credential.
+- 3609688: Pi children run on the Pi packages 1.8.0, and Claude Code children on the Claude Agent SDK 0.3.335. Worker images install Claude Code 2.1.335, the version that the SDK expects: the attempt image is `ghcr.io/basaltbytes/usine-worker:claude-2.1.335-codex-0.172.0-opencode-2.3.2-9c4d53431297`, and the Cloudflare sandbox image and Hetzner workers install the same version.
+- 12fbfdf: Claude Code agents can use `claude-opus-5-6` and `claude-sonnet-5-6` with the Claude Agent SDK 0.3.354. The attempt image `ghcr.io/basaltbytes/usine-worker:claude-2.1.354-codex-0.177.1-opencode-2.3.2-15d081b6c8c7`, the Cloudflare sandbox image, and Hetzner workers install Claude Code 2.1.354.
+- 35b163b: The OpenCode bridge numbers each client MCP socket and puts the number in `socket` on every message and close line. It drops an answer to a request of an earlier socket, with a warning, so the model no longer gets the result of an older tool call as the answer to a new one after OpenCode reconnects.
+- b77f42a: A supervisor turn that runs on Pi stops as soon as its session files pass `supervisor_limits.conversation_size_mib`, instead of filling the orchestrator's disk until the turn ends. In `@usine/agents/pi`, `piRuntime` and `piChildLayer` now also require `FileSystem`.
+- 5658c02: A process that keeps an agent running on an SSH worker counts its 120-second lease only while it runs itself. After its container or machine was frozen for longer than that, the agent keeps running and the server connects to it again.
+- c400b70: Saving or importing a configuration refuses an agent whose model names a provider that its harness doesn't list, such as `harness: opencode` with `model: anthropic/claude-x`, and lists the providers to choose from. `admitBrain` reports it as a missing `model-provider`. A configuration that an earlier version stored with such an agent still loads, with a warning in the logs that names the agent, the worker, and the revision, and saves are refused until the agent is fixed.
+- a9d333a: The run page and the run drawer have one short header: the issue's number and title, then the state with its time, what asks for the approval or why the run failed, the worker, the loop, and the model with the harness's icon. The rest is in a card on the state and in the **More actions** menu, where **Cancel run** asks once more in place. The sidebar of the web app has a **Running** group with what waits for you and the runs in progress, each with a card that shows the tool call in progress. Codex has the OpenAI mark. For API clients, `approvalReason` of a run and of `ApprovalNeed` is replaced by `approvalDecision`, an `ApprovalDecision` of `@usine/core/run/approval` with the condition, what decided it, and who set each label; runs opened before the upgrade have `null`. `RunningAttemptView` has `currentCall`, and `ApprovalNeed`, `RunFailureNeed`, `BackgroundWaitNeed`, and `CycleBudgetNeed` have `brain`, `worker`, and `startedAt`, with `outOfMemory` on a failure. A plugin's `approval` handler returns `labels` and `askLabel` in place of `notes`, and `required` with a `basis`.
+- 27eacbd: Shorten the **Server upgrades** messages and the messages about a computer that can't run conversations, in the web app, the desktop app, and the CLI. Page headers no longer count what the page lists.
+- Updated dependencies [3b170af]
+- Updated dependencies [ae9702f]
+- Updated dependencies [ef995b1]
+- Updated dependencies [4d9c518]
+- Updated dependencies [7df6dae]
+- Updated dependencies [905f42e]
+- Updated dependencies [38a8040]
+- Updated dependencies [5cf410b]
+- Updated dependencies [1bc3ee2]
+- Updated dependencies [b411dc8]
+- Updated dependencies [67b375c]
+- Updated dependencies [4d3a5c1]
+- Updated dependencies [2102e22]
+- Updated dependencies [fae950b]
+- Updated dependencies [5658c02]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [c400b70]
+- Updated dependencies [33f1ddd]
+- Updated dependencies [0abd87c]
+- Updated dependencies [e474c90]
+- Updated dependencies [b26993c]
+- Updated dependencies [fd9827e]
+- Updated dependencies [4c63f56]
+- Updated dependencies [4dbdfbd]
+- Updated dependencies [5c4e320]
+- Updated dependencies [b8d63b9]
+- Updated dependencies [249ba15]
+- Updated dependencies [499b12f]
+- Updated dependencies [9d93c9f]
+- Updated dependencies [344afc0]
+- Updated dependencies [905f42e]
+- Updated dependencies [bb72fb4]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [693902a]
+- Updated dependencies [1736da4]
+- Updated dependencies [586f618]
+- Updated dependencies [56ce3d3]
+- Updated dependencies [3756f0b]
+- Updated dependencies [db87691]
+- Updated dependencies [634ca4e]
+- Updated dependencies [861d35a]
+- Updated dependencies [3f9b7bd]
+- Updated dependencies [5658c02]
+- Updated dependencies [db87691]
+- Updated dependencies [a9d333a]
+- Updated dependencies [d46eda4]
+- Updated dependencies [58faf80]
+- Updated dependencies [026a1a1]
+- Updated dependencies [7555b53]
+- Updated dependencies [cfdb0ee]
+- Updated dependencies [1e1b721]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [50e4ee3]
+- Updated dependencies [52f73d9]
+- Updated dependencies [28a98b1]
+- Updated dependencies [91b8765]
+- Updated dependencies [b971c8c]
+- Updated dependencies [580c61f]
+- Updated dependencies [0937b22]
+- Updated dependencies [b26993c]
+- Updated dependencies [bec6fea]
+  - @usine/core@0.11.0
+
 ## 0.8.2
 
 ### Patch Changes

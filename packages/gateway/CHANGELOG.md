@@ -1,5 +1,82 @@
 # @usine/gateway
 
+## 0.5.0
+
+### Minor Changes
+
+- ae9702f: Add the Antigravity harness (`antigravity`, using the `agy` CLI over ACP) and the Google model provider (`google`, using `GEMINI_API_KEY` and the Gemini Developer API) for local workers, SSH and container workers, the LLM gateway, and Cloudflare sandboxes. Pi and OpenCode also accept `google/<model>` brains through the Google provider, and worker images install `agy` 1.6.5 alongside the other bundled harnesses.
+- ef995b1: The HTTP contract that clients use is in the new package `@usine/api`, published at its own version, 0.1.0, which depends only on `@usine/core` and `effect`. `UsineApi` at its root is the whole instance API; `@usine/api/operator`, `/auth`, `/setup`, `/providers` and `/changes` hold the groups, and `/overview`, `/board`, `/task`, `/run`, `/transcript`, `/desk`, `/needs`, `/configuration`, `/statistics`, `/conversation`, `/workers`, `/upgrade` and `/github` hold the view schemas. `@usine/orchestrator/operator` no longer re-exports the view schemas, and `@usine/orchestrator/operator/http` keeps only server helpers. `@usine/core` adds `attention`, `checks`, `configuration`, `expression`, `trigger`, `files`, `pull-request` and `run/submission`, and takes the schemas that views embed from `@usine/config`, `@usine/engine`, `@usine/executor`, `@usine/agents`, `@usine/expression` and `@usine/github`, which re-export them. `ProviderStatus` and `ProviderLoginView` move from `@usine/gateway` to `@usine/api/providers`. The server answers the sign-in, setup and provider endpoints from their declared groups, so each answer is encoded with its declared schema. The wire JSON, cookies, redirects and the OpenAPI document are unchanged, with two differences in status on those endpoints: a request body over 4 MiB gets HTTP 413 with an empty body instead of HTTP 400 with an `AuthenticationError` body, and a body that doesn't decode gets HTTP 400 before the HTTP 409 and HTTP 503 checks, such as adding a member while the instance acts as a personal identity, or a setup or provider request while the server has no setup or provider service.
+- 33f1ddd: Add `credentialRequest` to `@usine/core/credential/request`. The Cloudflare sandbox and the supervisor's host route use it to attach provider credentials only to the configured origin and disable automatic redirects. `@usine/gateway/llm` exposes the configured base URL and the credential header separately so the host route can check the origin before adding the credential.
+- 693902a: The gateway accepts Pi's `POST /openai-responses/v1/codex/responses` with a ChatGPT login and refuses it with an API key. The provider catalog defines this path as a subscription alias for `/v1/responses`. Pi's gateway subscription recipe configures Pi to send a placeholder JWT and read the caller token from `USINE_GATEWAY_TOKEN`. In-process Pi sessions use the host login and record the billing pool that Pi reports.
+
+### Patch Changes
+
+- b411dc8: Rewrote all published package READMEs into concise npm landing pages covering package overview, installation, usage examples, exported subpaths, documentation links, contributing steps, and license.
+- Updated dependencies [3b170af]
+- Updated dependencies [ae9702f]
+- Updated dependencies [ef995b1]
+- Updated dependencies [4d9c518]
+- Updated dependencies [7df6dae]
+- Updated dependencies [905f42e]
+- Updated dependencies [38a8040]
+- Updated dependencies [5cf410b]
+- Updated dependencies [1bc3ee2]
+- Updated dependencies [b411dc8]
+- Updated dependencies [67b375c]
+- Updated dependencies [4d3a5c1]
+- Updated dependencies [2102e22]
+- Updated dependencies [fae950b]
+- Updated dependencies [5658c02]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [c400b70]
+- Updated dependencies [33f1ddd]
+- Updated dependencies [0abd87c]
+- Updated dependencies [e474c90]
+- Updated dependencies [b26993c]
+- Updated dependencies [fd9827e]
+- Updated dependencies [4c63f56]
+- Updated dependencies [4dbdfbd]
+- Updated dependencies [5c4e320]
+- Updated dependencies [b8d63b9]
+- Updated dependencies [249ba15]
+- Updated dependencies [499b12f]
+- Updated dependencies [9d93c9f]
+- Updated dependencies [344afc0]
+- Updated dependencies [905f42e]
+- Updated dependencies [bb72fb4]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [693902a]
+- Updated dependencies [1736da4]
+- Updated dependencies [586f618]
+- Updated dependencies [56ce3d3]
+- Updated dependencies [3756f0b]
+- Updated dependencies [db87691]
+- Updated dependencies [634ca4e]
+- Updated dependencies [861d35a]
+- Updated dependencies [3f9b7bd]
+- Updated dependencies [5658c02]
+- Updated dependencies [db87691]
+- Updated dependencies [a9d333a]
+- Updated dependencies [d46eda4]
+- Updated dependencies [58faf80]
+- Updated dependencies [026a1a1]
+- Updated dependencies [7555b53]
+- Updated dependencies [cfdb0ee]
+- Updated dependencies [1e1b721]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [50e4ee3]
+- Updated dependencies [52f73d9]
+- Updated dependencies [28a98b1]
+- Updated dependencies [91b8765]
+- Updated dependencies [b971c8c]
+- Updated dependencies [580c61f]
+- Updated dependencies [0937b22]
+- Updated dependencies [b26993c]
+- Updated dependencies [bec6fea]
+  - @usine/core@0.11.0
+
 ## 0.4.2
 
 ### Patch Changes
