@@ -5,6 +5,7 @@ mod budget;
 mod charts;
 mod contents;
 mod errors;
+mod forms;
 pub(super) mod lists;
 mod nodes;
 mod registered;
@@ -44,7 +45,7 @@ fn draws(ids: &[&str], slots: &str) -> ScriptFiles {
 fn draws_from(source: PluginSource, ids: &[&str], slots: &str) -> ScriptFiles {
     let manifest = manifest(ids);
     let code = format!(
-        "import {{ app, commands, data, definePlugin, format }} from \"@usine/desktop\";
+        "import {{ app, commands, data, definePlugin, format, state }} from \"@usine/desktop\";
 import * as ui from \"@usine/desktop/ui\";
 {slots}"
     );
@@ -425,6 +426,7 @@ export default definePlugin({ slots: { overview: { a: () => ui.row([
   ui.link("Open", { key: "open", href: "https://example.com" }),
   ui.box({ key: "box", label: "Box", onPress }, [ui.icon("check")]),
   ui.spacer({ key: "spacer", label: "Spacer", onPress }),
+  ui.switch(state("switch", false), { label: "Switch" }),
 ]) } } });"#;
     let (mut rt, _sent) = mount(vec![draws(&["a"], slots)], &[]);
     let mut reached = Vec::new();
@@ -445,6 +447,7 @@ export default definePlugin({ slots: { overview: { a: () => ui.row([
         ("link", "Open"),
         ("button", "Box"),
         ("button", "Spacer"),
+        ("switch", "Switch"),
     ];
     assert_eq!(
         reached,

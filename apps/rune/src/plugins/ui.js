@@ -1,7 +1,7 @@
 // oxlint-disable usine/no-runtime-typeof -- This file is where values of untyped scripts arrive.
 // Runs once in each script's engine, before `host.js`. Returns what makes `@usine/desktop/ui` from
 // the nodes of the engine. `host` holds the functions of `api.rs`.
-return (host, { check, callable, attempt, warn }) => {
+return (host, { check, callable, attempt, stateOf, warn }) => {
   const engine = host.engineNodes;
   // A script can replace these later.
   const { isError } = Error;
@@ -67,14 +67,18 @@ return (host, { check, callable, attempt, warn }) => {
       }
       if (COLORS.has(name)) check("color", value);
       if (name === "role") check("role", value);
-      fields[name] = name === "onPress" ? pressed(callable(value, `onPress of ui.${node}`)) : value;
+      const handles = HANDLERS[name];
+      fields[name] = handles ? handles(callable(value, `${name} of ui.${node}`)) : value;
     }
     return fields;
   };
-  const pressed = (press) => {
+  // What the app calls for a handler of the script. A handler gets nothing from the event that the
+  // contract doesn't have.
+  const handler = (given) => (handle) => {
     const { id, title } = card;
-    return () => attempt(id, title, () => press());
+    return (event) => attempt(id, title, () => handle(...given(event)));
   };
+  const HANDLERS = { onPress: handler(() => []), onChange: handler(({ on }) => [on]) };
 
   const nameOf = (node, { key }) =>
     `${key === undefined ? `ui.${node}` : `ui.${node} "${key}"`} in ${card.title}`;
@@ -203,7 +207,7 @@ return (host, { check, callable, attempt, warn }) => {
     host.row(owner.number);
     if (opened !== owner) {
       opened = owner;
-      host.rowsOf([...owner.views], [...owner.times]);
+      host.rowsOf([...owner.views], [...owner.times], [...owner.states]);
     }
     try {
       return notAsync(name, call());
@@ -336,6 +340,15 @@ return (host, { check, callable, attempt, warn }) => {
     bars: chart("bars", 100),
     elapsed: clock("elapsed", "ElapsedProps", "since"),
     relativeTime: clock("relativeTime", "RelativeTimeProps", "at"),
+    switch(state, given) {
+      const fields = fieldsOf("switch", "SwitchProps", given);
+      const kept = stateOf(state);
+      if (typeof kept?.initial !== "boolean") {
+        throw new TypeError("ui.switch needs a state with true or false");
+      }
+      const { key, initial } = kept;
+      return engine.switch({ ...fields, key, state: key, initial });
+    },
   };
 
   return {
@@ -344,11 +357,12 @@ return (host, { check, callable, attempt, warn }) => {
     drawsRow: () => inRow,
     // Notes what the draw reads, because the rows of its lists can hold that.
     noteView: (view) => card?.views.add(view),
+    noteState: (key) => card?.states.add(key),
     noteTime(time) {
       if (!inRow) card?.times.add(time);
     },
     draw(drawn, call) {
-      card = { ...drawn, views: new Set(), times: new Set(), lists: [] };
+      card = { ...drawn, views: new Set(), times: new Set(), states: new Set(), lists: [] };
       try {
         return placed(notAsync("draw", call()));
       } catch (error) {

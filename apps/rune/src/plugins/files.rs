@@ -147,6 +147,7 @@ impl AppState {
             script.not_reloaded = None;
             script.stops.clear();
             script.wanted.clear();
+            script.values.clear();
             script.state = ScriptState::Off;
             return;
         }
@@ -202,6 +203,7 @@ impl AppState {
         let mut ended = Vec::new();
         for script in &mut host.scripts {
             script.wanted.clear();
+            script.values.clear();
             let ScriptState::Running(running) = &script.state else {
                 continue;
             };
@@ -240,9 +242,15 @@ impl AppState {
             script.next = Some(job);
             return;
         };
-        let (engine, listed) = match Engine::start(&job.version, ready, &kit, &script.log, tx) {
+        let held = script.values.held();
+        let (log, values) = (&script.log, &script.values);
+        let (engine, listed) = match Engine::start(&job.version, ready, &kit, log, values, tx) {
             Ok(started) => started,
-            Err(error) => return self.script_not_started(id, &job, &error, tx),
+            Err(error) => {
+                // The version that goes on has the values as they were.
+                values.restore(held);
+                return self.script_not_started(id, &job, &error, tx);
+            }
         };
         if job.cause != Cause::Again {
             // The stops were those of the version that this one replaces.

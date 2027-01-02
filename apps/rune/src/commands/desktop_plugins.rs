@@ -28,6 +28,7 @@ pub(super) fn commands() -> Vec<Command> {
         every_or_one(
             Command::on_target(ids::DESKTOP_PLUGINS_RELOAD, |s, id, _| {
                 let id = (!id.is_empty()).then(|| id.to_owned());
+                s.desktop_plugins.clear_values(id.as_deref());
                 s.send(AppCommand::LoadDesktopPlugins { id });
             }),
             "Reload plugins",

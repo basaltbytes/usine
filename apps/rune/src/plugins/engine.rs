@@ -24,6 +24,7 @@ use super::pages::CardSlot;
 use super::sections::Section;
 use super::snapshots::{Snapshots, View};
 use super::trial::try_script;
+use super::values::{States, Values};
 use super::version::{Accepted, UnknownFields};
 use super::watchdog::{Entered, Watchdog};
 use crate::state::AppState;
@@ -275,6 +276,7 @@ impl Engine {
         ready: Ready,
         kit: &Kit,
         log: &Rc<RefCell<ScriptLog>>,
+        values: &Rc<Values>,
         tx: &mut Tx,
     ) -> Result<(Self, Listed), ScriptError> {
         let id = version.id().as_str();
@@ -282,7 +284,9 @@ impl Engine {
         let look = Look::new(kit.theme.clone());
         let asked = Asked::new(version.id().clone(), Rc::clone(log));
         let snapshots = Rc::clone(&kit.snapshots);
-        let shared = Rc::new(Shared::new(snapshots, look.clone(), asked));
+        let states = Rc::new(States::new(Rc::clone(values), kit.run, Rc::clone(log)));
+        let shared = Shared::new(snapshots, look.clone(), asked, Rc::clone(&states));
+        let shared = Rc::new(shared);
         let speaks = Rc::new(Cell::new(false));
         let unknown = version.unknown_fields();
         let clocks = Clocks {
@@ -291,7 +295,8 @@ impl Engine {
             run: kit.run,
             waker: kit.waker.clone(),
         };
-        let options = host_nodes(&look, clocks).fold(ScriptOptions::new(), ScriptOptions::node);
+        let options =
+            host_nodes(&look, clocks, states).fold(ScriptOptions::new(), ScriptOptions::node);
         let options = options
             .palette(look.palette())
             .text(kit.theme.body_sm(), WEIGHTS)
@@ -380,6 +385,7 @@ impl Engine {
         } else {
             Listed::default()
         };
+        engine.shared.states.start();
         Ok((engine, listed))
     }
 

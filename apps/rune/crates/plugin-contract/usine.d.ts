@@ -139,6 +139,18 @@ declare module "@usine/desktop" {
     | "waiting_for_upgrade"
     | "unknown";
 
+  /** A text that the app keeps. `state` returns it. */
+  export interface TextState {
+    /** The text. The next line of the script reads what you set. */
+    value: string;
+  }
+
+  /** A `true` or `false` that the app keeps. `state` returns it, and `ui.switch` shows it. */
+  export interface SwitchState {
+    /** Whether it's on. The next line of the script reads what you set. */
+    value: boolean;
+  }
+
   export interface RunResult {
     /** Whether the command ran. */
     ran: boolean;
@@ -881,6 +893,15 @@ declare module "@usine/desktop" {
   export interface RelativeTimeProps extends IdentityProps, SizeProps, FlexProps, MarginProps {
   }
 
+  export interface SwitchProps extends FlexProps, MarginProps {
+    /** The text before the switch, which assistive technology reads too. */
+    label: string;
+    /** Shows the switch as unavailable, and ignores presses. The script can still change the value. */
+    disabled?: boolean;
+    /** Runs after the user moves the switch. The state has the new value already. */
+    onChange?: (on: boolean) => unknown;
+  }
+
   /** Supplies the handlers of a plugin, one for each ID in its `plugin.json`. Export the result as the default export. */
   export function definePlugin(plugin: Plugin): Plugin;
   export const commands: {
@@ -899,6 +920,8 @@ declare module "@usine/desktop" {
     /** Sends a request to another service. Only `init.js` can call it. The promise resolves for every status, also 404 and 500, and rejects with an `HttpError` when the request is refused or fails. The address starts with `https://`, or with `http://` for a service on this computer, and can't be a usine instance. A request has 15 seconds with all its redirects, of which it follows at most 10. The address, the headers, and the body have at most 1 MiB together, with at most 1,000 headers, and the answer has at most 2 MiB. Four requests are in progress at the same time, and a script sends at most 60 in a minute. The `show` function of an entry and the function that draws a card, an inspector section, or a page can't call this. */
     fetch(url: string, options?: FetchOptions): Promise<FetchResponse>;
   };
+  /** A value that the app keeps when you save the script. `initial` is a text, `true`, or `false`, and the value keeps that type. Within a script, the same key always gives the same value, and a later call ignores `initial`. What reads `value` while it draws is drawn again when the value changes. `renderRow` and `rowKey` can't read it, and a function that draws or shows can't change it. The value starts from `initial` again after a reload of the script, when the script is turned off or removed, when the app connects to another instance, and when the app restarts. A key has 1 to 200 characters. The app cuts a text after 10,000 characters. A script has at most 1,000 states. */
+  export function state<T extends string | boolean>(key: string, initial: T): T extends string ? TextState : SwitchState;
   /** Shows a notice that starts with the plugin's name. The app cuts it after 200 characters. `tone` sets its icon and color. At most three show in ten seconds. */
   export function toast(text: string, options?: { tone?: Tone }): void;
   export const app: {
@@ -921,7 +944,7 @@ declare module "@usine/desktop" {
 
 /** The parts of a card, an inspector section, or a page, for the function that draws it. */
 declare module "@usine/desktop/ui" {
-  import type { Icon, RunState, View, Child, Version, BoxProps, TextProps, RichPart, ListProps, IconProps, PillProps, StatusProps, HeadingProps, CalloutProps, EmptyProps, ButtonProps, IconButtonProps, LinkProps, TableProps, MarkdownProps, CodeProps, DiffProps, MeterProps, ChartProps, ElapsedProps, RelativeTimeProps } from "@usine/desktop";
+  import type { Icon, RunState, SwitchState, View, Child, Version, BoxProps, TextProps, RichPart, ListProps, IconProps, PillProps, StatusProps, HeadingProps, CalloutProps, EmptyProps, ButtonProps, IconButtonProps, LinkProps, TableProps, MarkdownProps, CodeProps, DiffProps, MeterProps, ChartProps, ElapsedProps, RelativeTimeProps, SwitchProps } from "@usine/desktop";
 
   /** Puts its children side by side. */
   export function row(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View;
@@ -975,6 +998,9 @@ declare module "@usine/desktop/ui" {
   export function elapsed(since: number | string, props?: ElapsedProps | null): View;
   /** The age of `at`, such as `5m ago`. The app keeps it current without a call into the script. From 30 days on, it's a date. `at` is a number of milliseconds since 1970 or an ISO 8601 time. A time in the future shows `just now`. */
   export function relativeTime(at: number | string, props?: RelativeTimeProps | null): View;
+  /** A switch with its label, which shows and changes a value of `state`. The key of the state is also the key of the node. Two switches with the same state always show the same. The app leaves out a switch that has too many nodes around it. When one of them is a `table`, six more fit on a card, eight on a page, and one in an inspector section, in the cell and around the table together. This counts `row`, `col`, and `box` nodes. A `heading` counts as two of them, and a `callout` as three. */
+  function switch_(state: SwitchState, props: SwitchProps): View;
+  export { switch_ as switch };
 }
 
 /** For `init.js` only. A plugin declares its commands, entries, and pages in `plugin.json`. */

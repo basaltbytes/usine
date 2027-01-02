@@ -146,17 +146,26 @@ pub(super) struct Basis {
     /// The identity of the theme.
     theme: u64,
     views: Vec<(View, u64)>,
+    /// The keys of the values of `state`, each with the revision of its value.
+    states: BTreeMap<String, u64>,
     pub ages: Ages,
 }
 
 impl Basis {
     pub fn new(version: u64, theme: u64, reading: Reading, shared: &Shared) -> Self {
         let views = reading.views.into_iter();
+        let states = reading.states.into_iter();
         Self {
             version,
             theme,
             views: views
                 .map(|view| (view, shared.snapshots.revision(view)))
+                .collect(),
+            states: states
+                .map(|key| {
+                    let revision = shared.states.revision(&key);
+                    (key, revision)
+                })
                 .collect(),
             ages: reading.ages,
         }
@@ -170,12 +179,17 @@ impl Basis {
     /// Whether what the script read is another now, and not only what the script holds itself.
     pub fn has_other_data(&self, theme: u64, shared: &Shared) -> bool {
         let moved = |(view, revision): &(View, u64)| shared.snapshots.revision(*view) != *revision;
-        self.theme != theme || self.views.iter().any(moved) || shared.is_old(&self.ages)
+        let changed = |(key, revision): (&String, &u64)| shared.states.revision(key) != *revision;
+        self.theme != theme
+            || self.views.iter().any(moved)
+            || self.states.iter().any(changed)
+            || shared.is_old(&self.ages)
     }
 
     /// Leaves only what the draw of `origin` read.
     pub fn only(mut self, origin: &Origin) -> Self {
         self.views.retain(|(view, _)| origin.views.contains(view));
+        self.states.retain(|key, _| origin.states.contains(key));
         self.ages.retain(|time, _| origin.times.contains(time));
         self
     }
@@ -186,6 +200,9 @@ impl Basis {
             if !self.views.iter().any(|(view, _)| *view == read.0) {
                 self.views.push(*read);
             }
+        }
+        for (key, revision) in &earlier.states {
+            self.states.entry(key.clone()).or_insert(*revision);
         }
         for (time, age) in &earlier.ages {
             self.ages.entry(time.clone()).or_insert_with(|| age.clone());

@@ -483,7 +483,7 @@ pub(crate) fn page_palette(state: &mut AppState) {
 
 /// Every node of `@usine/desktop/ui`, so that a new one shows beside the others.
 const NODES: &str = r###"
-import { data, definePlugin } from "@usine/desktop";
+import { data, definePlugin, state } from "@usine/desktop";
 import * as ui from "@usine/desktop/ui";
 
 const report = `## Report
@@ -578,6 +578,13 @@ const workers = [
 
 const large = () =>
   ui.col({ gap: 24, grow: 2, minW: 320 }, [
+    part("Form", [
+      ui.row({ align: "center", gap: 24, wrap: true }, [
+        ui.switch(state("notify", true), { label: "Notify me" }),
+        ui.switch(state("only-failed", false), { label: "Only failed" }),
+        ui.switch(state("read-only", true), { label: "Read-only", disabled: true }),
+      ]),
+    ]),
     part("Table", [
       ui.table({
         key: "workers",
