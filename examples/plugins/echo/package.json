@@ -23,7 +23,7 @@
     "typescript": "7.0.2"
   },
   "peerDependencies": {
-    "@usine/plugin": "^0.0.0",
+    "@usine/plugin": "^0.0.0 || ^0.0.1-next.0",
     "effect": "^4.1.7"
   },
   "engines": {

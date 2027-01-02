@@ -348,13 +348,14 @@ When a release has new migrations for the engine's or the configuration's tables
 
 | Argument or option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `<source>` | npm package or GitHub repository | required | `<package>`, `<package>@<version or tag>`, `github:<owner>/<name>`, or `https://github.com/<owner>/<name>`. A repository can end with `#<tag, branch, or commit>`. |
+| `<source>` | npm package or Git repository | required | `<package>`, `<package>@<version or tag>`, `github:<owner>/<name>`, `https://github.com/<owner>/<name>`, or `git+file://<absolute path>` for a repository on the same computer. A repository can end with `#<tag, branch, or commit>`. |
 | `--entry` | file | omitted | YAML file with the plugin's settings and secrets, to use instead of the editor. Its path is relative to the instance folder. |
 | `EDITOR` | environment command | required without `--entry` | Editor that opens the plugin's settings. Without a terminal, the command opens none. |
 
 ```sh
 usine plugin add @usine/plugin-sentry
 usine plugin add github:acme/usine-plugin-foo#v1.0.0
+usine plugin add "git+file://$HOME/usine-plugin-foo#v1.0.0"
 ```
 
 Installs the plugin in the `plugins` folder with npm, loads it once, and stores its settings. It doesn't change the instance's `package.json`. Without a version, it takes the newest release whose range on `@usine/plugin` accepts the server's version, or the newest prerelease when no release does. When the plugin has an entry, the command replaces its version and keeps the entry. For an npm package whose version is already installed, it writes the package's files again, which repairs damaged ones. For the same repository and ref, it installs the commit in the lockfile again. Another ref replaces the commit.

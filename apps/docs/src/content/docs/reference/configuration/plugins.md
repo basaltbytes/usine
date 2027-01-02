@@ -176,7 +176,7 @@ A refused or failed plugin shows an entry in **Needs attention**, such as **Plug
 
 The version of `@usine/plugin` that the server ships is the plugin contract's level: its minor during 0.x, and its major from 1.0.0. A plugin declares the levels that it supports as its peer range on `@usine/plugin`. usine reads the range from the plugin's `package.json` before it imports anything, and `usine plugin add` installs only a version that the server accepts.
 
-- **During 0.x and 1.x**, usine loads a plugin only when its range accepts the server's `@usine/plugin` version. During 0.x, a caret range accepts one minor: `^0.4.0` accepts 0.4.x only. A server at 1.x refuses a plugin for 0.x.
+- **During 0.x and 1.x**, usine loads a plugin only when its range accepts the server's `@usine/plugin` version. During 0.x, a caret range accepts one minor: `^0.4.0` accepts 0.4.x only. During 0.0.x, it accepts one patch, and a pre-release only when the range has a pre-release of the same version: `^0.0.1-next.0` accepts the pre-releases of 0.0.1, and 0.0.1, but `^0.0.1` accepts only 0.0.1. A server at 1.x refuses a plugin for 0.x.
 - **From 2.0.0**, a server at major N also loads a plugin whose range accepts only N−1. It runs the plugin through the adapter for N−1 that ships in the server, and shows an entry such as **Plugin echo needs an update** in **Needs attention**. A plugin for N−2 or older is refused.
 
 `usine upgrade` checks the declared plugins against the target release before it installs. See [Upgrade an instance that declares plugins](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).

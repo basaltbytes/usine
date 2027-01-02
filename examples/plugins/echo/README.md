@@ -16,10 +16,14 @@ The source observes each ping once for each repository that a loop on `echo.ping
 
 ## Build
 
+Copy this folder out of the repository, then run these commands in the copy:
+
 ```sh
-npm install
+npm install --save-dev @usine/plugin@next
 npm run build
 ```
+
+The first command installs every dependency, and `@usine/plugin` from the pre-release channel. Use it instead of `npm install`: `package.json` has the version of the usine repository, `0.0.0`, which isn't on npm.
 
 `npm run build` compiles `src/` to `dist/`, whose `plugin.js` exports the plugin as its default export. `npm pack` builds the package first.
 
@@ -27,13 +31,13 @@ npm run build
 
 Run these steps in the instance folder, the folder that holds `usine.yaml` and `.env`.
 
-1. Install the plugin:
+1. Install the plugin. This example isn't on npm, so install your copy from a Git repository. Add `"prepare": "npm run build"` to the `scripts` in `package.json`, so that the plugin is built during the install. Put `node_modules` and `dist` in `.gitignore`, commit the copy, and give the absolute path of its folder:
 
    ```sh
-   usine plugin add usine-plugin-echo
+   usine plugin add "git+file://$HOME/usine-plugin-echo"
    ```
 
-   To install your own plugin, give its npm package, or its GitHub repository, such as `github:acme/usine-plugin-foo`. A repository builds the plugin in a `prepare` script, or has the built files in Git.
+   For a published plugin, give its npm package, or its GitHub repository, such as `github:acme/usine-plugin-foo`. Instead of a `prepare` script, a repository can have the built files in Git.
 
 1. Fill in the entry that opens in your editor, then save it. `secrets` maps each secret of the plugin to the variable that holds its value, and every other key is one of the plugin's settings:
 
@@ -83,11 +87,11 @@ A plugin runs in the usine server process, with the server's authority: it can r
 
 ## Write your own plugin
 
-Copy this folder and change it:
+[Write a server plugin](https://docs.usine.dev/guides/write-a-plugin/) builds a smaller plugin step by step. To start from this one, copy this folder and change it:
 
 1. Rename the package, and the plugin in `definePlugin`. The plugin's name prefixes every stream, message code, and operation it contributes.
-1. Keep `@usine/plugin` and `effect` as peer dependencies, so that the plugin uses the server's copies. usine refuses a plugin that would load a second copy of either.
-1. Set the peer range on `@usine/plugin` to the contract level that you build against. During 0.x, a level is a minor version, and `^0.4.0` accepts 0.4.x only. usine refuses, before it runs any of the plugin's code, a plugin whose range doesn't accept the version of `@usine/plugin` that the server ships.
+1. Keep `@usine/plugin` and `effect` as peer dependencies, so that the plugin uses the server's copies. usine refuses a plugin that would load a second copy of either. Keep both in `devDependencies` too, because usine installs no peer dependencies when it builds a plugin from Git.
+1. Set the peer range on `@usine/plugin` to the contract level that you build against. During 0.x, a level is a minor version, and `^0.4.0` accepts 0.4.x only. `^0.0.1-next.0` accepts the pre-releases of 0.0.1, and 0.0.1. This example also accepts `^0.0.0`, the version in the usine repository, which your plugin doesn't need. usine refuses, before it runs any of the plugin's code, a plugin whose range doesn't accept the version of `@usine/plugin` that the server ships.
 1. Import only from `@usine/plugin` and its subpaths, and from `effect`.
 
 The `@usine/plugin` README describes the contract: the manifest, the handlers that the plugin's layer provides, the host services it receives, and `@usine/plugin/testing`, which builds the layer against fake host services.
