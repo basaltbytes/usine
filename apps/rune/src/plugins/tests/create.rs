@@ -109,9 +109,14 @@ fn a_new_plugin_shows_its_card_and_runs_its_command() {
 #[test]
 fn the_name_of_an_existing_folder_shows_an_error_and_changes_no_file() {
     let config = r#"{ "plugins": { "ci-builds": { "enabled": false } } }"#;
-    let manifest =
-        r#"{ "id": "ci-builds", "name": "Mine", "version": "1.0.0", "contract": "0.9" }"#;
-    let mine = [("plugin.json", manifest), ("init.js", "// mine")];
+    let manifest = json!({
+        "id": "ci-builds",
+        "name": "Mine",
+        "version": "1.0.0",
+        "contract": contract::VERSION,
+    })
+    .to_string();
+    let mine = [("plugin.json", manifest.as_str()), ("init.js", "// mine")];
     let mut app = Watched::start(&[
         ("config.json", config),
         ("plugins/ci-builds/plugin.json", mine[0].1),

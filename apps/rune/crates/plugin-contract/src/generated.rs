@@ -9,7 +9,7 @@ use crate::{Declaration, DeclaredField, Kind, Module, SlotUse};
 pub use shapes::SHAPES;
 
 /// The version of the contract.
-pub const VERSION: &str = "0.9";
+pub const VERSION: &str = "0.10";
 
 pub const MODULES: &[Module] = &[
     Module { name: "@usine/desktop", functions: &["definePlugin", "commands.run", "data.overview", "data.projects", "data.onChange", "http.fetch", "toast", "app.route", "app.onRoute", "app.connection", "format.relativeTime", "format.duration", "format.number"] },
@@ -177,6 +177,22 @@ pub static CONTRIBUTES: Declaration = Declaration {
     ],
 };
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct HostDeclaration {
+    /// A lowercase host name, such as `ci.example.com`, or `*.` and a name for every host below it, such as `*.example.com`. It has no scheme, port, or path. Every port is allowed.
+    pub host: String,
+    /// Which methods the host is for: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, or `DELETE`. `GET` and `HEAD` unless set.
+    #[serde(default)]
+    pub methods: Vec<String>,
+}
+
+pub static HOST_DECLARATION: Declaration = Declaration {
+    fields: &[
+        DeclaredField { name: "host", kind: Kind::Host, optional: false },
+        DeclaredField { name: "methods", kind: Kind::Methods, optional: true },
+    ],
+};
+
 /// What `plugin.json` holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
@@ -194,6 +210,9 @@ pub struct Manifest {
     /// What the plugin adds to the app.
     #[serde(default)]
     pub contributes: Contributes,
+    /// The hosts for the requests of the plugin, at most 32. An item can also be a text with only the host. In this version, plugins can't send requests.
+    #[serde(default)]
+    pub egress: Vec<HostDeclaration>,
 }
 
 pub static MANIFEST: Declaration = Declaration {
@@ -204,5 +223,6 @@ pub static MANIFEST: Declaration = Declaration {
         DeclaredField { name: "version", kind: Kind::Text, optional: false },
         DeclaredField { name: "contract", kind: Kind::Text, optional: false },
         DeclaredField { name: "contributes", kind: Kind::Object(&CONTRIBUTES), optional: true },
+        DeclaredField { name: "egress", kind: Kind::Hosts(&HOST_DECLARATION), optional: true },
     ],
 };

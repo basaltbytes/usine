@@ -1,6 +1,6 @@
 //! `src/generated.rs` and `src/generated/shapes.rs`.
 
-use super::{Content, Contract, FieldSource, ShapeSource};
+use super::{Content, Contract, FieldSource, ShapeSource, host_list};
 
 const HEADER: &str = "//! Generated from `contract.json`, `manifest.json`, and `ui.json`. Run `cargo run -p usine-rune-plugin-contract -- --write`.\n\n";
 
@@ -100,11 +100,12 @@ fn declaration(out: &mut String, shape: &ShapeSource) -> Result<(), String> {
             out.push_str(&format!("    #[serde(rename = {:?})]\n", field.name));
         }
         let (rust_type, defaults) = match (field.r#type.as_str(), field.optional) {
-            ("id" | "text" | "icon", false) => ("String".to_owned(), false),
-            ("id" | "text" | "icon", true) => ("Option<String>".to_owned(), false),
+            ("id" | "text" | "icon" | "host", false) => ("String".to_owned(), false),
+            ("id" | "text" | "icon" | "host", true) => ("Option<String>".to_owned(), false),
             ("position", false) => ("u16".to_owned(), false),
             ("position", true) => ("Option<u16>".to_owned(), false),
-            (other, optional) => match other.strip_suffix("[]") {
+            ("method[]", optional) => ("Vec<String>".to_owned(), optional),
+            (other, optional) => match host_list(other).or_else(|| other.strip_suffix("[]")) {
                 Some(item) => (format!("Vec<{item}>"), optional),
                 None => (other.to_owned(), optional),
             },
@@ -125,9 +126,12 @@ fn declaration(out: &mut String, shape: &ShapeSource) -> Result<(), String> {
             "text" => "Text".to_owned(),
             "position" => "Position".to_owned(),
             "icon" => "Icon".to_owned(),
-            other => match other.strip_suffix("[]") {
-                Some(item) => format!("List(&{})", constant(item)),
-                None => format!("Object(&{})", constant(other)),
+            "host" => "Host".to_owned(),
+            "method[]" => "Methods".to_owned(),
+            other => match (host_list(other), other.strip_suffix("[]")) {
+                (Some(item), _) => format!("Hosts(&{})", constant(item)),
+                (None, Some(item)) => format!("List(&{})", constant(item)),
+                (None, None) => format!("Object(&{})", constant(other)),
             },
         };
         out.push_str(&format!(

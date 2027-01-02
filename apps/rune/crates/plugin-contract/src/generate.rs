@@ -405,6 +405,12 @@ fn files(contract: &Contract) -> Result<Vec<(&'static str, String)>, String> {
     ])
 }
 
+/// The declaration in the type of a list of hosts, as `HostDeclaration` in
+/// `(host | HostDeclaration)[]`.
+fn host_list(r#type: &str) -> Option<&str> {
+    r#type.strip_prefix("(host | ")?.strip_suffix(")[]")
+}
+
 /// Whether `name` is a word of the TypeScript in `code`.
 fn mentions(code: &str, name: &str) -> bool {
     code.split(|c| !in_identifier(c)).any(|word| word == name)
@@ -882,6 +888,73 @@ mod tests {
             ),
             format!("\n{table}\n| `shared` | `number` | No | Is shared. |\n")
         );
+    }
+
+    /// Catches an editor that marks a correct `egress` as wrong, or accepts what the app refuses.
+    #[test]
+    fn the_schema_accepts_the_egress_that_the_app_accepts() {
+        let root = tempfile::tempdir().expect("a folder");
+        let folder = copy(root.path(), |_, _| {});
+        write(&folder).expect("the files");
+        let text = std::fs::read_to_string(folder.join("usine.schema.json")).expect("the schema");
+        let schema = serde_json::from_str(&text).expect("JSON");
+        let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+        let name = "https://usine.invalid/usine.schema.json";
+        compiler.add_resource(name, schema).expect("a resource");
+        let schema = compiler.compile(name, &mut schemas).expect("a schema");
+        let accepts = |egress: &Value| {
+            let manifest = json!({
+                "id": "builds",
+                "name": "Builds",
+                "version": "0.1.0",
+                "contract": "0.1",
+                "egress": egress,
+            });
+            schemas.validate(&manifest, schema).is_ok()
+        };
+
+        let longest = format!("*.{}example", "a.".repeat(122));
+        assert_eq!(longest.len(), 253);
+        for host in ["ci.example.com", "*.example.com", "127.0.0.1", &longest] {
+            for item in [json!(host), json!({ "host": host })] {
+                assert!(accepts(&json!([item])), "{item}");
+            }
+        }
+        let too_long = format!("{longest}e");
+        for host in [
+            "",
+            "CI.example.com",
+            "a..b",
+            "ci.example.com:8443",
+            &too_long,
+        ] {
+            for item in [json!(host), json!({ "host": host })] {
+                assert!(!accepts(&json!([item])), "{item}");
+            }
+        }
+
+        let all = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
+        for (methods, accepted) in [
+            (json!(all), true),
+            (json!(vec!["GET"; 100]), true),
+            (json!(vec!["GET"; 101]), false),
+            (json!([]), false),
+            (json!(["GET", "get"]), false),
+            (json!("GET"), false),
+        ] {
+            let egress = json!([{ "host": "ci.example.com", "methods": methods }]);
+            assert_eq!(accepts(&egress), accepted, "{methods}");
+        }
+        for (egress, accepted) in [
+            (json!([]), true),
+            (json!(vec!["a.example"; 32]), true),
+            (json!(vec!["a.example"; 33]), false),
+            (json!("ci.example.com"), false),
+            (json!([1]), false),
+            (json!([{ "methods": ["GET"] }]), false),
+        ] {
+            assert_eq!(accepts(&egress), accepted, "{egress}");
+        }
     }
 
     /// Catches a declaration in `ui.json` that the generated files leave out without a word.

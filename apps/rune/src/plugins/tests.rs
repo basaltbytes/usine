@@ -217,19 +217,20 @@ fn opens(id: &str, key: &str, code: &str) -> ScriptFiles {
     plugin(id, &name, contributes, code)
 }
 
-/// The plugin `builds` for the contract 0.10.
+/// The plugin `builds` for the contract 0.99, which the app doesn't have.
 fn newer(code: &str) -> ScriptFiles {
-    for_contract("0.10", code)
+    for_contract("0.99", declares("builds", "mod+shift+u"), json!([]), code)
 }
 
-/// The plugin `builds` for the contract `version`.
-fn for_contract(version: &str, code: &str) -> ScriptFiles {
+/// The plugin `builds` for the contract `version`, in which the fields can have another form.
+fn for_contract(version: &str, contributes: Value, egress: Value, code: &str) -> ScriptFiles {
     let manifest = json!({
         "id": "builds",
         "name": "Builds",
         "version": "0.2.0",
         "contract": version,
-        "contributes": declares("builds", "mod+shift+u"),
+        "contributes": contributes,
+        "egress": egress,
     });
     plugin_from(PluginSource::Installed, "builds", &manifest, code)
 }
@@ -553,21 +554,29 @@ fn a_plugin_that_is_off_gives_back_what_it_covered() {
 }
 
 /// Catches a plugin that runs against functions that this version doesn't have, or that it had
-/// before.
+/// before, and an error about a field that has another form in the contract of the plugin.
 #[test]
 fn a_plugin_for_another_contract_is_not_started() {
-    for contract in ["0.8", "0.10"] {
-        let other = for_contract(contract, &code("nav.board", "Builds"));
+    let ours = declares("builds", "mod+shift+u");
+    for (version, contributes, egress) in [
+        ("0.8", ours, json!([])),
+        ("0.99", json!(["open"]), json!({ "ci.example.com": "all" })),
+    ] {
+        let code = code("nav.board", "Builds");
+        let other = for_contract(version, contributes, egress, &code);
         let (mut rt, _sent) = mount(vec![other], &[]);
-        assert_eq!(status(&rt, "builds"), Status::NotCompatible, "{contract}");
+        assert_eq!(status(&rt, "builds"), Status::NotCompatible, "{version}");
         assert_eq!(entry(&rt, "builds.item"), None);
         rt.update(|state, tx| {
             state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
         });
         frame(&mut rt);
-        let words = format!("Builds requires contract {contract}. This version of usine has 0.9.");
+        let words = format!(
+            "Builds requires contract {version}. This version of usine has {}.",
+            contract::VERSION
+        );
         let mut shown = rt.elements().into_iter().filter_map(|e| e.text);
-        assert!(shown.any(|text| text == words), "{contract}");
+        assert!(shown.any(|text| text == words), "{version}");
     }
 }
 

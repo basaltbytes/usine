@@ -70,11 +70,9 @@ const stoppedAfterRefusal = Effect.fn("test.stoppedAfterRefusal")(function* (
   others: ReadonlyArray<Submission> = [],
 ) {
   const running = yield* Deferred.make<void>();
-  const free = yield* Deferred.make<void>();
-  yield* Deferred.succeed(free, undefined);
   const provider = yield* scriptedProvider(minutes(1), {
     answers: false,
-    holds: [running, ...others.map(() => running), free],
+    holds: [running],
   });
   const scope = yield* Scope.make();
   const services = yield* Scope.provide(
@@ -96,6 +94,8 @@ const stoppedAfterRefusal = Effect.fn("test.stoppedAfterRefusal")(function* (
   const open = yield* awaitOpen(engine, expected, expected.length);
   assert.deepStrictEqual(open, expected);
   yield* Scope.close(scope, Exit.void);
+  // An open Attempt may not have reached the provider yet, so no hold can depend on how many did.
+  yield* Deferred.succeed(running, undefined);
   return { provider, refused, later, others: otherRuns } as const;
 });
 
@@ -579,7 +579,7 @@ describe("provider capacity without a reset time", () => {
         const [fix] = others;
         assert(fix !== undefined);
         const fixing = yield* committedBeforeCrash(directory, (store) => store.snapshot(fix));
-        const reattached = yield* Ref.make(false);
+        const reattached = yield* Deferred.make<void>();
         const stoppable = yield* Ref.make(false);
         const stored = yield* Deferred.make<void>();
         const reads = yield* Ref.make(0);
@@ -595,28 +595,33 @@ describe("provider capacity without a reset time", () => {
                   Effect.andThen(Deferred.await(stored)),
                   Effect.as(Option.some(storedSuccess)),
                 ),
-              interrupt: () =>
+              // Only the stop of `fix` is pending. A pending stop of `refused` would keep it from
+              // starting after its group is released, until another reconcile.
+              interrupt: (attemptId) =>
                 Ref.get(stoppable).pipe(
                   Effect.flatMap((stops) =>
-                    stops
+                    stops || !fixing.attempts.some(({ id }) => id === attemptId)
                       ? Effect.void
                       : InfraFailure.make({ message: "Could not stop", cause: "offline" }),
                   ),
                 ),
               execute: (execution, io) =>
                 execution.run.id === fix
-                  ? Ref.set(reattached, true).pipe(Effect.andThen(Effect.never))
+                  ? Deferred.succeed(reattached, undefined).pipe(Effect.andThen(Effect.never))
                   : scripted.execute(execution, io),
             }),
           ),
         ).pipe(Layer.provide(provider.executor));
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
-          yield* yieldUntil(Ref.get(reattached), (done) => done);
+          yield* Deferred.await(reattached);
           yield* engine.deferForUpgrade(ReleaseVersion.make("1.2.3"));
           yield* Deferred.succeed(stored, undefined);
-          const drain = yield* yieldUntil(engine.upgradeDrain, (pending) =>
-            Option.exists(pending, ({ runIds }) => runIds.includes(later)),
+          // The Run reads the store before it waits for admission, so each try reads it too: the
+          // number of tries then doesn't depend on how fast the store answers.
+          const drain = yield* yieldUntil(
+            engine.inspect(later).pipe(Effect.andThen(engine.upgradeDrain)),
+            (pending) => Option.exists(pending, ({ runIds }) => runIds.includes(later)),
           );
           assert(Option.exists(drain, ({ runIds }) => runIds.includes(later)));
           const readsBefore = yield* Ref.get(reads);

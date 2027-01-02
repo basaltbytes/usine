@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use notify::{EventKind, RecursiveMode, Watcher};
@@ -11,8 +11,15 @@ use tokio::sync::mpsc;
 use super::*;
 use crate::commands::{BackendEvent, EventSink};
 
-const MANIFEST: &str =
-    r#"{ "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.9" }"#;
+static MANIFEST: LazyLock<String> = LazyLock::new(|| declares("{}"));
+
+/// The manifest of the plugin `builds`, which has `contributes`.
+fn declares(contributes: &str) -> String {
+    let version = contract::VERSION;
+    format!(
+        r#"{{ "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "{version}", "contributes": {contributes} }}"#
+    )
+}
 
 fn write(root: &Path, path: &str, text: &str) {
     let path = root.join(path);
@@ -51,7 +58,7 @@ fn init_js_brings_only_itself_and_lib() {
     write(root, "lib/deep/b.ts", "");
     write(root, "lib/types.d.ts", "");
     write(root, "lib/notes.md", "");
-    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/plugin.json", &MANIFEST);
     write(root, "plugins/builds/init.js", "");
     #[cfg(unix)]
     std::os::unix::fs::symlink(root.join("config.json"), root.join("lib/config.json"))
@@ -73,7 +80,7 @@ fn init_js_brings_only_itself_and_lib() {
 fn a_folder_over_a_limit_is_refused() {
     let config = tempfile::tempdir().expect("a folder");
     let root = config.path();
-    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/plugin.json", &MANIFEST);
     write(root, "plugins/builds/init.js", "");
     let large = " ".repeat((2 << 20) + 1);
     write(root, "plugins/builds/large.js", &large);
@@ -89,7 +96,7 @@ fn a_folder_over_a_limit_is_refused() {
         "The script files are larger than 4 MiB together"
     );
     fs::remove_dir_all(root.join("plugins/builds")).expect("the folder goes");
-    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/plugin.json", &MANIFEST);
     for index in 0..257 {
         write(root, &format!("plugins/builds/{index}.js"), "");
     }
@@ -115,7 +122,7 @@ fn a_wrong_plugin_says_what_is_missing() {
     assert_eq!(problem(&scripts["builds"]), "plugin.json is missing");
 
     fs::remove_file(root.join("plugins/builds/init.js")).expect("the script goes");
-    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/plugin.json", &MANIFEST);
     let script = &read(root)["builds"];
     assert_eq!(problem(script), "init.js is missing");
     assert_eq!((script.name(), script.number()), ("Builds", Some("0.1.0")));
@@ -127,7 +134,7 @@ fn a_folder_of_the_command_line_replaces_the_installed_one() {
     let config = tempfile::tempdir().expect("a folder");
     let work = tempfile::tempdir().expect("a folder");
     for root in [&config.path().join("plugins"), work.path()] {
-        write(root, "builds/plugin.json", MANIFEST);
+        write(root, "builds/plugin.json", &MANIFEST);
         write(root, "builds/init.js", "");
     }
     let extra = work.path().join("builds");
@@ -143,11 +150,7 @@ fn a_folder_of_the_command_line_replaces_the_installed_one() {
 fn a_wrong_manifest_on_disk_stops_the_plugin() {
     let config = tempfile::tempdir().expect("a folder");
     let root = config.path();
-    let with = |commands: &str| {
-        let contributes =
-            format!(r#""contract": "0.9", "contributes": {{ "commands": {commands} }}"#);
-        MANIFEST.replace(r#""contract": "0.9""#, &contributes)
-    };
+    let with = |commands: &str| declares(&format!(r#"{{ "commands": {commands} }}"#));
     let command = r#"{ "id": "open", "title": "Open" }"#;
     write(root, "plugins/builds/init.js", "");
     for (manifest, expected) in [
@@ -181,11 +184,10 @@ fn a_plugin_on_disk_declares_at_most_32_entries() {
     let root = config.path();
     write(root, "plugins/builds/init.js", "");
     let declare = |slot: &str, entries: &[String]| {
-        let contributes = format!(
-            r#""contract": "0.9", "contributes": {{ "slots": {{ "{slot}": [{}] }} }}"#,
+        let manifest = declares(&format!(
+            r#"{{ "slots": {{ "{slot}": [{}] }} }}"#,
             entries.join(",")
-        );
-        let manifest = MANIFEST.replace(r#""contract": "0.9""#, &contributes);
+        ));
         write(root, "plugins/builds/plugin.json", &manifest);
     };
     let titled = r#", "title": "Queue""#;
@@ -222,7 +224,7 @@ fn a_link_in_place_of_a_script_or_its_folder_is_not_followed() {
 
     let elsewhere = tempfile::tempdir().expect("a folder");
     write(elsewhere.path(), "init.js", "secret");
-    write(elsewhere.path(), "plugin.json", MANIFEST);
+    write(elsewhere.path(), "plugin.json", &MANIFEST);
     let config = tempfile::tempdir().expect("a folder");
     let root = config.path();
     write(root, "init.js", "");
@@ -292,7 +294,7 @@ async fn a_change_sends_the_script_that_changed() {
     assert!(!files.complete && !files.restart);
 
     let installed = config.path().join("builds");
-    write(&installed, "plugin.json", MANIFEST);
+    write(&installed, "plugin.json", &MANIFEST);
     write(&installed, "init.js", "1");
     fs::create_dir(root.join("plugins")).expect("the folder");
     fs::rename(&installed, root.join("plugins/builds")).expect("an install");
@@ -348,7 +350,7 @@ async fn a_reload_of_one_script_leaves_the_save_of_another_to_arrive() {
     let config = tempfile::tempdir().expect("a folder");
     let root = config.path().to_path_buf();
     write(&root, "init.js", "1");
-    write(&root, "plugins/builds/plugin.json", MANIFEST);
+    write(&root, "plugins/builds/plugin.json", &MANIFEST);
     write(&root, "plugins/builds/init.js", "1");
     let (sent, mut events) = mpsc::unbounded_channel();
     let reloads = Arc::new(AtomicBool::new(false));
@@ -388,7 +390,7 @@ async fn a_burst_is_read_once_and_other_files_never() {
         "plugins/builds/node_modules/a/index.js",
         "plugins/builds/.git/index",
     ];
-    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/plugin.json", &MANIFEST);
     write(root, "plugins/builds/init.js", "0");
     for other in others {
         write(root, other, "0");
@@ -427,7 +429,7 @@ async fn a_new_plugin_is_left_out_until_it_has_its_files() {
     let reader = PluginReader::start(folders, Arc::new(Sink(sent)));
     assert!(next_files(&mut events).await.scripts.is_empty());
 
-    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/plugin.json", &MANIFEST);
     write(root, "init.js", "1");
     let files = next_files(&mut events).await;
     assert_eq!(files.scripts.len(), 1);
@@ -448,7 +450,7 @@ async fn a_new_plugin_is_left_out_until_it_has_its_files() {
 async fn a_save_in_a_folder_of_the_command_line_applies() {
     let config = tempfile::tempdir().expect("a folder");
     let work = tempfile::tempdir().expect("a folder");
-    write(work.path(), "builds/plugin.json", MANIFEST);
+    write(work.path(), "builds/plugin.json", &MANIFEST);
     write(work.path(), "builds/init.js", "1");
     let (sent, mut events) = mpsc::unbounded_channel();
     let extra = vec![work.path().join("builds")];
@@ -502,7 +504,7 @@ async fn a_folder_of_the_command_line_can_come_after_the_launch() {
 
     // A build can also remove the folder and make it again.
     for round in ["first", "second"] {
-        write(work.path(), "dist/builds/plugin.json", MANIFEST);
+        write(work.path(), "dist/builds/plugin.json", &MANIFEST);
         write(work.path(), "dist/builds/lib/read.js", "");
         write(work.path(), "dist/builds/init.js", round);
         until(&mut events, has(round)).await;
@@ -527,7 +529,7 @@ async fn a_build_that_is_moved_into_place_applies() {
     let work = tempfile::tempdir().expect("a folder");
     let root = work.path();
     for (folder, init) in [("dist", "1"), ("staged", "2")] {
-        write(root, &format!("{folder}/builds/plugin.json"), MANIFEST);
+        write(root, &format!("{folder}/builds/plugin.json"), &MANIFEST);
         write(root, &format!("{folder}/builds/init.js"), init);
     }
     let (sent, mut events) = mpsc::unbounded_channel();
@@ -630,7 +632,7 @@ async fn a_folder_made_while_a_watch_starts_is_watched() {
     let root = work.path().to_path_buf();
     let build = move |folder: &Path| {
         if folder.ends_with("dist") && !folder.join("builds").exists() {
-            write(&root, "dist/builds/plugin.json", MANIFEST);
+            write(&root, "dist/builds/plugin.json", &MANIFEST);
             write(&root, "dist/builds/init.js", "1");
         }
     };
@@ -654,7 +656,7 @@ async fn a_folder_that_goes_while_its_watch_starts_can_come_back() {
     let build = {
         let root = root.clone();
         move |init: &str| {
-            write(&root, "dist/builds/plugin.json", MANIFEST);
+            write(&root, "dist/builds/plugin.json", &MANIFEST);
             write(&root, "dist/builds/init.js", init);
         }
     };
@@ -680,7 +682,7 @@ async fn a_folder_that_goes_while_its_watch_starts_can_come_back() {
 async fn a_folder_that_cant_be_watched_is_read_and_can_go() {
     let config = tempfile::tempdir().expect("a folder");
     let work = tempfile::tempdir().expect("a folder");
-    write(work.path(), "dist/builds/plugin.json", MANIFEST);
+    write(work.path(), "dist/builds/plugin.json", &MANIFEST);
     write(work.path(), "dist/builds/init.js", "1");
     let refusals = AtomicUsize::new(0);
     let refuse = move |system: &mut dyn Watcher, folder: &Path, mode| {
@@ -711,7 +713,7 @@ async fn a_folder_made_again_while_its_watch_starts_is_watched() {
     let build = {
         let root = root.clone();
         move |init: &str| {
-            write(&root, "dist/builds/plugin.json", MANIFEST);
+            write(&root, "dist/builds/plugin.json", &MANIFEST);
             write(&root, "dist/builds/init.js", init);
         }
     };
@@ -757,14 +759,14 @@ async fn a_folder_made_again_at_once_stays_watched() {
     let config = tempfile::tempdir().expect("a folder");
     let work = tempfile::tempdir().expect("a folder");
     let root = work.path().to_path_buf();
-    write(&root, "dist/builds/plugin.json", MANIFEST);
+    write(&root, "dist/builds/plugin.json", &MANIFEST);
     write(&root, "dist/builds/init.js", "1");
     let (sent, mut events) = mpsc::unbounded_channel();
     // The app has looked for the folders before each read, and looks again after it.
     let build = move |read| {
         if read == 2 {
             fs::remove_dir_all(root.join("dist")).expect("the folder goes");
-            write(&root, "dist/builds/plugin.json", MANIFEST);
+            write(&root, "dist/builds/plugin.json", &MANIFEST);
             write(&root, "dist/builds/init.js", "2");
         }
     };
@@ -834,7 +836,7 @@ async fn changes_beside_a_folder_of_the_command_line_are_not_read() {
     write(&root, "other/init.js", "1");
     assert_eq!(settled(&reads).await, before);
 
-    write(&root, "dist/builds/plugin.json", MANIFEST);
+    write(&root, "dist/builds/plugin.json", &MANIFEST);
     write(&root, "dist/builds/init.js", "1");
     until(&mut events, has("1")).await;
     let before = settled(&reads).await;
@@ -862,7 +864,7 @@ async fn a_folder_of_the_command_line_can_come_beside_the_settings() {
     write(root, "work/other.js", "1");
     assert_eq!(settled(&reads).await, before);
 
-    write(root, "work/builds/plugin.json", MANIFEST);
+    write(root, "work/builds/plugin.json", &MANIFEST);
     write(root, "work/builds/init.js", "1");
     until(&mut events, has("1")).await;
 }
@@ -874,7 +876,7 @@ async fn a_link_made_after_the_launch_is_followed() {
     let config = tempfile::tempdir().expect("a folder");
     let work = tempfile::tempdir().expect("a folder");
     let target = config.path().join("work/builds");
-    write(&target, "plugin.json", MANIFEST);
+    write(&target, "plugin.json", &MANIFEST);
     write(&target, "init.js", "1");
     let link = work.path().join("builds");
     let (sent, mut events) = mpsc::unbounded_channel();
@@ -896,7 +898,7 @@ fn a_folder_that_cant_be_read_says_so() {
 
     let work = tempfile::tempdir().expect("a folder");
     let folder = work.path().join("builds");
-    write(&folder, "plugin.json", MANIFEST);
+    write(&folder, "plugin.json", &MANIFEST);
     let allow = |mode| {
         let permissions = fs::Permissions::from_mode(mode);
         fs::set_permissions(&folder, permissions).expect("the folder");
