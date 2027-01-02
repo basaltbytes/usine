@@ -9,7 +9,7 @@ import { RuleSaver } from "@usine/config/configuration";
 import { administratorPermissions, InstanceScope } from "@usine/core/access";
 import { assert, describe, it } from "@effect/vitest";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
-import { enrollAtStart, seedOperator } from "../../src/auth/authentication.ts";
+import { enrollAtStart, seedOperator } from "../../src/auth/enrollment.ts";
 import { GitHubSignIn } from "../../src/auth/github.ts";
 import { AuthStore } from "../../src/auth/store.ts";
 import { PostedWithSession, PostedWithToken } from "@usine/core/conversation";
