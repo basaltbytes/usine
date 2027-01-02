@@ -225,7 +225,10 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
         target: target.value,
         timing: input.timing,
       });
-      const refusal = olderVersionRefusal(target.value, options.running);
+      const refusal = Option.flatMap(
+        Schema.decodeOption(ReleaseVersion)(options.running),
+        (installed) => olderVersionRefusal(target.value, installed),
+      );
       if (Option.isSome(refusal)) {
         yield* Effect.logInfo("Server upgrade request rejected for an older release", {
           previous: options.running,

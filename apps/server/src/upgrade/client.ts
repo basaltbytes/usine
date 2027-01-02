@@ -28,7 +28,9 @@ export const requestSystemUpgrade = Effect.fn("Cli.requestSystemUpgrade")(
     );
     yield* Console.log(`Running ${record.version}; ${spec}: ${target}.`);
     const refusal = Option.isSome(command.version)
-      ? olderVersionRefusal(target, record.version)
+      ? Option.flatMap(Schema.decodeOption(ReleaseVersion)(record.version), (installed) =>
+          olderVersionRefusal(target, installed),
+        )
       : Option.none<string>();
     if (Option.isSome(refusal)) {
       yield* Effect.logInfo("Refusing an older requested release", {

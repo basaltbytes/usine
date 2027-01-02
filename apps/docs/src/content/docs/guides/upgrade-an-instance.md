@@ -30,7 +30,7 @@ In a folder that installs the server itself, such as one from `create-usine`, ru
 
    If a dependency is missing, the check returns HTTP 409 `usine.upgrade_refused` and the server keeps the last verified release. If upgrades are off or unsupported, the server skips the lookup and returns `available: null`.
 
-   For an instance-local pin, check the channel in the output. If the pin is newer than the channel release, `usine upgrade` leaves the pin unchanged. To switch channels for one upgrade, pass `--channel latest` or `--channel next` to both commands.
+   For an instance-local pin, check the channel in the output. If the pin or the installed release is newer than the channel release, `usine upgrade` leaves the pin unchanged. To switch channels for one upgrade, pass `--channel latest` or `--channel next` to both commands.
 3. Start the upgrade:
 
    ```sh

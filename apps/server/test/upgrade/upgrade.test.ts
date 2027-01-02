@@ -89,7 +89,7 @@ if [ "$1" = install ]; then
   version=$(sed -n 's/.*"@usine\\/server": "\\(.*\\)".*/\\1/p' package.json)
   store=".pnpm/@usine+server@$version/node_modules/@usine/server"
   mkdir -p "node_modules/$store/dist" node_modules/@usine
-  echo '{ "type": "module" }' > "node_modules/$store/package.json"
+  echo "{ \\"type\\": \\"module\\", \\"version\\": \\"$version\\" }" > "node_modules/$store/package.json"
   cat > "node_modules/$store/dist/main.js" <<EOF
 process.env.USINE_FIXTURE_VERSION = "$version";
 await import(${jsonKey(pathToFileURL(FIXTURE).href)});
@@ -223,6 +223,20 @@ const pinnedInstance = (
     return { directory, pid, launch };
   });
 
+/** Changes the pin without an install, as a switch to another branch does. Returns the new text. */
+const editPin = (directory: InstanceDirectory, spec: string) => {
+  const file = join(directory, "package.json");
+  const text = readFileSync(file, "utf8").replace(
+    /("@usine\/server": )"[^"]*"/u,
+    (_, key: string) => `${key}"${spec}"`,
+  );
+  writeFileSync(file, text);
+  return text;
+};
+
+const removeInstalledServer = (directory: InstanceDirectory) =>
+  rmSync(join(directory, "node_modules", "@usine", "server"));
+
 const implicit = UpgradeCommand.make({ version: Option.none(), check: false, options });
 
 const requested = (version: string) =>
@@ -283,21 +297,20 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
   );
 
   // Catches a refusal that comes after the stop, the backup, or the pin change, and one that
-  // compares only exact pins, so that the range that npm saves lets an older release through.
+  // compares the pin while another release is installed.
   it.live.each([
-    { pin: "2.1.0-next.1", spec: "2.0.0" },
-    { pin: "2.1.0-next.1", spec: "latest" },
-    { pin: "^2.1.0-next.1", spec: "2.0.0" },
-  ])("refuses $spec over $pin and changes nothing", ({ pin, spec }) =>
+    { pin: "2.1.0-next.1", spec: "2.0.0", installed: true },
+    { pin: "2.1.0-next.1", spec: "latest", installed: true },
+    { pin: "^2.1.0-next.1", spec: "2.0.0", installed: true },
+    { pin: "1.5.0", spec: "2.0.0", installed: true },
+    { pin: "2.1.0-next.1", spec: "2.0.0", installed: false },
+  ])("refuses $spec over $pin and changes nothing (installed: $installed)", (scenario) =>
     Effect.gen(function* () {
+      const { pin, spec, installed } = scenario;
       const { directory, pid } = yield* pinnedInstance("2.1.0-next.1");
       const file = join(directory, "package.json");
-      const manifest = readFileSync(file, "utf8").replace('"2.1.0-next.1"', `"${pin}"`);
-      writeFileSync(file, manifest);
-      writeFileSync(
-        join(directory, "node_modules", "@usine", "server", "package.json"),
-        '{ "name": "@usine/server", "type": "module", "version": "2.1.0-next.1" }\n',
-      );
+      const manifest = editPin(directory, pin);
+      if (!installed) removeInstalledServer(directory);
       const commit = git(directory, "rev-parse", "HEAD");
       const refusal =
         "2.0.0 is older than the installed 2.1.0-next.1. To go back, restore a backup. https://docs.usine.dev/guides/restore-instance-state/";
@@ -318,6 +331,51 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       assert.include(check, refusal);
       assert.notInclude(check, "Run usine upgrade");
       yield* stop(directory, options);
+    }).pipe(Effect.provide(services)),
+  );
+
+  // Catches a refusal that names the pin as the installed release after the pin changed without an
+  // install, and one that reads a range without an installed release as a version.
+  it.live.each([
+    { pin: "2.1.0-next.1", installed: "2.0.0" },
+    { pin: "2.1.0-next.1", installed: "1.5.0" },
+    { pin: "^2.1.0-next.1", installed: null },
+  ])("installs 2.0.0 over the pin $pin when $installed is installed", ({ pin, installed }) =>
+    Effect.gen(function* () {
+      const { directory } = yield* pinnedInstance(installed ?? "1.5.0");
+      yield* stop(directory, options);
+      editPin(directory, pin);
+      if (installed === null) removeInstalledServer(directory);
+
+      yield* upgrade(directory, requested("2.0.0"));
+
+      assert.include(
+        readFileSync(join(directory, "package.json"), "utf8"),
+        '"@usine/server": "2.0.0"',
+      );
+      assert.strictEqual(readFileSync(join(directory, "fake-npm.log"), "utf8"), "install\n");
+    }).pipe(Effect.provide(services)),
+  );
+
+  // Catches a skip that compares only the pin or only the installed release.
+  it.live.each([
+    { pin: "^2.1.0-next.1", installed: "2.1.0-next.1", newer: "pinned ^2.1.0-next.1" },
+    { pin: "2.1.0-next.1", installed: "1.5.0", newer: "pinned 2.1.0-next.1" },
+    { pin: "1.5.0", installed: "2.1.0-next.1", newer: "installed 2.1.0-next.1" },
+  ])("skips latest over the pin $pin with $installed installed", ({ pin, installed, newer }) =>
+    Effect.gen(function* () {
+      const { directory } = yield* pinnedInstance(installed);
+      yield* stop(directory, options);
+      const manifest = editPin(directory, pin);
+
+      const skipped = yield* printed(upgrade(directory, implicit));
+
+      assert.strictEqual(
+        skipped.split("\n").at(-1),
+        `The latest release, 2.0.0, is older than the ${newer}.`,
+      );
+      assert.strictEqual(readFileSync(join(directory, "package.json"), "utf8"), manifest);
+      assert.isFalse(existsSync(join(directory, "fake-npm.log")));
     }).pipe(Effect.provide(services)),
   );
 
@@ -689,6 +747,80 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       }).pipe(Effect.provide(services)),
   );
 
+  // Catches a service-managed installation that isn't upgraded through its server, and an older
+  // release that reaches the server as an upgrade POST.
+  it.live("asks the server of a managed global install only for a newer release", () =>
+    Effect.gen(function* () {
+      const directory = InstanceDirectory.make(
+        mkdtempSync(join(sqliteTempDirectory(), "usine-upgrade-")),
+      );
+      const prefix = mkdtempSync(join(tmpdir(), "usine-global-"));
+      folders.push(directory, prefix);
+      const engine = join(prefix, "lib", "node_modules", "@usine", "server");
+      const script = join(engine, "dist", "main.js");
+      mkdirSync(join(engine, "dist"), { recursive: true });
+      writeFileSync(join(engine, "package.json"), '{ "type": "module" }\n');
+      writeFileSync(
+        script,
+        `process.env.USINE_FIXTURE_VERSION = "2.1.0-next.1";\nawait import(${jsonKey(pathToFileURL(FIXTURE).href)});\n`,
+      );
+      writeFileSync(join(directory, "fixture-unit"), UNIT);
+      const launch = InstanceLaunch.make({
+        node: process.execPath,
+        nodeOptions: ["--experimental-strip-types", "--no-warnings"],
+        script,
+        port: yield* freePort,
+        logLevel: "Info",
+        allowVolatileInstance: false,
+      });
+      const { pid } = yield* startDetached(directory, launch, Duration.seconds(30));
+      pids.add(pid);
+      Object.assign(process.env, fakeSystemctl(directory, launch, prefix));
+      const posts: Array<string> = [];
+      const server = HttpClient.make((request) => {
+        if (request.method === "POST" && request.body._tag === "Uint8Array")
+          posts.push(new TextDecoder().decode(request.body.body));
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            request.method === "GET"
+              ? Response.json({
+                  running: "2.1.0-next.1",
+                  channel: "latest",
+                  mode: "propose",
+                  supported: true,
+                  available: null,
+                  phase: "idle",
+                  message: null,
+                  outcome: null,
+                })
+              : Response.json({ ok: true }),
+          ),
+        );
+      });
+      const managed = (command: UpgradeCommand) =>
+        upgrade(directory, command).pipe(Effect.provideService(HttpClient.HttpClient, server));
+      const refusal =
+        "2.0.0 is older than the installed 2.1.0-next.1. To go back, restore a backup. https://docs.usine.dev/guides/restore-instance-state/";
+      const older = requested("2.0.0");
+      const waiting = LifecycleOptions.make({ ...options, wait: true });
+
+      for (const command of [older, UpgradeCommand.make({ ...older, options: waiting })]) {
+        const refused = yield* managed(command).pipe(Effect.flip);
+        assert(refused._tag === "UpgradeError");
+        assert.strictEqual(failureMessage(refused), refusal);
+      }
+      const check = yield* printed(managed(UpgradeCommand.make({ ...older, check: true })));
+      assert.strictEqual(check.split("\n").at(-1), refusal);
+      const skipped = yield* printed(managed(implicit));
+      assert.strictEqual(skipped.split("\n").at(-1), "The server is up to date.");
+      assert.deepEqual(posts, []);
+
+      yield* managed(requested("2.1.0"));
+      assert.deepEqual(posts, ['{"timing":"now","version":"2.1.0"}']);
+    }).pipe(Effect.provide(services)),
+  );
+
   it.live("says how to upgrade a global install when a stopped instance has no package.json", () =>
     Effect.gen(function* () {
       const directory = InstanceDirectory.make(
@@ -803,20 +935,10 @@ it.live("authenticates system upgrade checks and requests with the local admin-t
         '{"timing":"now","version":"2.0.0"}',
         '{"timing":"idle","version":"2.0.0"}',
       ]);
-      // The managed upgrade sends no request for a release older than the running one.
-      const newer = InstanceRecord.make({ ...record, version: "2.1.0-next.1" });
-      const older = yield* requestSystemUpgrade(directory, newer, requested("2.0.0")).pipe(
-        Effect.flip,
-      );
-      assert.strictEqual(
-        older.message,
-        "2.0.0 is older than the installed 2.1.0-next.1. To go back, restore a backup. https://docs.usine.dev/guides/restore-instance-state/",
-      );
-      assert.lengthOf(bodies, 2);
       rmSync(join(directory, ".usine", "admin-token"));
       const refused = yield* requestSystemUpgrade(directory, record, implicit).pipe(Effect.flip);
       assert.include(refused.message, "admin token");
-      assert.lengthOf(requests, 6);
+      assert.lengthOf(requests, 5);
     }).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.provide(services));
   }),
 );

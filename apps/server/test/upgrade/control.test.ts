@@ -393,31 +393,42 @@ it.live("does not drain or install when automatic mode changes to propose during
   ),
 );
 
-it.live("refuses a requested release older than the running one before closing admission", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      const deferred = yield* Ref.make(false);
-      const upgrades = yield* makeUpgrades({
-        running: "1.0.1",
-        settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "propose" }),
-        platform: Result.succeed(f.platform),
-        ...engine,
-        defer: () => Ref.set(deferred, true),
-        drain: () => Effect.void,
-        resume: Effect.void,
-      });
-      const error = yield* upgrades
-        .request(UpgradeRequest.make({ version: Option.some(target) }))
-        .pipe(Effect.flip);
-      expect(error.message).toBe(
-        `${target} is older than the installed 1.0.1. To go back, restore a backup. https://docs.usine.dev/guides/restore-instance-state/`,
-      );
-      const deferredState = yield* Ref.get(deferred);
-      expect(deferredState).toBe(false);
-      expect((yield* upgrades.status).phase).toBe("idle");
-    }),
-  ),
+// Catches a comparison with the offered release instead of the requested one, a refusal for only one
+// timing, and one that comes after the preflight.
+it.live.each(["idle", "now"] as const)(
+  "refuses a requested release older than the running one before the preflight, with timing %s",
+  (timing) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const f = yield* fixture;
+        const deferred = yield* Ref.make(false);
+        const offered = ReleaseVersion.make("1.0.2");
+        const upgrades = yield* makeUpgrades({
+          running: "1.0.1",
+          settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "propose" }),
+          platform: Result.succeed({
+            ...f.platform,
+            lookup: () => Effect.succeed(offered),
+            preflight: Effect.fail(UpgradeError.make({ message: "Missing helper unit" })),
+          }),
+          ...engine,
+          defer: () => Ref.set(deferred, true),
+          drain: () => Effect.void,
+          resume: Effect.void,
+        });
+        yield* upgrades.check();
+        expect((yield* upgrades.status).available).toBe(offered);
+        const error = yield* upgrades
+          .request(UpgradeRequest.make({ timing, version: Option.some(target) }))
+          .pipe(Effect.flip);
+        expect(error.message).toBe(
+          `${target} is older than the installed 1.0.1. To go back, restore a backup. https://docs.usine.dev/guides/restore-instance-state/`,
+        );
+        const deferredState = yield* Ref.get(deferred);
+        expect(deferredState).toBe(false);
+        expect((yield* upgrades.status).phase).toBe("idle");
+      }),
+    ),
 );
 
 it.live("refuses a missing helper before closing admission", () =>

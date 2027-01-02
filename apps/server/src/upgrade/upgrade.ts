@@ -1,10 +1,10 @@
-import { createRequire } from "node:module";
 import semver from "semver";
 import { instanceUpgradeChannel } from "./channel.ts";
 import { requestSystemUpgrade } from "./client.ts";
 import { UpgradeError } from "./control.ts";
 import { olderVersionRefusal } from "./older.ts";
 import type { InstanceDirectory } from "@usine/core/instance";
+import { ReleaseVersion } from "@usine/core/upgrade";
 import {
   type Brand,
   Console,
@@ -25,6 +25,7 @@ import {
   PackageManager,
   SERVER_PACKAGE,
   bumpPins,
+  compareVersions,
   installedEntryPoint,
   installedInInstance,
   parseManifest,
@@ -35,8 +36,8 @@ import {
 import { InstanceLaunch, type InstanceRecord, instanceFiles } from "../instance/record.ts";
 import { probeInstance } from "../instance/state.ts";
 import { ServiceUnit, supervisingService } from "../instance/service.ts";
-import { CONTRACT_PACKAGE, installedVersion } from "../plugins/loader.ts";
-import { dependenciesOf, resolveVersion } from "../registry.ts";
+import { CONTRACT_PACKAGE } from "../plugins/loader.ts";
+import { PackageLookupError, dependenciesOf, resolveVersion } from "../registry.ts";
 import { planPlugins, pluginLines, refuseIncompatiblePlugins } from "./plugins.ts";
 import {
   UnrecordedInstanceError,
@@ -285,13 +286,68 @@ const updateOverrides = Effect.fn("Cli.updatePluginOverrides")(function* (
 const printLines = (lines: ReadonlyArray<string>) =>
   Effect.forEach(lines, (line) => Console.log(line), { discard: true });
 
+/** Returns the release that an exact `spec` names, or `None` for a range or a tag. */
+const exactRelease = (spec: string): Option.Option<ReleaseVersion> =>
+  Schema.decodeUnknownOption(ReleaseVersion)(semver.valid(spec));
+
+const InstalledPackage = Schema.fromJsonString(Schema.Struct({ version: ReleaseVersion }));
+
 /**
- * Returns the version that an exact `pinned` names. For a range or a tag, returns the version in the
- * `node_modules` next to `manifestPath`, or `pinned` if the package isn't installed.
+ * Returns the release of `@usine/server` in the instance's own `node_modules`, which can differ from
+ * the pin until the next install. `None` if no release is installed there.
  */
-const installedServerVersion = (manifestPath: string, pinned: string): string =>
-  semver.valid(pinned) ??
-  Option.getOrElse(installedVersion(createRequire(manifestPath), SERVER_PACKAGE), () => pinned);
+const installedRelease = Effect.fn("Cli.installedRelease")(function* (
+  directory: InstanceDirectory,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  // Not `require.resolve`, which also searches the parent folders and NODE_PATH.
+  const file = path.join(directory, "node_modules", SERVER_PACKAGE, "package.json");
+  return yield* fileSystem.readFileString(file).pipe(
+    Effect.flatMap(Schema.decodeEffect(InstalledPackage)),
+    Effect.map(({ version }) => version),
+    Effect.tapError((error) =>
+      Effect.logInfo("Could not read the installed release", { path: file, reason: error.message }),
+    ),
+    Effect.option,
+  );
+});
+
+/** Resolves `spec` to a release of `@usine/server` on the registry. */
+const resolveRelease = Effect.fn("Cli.resolveRelease")(function* (
+  directory: InstanceDirectory,
+  spec: string,
+) {
+  const version = yield* resolveVersion(directory, SERVER_PACKAGE, spec);
+  return yield* Schema.decodeEffect(ReleaseVersion)(version).pipe(
+    Effect.mapError(() =>
+      PackageLookupError.make({
+        packageName: SERVER_PACKAGE,
+        spec,
+        reason: `${version} is not a release version`,
+      }),
+    ),
+  );
+});
+
+/**
+ * Returns why the `channel` release `target` is skipped: it is older than the pin or than the
+ * installed release. `None` if it's older than neither.
+ */
+const olderChannelRelease = (
+  channel: string,
+  target: ReleaseVersion,
+  pin: { readonly spec: string; readonly release: Option.Option<ReleaseVersion> },
+  installed: Option.Option<ReleaseVersion>,
+): Option.Option<string> => {
+  const older = (release: ReleaseVersion) => compareVersions(target, release) < 0;
+  const message = (current: string) =>
+    `The ${channel} release, ${target}, is older than the ${current}.`;
+  if (Option.exists(pin.release, older)) return Option.some(message(`pinned ${pin.spec}`));
+  return Option.map(Option.filter(installed, older), (release) =>
+    message(Option.isSome(pin.release) ? `installed ${release}` : `pinned ${pin.spec}`),
+  );
+};
 
 const targetLabel = (command: UpgradeCommand, spec: string) =>
   (Option.isSome(command.version) ? "requested" : spec).padEnd(10);
@@ -373,18 +429,27 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
     : yield* instanceUpgradeChannel(directory);
   yield* Effect.annotateCurrentSpan({ spec });
   const previous = pin.value.spec;
-  const target = yield* resolveVersion(directory, SERVER_PACKAGE, spec);
-  const installed = installedServerVersion(manifestPath, previous);
-  const older = Option.map(olderVersionRefusal(target, installed), (refusal) =>
-    Option.isSome(command.version)
-      ? refusal
-      : `The ${spec} release, ${target}, is older than the pinned ${previous}.`,
+  const target = yield* resolveRelease(directory, spec);
+  const pinned = exactRelease(previous);
+  const installed = yield* installedRelease(directory).pipe(
+    Effect.map(Option.orElse(() => pinned)),
   );
+  if (Option.isNone(installed)) {
+    yield* Effect.logWarning("Could not find the installed release to compare with the target", {
+      directory,
+      spec,
+      target,
+      previous,
+    });
+  }
+  const requested = Option.isSome(command.version);
+  const older = requested
+    ? Option.flatMap(installed, (release) => olderVersionRefusal(target, release))
+    : olderChannelRelease(spec, target, { spec: previous, release: pinned }, installed);
   if (Option.isSome(older)) {
-    const requested = Option.isSome(command.version);
     yield* Effect.logInfo(
       requested ? "Refusing an older requested release" : "Skipping an older channel release",
-      { directory, spec, target, previous, installed },
+      { directory, spec, target, previous, installed: Option.getOrUndefined(installed) },
     );
     if (!command.check) {
       if (requested) return yield* UpgradeError.make({ message: older.value });
