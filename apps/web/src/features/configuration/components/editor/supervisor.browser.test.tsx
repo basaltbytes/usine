@@ -27,10 +27,14 @@ import { adminAccess, adminSession } from "~/lib/testing/access";
 import { enterEffort } from "~/lib/testing/effort";
 import { enterModel } from "~/lib/testing/model";
 import { routeTree } from "~/route-tree.gen";
+import { storedValues } from "./draft-fixture";
 import "~/index.css";
 
-const mountSettings = async (configuration = configurationFixture()) => {
-  await commands.configurationEditorResponses([], JSON.stringify(configurationJson));
+const mountSettings = async (
+  configuration = configurationFixture(),
+  rejections: Parameters<typeof commands.configurationEditorResponses>[0] = [],
+) => {
+  await commands.configurationEditorResponses(rejections, JSON.stringify(configurationJson));
   await page.viewport(1280, 900);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -90,6 +94,66 @@ it.each([
     "value.settings.supervisor",
     { harness: "codex", model, ...(effort !== undefined && { effort }) },
   );
+});
+
+// Catches an empty harness or model that shows a problem before the save, one that shows none or the
+// schema's message after it, and a chosen value whose problem waits for the save.
+it("asks for the harness and the model of a new supervisor only after a save", async () => {
+  const empty = [
+    { path: ["settings", "supervisor", "harness"], message: "Expected a kebab-case harness ID" },
+    { path: ["settings", "supervisor", "model"], message: "Expected a non-blank model ID" },
+  ];
+  const entity = { kind: "settings", identifier: "instance" };
+  await mountSettings(configurationFixture(), [
+    {
+      status: 422,
+      body: JSON.stringify({
+        code: "configuration.invalid",
+        data: { problems: empty.map((each) => ({ ...each, entity })) },
+        message: "The configuration is invalid.",
+      }),
+    },
+  ]);
+  const withSupervisor = (supervisor: { readonly harness: string; readonly model: string }) => ({
+    ...storedValues.settings,
+    settings: { ...storedValues.settings.settings, supervisor },
+  });
+  const model = suggestedModels(modelCatalog, "codex")[0]?.id ?? "";
+  await commands.configurationDraftAnswers(
+    JSON.stringify([
+      {
+        value: withSupervisor({ harness: "", model: "" }),
+        // The problem of another field shows when the answer for the empty ones is on the page.
+        problems: [
+          ...empty,
+          { path: ["settings", "max_children"], message: "Expected fewer children" },
+        ],
+      },
+      {
+        value: withSupervisor({ harness: "codex", model }),
+        problems: [{ path: ["settings", "supervisor", "model"], message: "Unknown model" }],
+      },
+    ]),
+  );
+  const control = (name: string) => page.getByRole("combobox", { name, exact: true });
+  const harness = control("Supervisor harness");
+  await page.getByRole("checkbox", { name: "Run a supervisor", exact: true }).click();
+  await expect.element(page.getByText("Expected fewer children", { exact: true })).toBeVisible();
+  await expect.element(harness).toHaveAttribute("aria-invalid", "false");
+  await expect.element(control("Supervisor model")).toHaveAttribute("aria-invalid", "false");
+  for (const { message } of empty)
+    await expect.element(page.getByText(message)).not.toBeInTheDocument();
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(page.getByText("Choose a harness.", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Choose a model.", { exact: true })).toBeVisible();
+  for (const { message } of empty)
+    await expect.element(page.getByText(message, { exact: true })).not.toBeInTheDocument();
+
+  await harness.click();
+  await page.getByRole("option", { name: "Codex", exact: true }).click();
+  await expect.element(page.getByText("Unknown model", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/^Choose a /u)).not.toBeInTheDocument();
 });
 
 // Catches a rule that starts no turn shown as paused, which the member would try to resume.

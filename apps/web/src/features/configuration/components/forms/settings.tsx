@@ -1,4 +1,9 @@
-import { SupervisorFields, supervisorProblems } from "~/components/configuration/supervisor-fields";
+import {
+  type SupervisorDraft,
+  SupervisorFields,
+  type SupervisorProblem,
+  supervisorProblems,
+} from "~/components/configuration/supervisor-fields";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Label } from "~/components/ui/label";
 import { withBrain } from "~/lib/configuration/brain";
@@ -7,7 +12,27 @@ import { type FormFieldsProps, fieldValue, withField } from "~/features/configur
 import { objectValue } from "~/lib/configuration/json";
 import { settingsFormFields } from "~/features/configuration/lib/settings-form";
 import { formCopy, settingsExtraCopy } from "~/features/configuration/strings";
+import { supervisorFieldsCopy } from "~/lib/configuration/strings";
 import { Fields, FormField } from "./fields";
+
+/**
+ * Returns the problems to show under the fields of `brain`. An empty harness or model has none
+ * until a save is refused for it, and then asks for a choice.
+ */
+const shownProblems = (
+  brain: SupervisorDraft,
+  { problems, refused = [] }: Pick<FormFieldsProps, "problems" | "refused">,
+): ReadonlyArray<SupervisorProblem> => {
+  const unchosen = (["harness", "model"] as const).filter((field) => brain[field] === "");
+  const isUnchosen = ({ field }: SupervisorProblem) => unchosen.some((empty) => empty === field);
+  const refusedFields = supervisorProblems(refused).map(({ field }) => field);
+  return [
+    ...supervisorProblems(problems).filter((problem) => !isUnchosen(problem)),
+    ...unchosen
+      .filter((field) => refusedFields.includes(field))
+      .map((field) => ({ field, message: supervisorFieldsCopy.choose[field] })),
+  ];
+};
 
 export const SettingsFields = (fields: FormFieldsProps) => {
   const supervisor = fieldValue(fields.value, SUPERVISOR);
@@ -50,7 +75,7 @@ export const SettingsFields = (fields: FormFieldsProps) => {
               withField(fields.value, SUPERVISOR, withBrain(objectValue(supervisor), next)),
             )
           }
-          problems={supervisorProblems(fields.problems)}
+          problems={shownProblems(brainOf(supervisor), fields)}
         />
       )}
       <FormField
