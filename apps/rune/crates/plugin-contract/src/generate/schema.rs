@@ -2,7 +2,12 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Content, Contract, ShapeSource};
+use super::{Content, Contract, ShapeSource, host_list};
+use crate::{MAX_HOST_LENGTH, MAX_HOSTS, MAX_METHODS, METHODS};
+
+/// The pattern of `HostPattern` in `packages/plugin/src/host.ts`.
+const HOST_PATTERN: &str =
+    r"^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$";
 
 pub(super) fn write(contract: &Contract) -> Result<String, String> {
     let (root, parts) = contract
@@ -49,9 +54,21 @@ fn object(contract: &Contract, shape: &ShapeSource) -> Result<Map<String, Value>
             "text" => json!({ "type": "string", "minLength": 1 }),
             "position" => json!({ "type": "integer", "minimum": 0, "maximum": u16::MAX }),
             "icon" => json!({ "enum": contract.icons }),
-            other => match other.strip_suffix("[]") {
-                Some(item) => json!({ "type": "array", "items": reference(item) }),
-                None => reference(other),
+            "host" => host(),
+            "method[]" => json!({
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_METHODS,
+                "items": { "enum": METHODS },
+            }),
+            other => match (host_list(other), other.strip_suffix("[]")) {
+                (Some(item), _) => json!({
+                    "type": "array",
+                    "maxItems": MAX_HOSTS,
+                    "items": { "anyOf": [host(), reference(item)] },
+                }),
+                (None, Some(item)) => json!({ "type": "array", "items": reference(item) }),
+                (None, None) => reference(other),
             },
         };
         if let (Some(doc), Some(property)) = (&field.doc, property.as_object_mut()) {
@@ -61,6 +78,10 @@ fn object(contract: &Contract, shape: &ShapeSource) -> Result<Map<String, Value>
     }
     schema.insert("properties".into(), Value::Object(properties));
     Ok(schema)
+}
+
+fn host() -> Value {
+    json!({ "type": "string", "pattern": HOST_PATTERN, "maxLength": MAX_HOST_LENGTH })
 }
 
 fn reference(name: &str) -> Value {

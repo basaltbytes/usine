@@ -7,7 +7,7 @@ use rune::TextEdit;
 use serde_json::json;
 use usine_rune_core::plugins::{
     HttpError, HttpErrorCode, NotCreated, Place, PluginFiles, PluginResponse, PluginSource,
-    RawScript, ScriptFiles,
+    RawScript, ScriptFiles, contract,
 };
 
 use super::desktop::SCENE_NOW_MS;
@@ -87,7 +87,7 @@ pub(crate) fn plugin(
         "id": id,
         "name": name,
         "version": "0.1.0",
-        "contract": "0.9",
+        "contract": contract::VERSION,
         "contributes": contributes,
     });
     plugin_from(PluginSource::Installed, id, &manifest, code)

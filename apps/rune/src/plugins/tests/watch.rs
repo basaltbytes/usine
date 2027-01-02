@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use usine_rune_core::commands::EventSink;
@@ -168,10 +168,16 @@ impl Watched {
     }
 }
 
-const MANIFEST: &str = r#"{
-  "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.9",
-  "contributes": { "commands": [{ "id": "open", "title": "Open", "key": "mod+shift+y" }] }
-}"#;
+static MANIFEST: LazyLock<String> = LazyLock::new(|| {
+    json!({
+        "id": "builds",
+        "name": "Builds",
+        "version": "0.1.0",
+        "contract": contract::VERSION,
+        "contributes": { "commands": [{ "id": "open", "title": "Open", "key": "mod+shift+y" }] },
+    })
+    .to_string()
+});
 
 /// A plugin without entries, which keeps a count for as long as it runs.
 const COUNTS: &str = r#"import { definePlugin } from "@usine/desktop";
@@ -179,14 +185,16 @@ import { step } from "./lib/step";
 let runs = 0;
 export default definePlugin({ commands: { open: () => console.log(`run ${(runs += step)}`) } });"#;
 
-const PLUGIN: &[(&str, &str)] = &[
-    ("plugins/builds/plugin.json", MANIFEST),
-    ("plugins/builds/init.js", COUNTS),
-    (
-        "plugins/builds/lib/step.ts",
-        "export const step: number = 1;",
-    ),
-];
+static PLUGIN: LazyLock<[(&str, &str); 3]> = LazyLock::new(|| {
+    [
+        ("plugins/builds/plugin.json", &MANIFEST),
+        ("plugins/builds/init.js", COUNTS),
+        (
+            "plugins/builds/lib/step.ts",
+            "export const step: number = 1;",
+        ),
+    ]
+});
 
 /// Catches a draft or a test that nothing imports and that stops a script, from its save on and at
 /// the next launch, and an import of the draft that hides its error.
@@ -211,8 +219,8 @@ fn a_broken_file_that_nothing_imports_stops_no_script() {
 
     let test = ("plugins/builds/test/init.test.ts", "enum Kind { A }");
     let files = [
-        &[("init.js", COUNTS_FAILED), ("lib/draft.js", draft), test],
-        PLUGIN,
+        &[("init.js", COUNTS_FAILED), ("lib/draft.js", draft), test][..],
+        &PLUGIN[..],
     ]
     .concat();
     let mut app = Watched::start(&files);
@@ -245,7 +253,7 @@ console.log("started");"#;
 /// goes on with an old version of a file that it does.
 #[test]
 fn only_a_file_that_a_script_uses_restarts_it() {
-    let mut app = Watched::start(PLUGIN);
+    let mut app = Watched::start(&*PLUGIN);
     assert_eq!(app.count(), ["run 1"]);
     app.save("plugins/builds/package.json", "{}");
     app.save("plugins/builds/lib/other.ts", "export const other = 1;");
@@ -272,7 +280,7 @@ fn only_a_file_that_a_script_uses_restarts_it() {
 #[test]
 fn a_file_that_the_app_starts_with_first_replaces_the_other_one() {
     let mut app = Watched::start(&[
-        ("plugins/builds/plugin.json", MANIFEST),
+        ("plugins/builds/plugin.json", &MANIFEST),
         ("plugins/builds/init.ts", COUNTS),
         ("plugins/builds/lib/step.ts", "export const step = 1;"),
     ]);
@@ -297,7 +305,7 @@ fn a_script_starts_when_the_file_that_it_imports_appears() {
 #[test]
 fn a_plugin_that_waits_says_why_a_save_or_a_reload_does_not_compile() {
     let mut app = Watched::start(&[
-        ("plugins/builds/plugin.json", MANIFEST),
+        ("plugins/builds/plugin.json", &MANIFEST),
         ("plugins/builds/init.js", "const = 1;"),
     ]);
     let broken = |app: &Watched, line: usize| {
@@ -340,7 +348,7 @@ fn a_plugin_that_waits_says_why_a_save_or_a_reload_does_not_compile() {
 /// although it can read the `plugin.json` that says which commands there are.
 #[test]
 fn a_key_for_a_plugin_with_an_unreadable_file_is_checked_against_its_manifest() {
-    let mut app = Watched::start(PLUGIN);
+    let mut app = Watched::start(&*PLUGIN);
     let file = app.scripts.join("plugins/builds/lib/bad.js");
     fs::write(file, [0xff]).expect("the file");
     app.reload("builds");

@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use usine_rune_plugin_contract::{
     self as contract, Contributes, Declaration, Kind, Manifest, SectionDeclaration,
 };
@@ -95,9 +95,11 @@ pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
     let ours = value["contract"] == contract::VERSION;
     if !ours && let Some(fields) = value.as_object_mut() {
         fields.remove("contributes");
+        fields.remove("egress");
     }
     let mut unknown = Vec::new();
     check_object(&value, &contract::MANIFEST, "", &mut unknown)?;
+    expand_hosts(&mut value);
     let manifest = Manifest::deserialize(&value).map_err(|error| error.to_string())?;
     if manifest.id != folder {
         return Err(format!("id must be the name of the folder, {folder}"));
@@ -194,19 +196,83 @@ fn check_object(
             }
             Kind::Object(declaration) => check_object(value, declaration, &path, unknown)?,
             Kind::List(declaration) => {
-                let Some(items) = value.as_array() else {
-                    return Err(format!("{path} must be a list"));
-                };
-                if items.len() > MAX_ITEMS {
-                    return Err(format!("{path} has more than {MAX_ITEMS} items"));
-                }
-                for (index, item) in items.iter().enumerate() {
+                for (index, item) in list(value, &path, MAX_ITEMS)?.iter().enumerate() {
                     check_object(item, declaration, &format!("{path}[{index}]"), unknown)?;
+                }
+            }
+            Kind::Host => check_host(value, &path)?,
+            Kind::Methods => check_methods(value, &path)?,
+            Kind::Hosts(declaration) => {
+                for (index, item) in list(value, &path, contract::MAX_HOSTS)?.iter().enumerate() {
+                    let path = format!("{path}[{index}]");
+                    match item {
+                        Value::String(_) => check_host(item, &path)?,
+                        Value::Object(_) => check_object(item, declaration, &path, unknown)?,
+                        _ => return Err(format!("{path} must be a host name or an object")),
+                    }
                 }
             }
         }
     }
     Ok(())
+}
+
+/// The items of the list at `path`, which has at most `most`.
+fn list<'a>(value: &'a Value, path: &str, most: usize) -> Result<&'a [Value], String> {
+    let Some(items) = value.as_array() else {
+        return Err(format!("{path} must be a list"));
+    };
+    if items.len() > most {
+        return Err(format!("{path} has more than {most} items"));
+    }
+    Ok(items)
+}
+
+fn check_host(value: &Value, path: &str) -> Result<(), String> {
+    if value.as_str().is_some_and(is_host) {
+        return Ok(());
+    }
+    Err(format!(
+        "{path} must be a lowercase host name, such as ci.example.com"
+    ))
+}
+
+/// Whether `text` is a host that a plugin can name. `HostPattern` in `packages/plugin/src/host.ts`
+/// is the same rule for the plugins of the server, without the limit on the length.
+fn is_host(text: &str) -> bool {
+    let inner = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let is_label = |label: &str| {
+        label.starts_with(inner)
+            && label.ends_with(inner)
+            && label.chars().all(|c| inner(c) || c == '-')
+    };
+    let name = text.strip_prefix("*.").unwrap_or(text);
+    text.len() <= contract::MAX_HOST_LENGTH && name.split('.').all(is_label)
+}
+
+fn check_methods(value: &Value, path: &str) -> Result<(), String> {
+    let methods = list(value, path, contract::MAX_METHODS)?;
+    if methods.is_empty() {
+        return Err(format!("{path} is empty"));
+    }
+    for (index, method) in methods.iter().enumerate() {
+        let Some(name) = method.as_str() else {
+            return Err(format!("{path}[{index}] must be text"));
+        };
+        if !contract::METHODS.contains(&name) {
+            let name = one_line(name, MAX_NAME);
+            return Err(format!("{path}[{index}]: there is no method {name:?}"));
+        }
+    }
+    Ok(())
+}
+
+/// Puts an object with only the host in place of each text in `egress`.
+fn expand_hosts(manifest: &mut Value) {
+    let items = manifest.get_mut("egress").and_then(Value::as_array_mut);
+    for item in items.into_iter().flatten().filter(|item| item.is_string()) {
+        *item = json!({ "host": item.take() });
+    }
 }
 
 fn ids_of(sections: &[SectionDeclaration]) -> Vec<&String> {
@@ -259,16 +325,19 @@ pub fn is_script_id(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::LazyLock;
 
     use super::*;
+    use crate::plugins::{Place, PluginSource, RawScript, ScriptFiles};
 
-    const BUILDS: &str = r#"{
+    static BUILDS: LazyLock<String> = LazyLock::new(|| {
+        r#"{
         "$schema": "./usine.schema.json",
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.9",
+        "contract": "CONTRACT",
         "contributes": {
             "commands": [{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }],
             "slots": {
@@ -277,7 +346,9 @@ mod tests {
             },
             "pages": [{ "id": "history", "title": "Build history", "icon": "chart" }]
         }
-    }"#;
+    }"#
+        .replace("CONTRACT", contract::VERSION)
+    });
 
     fn problem(from: &str, to: &str) -> String {
         assert!(BUILDS.contains(from), "{from}");
@@ -378,6 +449,147 @@ mod tests {
         }
     }
 
+    /// The plugin `builds` with this `egress`, checked as the app checks what it read from disk.
+    fn with_egress(egress: &Value) -> ScriptFiles {
+        let mut manifest: Value = serde_json::from_str(&BUILDS).expect("JSON");
+        manifest["egress"] = egress.clone();
+        let files = [
+            ("plugin.json", manifest.to_string()),
+            ("init.js", String::new()),
+        ];
+        let raw = RawScript {
+            place: Place::Plugin {
+                folder: "builds".to_owned(),
+                source: PluginSource::Installed,
+            },
+            files: Ok(BTreeMap::from(
+                files.map(|(path, text)| (path.to_owned(), text)),
+            )),
+            notes: Vec::new(),
+        };
+        raw.check()
+    }
+
+    /// Catches an error that doesn't tell the author which host or method to correct.
+    #[test]
+    fn a_mistake_in_egress_names_its_place() {
+        let second = |item: Value| json!(["ci.example.com", item]);
+        let methods = |methods: Value| second(json!({ "host": "a.example", "methods": methods }));
+        let long = format!("GET\n{}", "X".repeat(1_000));
+        let cut = format!(
+            "egress[1].methods[0]: there is no method \"GET {}…\"",
+            "X".repeat(55)
+        );
+        for (egress, expected) in [
+            (json!("ci.example.com"), "egress must be a list"),
+            (
+                json!(vec!["a.example"; 33]),
+                "egress has more than 32 items",
+            ),
+            (json!([1]), "egress[0] must be a host name or an object"),
+            (
+                json!(["CI.example.com"]),
+                "egress[0] must be a lowercase host name, such as ci.example.com",
+            ),
+            (json!([{ "methods": ["GET"] }]), "egress[0].host is missing"),
+            (
+                json!([{ "host": "ci.example.com:8443" }]),
+                "egress[0].host must be a lowercase host name, such as ci.example.com",
+            ),
+            (methods(json!("GET")), "egress[1].methods must be a list"),
+            (methods(json!([])), "egress[1].methods is empty"),
+            (methods(json!([1])), "egress[1].methods[0] must be text"),
+            (
+                methods(json!(["FETCH"])),
+                "egress[1].methods[0]: there is no method \"FETCH\"",
+            ),
+            (
+                methods(json!(["GET", "get"])),
+                "egress[1].methods[1]: there is no method \"get\"",
+            ),
+            (methods(json!([long])), &cut),
+            (
+                methods(json!(vec!["GET"; 101])),
+                "egress[1].methods has more than 100 items",
+            ),
+        ] {
+            let script = with_egress(&egress);
+            let refusal = script.version().expect_err(expected);
+            assert_eq!(refusal.words("Builds"), expected);
+        }
+    }
+
+    /// Catches a host that the desktop app accepts and the server refuses, or the other way around.
+    #[test]
+    fn a_host_has_the_form_that_the_server_accepts() {
+        let longest = format!("{}a.example", "a.".repeat(122));
+        let longest_below = format!("*.{}example", "a.".repeat(122));
+        assert_eq!((longest.len(), longest_below.len()), (253, 253));
+        for host in [
+            "ci.example.com",
+            "*.example.com",
+            "localhost",
+            "127.0.0.1",
+            "203.0.113.5",
+            "xn--bcher-kva.example",
+            "a-b.example.com",
+            &longest,
+            &longest_below,
+        ] {
+            assert!(with_egress(&json!([host])).version().is_ok(), "{host}");
+        }
+        for host in [
+            "CI.example.com",
+            "*",
+            "*.",
+            "ci.*.com",
+            "*example.com",
+            "[::1]",
+            "::1",
+            "bücher.example",
+            "-a.example.com",
+            "a-.example.com",
+            "a..b",
+            "a.",
+            "",
+            "https://ci.example.com",
+            "ci.example.com:8443",
+            "ci.example.com/api",
+            &format!("a{longest}"),
+            &format!("{longest_below}e"),
+        ] {
+            assert!(with_egress(&json!([host])).version().is_err(), "{host}");
+        }
+    }
+
+    /// Catches a correct manifest that the app refuses, and a misspelled field of a host that nobody
+    /// hears about.
+    #[test]
+    fn both_forms_of_a_host_are_accepted() {
+        let all = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
+        let hosts = json!([
+            "ci.example.com",
+            { "host": "ci.example.com", "methods": all, "port": 8443 },
+            { "host": "*.example.com" },
+        ]);
+        for (egress, notes) in [
+            (
+                hosts,
+                vec!["plugin.json: usine doesn't know egress[1].port"],
+            ),
+            (json!([]), vec![]),
+            (json!(vec!["a.example"; 32]), vec![]),
+            (
+                json!([{ "host": "a.example", "methods": vec!["GET"; 100] }]),
+                vec![],
+            ),
+        ] {
+            let script = with_egress(&egress);
+            assert!(script.version().is_ok(), "{egress}");
+            assert_eq!(script.notes(), notes);
+        }
+    }
+
     /// Catches a manifest of a later version of usine that this one refuses, and a misspelled
     /// field that nobody hears about.
     #[test]
@@ -457,7 +669,7 @@ mod tests {
             assert_eq!(error, format!("id can't be {taken}, because usine uses it"));
         }
         assert_eq!(
-            check(BUILDS, "other").expect_err("another folder"),
+            check(&BUILDS, "other").expect_err("another folder"),
             "id must be the name of the folder, other"
         );
     }
