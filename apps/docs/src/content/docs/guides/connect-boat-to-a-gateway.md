@@ -21,6 +21,12 @@ Route Boat sandbox GitHub and model traffic through your gateway over Tailscale 
    { "src": ["tag:usine-attempt"], "dst": ["tag:usine-gateway"], "ip": ["tcp:80"] }
    ```
 
+   Also grant the orchestrator, here `tag:usine-orchestrator`, TCP port 22 for its SSH connection to the gateway and TCP port 80 for the worker preflight:
+
+   ```json
+   { "src": ["tag:usine-orchestrator"], "dst": ["tag:usine-gateway"], "ip": ["tcp:22", "tcp:80"] }
+   ```
+
 4. Build a Boat snapshot with Tailscale installed (`BOAT_API_KEY` must be set in your shell; requires `curl`, `jq`, and OpenSSH):
 
    ```sh

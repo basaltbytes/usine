@@ -45,10 +45,10 @@ const setup = ["Create App on GitHub", "Install App on GitHub", "Check installat
 
   <div class="st-panel" data-panel="install">
     <p class="st-bar"><span class="u-mono">Terminal</span></p>
-    <pre class="st-term"><code><span class="p">$</span> npm install --global @usine/server
+    <pre class="st-term"><code><span class="p">$</span> npm install --global @usine/server@next
 <span class="p">$</span> usine --version</code></pre>
     <p class="st-foot">
-      <button type="button" class="cmd-copy" data-copy="npm install --global @usine/server" aria-label="Copy install command">
+      <button type="button" class="cmd-copy" data-copy="npm install --global @usine/server@next" aria-label="Copy install command">
         <Icon name="copy" size={14} />
         <span data-copy-label>Copy</span>
       </button>
@@ -57,7 +57,7 @@ const setup = ["Create App on GitHub", "Install App on GitHub", "Check installat
   </div>
 
   <div class="st-panel" data-panel="files" hidden>
-    <pre class="st-term st-term-top"><code><span class="p">$</span> npx degit basaltbytes/usine/examples/essential ~/usine-instance</code></pre>
+    <pre class="st-term st-term-top"><code><span class="p">$</span> npx --yes degit basaltbytes/usine/examples/essential ~/usine-instance</code></pre>
     <!-- The file tabs are their own group, inside the step's panel, so each group owns its panels. -->
     <div class="st-group" data-tabs>
     <div class="st-bar st-files" role="tablist" aria-label="Instance files">
@@ -93,12 +93,12 @@ const setup = ["Create App on GitHub", "Install App on GitHub", "Check installat
     </div>
     <p class="st-foot">
       <span class="u-muted">
-        Or pin usine in the folder: <code>npm create usine@latest ~/usine-instance -- --template essential</code>
+        Or pin usine in the folder: <code>npm create usine@next ~/usine-instance -- --template essential</code>
       </span>
       <button
         type="button"
         class="cmd-copy st-foot-copy"
-        data-copy="npm create usine@latest ~/usine-instance -- --template essential"
+        data-copy="npm create usine@next ~/usine-instance -- --template essential"
         aria-label="Copy the create-usine command"
       >
         <Icon name="copy" size={14} />

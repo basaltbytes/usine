@@ -20,16 +20,16 @@ For a single-developer local instance, **essential mode** (`settings.web_pages: 
 1. Install the CLI as the Unix user who will run the instance:
 
    ```sh
-   npm install --global @usine/server
+   npm install --global @usine/server@next
    usine --version
    ```
 
-   Confirm that `usine --version` prints a release number. The package includes the web UI.
+   Confirm that `usine --version` prints a release number. The package includes the web UI. During the beta, usine is published as pre-releases, under the `next` tag on npm.
 
 2. Copy the [`examples/essential`](https://github.com/basaltbytes/usine/tree/main/examples/essential) starter folder to persistent storage:
 
    ```sh
-   npx degit basaltbytes/usine/examples/essential ~/usine-instance
+   npx --yes degit basaltbytes/usine/examples/essential ~/usine-instance
    cd ~/usine-instance
    ```
 
@@ -94,7 +94,7 @@ To close the terminal while the instance runs, [start it detached](/guides/keep-
 To keep the server version inside the instance folder instead of installing globally, scaffold the folder with `create-usine`:
 
 ```sh
-npm create usine@latest my-factory -- --template essential
+npm create --yes usine@next my-factory -- --template essential
 cd my-factory
 # Replace YOUR_ORG/YOUR_REPO in usine.yaml
 npm run usine -- up

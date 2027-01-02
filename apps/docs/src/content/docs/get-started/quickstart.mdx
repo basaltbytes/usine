@@ -27,10 +27,10 @@ Keep your computer awake while runs are active.
 
 ## 1. Install usine
 
-Install the CLI and web UI globally:
+During the beta, usine is published as pre-releases, under the `next` tag on npm. Install the CLI and web UI globally:
 
 ```sh
-npm install --global @usine/server
+npm install --global @usine/server@next
 usine --version
 ```
 
@@ -41,18 +41,18 @@ Confirm that `usine --version` prints a release number.
 The fastest way is to copy the [`examples/essential`](https://github.com/basaltbytes/usine/tree/main/examples/essential) starter folder to persistent storage:
 
 ```sh
-npx degit basaltbytes/usine/examples/essential ~/usine-instance
+npx --yes degit basaltbytes/usine/examples/essential ~/usine-instance
 cd ~/usine-instance
 ```
 
 To pin `@usine/server` inside the folder instead of installing globally, scaffold with `create-usine`:
 
 ```sh
-npm create usine@latest ~/usine-instance -- --template essential
+npm create --yes usine@next ~/usine-instance -- --template essential
 cd ~/usine-instance
 ```
 
-With pnpm, run `pnpm create usine ~/usine-instance --template essential`. By default, pnpm 12 skips versions published in the last 24 hours and installs an older one ([`minimumReleaseAge`](https://pnpm.io/settings/dependency-resolution#minimumreleaseage)). To install a new release on the day it comes out, name its version: `pnpm create usine@<version>`.
+With pnpm, run `pnpm create usine@next ~/usine-instance --template essential`. By default, pnpm 12 skips versions published in the last 24 hours and installs an older one ([`minimumReleaseAge`](https://pnpm.io/settings/dependency-resolution#minimumreleaseage)). To install a new release on the day it comes out, name its version: `pnpm create usine@<version>`.
 
 Open `usine.yaml` and replace `YOUR_ORG/YOUR_REPO` with your GitHub repository. If you use Codex or Pi instead of Claude Code, update `agents/developer.md` as shown below.
 

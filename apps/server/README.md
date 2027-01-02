@@ -6,16 +6,16 @@ Requires Node.js 22.22 or later.
 
 ## Installation
 
-Install the CLI globally with npm:
+During the beta, usine is published as pre-releases, under the `next` tag on npm. Install the CLI globally with npm:
 
 ```sh
-npm install --global @usine/server
+npm install --global @usine/server@next
 ```
 
 To pin `@usine/server` inside a dedicated instance folder instead of installing globally, scaffold one with `create-usine`:
 
 ```sh
-npm create usine@latest my-factory
+npm create usine@next my-factory
 ```
 
 ## Quick start

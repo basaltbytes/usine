@@ -8,7 +8,7 @@ Run one instance as a macOS LaunchAgent owned by your login user. launchd starts
 ## Prerequisites
 
 - An always-on Mac with Homebrew and persistent storage
-- A GitHub account that can create and install a GitHub App
+- [GitHub CLI](https://cli.github.com/) signed in to your GitHub account as your login user, with push access to your repositories; or a GitHub account that can create and install a GitHub App
 - A login session after each reboot (LaunchAgents stop when you log out; for unattended startup before login, [host usine on a Linux server](/guides/host-usine-on-linux/))
 
 The examples below use `/Users/usine` and `/opt/homebrew`. Replace both with your home directory and the output of `brew --prefix` (Intel Macs commonly use `/usr/local`). Always use absolute paths in plists because launchd does not expand `~` or shell variables.
@@ -20,7 +20,7 @@ The examples below use `/Users/usine` and `/opt/homebrew`. Replace both with you
    ```sh
    brew install node@22 coreutils findutils flock
    export PATH="$(brew --prefix node@22)/bin:$HOME/.local/bin:$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix findutils)/libexec/gnubin:$(brew --prefix)/bin:$PATH"
-   npm install --global --prefix "$HOME/.local" @usine/server
+   npm install --global --prefix "$HOME/.local" @usine/server@next
    mkdir -p "$HOME/factory/.usine/upgrade" "$HOME/Library/LaunchAgents"
    chmod 700 "$HOME/factory/.usine" "$HOME/factory/.usine/upgrade"
    touch "$HOME/factory/.env"
@@ -28,7 +28,7 @@ The examples below use `/Users/usine` and `/opt/homebrew`. Replace both with you
    printf 'USINE_LAUNCHD_SERVICE=gui/%s/dev.usine\n' "$(id -u)" >> "$HOME/factory/.env"
    ```
 
-   Keep one instance per global npm prefix so managed upgrades affect only this instance. Both LaunchAgents require the `PATH` shown below, including the GNU `gnubin` directories.
+   During the beta, usine is published as pre-releases, under the `next` tag on npm. Keep one instance per global npm prefix so managed upgrades affect only this instance. Both LaunchAgents require the `PATH` shown below, including the GNU `gnubin` directories.
 
 2. Save `~/Library/LaunchAgents/dev.usine.plist`:
 

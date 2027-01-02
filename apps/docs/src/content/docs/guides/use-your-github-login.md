@@ -104,7 +104,7 @@ GitHub shows your account as the author of usine's commits, pull requests, comme
 
 ## Sign-in and members
 
-Only your account signs in, with a link from `usine sign-in-link`. GitHub sign-in is off, other members' sessions and tokens are refused, and members can't be added: **Instance > Members** has no **Add member** form and says `This instance acts on GitHub as octocat, so only octocat can sign in. Create a GitHub App to add members.` A role binding change in the web UI or the operator API that removes your account's instance admin access is refused, so you can't lock yourself out; usine also adds the binding again at the next start. usine keeps other members and their role bindings, which work again after you switch back to a GitHub App. See [Sign in to an instance](/guides/sign-in/#sign-in-with-a-personal-identity) and [Access](/reference/access/#personal-identity).
+Only your account signs in, with a link from `usine sign-in-link`. GitHub sign-in is off, other members' sessions and tokens are refused, and members can't be added: **Instance > Members** has no **Add member** form and says `Using personal GitHub account octocat. Only octocat can sign in. Switch to a GitHub App to add members.` A role binding change in the web UI or the operator API that removes your account's instance admin access is refused, so you can't lock yourself out; usine also adds the binding again at the next start. usine keeps other members and their role bindings, which work again after you switch back to a GitHub App. See [Sign in to an instance](/guides/sign-in/#sign-in-with-a-personal-identity) and [Access](/reference/access/#personal-identity).
 
 ## Check the result
 
