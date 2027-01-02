@@ -30,14 +30,14 @@ In a folder that installs the server itself, such as one from `create-usine`, ru
 
    If a dependency is missing, the check returns HTTP 409 `usine.upgrade_refused` and the server keeps the last verified release. If upgrades are off or unsupported, the server skips the lookup and returns `available: null`.
 
-   For an instance-local pin, check the channel in the output. If the pin is newer than the channel release, `usine upgrade` leaves the pin unchanged. To switch channels for one upgrade, pass `--channel latest` or `--channel next` to both commands. This can install an older release.
+   For an instance-local pin, check the channel in the output. If the pin is newer than the channel release, `usine upgrade` leaves the pin unchanged. To switch channels for one upgrade, pass `--channel latest` or `--channel next` to both commands.
 3. Start the upgrade:
 
    ```sh
    usine upgrade
    ```
 
-   usine starts no other attempt, and the instance restarts after a [short handover](#what-happens-to-running-attempts). Pass `usine upgrade <version>` to install a specific release. Pass `--wait` to upgrade only after every running attempt finishes.
+   usine starts no other attempt, and the instance restarts after a [short handover](#what-happens-to-running-attempts). Pass `usine upgrade <version>` to install a specific release. If the version or the `--channel` release is older than the installed one, `usine upgrade` changes nothing and exits with status 1, and `POST /api/upgrade` returns HTTP 409 `usine.upgrade_refused`. To go back, [restore a backup](/guides/restore-instance-state/). Pass `--wait` to upgrade only after every running attempt finishes.
 4. Monitor the outcome:
    - **systemd**: inspect **Instance > Settings** and `journalctl -u usine-upgrade.service -f`.
    - **launchd**: inspect **Instance > Settings** and `.usine/upgrade/helper.log`.
@@ -128,7 +128,7 @@ After the upgrade, do the following where it applies:
 
 The first start also replaces some [reasoning efforts](/reference/configuration/agents/#reasoning-effort) in agents, their `decision` settings, and `settings.supervisor` with the value that 0.10.0 sent to the harness: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode. Then it moves each `effort` under `options`, where 0.11 reads it. You have nothing to do for the stored configuration, and each change is a revision in the configuration history.
 
-To go back to 0.10.0 after the upgrade, stop the instance, [restore the database backup](/guides/restore-instance-state/) from before the upgrade, and install `@usine/server@0.10.0`. Start the instance only after you install 0.10.0, because the new version upgrades the restored database again. Don't use `usine upgrade 0.10.0` to go back: it keeps the upgraded database, on which 0.10.0 doesn't start. There, 0.10.0 stops with a message that begins with `Configuration store error: could not upgrade stored values`, or with `Configuration store error: could not read configuration` after a configuration import on the new version. The backup is in `.usine/upgrade/` for a [managed upgrade](#managed-upgrade-backups) and in `.usine/backups/` for an instance-local pin. For a global installation without a service manager, it's the file that you wrote with `usine backup`, or else the one that `usine up` named when it first started the new version, in the line `Backed up the runtime store to <path>` or `The runtime store is already backed up to <path>`. 0.10.0 accepts only Codex `0.172.0` or `0.164.0` on every worker: install `0.172.0` again wherever you changed the version, including your own `container.image` and the Cloudflare Worker's image.
+To go back to 0.10.0 after the upgrade, stop the instance, [restore the database backup](/guides/restore-instance-state/) from before the upgrade, and install `@usine/server@0.10.0`. Start the instance only after you install 0.10.0, because the new version upgrades the restored database again. `usine upgrade 0.10.0` refuses to go back. On the upgraded database, 0.10.0 doesn't start: it stops with a message that begins with `Configuration store error: could not upgrade stored values`, or with `Configuration store error: could not read configuration` after a configuration import on the new version. The backup is in `.usine/upgrade/` for a [managed upgrade](#managed-upgrade-backups) and in `.usine/backups/` for an instance-local pin. For a global installation without a service manager, it's the file that you wrote with `usine backup`, or else the one that `usine up` named when it first started the new version, in the line `Backed up the runtime store to <path>` or `The runtime store is already backed up to <path>`. 0.10.0 accepts only Codex `0.172.0` or `0.164.0` on every worker: install `0.172.0` again wherever you changed the version, including your own `container.image` and the Cloudflare Worker's image.
 
 ## Check the result
 
