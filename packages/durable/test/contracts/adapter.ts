@@ -13,6 +13,8 @@ export interface JournalFixture {
 export interface FailingJournalFixture extends JournalFixture {
   /** Makes every outbox insert fail until the returned effect runs. */
   readonly rejectOutboxInsert: Effect.Effect<Effect.Effect<void>>;
+  /** Makes every insert of a queued operator input fail. */
+  readonly rejectInputInsert: Effect.Effect<void>;
 }
 
 export interface JournalAdapter<Fixture extends JournalFixture = JournalFixture> {

@@ -953,6 +953,7 @@ describe("event-driven coordinator operator input across restarts", () => {
             sessionId,
             intervention: encoded,
           }),
+          Supervision.make({ sessionId, held: false, paused: false }),
         ),
       ).pipe(Effect.provide(sqliteJournal(database)));
 

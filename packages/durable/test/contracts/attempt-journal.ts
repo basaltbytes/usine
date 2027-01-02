@@ -2,8 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { AgentSessionId, ChildSessionCount } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { WorkerName } from "@usine/core/worker";
-import { DateTime, Effect, Equal, Exit, Option, References, Result } from "effect";
+import { Effect, Equal, Exit, Option, References, Result } from "effect";
 
 import { AttemptReport } from "../../src/attempt-runtime.ts";
 import {
@@ -11,17 +10,12 @@ import {
   ContinuationsSaved,
   ReceiptsSaved,
   type CoordinatorSnapshot,
-  Delegate,
-  Delegation,
   EncodedDecision,
   EncodedEvent,
   EncodedIntervention,
-  EncodedState,
   EventSequence,
   Finish,
   IdleSaved,
-  type Intent,
-  JournalRevision,
   LedgerEntry,
   Open,
   Launched,
@@ -39,52 +33,9 @@ import {
   Transition,
   UsageSaved,
 } from "../../src/coordinator/journal.ts";
-import {
-  type FailingJournalFixture,
-  type JournalAdapter,
-  journal,
-  storedRequest,
-  using,
-} from "./adapter.ts";
+import { type JournalAdapter, journal, storedRequest, using } from "./adapter.ts";
+import { delegate, envelope, revision, step } from "./records.ts";
 
-const envelope = (attemptId: AttemptId, sequence: number) =>
-  AttemptChannel.OutboundEnvelope.make({
-    version: AttemptChannel.PROTOCOL_VERSION,
-    attemptId,
-    sequence: AttemptChannel.Sequence.make(sequence),
-    sentAt: DateTime.makeUnsafe("2026-11-11T09:00:00Z"),
-    payload: AttemptChannel.WorkerUnresponsive.make({
-      worker: WorkerName.make("local"),
-      lastAnsweredAt: DateTime.makeUnsafe("2026-11-11T08:59:00Z"),
-      reason: `probe ${sequence} timed out`,
-    }),
-  });
-
-const delegate = (number: number, assignment?: string) =>
-  Delegate.make({
-    delegation: Delegation.make({
-      number: ChildSessionCount.make(number),
-      assignment: Option.fromUndefinedOr(assignment),
-    }),
-  });
-
-const step = (
-  event: string,
-  options: {
-    readonly decision?: string;
-    readonly intents?: ReadonlyArray<Intent>;
-    readonly outbound?: ReadonlyArray<AttemptChannel.OutboundEnvelope>;
-  } = {},
-) =>
-  Transition.make({
-    event: EncodedEvent.make({ _tag: event }),
-    decision: EncodedDecision.make({ _tag: options.decision ?? "Delegate" }),
-    state: EncodedState.make({ after: event }),
-    intents: options.intents ?? [],
-    outbound: options.outbound ?? [],
-  });
-
-const revision = JournalRevision.make;
 const dies = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.exit, Effect.map(Exit.hasDies));
 
@@ -714,6 +665,11 @@ export const attemptJournalContract = (adapter: JournalAdapter) =>
                     sessionId: AgentSessionId.make("child"),
                     intervention: EncodedIntervention.make({}),
                   }),
+                  Supervision.make({
+                    sessionId: AgentSessionId.make("child"),
+                    held: false,
+                    paused: false,
+                  }),
                 )
                 .pipe(dies),
               yield* store.forgetInput(attemptId, AttemptChannel.Sequence.make(1), []).pipe(dies),
@@ -1222,10 +1178,22 @@ export const attemptJournalContract = (adapter: JournalAdapter) =>
                 attemptId,
                 Supervision.make({ sessionId: second, held: false, paused: false }),
               );
-              yield* store.queueInput(attemptId, input(3, first, "Run the tests."));
-              yield* store.queueInput(attemptId, input(2, first, "Use pnpm."));
-              yield* store.queueInput(attemptId, input(3, first, "Run the unit tests."));
-              yield* store.queueInput(attemptId, input(4, second, "Check the lockfile."));
+              const supervising = (sessionId: AgentSessionId, held: boolean, paused: boolean) =>
+                Supervision.make({ sessionId, held, paused });
+              const both = supervising(first, true, true);
+              yield* store.queueInput(attemptId, input(3, first, "Run the tests."), both);
+              yield* store.queueInput(attemptId, input(2, first, "Use pnpm."), both);
+              // An input stores the supervision that it leaves its child with.
+              yield* store.queueInput(
+                attemptId,
+                input(3, first, "Run the unit tests."),
+                supervising(first, true, false),
+              );
+              yield* store.queueInput(
+                attemptId,
+                input(4, second, "Check the lockfile."),
+                supervising(second, false, false),
+              );
               yield* store.recordInbound(attemptId, AttemptChannel.Sequence.make(4));
               // An earlier sequence keeps the later next inbound sequence.
               yield* store.recordInbound(attemptId, AttemptChannel.Sequence.make(2));
@@ -1253,7 +1221,7 @@ export const attemptJournalContract = (adapter: JournalAdapter) =>
               nextOutbound,
             })),
             Option.some({
-              supervision: [Supervision.make({ sessionId: first, held: true, paused: true })],
+              supervision: [Supervision.make({ sessionId: first, held: true, paused: false })],
               inputs: [input(2, first, "Use pnpm."), input(3, first, "Run the unit tests.")],
               nextInbound: AttemptChannel.Sequence.make(5),
               outbox: [envelope(attemptId, 1)],
@@ -1261,112 +1229,5 @@ export const attemptJournalContract = (adapter: JournalAdapter) =>
             }),
           );
         }).pipe(Effect.scoped),
-    );
-  });
-
-/** Registers the atomicity contract for an adapter that can fail a write mid-transaction. */
-export const attemptJournalWriteFailureContract = (
-  adapter: JournalAdapter<FailingJournalFixture>,
-) =>
-  describe(`${adapter.name} attempt journal write failures`, () => {
-    it.effect("leaves no partial transition after a write fails", () =>
-      Effect.gen(function* () {
-        const fixture = yield* adapter.fixture;
-        const request = storedRequest("attempt-write-failure");
-        const attemptId = request.spec.attemptId;
-        const opened = yield* using(
-          fixture,
-          journal.pipe(Effect.flatMap((journal) => journal.open(request))),
-        );
-        const restore = yield* fixture.rejectOutboxInsert;
-        const failed = yield* using(
-          fixture,
-          journal.pipe(
-            Effect.flatMap((journal) =>
-              journal.transition(
-                attemptId,
-                revision(0),
-                step("AttemptStarted", {
-                  intents: [delegate(1)],
-                  outbound: [envelope(attemptId, 1)],
-                }),
-              ),
-            ),
-            Effect.flip,
-          ),
-        );
-        const unchanged = yield* using(
-          fixture,
-          journal.pipe(Effect.flatMap((journal) => journal.load(attemptId))),
-        );
-        yield* restore;
-        const retried = yield* using(
-          fixture,
-          journal.pipe(
-            Effect.flatMap((journal) =>
-              journal.transition(
-                attemptId,
-                revision(0),
-                step("AttemptStarted", {
-                  intents: [delegate(1)],
-                  outbound: [envelope(attemptId, 1)],
-                }),
-              ),
-            ),
-          ),
-        );
-
-        assert.strictEqual(failed._tag, "JournalError");
-        assert.deepStrictEqual(unchanged, Option.some(opened));
-        assert.strictEqual(retried.revision, 1);
-        assert.strictEqual(retried.delegations.length, 1);
-        assert.strictEqual(retried.outbox.length, 1);
-      }).pipe(Effect.scoped),
-    );
-
-    it.effect("leaves a delegation's progress unchanged when its envelopes fail to reserve", () =>
-      Effect.gen(function* () {
-        const fixture = yield* adapter.fixture;
-        const request = storedRequest("attempt-progress-write-failure");
-        const attemptId = request.spec.attemptId;
-        const first = ChildSessionCount.make(1);
-        const started = yield* using(
-          fixture,
-          Effect.gen(function* () {
-            const store = yield* journal;
-            yield* store.open(request);
-            yield* store.transition(
-              attemptId,
-              revision(0),
-              step("AttemptStarted", { intents: [delegate(1)] }),
-            );
-            yield* store.startDelegation(attemptId, first);
-            return yield* store.load(attemptId);
-          }),
-        );
-        const restore = yield* fixture.rejectOutboxInsert;
-        const failed = yield* using(
-          fixture,
-          journal.pipe(
-            Effect.flatMap((store) =>
-              store.reserveWithProgress(
-                attemptId,
-                [envelope(attemptId, 1)],
-                first,
-                ToolStarted.make({ callId: "call-1", tool: "bash" }),
-              ),
-            ),
-            Effect.flip,
-          ),
-        );
-        const unchanged = yield* using(
-          fixture,
-          journal.pipe(Effect.flatMap((store) => store.load(attemptId))),
-        );
-        yield* restore;
-
-        assert.strictEqual(failed._tag, "JournalError");
-        assert.deepStrictEqual(unchanged, started);
-      }).pipe(Effect.scoped),
     );
   });

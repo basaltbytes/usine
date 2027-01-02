@@ -185,11 +185,11 @@ export const memoryAttemptJournalLayer = Layer.effect(
           yield* save(supervised(previous, supervision));
         }).pipe(serialized);
       }),
-      queueInput: Effect.fn("AttemptJournal.queueInput")(function* (attemptId, input) {
+      queueInput: Effect.fn("AttemptJournal.queueInput")(function* (attemptId, input, supervision) {
         yield* Effect.annotateCurrentSpan({ attemptId, inputSequence: input.inputSequence });
         yield* Effect.gen(function* () {
           const previous = yield* stored(attemptId);
-          yield* save(inputQueued(previous, input));
+          yield* save(inputQueued(supervised(previous, supervision), input));
         }).pipe(serialized);
       }),
       forgetInput: Effect.fn("AttemptJournal.forgetInput")(

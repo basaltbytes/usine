@@ -240,6 +240,18 @@ export const sqliteAttemptJournalLayer = Layer.effect(
         yield* insertEnvelopes(attemptId, envelopes);
         yield* sql`UPDATE ${sql(coordination)} SET next_outbound = ${next} WHERE attempt_id = ${attemptId}`;
       });
+    /** Replaces the stored supervision of a session, which a session without any doesn't have. */
+    const replaceSupervision = (attemptId: AttemptId, change: Supervision) =>
+      Effect.gen(function* () {
+        yield* sql`DELETE FROM ${sql(supervision)} WHERE attempt_id = ${attemptId} AND session_id = ${change.sessionId}`;
+        if (change.held || change.paused)
+          yield* sql`INSERT INTO ${sql(supervision)} ${sql.insert({
+            attempt_id: attemptId,
+            session_id: change.sessionId,
+            held: change.held ? 1 : 0,
+            paused: change.paused ? 1 : 0,
+          })}`;
+      });
     const delegationRow = (attemptId: AttemptId, number: ChildSessionCount) =>
       Effect.gen(function* () {
         const [row] =
@@ -497,14 +509,7 @@ export const sqliteAttemptJournalLayer = Layer.effect(
         yield* Effect.annotateCurrentSpan({ attemptId, sessionId: change.sessionId });
         yield* Effect.gen(function* () {
           yield* coordinationExists(attemptId);
-          yield* sql`DELETE FROM ${sql(supervision)} WHERE attempt_id = ${attemptId} AND session_id = ${change.sessionId}`;
-          if (change.held || change.paused)
-            yield* sql`INSERT INTO ${sql(supervision)} ${sql.insert({
-              attempt_id: attemptId,
-              session_id: change.sessionId,
-              held: change.held ? 1 : 0,
-              paused: change.paused ? 1 : 0,
-            })}`;
+          yield* replaceSupervision(attemptId, change);
         }).pipe(
           transaction,
           Effect.catchTag(
@@ -513,10 +518,11 @@ export const sqliteAttemptJournalLayer = Layer.effect(
           ),
         );
       }),
-      queueInput: Effect.fn("AttemptJournal.queueInput")(function* (attemptId, input) {
+      queueInput: Effect.fn("AttemptJournal.queueInput")(function* (attemptId, input, implied) {
         yield* Effect.annotateCurrentSpan({ attemptId, inputSequence: input.inputSequence });
         yield* Effect.gen(function* () {
           yield* coordinationExists(attemptId);
+          yield* replaceSupervision(attemptId, implied);
           const intervention = yield* encode(InterventionJson)(input.intervention);
           yield* sql`DELETE FROM ${sql(inputs)} WHERE attempt_id = ${attemptId} AND sequence = ${input.inputSequence}`;
           yield* sql`INSERT INTO ${sql(inputs)} ${sql.insert({

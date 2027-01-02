@@ -27,6 +27,7 @@ import {
   OutputSaved,
   QueuedInput,
   SessionSaved,
+  Supervision,
   Transition,
 } from "@usine/durable/coordinator/journal";
 import { sqliteAttemptJournalLayer } from "@usine/durable/coordinator/sqlite";
@@ -170,6 +171,7 @@ const childEvent = (sequence: AttemptChannel.Sequence) =>
         sessionId: childSession.id,
         intervention: encoded,
       }),
+      Supervision.make({ sessionId: childSession.id, held: true, paused: false }),
     );
     const receipt = AttemptChannel.OutboundEnvelope.make({
       version: AttemptChannel.PROTOCOL_VERSION,

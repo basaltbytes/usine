@@ -251,6 +251,9 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
     });
 
   yield* emit(SessionStarted.make({ session }));
+  // Like the shared conversation: no Hold, pause, reply, or unread message keeps a restored report.
+  if (Option.isSome(pending) && !held && !paused && !answering && request.unread.length === 0)
+    yield* finish(pending.value);
   const running: RunningSession = {
     session,
     events: Stream.fromQueue(events),
