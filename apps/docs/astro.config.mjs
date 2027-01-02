@@ -62,6 +62,14 @@ export default defineConfig({
           items: [{ label: "Overview", slug: "guides/overview" }, ...guideGroups],
         },
         {
+          label: "Deployment",
+          items: [
+            { label: "Overview", slug: "deployment" },
+            { slug: "deployment/mac-mini-factory" },
+            { slug: "deployment/tailscale" },
+          ],
+        },
+        {
           label: "Reference",
           items: [
             { label: "CLI", slug: "reference/cli" },
