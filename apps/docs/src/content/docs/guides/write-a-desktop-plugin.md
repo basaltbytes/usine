@@ -89,7 +89,7 @@ An entry needs a declaration in `plugin.json` and a function with the same ID in
      "id": "ci-builds",
      "name": "CI builds",
      "version": "0.1.0",
-     "contract": "0.6",
+     "contract": "0.7",
      "contributes": {
        "commands": [{ "id": "greet", "title": "Say hello" }],
        "slots": {
@@ -187,11 +187,17 @@ const workers = () => {
   return ui.table({
     columns: [
       { title: "Worker", grow: 1, w: 160 },
-      { title: "Slots in use", w: 104, align: "end" },
+      { title: "Slots", w: 216 },
       { title: "State", w: 96 },
+      { title: "Last preflight", w: 104 },
     ],
     rows: overview.workers.map((worker) => ({
-      cells: [worker.name, `${worker.used} of ${worker.capacity}`, state(worker)],
+      cells: [
+        worker.name,
+        slots(worker),
+        state(worker),
+        worker.preflightAt ? ui.relativeTime(worker.preflightAt) : "None",
+      ],
       onPress: () => commands.run("worker.open", worker.name),
     })),
   });
@@ -199,10 +205,29 @@ const workers = () => {
 ```
 
 - Each column has a title. Set `w` for a width in points, or `grow` for a share of the free space. With both, the column grows from `w`. To align a column to the right, set `align: "end"`.
-- Each row has `cells`, one for each column. A cell is a text, a number, or a node, such as the result of `state`, which is a `ui.pill`.
+- Each row has `cells`, one for each column. A cell is a text, a number, or a node, such as the result of `state`, which is a `ui.pill`. [Show charts and times](#show-charts-and-times) describes the other two functions.
 - To make a row act like a button, give it `onPress`. In the example, it opens the worker.
 
 To try the example, copy its folder to the plugins folder. To show a report, a file, or a patch, use [`ui.markdown`](/reference/desktop-plugins/ui/#markdown), [`ui.code`](/reference/desktop-plugins/ui/#code), or [`ui.diff`](/reference/desktop-plugins/ui/#diff). Each of them, like `ui.text`, shows at most 200,000 characters. When a text is longer, the log of the plugin says so.
+
+## Show charts and times
+
+In the table of the `workers` example, the column **Slots** has a meter beside the numbers:
+
+```js title="init.js"
+const slots = ({ used, capacity }) =>
+  ui.row({ align: "center", gap: 8 }, [
+    ui.meter({ value: used, max: capacity, label: `${used} of ${capacity} slots` }),
+    ui.text(`${used} / ${capacity}`),
+  ]);
+```
+
+- `ui.meter` shows how much of `max` is in use. Up to a `max` of 24, each unit has a bar of its own. `label` is what a screen reader says.
+- `ui.sparkline([3, 5, 4])` draws a line, and `ui.bars([3, 5, 4])` draws a bar for each number. Set `color` to one of the [colors](/reference/desktop-plugins/manifest/#colors), and `w` and `h` for the size. A sparkline has at most 500 values, and `ui.bars` has at most 100.
+
+The column **Last preflight** shows an age with `ui.relativeTime`. For the time since a start, such as how long a run takes, use `ui.elapsed(run.startedAt)`. With `until`, as in `ui.elapsed(run.startedAt, { until: run.endedAt })`, it shows the whole duration once the run has ended.
+
+Both take a number of milliseconds, such as `Date.now()`, or an ISO 8601 time. The app keeps them current and doesn't call your function again, so you need no timer.
 
 ## Find an error
 
@@ -220,7 +245,7 @@ These are the errors that you can meet first:
 | `init.js has no handler for the section to-check` | Add a function with this ID to `definePlugin`, in the same slot as in `plugin.json`. |
 | `plugin.json isn't JSON: …` | Correct the file at the line and column in the message. |
 | `contributes.commands[0].title is missing` | Add the field. The message names its place in `plugin.json`. |
-| `CI builds requires contract 0.5. This version of usine has 0.6.` | See [Contract version](#contract-version). |
+| `CI builds requires contract 0.6. This version of usine has 0.7.` | See [Contract version](#contract-version). |
 | `id can't be page, because usine uses it` | Rename the plugin. For the ID `page`, see [Contract version](#contract-version). |
 | `A plugin can't run run.retry` | Use a command that [plugins can run](#what-a-plugin-can-do). |
 

@@ -8,6 +8,13 @@ const state = ({ paused, used, capacity }) => {
   return ui.pill("Available", { tone: "good" });
 };
 
+/** @param {import("@usine/desktop").Worker} worker */
+const slots = ({ used, capacity }) =>
+  ui.row({ align: "center", gap: 8 }, [
+    ui.meter({ value: used, max: capacity, label: `${used} of ${capacity} slots` }),
+    ui.text(`${used} / ${capacity}`),
+  ]);
+
 const workers = () => {
   const overview = data.overview();
   if (!overview) return null;
@@ -15,11 +22,17 @@ const workers = () => {
   return ui.table({
     columns: [
       { title: "Worker", grow: 1, w: 160 },
-      { title: "Slots in use", w: 104, align: "end" },
+      { title: "Slots", w: 216 },
       { title: "State", w: 96 },
+      { title: "Last preflight", w: 104 },
     ],
     rows: overview.workers.map((worker) => ({
-      cells: [worker.name, `${worker.used} of ${worker.capacity}`, state(worker)],
+      cells: [
+        worker.name,
+        slots(worker),
+        state(worker),
+        worker.preflightAt ? ui.relativeTime(worker.preflightAt) : "None",
+      ],
       onPress: () => commands.run("worker.open", worker.name),
     })),
   });
