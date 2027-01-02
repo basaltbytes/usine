@@ -18,22 +18,25 @@ export const Slug = Schema.String.check(Schema.isPattern(/^[a-z0-9_-]+$/u));
 export const Settings = Schema.Struct({
   organization: Slug,
   projects: Schema.NonEmptyArray(Slug),
-  pollMinutes: Schema.Int.check(Schema.isGreaterThan(0)).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(5)),
-  ),
-  baseUrl: Schema.String.check(
-    Schema.makeFilter((value) => {
-      const url = URL.parse(value);
-      return (
-        url !== null &&
-        ["https:", "http:"].includes(url.protocol) &&
-        url.username === "" &&
-        url.password === "" &&
-        url.search === "" &&
-        url.hash === ""
-      );
-    }),
-  ).pipe(Schema.withDecodingDefaultKey(Effect.succeed("https://sentry.io"))),
+  pollMinutes: Schema.Int.check(Schema.isGreaterThan(0))
+    .annotate({ default: 5 })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
+  // The JSON Schema leaves out an annotation that follows a custom filter.
+  baseUrl: Schema.String.annotate({ default: "https://sentry.io" })
+    .check(
+      Schema.makeFilter((value) => {
+        const url = URL.parse(value);
+        return (
+          url !== null &&
+          ["https:", "http:"].includes(url.protocol) &&
+          url.username === "" &&
+          url.password === "" &&
+          url.search === "" &&
+          url.hash === ""
+        );
+      }),
+    )
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed("https://sentry.io"))),
 }).pipe(Schema.encodeKeys({ pollMinutes: "poll_minutes", baseUrl: "base_url" }));
 export type Settings = typeof Settings.Type;
 export const IssueId = Schema.String.check(Schema.isPattern(/^\d+$/u));
