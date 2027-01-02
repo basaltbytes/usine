@@ -20,7 +20,10 @@ export type CheckoutOrigin = typeof CheckoutOrigin.Type;
 export class Trusted extends Schema.TaggedClass<
   Trusted,
   Brand.Brand<"@usine/core/attempt/trust/Trusted">
->("RepositoryTrust/Trusted")("Trusted", {
+>(
+  // Stryker disable next-line StringLiteral: The identifier is only in debug text. Stored values and decoding errors have the tag and the fields.
+  "RepositoryTrust/Trusted",
+)("Trusted", {
   /** The setting when the attempt started. */
   mode: RepositoryTrustMode,
   /** `setting` for the mode `all`, or `repository-branch` for a checkout from the repository. */
@@ -31,7 +34,10 @@ export class Trusted extends Schema.TaggedClass<
 export class Locked extends Schema.TaggedClass<
   Locked,
   Brand.Brand<"@usine/core/attempt/trust/Locked">
->("RepositoryTrust/Locked")("Locked", {
+>(
+  // Stryker disable next-line StringLiteral: The identifier is only in debug text. Stored values and decoding errors have the tag and the fields.
+  "RepositoryTrust/Locked",
+)("Locked", {
   /** The setting when the attempt started. */
   mode: RepositoryTrustMode,
   /** `setting` for the mode `none`. */
