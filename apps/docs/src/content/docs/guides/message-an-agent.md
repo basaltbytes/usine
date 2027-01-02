@@ -39,7 +39,7 @@ The agent reads your message after its current step and goes on with its task. W
 - To let the run go on, select **Resume**. If the agent finished its task, the run takes its report. If the agent only answered you, it continues its task first.
 - To ask for more, send another message.
 
-The wait keeps a run from ending with a reply to you in place of the agent's work. The time that the run waits, and the time that the agent works on your message, don't count toward `max_attempt_minutes`. The time of a pause without a message does.
+The wait keeps a run from ending with a reply to you in place of the agent's work. The time that the run waits, the time that the agent works on your message, and the time of a pause don't count toward `max_attempt_minutes`.
 
 Pauses, waits, and unread messages survive a restart of the server. The attempt shows **Operator intervened**.
 
