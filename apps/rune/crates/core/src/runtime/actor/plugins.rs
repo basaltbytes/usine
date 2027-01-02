@@ -1,12 +1,16 @@
 //! The scripts of the desktop app: `init.js` and the plugin folders.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
+use reqwest::Url;
 use tracing::{info, warn};
 
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
-use crate::plugins::{NewPlugin, PluginFiles, PluginReader, ScriptFolders, blocked, prepare};
+use crate::plugins::{
+    HttpError, NewPlugin, PluginFiles, PluginHttp, PluginReader, PluginRequest, ScriptFolders,
+    TIME_LIMIT, blocked, prepare,
+};
 
 impl RuntimeActor {
     /// Tells the app which scripts are off, then reads their files.
@@ -94,8 +98,67 @@ impl RuntimeActor {
                 plugin,
                 hidden,
             } => self.create_plugin(*request, plugin.clone(), hidden.clone()),
+            AppCommand::PluginFetch {
+                plugin,
+                request,
+                what,
+                wanted,
+            } => self.fetch_for_plugin(plugin.clone(), *request, what, wanted.clone()),
             _ => {}
         }
+    }
+
+    fn fetch_for_plugin(
+        &mut self,
+        plugin: String,
+        request: u64,
+        what: &PluginRequest,
+        wanted: Weak<()>,
+    ) {
+        let (what, sink) = (what.clone(), Arc::clone(&self.sink));
+        let instances = self.instance_addresses();
+        let http = self.plugin_http().map_err(|error| {
+            warn!(%plugin, %error, "No client for the requests of scripts");
+            HttpError::no_client(&what, error)
+        });
+        tokio::spawn(async move {
+            let result = match http {
+                Ok(http) => {
+                    http.fetch(&plugin, what, &wanted, &instances, TIME_LIMIT)
+                        .await
+                }
+                Err(error) => Err(error),
+            };
+            sink.emit(BackendEvent::PluginFetched {
+                plugin,
+                request,
+                result,
+            });
+        });
+    }
+
+    fn plugin_http(&mut self) -> Result<PluginHttp, reqwest::Error> {
+        if let Some(http) = &self.plugin_http {
+            return Ok(http.clone());
+        }
+        let http = PluginHttp::new()?;
+        Ok(self.plugin_http.insert(http).clone())
+    }
+
+    /// The addresses of every saved instance, and of the connected one.
+    fn instance_addresses(&self) -> Vec<Url> {
+        let saved = self.config.values().connections.iter();
+        let saved = saved.filter_map(|connection| connection.origin());
+        let connected = [self.active_target.origin(), self.snapshot.url.as_deref()];
+        let addresses = saved.chain(connected.into_iter().flatten());
+        addresses
+            .filter_map(|address| {
+                let parsed = Url::parse(address);
+                parsed
+                    .inspect_err(|error| warn!(address, %error, "No address of an instance"))
+                    .ok()
+            })
+            .collect()
     }
 
     fn create_plugin(&self, request: u64, plugin: NewPlugin, hidden: Option<String>) {

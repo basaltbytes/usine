@@ -2,7 +2,10 @@ use std::collections::BTreeSet;
 
 use super::preferences::App;
 use super::*;
-use crate::plugins::{PluginFiles, blocked};
+use crate::plugins::{
+    GivenBody, GivenRequest, HttpError, HttpErrorCode, PluginFiles, PluginRequest, PluginResponse,
+    blocked,
+};
 
 impl App {
     /// The scripts that `config.json` turns off, as the app hears it after event `from`.
@@ -163,4 +166,64 @@ async fn no_plugins_reads_no_script() {
         _ => None,
     };
     assert_eq!(app.sink.wait_for(0, answer).await, 0);
+}
+
+/// Asks for the address `to` in the name of `init.js`, and returns the answer.
+async fn fetch(app: &App, request: u64, to: &str) -> Result<PluginResponse, HttpError> {
+    let what = PluginRequest::new(GivenRequest {
+        url: Some(to.to_owned()),
+        method: Some("GET".to_owned()),
+        headers: Some(Vec::new()),
+        body: GivenBody::Nothing,
+    });
+    let holds = Arc::new(());
+    app.handle.send(AppCommand::PluginFetch {
+        plugin: "user".to_owned(),
+        request,
+        what: Box::new(what.expect("a request")),
+        wanted: Arc::downgrade(&holds),
+    });
+    let answer = |event: &BackendEvent| match event {
+        BackendEvent::PluginFetched {
+            plugin,
+            request: answered,
+            result,
+        } if plugin == "user" && *answered == request => Some(result.clone()),
+        _ => None,
+    };
+    app.sink.wait_for(0, answer).await
+}
+
+/// Catches an instance that the runtime doesn't name among those which scripts can't reach: a saved
+/// one, that of `--origin`, and the local server.
+#[tokio::test]
+async fn scripts_reach_other_services_but_no_instance() {
+    let (service, _) = spawn_mock_server(|_| MockReply::json(200, json!("up"))).await;
+    // Too old for the app, which shows its address all the same.
+    let old = json!({ "release": "0.0.1", "api": "0.0.1" });
+    let (instance, _) = spawn_mock_server(move |_| MockReply::json(200, old.clone())).await;
+    let saved = json!({ "connections": [{
+        "id": "saved", "name": "Saved", "kind": "remote", "origin": "https://usine.example.com",
+    }] });
+    let tmp = TempDir::new().expect("temp dir");
+    let options = LaunchOptions {
+        origin: Some(instance.clone()),
+        ..LaunchOptions::default()
+    };
+    let app = App::launch_with(&tmp, &saved.to_string(), options);
+    let refused = |answer: Result<PluginResponse, HttpError>| {
+        answer.expect_err("a refusal").code == HttpErrorCode::InstanceNotAllowed
+    };
+    assert_eq!(fetch(&app, 1, &service).await.expect("up").text, "\"up\"");
+    assert!(refused(fetch(&app, 2, "https://usine.example.com/a").await));
+    assert!(refused(fetch(&app, 3, &instance).await));
+
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::launch_local(&tmp, &instance);
+    let ready = |event: &BackendEvent| match event {
+        BackendEvent::ServerStatusChanged(server) => server.url.clone(),
+        _ => None,
+    };
+    app.sink.wait_for(0, ready).await;
+    assert!(refused(fetch(&app, 1, &instance).await));
 }

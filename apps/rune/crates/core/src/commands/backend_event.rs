@@ -411,6 +411,13 @@ pub enum BackendEvent {
         id: String,
         result: Result<std::path::PathBuf, crate::plugins::NotCreated>,
     },
+    /// What a service answered to a script, or why it didn't. Answers the
+    /// [`super::AppCommand::PluginFetch`] with the same `request`.
+    PluginFetched {
+        plugin: String,
+        request: u64,
+        result: Result<crate::plugins::PluginResponse, crate::plugins::HttpError>,
+    },
     ConversationEventsLoaded {
         conversation_id: String,
         events: Vec<ConversationEventEntry>,

@@ -228,6 +228,17 @@ impl std::fmt::Debug for AppCommand {
                 .field("plugin", plugin)
                 .field("hidden", hidden)
                 .finish(),
+            Self::PluginFetch {
+                plugin,
+                request,
+                what,
+                wanted: _,
+            } => f
+                .debug_struct("PluginFetch")
+                .field("plugin", plugin)
+                .field("request", request)
+                .field("what", what)
+                .finish_non_exhaustive(),
             Self::OpenLoops => f.write_str("OpenLoops"),
             Self::FetchFlowProject { project } => f
                 .debug_struct("FetchFlowProject")

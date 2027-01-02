@@ -1,6 +1,7 @@
 //! Commands dispatched from Rune UI interactions to the background Tokio actor.
 
 use std::path::PathBuf;
+use std::sync::Weak;
 
 use serde_json::{Map, Value};
 
@@ -183,6 +184,16 @@ pub enum AppCommand {
         plugin: crate::plugins::NewPlugin,
         /// Why the window wouldn't show the plugin. The runtime then writes nothing.
         hidden: Option<String>,
+    },
+    /// Sends a request of a script to another service.
+    /// [`super::BackendEvent::PluginFetched`] answers.
+    PluginFetch {
+        plugin: String,
+        /// Comes back in the answer. No other request of this launch has it.
+        request: u64,
+        what: Box<crate::plugins::PluginRequest>,
+        /// Gone once nobody waits for the answer. The request then follows no further redirect.
+        wanted: Weak<()>,
     },
     OpenLoops,
     FetchFlowProject {

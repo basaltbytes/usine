@@ -3855,6 +3855,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "url",
  "usine-rune-plugin-contract",
  "uuid",
