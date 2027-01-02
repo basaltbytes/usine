@@ -37,7 +37,8 @@ const SCENARIO_TIMEOUT_MS = 60_000;
 // `npm view ... dependencies` with none, except for `@usine/server`, whose release depends on the
 // `@usine/plugin` of its own version. With a fake-npm-12 file, prints it in an array, as npm 12 does.
 // Answers `npm view <name>@<version> peerDependencies` from the fake-registry folder where it runs,
-// as the `.npmrc` there would choose the registry. Records `npm install`.
+// as the `.npmrc` there would choose the registry. Records `npm install`, which also adds a line to
+// `pnpm-workspace.yaml` if the folder has one, as pnpm 12 does.
 const FAKE_NPM = `#!/bin/sh
 if [ "$1" = view ]; then
   case "$3" in
@@ -58,6 +59,7 @@ if [ "$1" = view ]; then
 fi
 if [ "$1" = install ]; then
   echo install >> fake-npm.log
+  [ -e pnpm-workspace.yaml ] && echo "# install" >> pnpm-workspace.yaml
   exit 0
 fi
 exit 1
@@ -334,8 +336,12 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
         assert.include(without.stderr, "ERESOLVE");
         assert.strictEqual(withOverrides.status, 0, withOverrides.stderr);
 
-        // The plugin accepts the server's version now: a run at the same release removes it.
+        // The plugin accepts the server's version now: a run at the same release removes it, and
+        // commits the settings that the install changed.
         installFixture(directory, "^2.0.0");
+        writeFileSync(join(directory, "pnpm-workspace.yaml"), "minimumReleaseAge: 1440\n");
+        git(directory, "add", "pnpm-workspace.yaml");
+        git(directory, "commit", "--quiet", "-m", "Set the release age");
 
         yield* upgrade(directory, upgradeTo("2.0.0")).pipe(Effect.provide(fakeLevel));
 

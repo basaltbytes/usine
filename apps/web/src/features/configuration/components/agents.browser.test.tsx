@@ -217,6 +217,19 @@ const interceptFetch = (answer: (request: Request) => Promise<Response | undefin
   });
 };
 
+// Catches a form that opens only after the client's default retry of the read that finds no agent.
+it("opens the form of a new agent after one read of its name", async () => {
+  queryClient.setDefaultOptions({ queries: { staleTime: Infinity, retry: 1 } });
+  let reads = 0;
+  interceptFetch(async ({ url }) => {
+    if (new URL(url).pathname === "/api/configuration/entities/agent/beta") reads++;
+    return undefined;
+  });
+  await startAgent();
+  await expect.element(model()).toBeVisible();
+  expect(reads).toBe(1);
+});
+
 const unavailable = () => Response.json({}, { status: 503 });
 
 /** Holds the read of the model catalog until the test ends it with one of the returned functions. */

@@ -125,7 +125,8 @@ export const CreationForm = ({
             setChecking(true);
             setError(null);
             void client
-              .fetchQuery(entityQuery(entityKey(kind, identifier.value)))
+              // A free name answers with an error, which a retry would only delay.
+              .fetchQuery({ ...entityQuery(entityKey(kind, identifier.value)), retry: false })
               .then(
                 () => setError(editorCopy.alreadyExists),
                 (cause: unknown) => {
