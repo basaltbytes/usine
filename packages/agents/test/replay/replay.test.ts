@@ -287,7 +287,7 @@ for (const state of [
           let committedUsage = Option.none<SessionTokensUpdated>();
           const tracksUsage = state === "usage" || state === "usage-after-recovery";
           const idle = state === "idle" || state === "idle-unread";
-          // Guidance that reached the retained process before the restart, without a receipt.
+          // Guidance without a receipt, which the retained process didn't get before the restart.
           const restored = {
             id: OperatorMessageId.make("6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"),
             message: "Restored guidance",
@@ -484,11 +484,16 @@ for (const state of [
                 }
               }
               yield* resumed.intervene(Steer.make({ message: guidance }), () => Effect.void);
-              const count = state === "fresh" ? 3 : 2;
+              const count = state === "fresh" || state === "idle-unread" ? 3 : 2;
               const inputs = yield* fileWithLines(`${fixture.cwd}/user-messages`, count);
               assert.lengthOf(inputs, count, "reattachment sends no task or continuation prompt");
               assert.include(inputs[0] ?? "", fixture.request.prompt);
               assert.include(inputs[count - 1] ?? "", guidance);
+              if (state === "idle-unread") {
+                const resent = inputs[1] ?? "";
+                assert.include(resent, restored.message);
+                assert.include(resent, restored.id, "Claude skips a repeated message by its UUID");
+              }
               if (!idle && !tracksUsage) yield* fixture.controls.releaseCommand;
               if (tracksUsage) {
                 let latest = Option.none<SessionTokensUpdated>();
