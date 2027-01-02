@@ -145,9 +145,9 @@ afterEach(() => {
   host.remove();
 });
 
-// Catches a button that doesn't follow the session, a message without the Hold that keeps an agent
-// that only answers it from ending the run, a resume that leaves a Hold or returns a reply as the
-// report, and a box that differs from the desktop app's.
+// Catches a button that doesn't follow the session, a message or a resume that leaves the run
+// waiting under a Hold, a resume that returns a reply as the report, and a box that differs from the
+// desktop app's.
 describe("one button follows a session", () => {
   for (const { name, transcript: entries, status, empty, text } of cases.cases)
     it(`that ${name}`, async () => {
@@ -202,7 +202,7 @@ it("sends with Enter, once, and takes a new line with Shift+Enter", async () => 
   await userEvent.keyboard("{Enter}{Enter}");
   await expect.element(box()).toHaveValue("");
   expect(await actions()).toEqual([
-    { _tag: "OperatorMessage", message: "Check the second approach\nwith me" },
+    { _tag: "Steer", message: "Check the second approach\nwith me" },
   ]);
 });
 
@@ -217,9 +217,7 @@ it("pauses nothing on a double-click on Send", async () => {
     .element()
     .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 }));
   await button("Pause").click();
-  await expect
-    .poll(actions)
-    .toEqual([{ _tag: "OperatorMessage", message: "Go on" }, { _tag: "Interrupt" }]);
+  await expect.poll(actions).toEqual([{ _tag: "Steer", message: "Go on" }, { _tag: "Interrupt" }]);
 });
 
 // Catches a key that sends the draft, or that stops working while the box has one, and palette
@@ -237,6 +235,8 @@ it("pauses with the key and resumes from the palette, also over a draft", async 
   await userEvent.keyboard("{Control>}k{/Control}");
   await page.getByRole("option", { name: "Resume reviewer", exact: true }).click();
   await expect.poll(actions).toEqual([{ _tag: "Steer", message: cases.resumeMessage }]);
+  await expect.element(button("Send and resume")).toBeEnabled();
+  await expect.element(box()).toHaveValue("Not yet");
 });
 
 // Catches a refused message that is lost, or a box that stays blocked after the refusal.

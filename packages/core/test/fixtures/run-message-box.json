@@ -9,7 +9,7 @@
       "empty": { "button": "Pause", "sends": [{ "_tag": "Interrupt" }] },
       "text": {
         "button": "Send",
-        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+        "sends": [{ "_tag": "Steer", "message": "Check a run that waits for CI." }]
       }
     },
     {
@@ -24,7 +24,10 @@
       "empty": { "button": "Pause", "sends": [{ "_tag": "Interrupt" }] },
       "text": {
         "button": "Send",
-        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+        "sends": [
+          { "_tag": "Steer", "message": "Check a run that waits for CI." },
+          { "_tag": "Release" }
+        ]
       }
     },
     {
@@ -52,7 +55,7 @@
       },
       "text": {
         "button": "Send and resume",
-        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+        "sends": [{ "_tag": "Steer", "message": "Check a run that waits for CI." }]
       }
     },
     {
@@ -73,7 +76,7 @@
       },
       "text": {
         "button": "Send and resume",
-        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+        "sends": [{ "_tag": "Steer", "message": "Check a run that waits for CI." }]
       }
     },
     {
@@ -98,7 +101,10 @@
       },
       "text": {
         "button": "Send and resume",
-        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+        "sends": [
+          { "_tag": "Steer", "message": "Check a run that waits for CI." },
+          { "_tag": "Release" }
+        ]
       }
     },
     {
@@ -123,7 +129,10 @@
       },
       "text": {
         "button": "Send and resume",
-        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+        "sends": [
+          { "_tag": "Steer", "message": "Check a run that waits for CI." },
+          { "_tag": "Release" }
+        ]
       }
     },
     {
@@ -139,7 +148,10 @@
       "empty": { "button": "Resume", "sends": [{ "_tag": "Release" }] },
       "text": {
         "button": "Send and resume",
-        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+        "sends": [
+          { "_tag": "Steer", "message": "Check a run that waits for CI." },
+          { "_tag": "Release" }
+        ]
       }
     },
     {
@@ -157,7 +169,7 @@
       "empty": { "button": "Pause", "sends": [{ "_tag": "Interrupt" }] },
       "text": {
         "button": "Send",
-        "sends": [{ "_tag": "OperatorMessage", "message": "Check a run that waits for CI." }]
+        "sends": [{ "_tag": "Steer", "message": "Check a run that waits for CI." }]
       }
     },
     {

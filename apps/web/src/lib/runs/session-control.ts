@@ -15,7 +15,7 @@ import type { TranscriptSession } from "~/lib/runs/transcript/model";
 
 /**
  * Returns whether the session does nothing until the operator acts: it is paused, or its turn ended
- * under a Hold, which a message places.
+ * under a Hold, which an `OperatorMessage` from the API places.
  */
 export const sessionWaits = ({
   paused,
@@ -24,11 +24,20 @@ export const sessionWaits = ({
 }: Pick<TranscriptSession, "paused" | "held" | "idle">): boolean => paused || (held && idle);
 
 /**
+ * Returns the requests, in their order, that give the session a message and let the run go on
+ * without the operator. The Release ends the Hold of the turn that reads the message.
+ */
+export const messageActions = (
+  { held }: Pick<TranscriptSession, "held">,
+  message: string,
+): ReadonlyArray<OperatorAction> => [Steer.make({ message }), ...(held ? [Release.make()] : [])];
+
+/**
  * Returns the requests, in their order, that let a session that waits go on.
  *
  * A Release ends the session with its last answer, so it goes alone only when that answer is the
- * report. A reply to the operator isn't one: the session gets a message first, and the Release then
- * ends the Hold of the turn that the message starts. Only a message ends a pause.
+ * report. A reply to the operator isn't one, so the session gets a message first. Only a message
+ * ends a pause.
  */
 export const resumeActions = ({
   paused,
@@ -37,10 +46,8 @@ export const resumeActions = ({
 }: Pick<
   TranscriptSession,
   "paused" | "held" | "answeredOperator"
->): ReadonlyArray<OperatorAction> => [
-  ...(paused || answeredOperator ? [Steer.make({ message: resumeMessage })] : []),
-  ...(held ? [Release.make()] : []),
-];
+>): ReadonlyArray<OperatorAction> =>
+  paused || answeredOperator ? messageActions({ held }, resumeMessage) : [Release.make()];
 
 export const sessionTarget = ({ session }: TranscriptSession): SessionTarget =>
   session._tag === "ParentSession"

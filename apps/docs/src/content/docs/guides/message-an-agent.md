@@ -34,12 +34,16 @@ An agent finishes its current command before it stops, so the transcript shows *
 
 ## After you send a message
 
-The agent reads your message after its current step and goes on with its task. When its turn ends, it shows **Waiting for you** and the run waits:
+The agent reads your message after its current step, answers it, and goes on with its task. The run doesn't wait for you. If the agent ends its turn with only an answer to you, usine starts one more turn for the task, and the run takes the report of that turn. The transcript shows the answer and the work that follows.
+
+To make the agent wait for you, select **Pause**.
+
+An agent shows **Waiting for you** if its turn ended after an [`OperatorMessage` from the API](#use-the-api), or after a message that you sent before an upgrade to this behavior. The run then waits:
 
 - To let the run go on, select **Resume**. If the agent finished its task, the run takes its report. If the agent only answered you, it continues its task first.
-- To ask for more, send another message.
+- To ask for more, send another message. The agent answers it and goes on with its task.
 
-The wait keeps a run from ending with a reply to you in place of the agent's work. The time that the run waits, the time that the agent works on your message, and the time of a pause don't count toward `max_attempt_minutes`.
+The time that the agent works on your message counts toward `max_attempt_minutes`. The time of a pause and the time that the run waits for you don't count.
 
 Pauses, waits, and unread messages survive a restart of the server. The attempt shows **Operator intervened**.
 
@@ -50,10 +54,16 @@ Pauses, waits, and unread messages survive a restart of the server. The attempt 
 - After a restart of the server, the run waits for the turn of a message that Claude Code hasn't read yet. If Claude Code lost the message, send it again, or set [`max_background_wait_minutes`](/reference/configuration/settings/#background-work) so that the session fails after that time. The limit applies only if Claude Code reports when it is idle.
 - If a turn ends without a result and no other message can still start a turn, the session fails with "The agent session ended without an answer".
 
-An attempt fails if its last answer replies to you and the attempt produced no commit, pull request, comment, or step output.
+An attempt fails if its report only replies to you and the attempt produced no commit, pull request, comment, or step output. This can happen after a `Release` from the API, or after the agent waited for background work until the limit passed.
 
 ## Use the API
 
-`POST /api/runs/{runId}/intervene` takes more actions than the box. A `Steer` is a message after which the run doesn't wait: if the agent only answers it, the attempt ends with that answer. See the [Operator HTTP API](/reference/operator-api/).
+`POST /api/runs/{runId}/intervene` takes these actions, among others:
+
+- `Steer` is the message that the box sends. If the agent only answers it, the agent goes on with its task in one more turn. The run doesn't wait.
+- `OperatorMessage` is a message that also holds the agent: when its turn ends, it shows **Waiting for you**, and the run waits for a `Release`.
+- `Release` ends the hold. If the agent's turn already ended, the run takes its last answer as the report, also when that answer only replies to you. To let the agent continue its task instead, send a `Steer` and then a `Release`, as the box does.
+
+See the [Operator HTTP API](/reference/operator-api/).
 
 On the run page outline, sessions with a local checkout and local harness credential also offer a terminal icon (**Resume details**) with a copyable CLI command to resume the session locally. The command is available after the attempt ends, with any outcome. Until then, **Resume details** shows **Available after the attempt ends.** Gateway-authenticated Codex sessions omit this action because a local terminal does not have the gateway credential.
