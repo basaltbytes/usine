@@ -18,7 +18,7 @@ use super::draw::{Drawn, Status};
 use super::faults::Limit;
 use super::imports::Reach;
 use super::log::ScriptLog;
-use super::nodes::{Look, host_nodes};
+use super::nodes::{Clocks, Look, host_nodes};
 use super::pages::CardSlot;
 use super::sections::Section;
 use super::snapshots::{Snapshots, View};
@@ -27,6 +27,7 @@ use super::version::{Accepted, UnknownFields};
 use super::watchdog::{Entered, Watchdog};
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::live_clock::LiveClockStore;
 
 /// The time that a script can use in one go, that its calls in one frame share, and that its cards
 /// do.
@@ -175,6 +176,10 @@ fn compile(code: &ScriptCode, reach: Reach) -> Outcome {
 #[derive(Clone)]
 pub(super) struct Kit {
     pub snapshots: Rc<Snapshots>,
+    pub clocks: Rc<LiveClockStore>,
+    /// Another number for each start of a script. The window can keep nodes of a version that ended,
+    /// whose clocks then aren't those of the next one.
+    pub run: u64,
     pub waker: Option<Waker>,
     pub watchdog: Option<Rc<Watchdog>>,
     pub theme: Provided<UsineTheme>,
@@ -206,6 +211,8 @@ pub(super) struct Engine {
     watchdog: Option<Rc<Watchdog>>,
     waker: Option<Waker>,
     pub(super) cards: Cards,
+    /// See [`Kit::run`].
+    pub(super) run: u64,
 }
 
 /// What `init.js` registered.
@@ -273,7 +280,13 @@ impl Engine {
         let shared = Rc::new(Shared::new(Rc::clone(&kit.snapshots), look.clone()));
         let speaks = Rc::new(Cell::new(false));
         let unknown = version.unknown_fields();
-        let options = host_nodes(&look).fold(ScriptOptions::new(), ScriptOptions::node);
+        let clocks = Clocks {
+            store: Rc::clone(&kit.clocks),
+            snapshots: Rc::clone(&kit.snapshots),
+            run: kit.run,
+            waker: kit.waker.clone(),
+        };
+        let options = host_nodes(&look, clocks).fold(ScriptOptions::new(), ScriptOptions::node);
         let options = options
             .palette(look.palette())
             .text(kit.theme.body_sm(), WEIGHTS)
@@ -354,6 +367,7 @@ impl Engine {
             watchdog: kit.watchdog.clone(),
             waker: kit.waker.clone(),
             cards: Cards::default(),
+            run: kit.run,
         };
         let listed = if engine.shared.changed.take() {
             let listed = engine.listed();

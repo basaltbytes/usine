@@ -3,11 +3,10 @@
 use rune::{Align, Cursor, El, Tx, col, row};
 use rune_psychoscript::{Data, NodeArgs};
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::flag;
 use super::texts::in_height;
+use super::{flag, read};
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::components::{Column, CustomColumn, plugin_table};
@@ -64,11 +63,6 @@ fn place(cell: El, align: Align) -> El {
         Align::End => cell.justify_end(),
         _ => cell,
     }
-}
-
-fn read<T: DeserializeOwned>(args: &NodeArgs, name: &str) -> Result<T, String> {
-    let data = args.data(name).unwrap_or(Data::Nil);
-    data.decode().map_err(|error| format!("{name}: {error}"))
 }
 
 pub(super) fn table(

@@ -10,11 +10,15 @@ use super::super::display::rest;
 use super::*;
 use crate::plugins::snapshots::Snapshots;
 
-type Clock = Rc<Cell<DateTime<Utc>>>;
+pub(super) type Clock = Rc<Cell<DateTime<Utc>>>;
 
 /// A window with nothing on its page but the cards `ids` of `slots`, which read the time from the
 /// clock.
-fn mount_with_clock(ids: &[&str], slots: &str, start: DateTime<Utc>) -> (Runtime<AppState>, Clock) {
+pub(super) fn mount_with_clock(
+    ids: &[&str],
+    slots: &str,
+    start: DateTime<Utc>,
+) -> (Runtime<AppState>, Clock) {
     let clock = Rc::new(Cell::new(start));
     let read = Rc::clone(&clock);
     let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
@@ -30,6 +34,7 @@ fn mount_with_clock(ids: &[&str], slots: &str, start: DateTime<Utc>) -> (Runtime
     rt.update(|state, _| {
         // Their clocks would wake the window too.
         state.desk.running.clear();
+        state.desk.polls.clear();
         state.desktop_plugins.stale = true;
     });
     wait(&mut rt, 1.0);
@@ -37,7 +42,7 @@ fn mount_with_clock(ids: &[&str], slots: &str, start: DateTime<Utc>) -> (Runtime
 }
 
 /// Lets the window sleep until something wakes it, and draws the frame that is due then.
-fn sleep(rt: &mut Runtime<AppState>, clock: &Clock) -> Duration {
+pub(super) fn sleep(rt: &mut Runtime<AppState>, clock: &Clock) -> Duration {
     let sleep = rest(rt).expect("a wake for an age");
     clock.set(clock.get() + sleep);
     rt.frame(sleep.as_secs_f64());
