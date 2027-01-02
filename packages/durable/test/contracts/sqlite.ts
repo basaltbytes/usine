@@ -33,6 +33,9 @@ export const sqliteAdapter: JournalAdapter<SqliteFixture> = {
       rejectOutboxInsert: statement(
         "CREATE TRIGGER reject_outbox BEFORE INSERT ON usine_attempt_outbox BEGIN SELECT RAISE(ABORT, 'outbox unavailable'); END",
       ).pipe(Effect.as(statement("DROP TRIGGER reject_outbox").pipe(Effect.asVoid))),
+      rejectInputInsert: statement(
+        "CREATE TRIGGER reject_inputs BEFORE INSERT ON usine_attempt_inputs BEGIN SELECT RAISE(ABORT, 'inputs unavailable'); END",
+      ).pipe(Effect.asVoid),
     };
   }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
 };

@@ -16,6 +16,7 @@ import { promisify } from "node:util";
 import { assert, it } from "@effect/vitest";
 import { HarnessSession } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
+import { CONTINUATION_TURN } from "../../src/harness/user-turn.ts";
 import { SessionOperationError } from "../../src/runtime.ts";
 import { Effect, Option, Schema } from "effect";
 
@@ -43,7 +44,11 @@ it.live(
           bodies.push(body);
           response.writeHead(200, { "Content-Type": "text/event-stream" });
           const content =
-            bodies.length === 1 ? "I saved cobalt-otter." : "The code word is cobalt-otter.";
+            bodies.length === 1
+              ? "I saved cobalt-otter."
+              : bodies.length === 2
+                ? "You gave me cobalt-otter."
+                : "The code word is cobalt-otter.";
           const frame = (
             delta: { readonly role?: string; readonly content?: string },
             finish_reason: string | null,
@@ -130,7 +135,10 @@ it.live(
       );
       assert.strictEqual(second.result, "The code word is cobalt-otter.");
       assert.deepStrictEqual(second.saved, first.saved);
-      assert.lengthOf(bodies, 2);
+      // The second answer only replied to the message, so the idle session got one more turn.
+      assert.lengthOf(bodies, 3);
+      assert.include(bodies[2] ?? "", "You gave me cobalt-otter.");
+      assert.include(bodies[2] ?? "", CONTINUATION_TURN);
       assert.include(bodies[1] ?? "", "Remember the code word: cobalt-otter.");
       assert.include(bodies[1] ?? "", "I saved cobalt-otter.");
       assert.include(bodies[1] ?? "", "What code word did I give you?");
@@ -145,7 +153,7 @@ it.live(
       mkdirSync(otherCheckout);
       const isolated = yield* Effect.flip(run(otherCheckout, first.saved.id));
       assert.include(String(isolated.cause), "SessionOperationError");
-      assert.lengthOf(bodies, 3, "missing sessions do not start a fresh conversation");
+      assert.lengthOf(bodies, 4, "missing sessions do not start a fresh conversation");
     }).pipe(Effect.scoped),
   90_000,
 );

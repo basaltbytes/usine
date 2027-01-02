@@ -16,12 +16,14 @@ import {
   capacityFailure,
   distantRetry,
   type HandledEvent,
+  openCodeReceipts,
   type OpenCodeTokens,
   type SessionEvent,
   type ShellEvent,
   tokenBreakdown,
   totalTokens,
 } from "./codec.ts";
+import { Receipt } from "../receipts.ts";
 import {
   type OpenCodeContext,
   type OpenCodeState,
@@ -209,6 +211,7 @@ export const openCodeEvents = (context: OpenCodeContext, actions: EventActions) 
             "A successor execution reads the steer after the interrupt and ends the turn",
             { sessionId },
           );
+        yield* conversation.observe([Receipt.TurnOpened()]);
         yield* conversation.turnStarted;
         if (!(yield* conversation.isPaused)) return;
         // The operator paused the session between executions, such as while input was pending.
@@ -229,7 +232,7 @@ export const openCodeEvents = (context: OpenCodeContext, actions: EventActions) 
       }
       case "session.inbox.enqueued":
         return yield* updatePending(state, (latest) => enqueued(latest, event.data.inboxID));
-      case "session.inbox.cancelled":
+      case "session.inbox.cancelled": {
         yield* Effect.logInfo("OpenCode cancelled an input that the session hadn't read", {
           sessionId,
           inboxId: event.data.inboxID,
@@ -238,7 +241,11 @@ export const openCodeEvents = (context: OpenCodeContext, actions: EventActions) 
           ...latest,
           cancellations: latest.cancellations + 1,
         }));
+        // The conversation knows an operator message by its own ID.
+        const inputId = (yield* Ref.get(operatorIds)).get(event.data.inboxID);
+        yield* conversation.observe([Receipt.Cancelled({ ids: [inputId ?? event.data.inboxID] })]);
         return yield* endInputs((latest) => cancelled(latest, event.data.inboxID));
+      }
       case "session.inbox.delivered": {
         const operator = (yield* Ref.get(operatorIds)).get(event.data.inboxID);
         yield* Ref.update(state, (latest): OpenCodeState => ({
@@ -246,7 +253,7 @@ export const openCodeEvents = (context: OpenCodeContext, actions: EventActions) 
           pending: delivered(latest.pending, event.data.inboxID, latest.execution),
         }));
         if (operator === undefined) return;
-        yield* conversation.observe(operator);
+        yield* conversation.observe(openCodeReceipts(operator));
         return;
       }
       case "session.text.ended": {

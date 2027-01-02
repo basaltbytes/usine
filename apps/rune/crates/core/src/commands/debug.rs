@@ -7,7 +7,7 @@ impl InterveneKind {
     pub const fn name(&self) -> &'static str {
         match self {
             Self::Steer(_) => "steer",
-            Self::OperatorMessage(_) => "operator_message",
+            Self::Message { .. } => "message",
             Self::Interrupt => "interrupt",
             Self::Release => "release",
             Self::ReturnAnswer => "return_answer",
@@ -20,12 +20,11 @@ impl std::fmt::Debug for InterveneKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut action = f.debug_struct(self.name());
         match self {
-            Self::Steer(text) | Self::OperatorMessage(text) => {
-                action.field("characters", &text.chars().count())
-            }
-            Self::Resume { message, release } => {
-                action.field("message", message).field("release", release)
-            }
+            Self::Steer(text) => action.field("characters", &text.chars().count()),
+            Self::Message { text, release } => action
+                .field("characters", &text.chars().count())
+                .field("release", release),
+            Self::Resume { release } => action.field("release", release),
             Self::Interrupt | Self::Release | Self::ReturnAnswer => &mut action,
         }
         .finish()
@@ -702,9 +701,12 @@ mod tests {
         let secret = "the deploy key is hunter2";
         for action in [
             InterveneKind::Steer(secret.to_owned()),
-            InterveneKind::OperatorMessage(secret.to_owned()),
+            InterveneKind::Message {
+                text: secret.to_owned(),
+                release: true,
+            },
         ] {
-            let requests = format!("{:?}", action.requests());
+            let request = format!("{:?}", action.request());
             let command = AppCommand::Intervene {
                 run_id: "run-1".to_owned(),
                 attempt_id: "att-1".to_owned(),
@@ -712,7 +714,7 @@ mod tests {
                 action,
                 review_request: None,
             };
-            for written in [format!("{command:?}"), requests] {
+            for written in [format!("{command:?}"), request] {
                 assert!(!written.contains("hunter2"), "{written}");
             }
         }

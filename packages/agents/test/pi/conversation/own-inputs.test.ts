@@ -44,6 +44,7 @@ describe("own inputs", () => {
             sent.push(message);
             return options.taken?.() ?? ("queued" as const);
           }),
+        startOwnTurn: () => Effect.void,
         pause: Effect.void,
         beforeFinish: Effect.void,
         maxBackgroundWaitMinutes: Option.none(),
@@ -239,6 +240,7 @@ describe("own inputs", () => {
         },
         decode: (receipt: Receipt) => [receipt],
         send: () => Effect.sync(() => disposition),
+        startOwnTurn: () => Effect.void,
         pause: Effect.void,
         beforeFinish: Effect.void,
         maxBackgroundWaitMinutes: Option.none(),

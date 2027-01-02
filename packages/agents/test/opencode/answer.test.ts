@@ -11,6 +11,7 @@ import {
   execution,
   firstExecutionEnds,
   forkedCheck,
+  goesOn,
   launched,
   SESSION,
   shell,
@@ -42,9 +43,10 @@ describe("OpenCode answer", () => {
       yield* Fiber.join(steering);
       for (const line of execution(id.value, "STEERED")) yield* bridge.emit(line);
       yield* bridge.reply(jobs, 200, { data: [] });
+      yield* goesOn(bridge);
       const result = yield* running.result;
       yield* ended;
-      assert.strictEqual(result.message, "STEERED");
+      assert.strictEqual(result.message, "TASK DONE");
       assert(
         seen.some(
           (value) => value._tag === "OperatorMessageRead" && value.messageId === guidance.id,
@@ -71,9 +73,10 @@ describe("OpenCode answer", () => {
         yield* bridge.emit(line);
       yield* bridge.reply(posted, 200, { data: { id: id.value } });
       yield* Fiber.join(steering);
+      yield* goesOn(bridge);
       const result = yield* running.result;
       yield* ended;
-      assert.strictEqual(result.message, "STEERED");
+      assert.strictEqual(result.message, "TASK DONE");
       assert(
         seen.some(
           (value) => value._tag === "OperatorMessageRead" && value.messageId === guidance.id,

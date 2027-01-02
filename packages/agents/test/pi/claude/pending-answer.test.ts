@@ -11,6 +11,7 @@ import {
   answeredWithWork,
   assistant,
   claudeChild,
+  goesOn,
   infoLines,
   lifecycle,
   openOutput,
@@ -90,7 +91,7 @@ it.effect.each([
 
 it.effect("answers a steer that arrives between a turn's result and its idle state", () =>
   Effect.gen(function* () {
-    const { output, sdk } = yield* openOutput([
+    const { inputs, output, sdk } = yield* openOutput([
       state("running"),
       answered("First answer"),
       tasks(),
@@ -110,7 +111,8 @@ it.effect("answers a steer that arrives between a turn's result and its idle sta
         answered("Lint passed"),
         state("idle"),
       ]);
-      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+      yield* goesOn(inputs, output);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
     }).pipe(
       Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
       Effect.scoped,
@@ -123,7 +125,7 @@ it.effect.each([
   { arrives: "while Claude's result waits for an earlier message", namedOn: "assistant" },
 ])("answers a steer that is accepted $arrives", ({ namedOn }) =>
   Effect.gen(function* () {
-    const { output, query, sdk } = yield* openOutput([state("running")]);
+    const { inputs, output, query, sdk } = yield* openOutput([state("running")]);
     const logs = infoLines();
     yield* Effect.gen(function* () {
       const running = yield* (yield* ChildBackend).launch(request());
@@ -167,7 +169,8 @@ it.effect.each([
         answered("Lint passed"),
         state("idle"),
       ]);
-      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+      yield* goesOn(inputs, output);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
       assert.isTrue(secondRead);
     }).pipe(
       Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
@@ -178,7 +181,7 @@ it.effect.each([
 
 it.effect("answers a steer that is being sent when Claude reports its idle state", () =>
   Effect.gen(function* () {
-    const { output, sdk } = yield* openOutput([
+    const { inputs, output, sdk } = yield* openOutput([
       state("running"),
       answered("First answer"),
       tasks(),
@@ -229,7 +232,8 @@ it.effect("answers a steer that is being sent when Claude reports its idle state
       yield* Deferred.await(idleRead);
       yield* running.intervene(Steer.make({ message: "Also run the linter." }), noDelivery);
       yield* Queue.offerAll(output, [answered("Lint passed"), state("idle")]);
-      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+      yield* goesOn(inputs, output);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
     }).pipe(
       Effect.provideService(ConversationFactory, factory),
       Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
@@ -240,7 +244,7 @@ it.effect("answers a steer that is being sent when Claude reports its idle state
 
 it.effect("reports a steer read on the turn after a notification without a turn", () =>
   Effect.gen(function* () {
-    const { output, sdk } = yield* openOutput([state("running")]);
+    const { inputs, output, sdk } = yield* openOutput([state("running")]);
     yield* Effect.gen(function* () {
       const running = yield* (yield* ChildBackend).launch(request());
       const events = yield* running.events.pipe(Stream.runCollect, Effect.forkChild);
@@ -251,21 +255,22 @@ it.effect("reports a steer read on the turn after a notification without a turn"
         answered("Lint passed"),
         state("idle"),
       ]);
+      yield* goesOn(inputs, output);
       const tags = (yield* Fiber.join(events)).map(({ _tag }) => _tag);
       assert.deepStrictEqual(
         tags.filter((tag) => tag === "TextOutput" || tag === "OperatorMessageRead"),
-        ["TextOutput", "OperatorMessageRead"],
+        ["TextOutput", "OperatorMessageRead", "TextOutput"],
       );
     }).pipe(Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk))), Effect.scoped);
   }),
 );
 
 it.effect.each([
-  { sent: "is accepted", max: Option.none<number>(), answer: "Lint passed" },
+  { sent: "is accepted", max: Option.none<number>(), answer: "Task done" },
   { sent: "is accepted under a wait limit", max: Option.some(6), answer: "Waiting for CI" },
 ])("answers a steer that $sent before the grace period ends", ({ max, answer }) =>
   Effect.gen(function* () {
-    const { output, sdk } = yield* openOutput([...answeredWithWork, tasks()]);
+    const { inputs, output, sdk } = yield* openOutput([...answeredWithWork, tasks()]);
     const logs = infoLines();
     yield* Effect.gen(function* () {
       const running = yield* (yield* ChildBackend).launch(
@@ -278,13 +283,15 @@ it.effect.each([
       yield* TestClock.adjust("2 seconds");
       assert.isUndefined(result.pollUnsafe(), "the steer's turn replaces the answer");
       if (Option.isSome(max)) yield* TestClock.adjust("1 minute");
-      else
+      else {
         yield* Queue.offerAll(output, [
           state("running"),
           assistant("Lint passed"),
           answered("Lint passed"),
           state("idle"),
         ]);
+        yield* goesOn(inputs, output);
+      }
       assert.strictEqual((yield* Fiber.join(result)).message, answer);
     }).pipe(
       Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
@@ -367,7 +374,7 @@ it.effect.each([
   { steer: "a steer sent after the turn's last message", sentFirst: false },
 ])("answers $steer after a turn that goes idle without a result", ({ sentFirst }) =>
   Effect.gen(function* () {
-    const { output, sdk } = yield* openOutput([state("running")]);
+    const { inputs, output, sdk } = yield* openOutput([state("running")]);
     const logs = infoLines();
     yield* Effect.gen(function* () {
       const running = yield* (yield* ChildBackend).launch(request());
@@ -384,7 +391,8 @@ it.effect.each([
         answered("Lint passed"),
         state("idle"),
       ]);
-      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+      yield* goesOn(inputs, output);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Task done");
     }).pipe(
       Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
       Effect.scoped,

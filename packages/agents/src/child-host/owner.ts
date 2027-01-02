@@ -1,6 +1,6 @@
+export { ChildProcessLost } from "./loss.ts";
 export { startChildProcess } from "./node.ts";
 export {
-  ChildProcessLost,
   stopChildProcess,
   type ProcessCommand,
   type ProcessOptions,

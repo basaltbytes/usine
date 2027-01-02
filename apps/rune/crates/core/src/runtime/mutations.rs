@@ -250,7 +250,7 @@ impl FetchCtx {
                 action,
                 review_request,
             } => {
-                let clear_draft = matches!(action, InterveneKind::OperatorMessage(_));
+                let clear_draft = matches!(action, InterveneKind::Message { .. });
                 let res = self
                     .client
                     .intervene(&run_id, &attempt_id, target, &action)

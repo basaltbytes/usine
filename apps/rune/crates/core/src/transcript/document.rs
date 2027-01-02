@@ -512,7 +512,7 @@ pub fn build_chapters(
         let held = group.status == SessionStatus::Live && group.held;
         let paused = group.status == SessionStatus::Live && group.paused;
         let idle = group.status == SessionStatus::Live && group.idle;
-        let activity_label = session_activity_label(group.status, held, paused, idle, &entries);
+        let activity_label = session_activity_label(group.status, paused, idle, &entries);
 
         for entry in &entries {
             owner_speakers.insert(entry.key().to_owned(), speaker.clone());

@@ -20,7 +20,7 @@ import {
 import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 import { LocalProcess } from "../../src/child-host/child-host.ts";
-import { ChildProcessLost } from "../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../src/child-host/loss.ts";
 import {
   OpenCodeServer,
   type OpenCodeTarget,

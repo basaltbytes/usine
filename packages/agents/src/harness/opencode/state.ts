@@ -24,6 +24,11 @@ export type Execution = Data.TaggedEnum<{
    */
   AwaitingWork: {};
   /**
+   * The execution's answer only replied to the operator, and the runtime posted the input that goes
+   * on with the task. The execution that the input starts answers instead, unless OpenCode drops it.
+   */
+  AwaitingContinuation: {};
+  /**
    * The runtime posted an interrupt for `intent`, which OpenCode `answered` or not yet. `late` holds
    * the keys of the inputs posted after the answer of a pause, each of which can start a successor
    * execution.
@@ -60,6 +65,7 @@ export const requestInterrupt = (
     case "Idle":
     case "AwaitingInput":
     case "AwaitingWork":
+    case "AwaitingContinuation":
     case "AwaitingSuccessor":
       return [false, execution];
   }
@@ -146,6 +152,26 @@ export const workReported = (execution: Execution, listed: boolean): Execution =
       : Execution.Idle()
     : execution;
 
+/** Returns the execution once the runtime posts the input that goes on with the task after a reply. */
+export const continuationPosted = (execution: Execution): Execution =>
+  execution._tag === "Idle" || execution._tag === "AwaitingWork"
+    ? Execution.AwaitingContinuation()
+    : execution;
+
+/**
+ * Returns whether the idle `execution` has no input left that starts the next one, because `end`
+ * ended the last of it undelivered, and the execution after the check.
+ */
+export const inputsDropped = (
+  execution: Execution,
+  end: InputsEnded,
+): readonly [boolean, Execution] =>
+  (execution._tag === "AwaitingContinuation" || execution._tag === "Idle") &&
+  end.undelivered &&
+  unread(end.pending) === 0
+    ? [true, Execution.Idle()]
+    : [false, execution];
+
 /**
  * Returns the execution after the runtime found input that OpenCode hasn't delivered once an
  * execution succeeded: `AwaitingInput`, so the input's end checks the answer again.
@@ -197,6 +223,8 @@ type InputEnd = "delivered" | "readByInterrupted" | "cancelled";
 export interface InputsEnded {
   readonly pending: Pending;
   readonly dropped: ReadonlyArray<number>;
+  /** Whether an input or a queued item ended that OpenCode won't deliver. */
+  readonly undelivered: boolean;
   /** How OpenCode ended the answered input before its post's answer, if it did. */
   readonly early: Option.Option<InputEnd>;
 }
@@ -248,6 +276,7 @@ export const answered = (pending: Pending, key: number, id: string): InputsEnded
         ),
       }),
       dropped: [],
+      undelivered: false,
       early: Option.none(),
     };
   const endedEarly = new Map(pending.endedEarly);
@@ -259,6 +288,7 @@ export const answered = (pending: Pending, key: number, id: string): InputsEnded
       inputs: pending.inputs.filter((input) => input.key !== key),
     }),
     dropped: end === "delivered" ? [] : [key],
+    undelivered: end !== "delivered",
     early: Option.some(end),
   };
 };
@@ -272,6 +302,7 @@ export const answered = (pending: Pending, key: number, id: string): InputsEnded
 export const failed = (pending: Pending, key: number): InputsEnded => ({
   pending: settled({ ...pending, inputs: pending.inputs.filter((input) => input.key !== key) }),
   dropped: isPending(pending, key) ? [key] : [],
+  undelivered: isPending(pending, key),
   early: Option.none(),
 });
 
@@ -307,6 +338,7 @@ export const delivered = (pending: Pending, id: string, execution: Execution): P
 export const cancelled = (pending: Pending, id: string): InputsEnded => ({
   pending: ended(pending, id, "cancelled"),
   dropped: pending.inputs.filter((input) => Option.contains(input.id, id)).map(({ key }) => key),
+  undelivered: true,
   early: Option.none(),
 });
 

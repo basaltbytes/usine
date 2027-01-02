@@ -57,7 +57,7 @@ export const describeActivity = (session: TranscriptSession): Activity => {
   const tool = currentCall(
     session.entries.filter((entry): entry is TranscriptTool => entry._tag === "Tool"),
   );
-  if (sessionWaits(session) || session.idle)
+  if (sessionWaits(session))
     return {
       label: sessionActivityLabel(session),
       detail: tool === undefined ? "" : presentTool(tool).subject,

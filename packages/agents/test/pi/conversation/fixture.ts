@@ -66,6 +66,7 @@ export const conversation = (
   Effect.gen(function* () {
     const channel = yield* sessionChannel({ sessionId: session.id, label: "Conversation test" });
     const turns: Array<{ message: string; activity: "idle" | "running" }> = [];
+    const ownTurns: Array<string> = [];
     let pauses = 0;
     let stopped = false;
     const controls = yield* sessionConversation({
@@ -84,6 +85,10 @@ export const conversation = (
         Effect.sync(() => {
           turns.push({ message, activity });
           return activity === "idle" ? ("read" as const) : ("queued" as const);
+        }),
+      startOwnTurn: (message) =>
+        Effect.sync(() => {
+          ownTurns.push(message);
         }),
       pause: Effect.sync(() => {
         pauses += 1;
@@ -126,6 +131,8 @@ export const conversation = (
       read,
       result,
       turns,
+      /** The inputs that started a turn of the session on its own behalf after an answer. */
+      ownTurns,
       /** How many pause requests the conversation sent to the harness. */
       pauseRequests: Effect.sync(() => pauses),
       emitted,

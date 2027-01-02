@@ -93,15 +93,15 @@ fn requests(rx: &mut Sent) -> Value {
     let mut sent = Vec::new();
     while let Ok(command) = rx.try_recv() {
         if let AppCommand::Intervene { action, .. } = command {
-            sent.extend(action.requests());
+            sent.push(action.request());
         }
     }
     serde_json::to_value(sent).expect("the requests")
 }
 
-/// Catches a button that doesn't follow the session, a message without the Hold that keeps an agent
-/// that only answers it from ending the run, a resume that leaves a Hold or returns a reply as the
-/// report, and a box that differs between the page, the drawer, and the web app.
+/// Catches a button that doesn't follow the session, a message or a resume that leaves the run
+/// waiting under a Hold, a resume that returns a reply as the report, and a box that differs between
+/// the page, the drawer, and the web app.
 #[test]
 fn one_button_follows_the_session() {
     let cases = cases();
@@ -156,10 +156,7 @@ fn enter_sends_only_a_text() {
     let works = &cases["cases"][0];
     for (draft, sends) in [
         ("   ", json!([])),
-        (
-            "Go on",
-            json!([{ "_tag": "OperatorMessage", "message": "Go on" }]),
-        ),
+        ("Go on", json!([{ "_tag": "Steer", "message": "Go on" }])),
     ] {
         let (mut rt, mut rx) = mount("run-message-working", works, draft);
         click(&mut rt, "session-composer-input");
@@ -202,6 +199,8 @@ fn a_double_click_on_send_pauses_nothing() {
     let (mut rt, mut rx) = mount("run-message-working", &cases["cases"][0], "Go on");
     click(&mut rt, "session-composer-send");
     answer(&mut rt, None);
+    let run = rt.state.active_run.as_ref().expect("a run");
+    assert_eq!(run.composer_input.text, "");
     read(&mut rt);
     rt.frame(0.1);
     assert_eq!(requests(&mut rx).as_array().map(Vec::len), Some(1));
@@ -243,7 +242,7 @@ fn a_refused_message_stays_in_the_box_with_the_reason() {
     click(&mut rt, "session-composer-send");
     assert!(matches!(
         rx.try_recv(),
-        Ok(AppCommand::Intervene { action: InterveneKind::OperatorMessage(text), .. }) if text == "Go on"
+        Ok(AppCommand::Intervene { action: InterveneKind::Message { text, .. }, .. }) if text == "Go on"
     ));
 }
 
@@ -266,6 +265,6 @@ fn a_lost_connection_gives_the_box_back() {
         "Connection lost. Check the transcript before you send again."
     ));
     click(&mut rt, "session-composer-send");
-    let again = json!([{ "_tag": "OperatorMessage", "message": "Go on" }]);
+    let again = json!([{ "_tag": "Steer", "message": "Go on" }]);
     assert_eq!(requests(&mut rx), again);
 }

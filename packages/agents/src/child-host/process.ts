@@ -21,16 +21,9 @@ import { hostOutput, hostSpawn } from "./command.ts";
 import { unreachableCause } from "./exec.ts";
 import { PROCESS_OWNER } from "./supervisor.ts";
 import { boundedLines } from "./lines.ts";
+import { ChildProcessLost } from "./loss.ts";
 import { outputAcknowledgements } from "./output.ts";
 import { ChildSessionLifecycle, SessionOperationError } from "../runtime.ts";
-
-export class ChildProcessLost extends Schema.TaggedError<
-  ChildProcessLost,
-  Brand.Brand<"@usine/agents/child-host/ChildProcessLost">
->("@usine/agents/ChildProcessLost")("ChildProcessLost", {
-  exitCode: Schema.Int,
-  stderrTail: Schema.String,
-}) {}
 
 /** The worker didn't answer usine about a child's process owner within `timeout`. */
 export class OwnerTimedOut extends Schema.TaggedError<

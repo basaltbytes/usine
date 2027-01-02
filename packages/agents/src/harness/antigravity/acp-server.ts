@@ -24,7 +24,8 @@ import {
 } from "../../child-host/child-host.ts";
 import { boundedLines, previewLine } from "../../child-host/lines.ts";
 import { startChildProcess } from "../../child-host/node.ts";
-import { ChildProcessLost, OwnerTimedOut, stopChildProcess } from "../../child-host/process.ts";
+import { ChildProcessLost } from "../../child-host/loss.ts";
+import { OwnerTimedOut, stopChildProcess } from "../../child-host/process.ts";
 import { pendingRequests } from "../../child-host/requests.ts";
 import { ChildSessionLifecycle, SessionOperationError } from "../../runtime.ts";
 import { ANTIGRAVITY_BRIDGE } from "./bridge/bundle.ts";

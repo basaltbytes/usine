@@ -1,9 +1,9 @@
 import { BackgroundWork } from "@usine/core/agent/session";
 import { retryTransient } from "@usine/core/retry";
 import { Duration, Effect, FiberSet, Option, Ref, Schema } from "effect";
+import { isProcessLoss } from "../../child-host/loss.ts";
 import { RequestTimedOut } from "../../child-host/requests.ts";
 import { type AgentSessionError, SessionOperationError } from "../../runtime.ts";
-import { isProcessLoss } from "../recovery.ts";
 import { query } from "./api.ts";
 import { BridgeAnswer } from "./bridge/lines.ts";
 import { ActiveSessions, Inbox, type Job, Jobs } from "./codec.ts";

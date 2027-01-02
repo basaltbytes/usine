@@ -15,6 +15,7 @@ import {
   UsdAmount,
 } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
+import { markedOutcome } from "@usine/core/loop";
 import { MachineId, WorkerName } from "@usine/core/worker";
 import {
   AgentFailure,
@@ -575,6 +576,10 @@ export const reportedOutcome = (
   }
   return Option.none();
 };
+
+/** Whether `answer` has a marker that `reportedOutcome` or `markedOutcome` reads, so it is a report. */
+export const hasReportMarker = (answer: string): boolean =>
+  Option.isSome(reportedOutcome(Option.none(), answer)) || Option.isSome(markedOutcome(answer));
 
 /** Returns the final answer that relays `report`, starting with its marker. */
 export const reportText = (report: AgentReport): string => {

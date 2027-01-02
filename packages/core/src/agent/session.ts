@@ -233,12 +233,15 @@ export class SessionFinished extends Schema.TaggedClass<
   ),
 }) {}
 
-/** A supervised session that finished a turn and accepts more operator messages. */
+/**
+ * A session that finished a turn and waits for the operator: it is held or paused, or its harness
+ * dropped the input that goes on with the task after a reply to the operator.
+ */
 export class SessionIdle extends Schema.TaggedClass<
   SessionIdle,
   Brand.Brand<"@usine/core/agent/session/SessionIdle">
 >("Agent/SessionIdle")("SessionIdle", {
-  /** The supervised session that finished a turn and accepts operator input. */
+  /** The session that finished a turn and accepts operator input. */
   session: AgentSession,
   /** The completed report to return if the operator releases this session without another turn. */
   message: Schema.OptionFromOptionalKey(Schema.NonEmptyString).pipe(

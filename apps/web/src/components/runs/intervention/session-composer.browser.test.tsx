@@ -118,7 +118,11 @@ const Requests = Schema.Array(
     body: Schema.Struct({
       attemptId: Schema.String,
       target: Schema.Unknown,
-      action: Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String) }),
+      action: Schema.Struct({
+        _tag: Schema.String,
+        message: Schema.optionalKey(Schema.String),
+        release: Schema.optionalKey(Schema.Boolean),
+      }),
     }),
   }),
 );
@@ -145,9 +149,9 @@ afterEach(() => {
   host.remove();
 });
 
-// Catches a button that doesn't follow the session, a message without the Hold that keeps an agent
-// that only answers it from ending the run, a resume that leaves a Hold or returns a reply as the
-// report, and a box that differs from the desktop app's.
+// Catches a button that doesn't follow the session, a message or a resume that leaves the run
+// waiting under a Hold, a resume that returns a reply as the report, and a box that differs from the
+// desktop app's.
 describe("one button follows a session", () => {
   for (const { name, transcript: entries, status, empty, text } of cases.cases)
     it(`that ${name}`, async () => {
@@ -202,8 +206,49 @@ it("sends with Enter, once, and takes a new line with Shift+Enter", async () => 
   await userEvent.keyboard("{Enter}{Enter}");
   await expect.element(box()).toHaveValue("");
   expect(await actions()).toEqual([
-    { _tag: "OperatorMessage", message: "Check the second approach\nwith me" },
+    { _tag: "Steer", message: "Check the second approach\nwith me" },
   ]);
+});
+
+// Catches a box that shows Pause while its message is on the way, and one that loses the text typed
+// meanwhile.
+it("keeps what the operator types while a message is sent", async () => {
+  await commands.interventionResponses(200, "deferred");
+  mount(transcript([]));
+  await box().fill("Go on");
+  await button("Send").click();
+  await expect.poll(actions).toEqual([{ _tag: "Steer", message: "Go on" }]);
+  await expect.element(button("Sending…")).toBeDisabled();
+  await box().fill("");
+  expect(buttons()).toEqual(["Sending…"]);
+  await box().fill("Also run the linter");
+  await userEvent.keyboard("{Enter}");
+  await commands.releaseInterventions();
+  await expect.element(button("Send")).toBeEnabled();
+  await expect.element(box()).toHaveValue("Also run the linter");
+  expect(await actions()).toHaveLength(1);
+});
+
+// Catches a pause or a resume that looks like a message on the way, or that clears the box.
+it.each([
+  { name: "Pause", events: [] },
+  {
+    name: "Resume",
+    events: [{ applied: { _tag: "Interrupt" }, state: { held: false, paused: true } }],
+  },
+])("keeps the draft typed during a $name", async ({ name, events }) => {
+  await commands.interventionResponses(200, "deferred");
+  mount(transcript(events));
+  await button(name).click();
+  await expect.poll(actions).toHaveLength(1);
+  // The button's spinner also names it.
+  await expect.element(page.getByRole("button", { name, exact: false })).toBeDisabled();
+  await box().fill("Also run the linter");
+  const send = name === "Pause" ? "Send" : "Send and resume";
+  await expect.element(button(send)).toBeDisabled();
+  await commands.releaseInterventions();
+  await expect.element(button(send)).toBeEnabled();
+  await expect.element(box()).toHaveValue("Also run the linter");
 });
 
 // Catches the second click of a double-click on Send, which would pause the agent, because Pause
@@ -217,9 +262,7 @@ it("pauses nothing on a double-click on Send", async () => {
     .element()
     .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 }));
   await button("Pause").click();
-  await expect
-    .poll(actions)
-    .toEqual([{ _tag: "OperatorMessage", message: "Go on" }, { _tag: "Interrupt" }]);
+  await expect.poll(actions).toEqual([{ _tag: "Steer", message: "Go on" }, { _tag: "Interrupt" }]);
 });
 
 // Catches a key that sends the draft, or that stops working while the box has one, and palette
@@ -237,6 +280,8 @@ it("pauses with the key and resumes from the palette, also over a draft", async 
   await userEvent.keyboard("{Control>}k{/Control}");
   await page.getByRole("option", { name: "Resume reviewer", exact: true }).click();
   await expect.poll(actions).toEqual([{ _tag: "Steer", message: cases.resumeMessage }]);
+  await expect.element(button("Send and resume")).toBeEnabled();
+  await expect.element(box()).toHaveValue("Not yet");
 });
 
 // Catches a refused message that is lost, or a box that stays blocked after the refusal.

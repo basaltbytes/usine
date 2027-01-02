@@ -11,7 +11,7 @@ import { WorkerName } from "@usine/core/worker";
 import { Effect, Layer, Option, Schema, Semaphore, Stream } from "effect";
 import { Tool, Toolkit } from "effect/ai";
 import { LocalProcess, RemoteShell } from "../src/child-host/child-host.ts";
-import { ChildProcessLost } from "../src/child-host/process.ts";
+import { ChildProcessLost } from "../src/child-host/loss.ts";
 import { AdmissionContext, AdmittedBrain } from "../src/harness/admission.ts";
 import { claudeRuntime } from "../src/harness/claude/claude.ts";
 import {

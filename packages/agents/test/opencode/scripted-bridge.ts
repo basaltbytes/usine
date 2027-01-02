@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
 import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { type AgentSessionEvent, AgentSessionId, ChildSession } from "@usine/core/agent/session";
-import { Interrupt, Steer } from "@usine/core/attempt/channel";
+import { Interrupt, type OperatorMessage, Steer } from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
 import {
   type Cause,
@@ -26,6 +26,7 @@ import {
 } from "../../src/harness/opencode/bridge/lines.ts";
 import { openCodeChildLayer } from "../../src/harness/opencode/opencode.ts";
 import { OpenCodeServer, type OpenCodeTarget } from "../../src/harness/opencode/server.ts";
+import { CONTINUATION_TURN } from "../../src/harness/user-turn.ts";
 import {
   ChildBackend,
   ChildRequest,
@@ -398,6 +399,48 @@ export const execution = (id: string, text: string) => [
   event("session.step.ended"),
   event("session.execution.succeeded"),
 ];
+
+/** Sends `message` to the session, whose post OpenCode accepts, and returns its inbox ID. */
+export const accepted = (
+  bridge: ScriptedBridge,
+  running: RunningSession,
+  message: Steer | OperatorMessage,
+) =>
+  Effect.gen(function* () {
+    const sending = yield* Effect.forkScoped(running.intervene(message, () => Effect.void));
+    const posted = yield* bridge.request;
+    const id = assertPrompt(posted, message.message);
+    assert(Option.isSome(id));
+    yield* bridge.reply(posted, 200, { data: { id: id.value } });
+    yield* Fiber.join(sending);
+    return id.value;
+  });
+
+/**
+ * Ends the first execution of `launched` with a steer that the next execution answers with only the
+ * reply `STEERED`, and returns the request that then posts the input that goes on with the task.
+ */
+export const repliedOnly = (bridge: ScriptedBridge, running: RunningSession) =>
+  Effect.gen(function* () {
+    const id = yield* accepted(bridge, running, Steer.make({ message: "Reply STEERED instead." }));
+    for (const line of [...firstExecutionEnds, ...execution(id, "STEERED")])
+      yield* bridge.emit(line);
+    const continued = yield* bridge.request;
+    assertPrompt(continued, CONTINUATION_TURN);
+    return continued;
+  });
+
+/**
+ * Takes the prompt that goes on with the task after an execution that only replied to the operator,
+ * and answers it with an execution whose answer is `TASK DONE`.
+ */
+export const goesOn = (bridge: ScriptedBridge) =>
+  Effect.gen(function* () {
+    const continued = yield* bridge.request;
+    assertPrompt(continued, CONTINUATION_TURN);
+    yield* bridge.reply(continued, 200, { data: { id: "msg_go_on" } });
+    for (const line of execution("msg_go_on", "TASK DONE")) yield* bridge.emit(line);
+  });
 
 /** Whether `path` is the path of a query of `lookup`. */
 const readsLookup = (lookup: Lookup, path: string) =>

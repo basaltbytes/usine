@@ -54,6 +54,9 @@ const interventionRequests = new WeakMap<
   Array<{ url: string; body: unknown; headers: Array<string> }>
 >();
 
+/** Answers the interventions that `interventionResponses` holds. */
+const interventionReleases = new WeakMap<Page, () => void>();
+
 /** The approve request that `approvalResponses` delays until `answerApproval`, and the requests after it. */
 interface ApprovalExchange {
   readonly request: Promise<Route>;
@@ -434,8 +437,18 @@ export default mergeConfig(
                     });
                   });
                 },
-                interventionResponses: async ({ page }, status: 200 | 503) => {
+                // Answers each intervention with `status` and records it: at once, or after
+                // `releaseInterventions` when `mode` is `deferred`.
+                interventionResponses: async (
+                  { page },
+                  status: 200 | 503,
+                  mode: "immediate" | "deferred" = "immediate",
+                ) => {
                   interventionRequests.set(page, []);
+                  const released = new Promise<void>((resolve) => {
+                    if (mode === "immediate") resolve();
+                    interventionReleases.set(page, resolve);
+                  });
                   await page.unroute("**/api/agents");
                   await page.unroute("**/api/runs/intervention-test/*");
                   await page.route("**/api/agents", (route) =>
@@ -450,6 +463,7 @@ export default mergeConfig(
                       body: route.request().postDataJSON(),
                       headers: Object.keys(await route.request().allHeaders()),
                     });
+                    await released;
                     await route.fulfill({
                       status,
                       contentType: "application/json",
@@ -466,6 +480,8 @@ export default mergeConfig(
                     });
                   });
                 },
+                // Answers the interventions that `interventionResponses` holds.
+                releaseInterventions: async ({ page }) => interventionReleases.get(page)?.(),
                 // Replaces the run-again route that `interventionResponses` registers.
                 runAgainResponse: async ({ page }, body: string, status: 200 | 409 = 200) => {
                   await page.unroute("**/api/runs/intervention-test/run-again");

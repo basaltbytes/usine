@@ -6,14 +6,16 @@ import {
   type SessionOperationError,
 } from "@usine/agents/runtime";
 import {
+  type AgentSessionEvent,
   type AgentSessionId,
   HarnessSession,
   HarnessSessionId,
   SessionStarted,
+  ToolStarted,
 } from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect";
 import { type AttemptRequest, AttemptRuntime } from "../src/attempt-runtime.ts";
 import { AttemptJournal } from "../src/coordinator/journal.ts";
 import { layer as coordinatorLayer } from "../src/coordinator/runtime.ts";
@@ -200,6 +202,17 @@ export const summary = (receipt: ReturnType<typeof receipts>[number]) =>
 export const nativeSession = (request: AttemptRequest) =>
   HarnessSession.make({ id: HarnessSessionId.make("native-1"), cwd: request.cwd });
 
+/** Reads the queued input, uses a tool, and reports `message`, which then doesn't answer it. */
+export const workAndReply = (child: StubChild, message: string) =>
+  child.readQueued.pipe(
+    Effect.andThen(
+      child.emit(
+        ToolStarted.make({ session: child.request.session, callId: "1", tool: "git", input: null }),
+      ),
+    ),
+    Effect.andThen(child.reply(message)),
+  );
+
 /** Saves the child's harness session, as Claude and Codex children do, so a restart resumes it. */
 export const saveSession = (child: StubChild, request: AttemptRequest) =>
   child.emit(
@@ -247,6 +260,23 @@ export const afterApplying = (
       });
     }),
   ).pipe(Layer.provide(stubChildBackendLayer));
+
+/** The children of `backend`, whose events with tag `tag` never reach the coordinator. */
+export const withoutEvent =
+  (tag: AgentSessionEvent["_tag"]) => (backend: Layer.Layer<ChildBackend | StubChildren>) =>
+    Layer.effectContext(
+      Effect.map(Effect.context<ChildBackend | StubChildren>(), (services) => {
+        const inner = Context.get(services, ChildBackend);
+        return Context.add(services, ChildBackend, {
+          ...inner,
+          launch: (child) =>
+            Effect.map(inner.launch(child), (running) => ({
+              ...running,
+              events: Stream.filter(running.events, (event) => event._tag !== tag),
+            })),
+        });
+      }),
+    ).pipe(Layer.provide(backend));
 
 /** Stub children whose launch runs `before` first, with the delegation's session journal. */
 export const launchingAfter = (

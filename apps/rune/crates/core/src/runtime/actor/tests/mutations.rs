@@ -268,6 +268,52 @@ async fn refused_and_offline_entry_actions_release_the_entry_and_report_the_erro
     }
 }
 
+/// Catches a message that stays in the box after it was sent, and a **Resume** or a comment on a
+/// diff that clears the text of the box. All three send a `Steer`.
+#[tokio::test]
+async fn only_a_sent_message_clears_the_box() {
+    use crate::commands::InterveneKind;
+
+    let (url, _) = spawn_mock_http(|_| MockResponse::json(200, &json!({"ok": true}))).await;
+    let message = InterveneKind::Message {
+        text: "Go on".into(),
+        release: true,
+    };
+    let resume = InterveneKind::Resume { release: true };
+    let comment = InterveneKind::Steer("Why?".into());
+    for (action, review_request, clears) in [
+        (message, None, Some(true)),
+        (resume, None, Some(false)),
+        (comment, Some(43), None),
+    ] {
+        let sink = Arc::new(RecordingSink::new());
+        let command = AppCommand::Intervene {
+            run_id: "r".into(),
+            attempt_id: "a".into(),
+            target: None,
+            action,
+            review_request,
+        };
+        mutation_context(&url, sink.clone())
+            .execute_mutation(command, ActiveView::default())
+            .await;
+        let events = sink.snapshot();
+        let [event] = &events[..] else {
+            panic!("expected one event, got {events:?}");
+        };
+        let cleared = match event {
+            BackendEvent::InterveneFinished {
+                clear_draft,
+                error: None,
+                ..
+            } => Some(*clear_draft),
+            BackendEvent::TaskReviewSent { .. } => None,
+            _ => panic!("{events:?}"),
+        };
+        assert_eq!(cleared, clears);
+    }
+}
+
 /// Catches a second event for the result of an operation. The app shows a toast for
 /// `OperationResult`, and another for each `ActionFinished`.
 #[tokio::test]

@@ -38,7 +38,8 @@ import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
-    interventionResponses: (status: 200 | 503) => Promise<void>;
+    interventionResponses: (status: 200 | 503, mode?: "immediate" | "deferred") => Promise<void>;
+    releaseInterventions: () => Promise<void>;
     runAgainResponse: (body: string, status?: 200 | 409) => Promise<void>;
     recordedInterventions: () => Promise<
       Array<{ url: string; body: unknown; headers: ReadonlyArray<string> }>

@@ -30,9 +30,11 @@ import {
 import type { Attachment } from "../attachment.ts";
 import {
   type AttemptJournal,
+  type CoordinatorSnapshot,
   decodeIntervention,
   type DelegationRecord,
   encodeIntervention,
+  IdleSaved,
   QueuedInput,
   Supervision,
 } from "../journal.ts";
@@ -131,7 +133,11 @@ const impliedSupervision = (previous: Supervision, action: AttemptChannel.Operat
   Supervision.make({
     sessionId: previous.sessionId,
     held:
-      action._tag === "OperatorMessage" ? true : action._tag === "Release" ? false : previous.held,
+      action._tag === "OperatorMessage"
+        ? true
+        : action._tag === "Release" || (action._tag === "Steer" && action.release === true)
+          ? false
+          : previous.held,
     paused:
       action._tag === "Interrupt"
         ? true
@@ -473,6 +479,21 @@ export const delegationsFor = Effect.fn("Delegations.make")(function* (
     return yield* decodeOutcome(attemptId, recorded);
   }, Effect.ensuring(childChanged));
 
+  /** Returns the delegation of child `sessionId` if its stored progress has an idle report. */
+  const idleDelegation = (
+    stored: Option.Option<CoordinatorSnapshot>,
+    sessionId: AgentSessionId,
+  ): Option.Option<DelegationRecord> =>
+    Option.flatMap(stored, ({ delegations }) =>
+      Option.fromUndefinedOr(
+        delegations.find(
+          ({ number, progress }) =>
+            childSessionId(attemptId, number) === sessionId &&
+            Option.exists(progress, ({ idle }) => Option.isSome(idle)),
+        ),
+      ),
+    );
+
   /**
    * Stores the supervision and queued input that the input implies, applies it to its child, and
    * then corrects the stored state to what the child reports. Storing first keeps an input that
@@ -517,7 +538,6 @@ export const delegationsFor = Effect.fn("Delegations.make")(function* (
       ),
     );
     yield* Effect.gen(function* () {
-      if (!sameSupervision(previous, implied)) yield* supervise(implied);
       if (message)
         yield* journal.queueInput(
           attemptId,
@@ -526,7 +546,9 @@ export const delegationsFor = Effect.fn("Delegations.make")(function* (
             sessionId,
             intervention: yield* encodeIntervention(intervention).pipe(Effect.orDie),
           }),
+          implied,
         );
+      else if (!sameSupervision(previous, implied)) yield* supervise(implied);
     }).pipe(Effect.onError(() => unstage));
     const applied = yield* child.value
       .intervene(action, (read) =>
@@ -566,7 +588,16 @@ export const delegationsFor = Effect.fn("Delegations.make")(function* (
       yield* correct(
         "Could not forget an operator input that the child read at once",
         fields,
-        journal.forgetInput(attemptId, inputSequence, []),
+        // The input replaced the child's idle report, which a restart without the input returns.
+        // The child's event that clears the report can arrive after this.
+        Effect.andThen(
+          Option.match(idleDelegation(stored, sessionId), {
+            onNone: () => Effect.void,
+            onSome: ({ number }) =>
+              journal.saveProgress(attemptId, number, IdleSaved.make({ report: Option.none() })),
+          }),
+          journal.forgetInput(attemptId, inputSequence, []),
+        ),
       );
     return state;
   });

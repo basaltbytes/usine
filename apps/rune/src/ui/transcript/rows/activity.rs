@@ -10,7 +10,7 @@ pub fn prebind_current_activity_clocks(chapter: &Chapter, state: &AppState) {
     let active_session = select_active_live_session(&chapter.sessions);
     let running_tool = find_running_tool_in_chapter(chapter);
     let since_iso = if let Some(session) = active_session {
-        if session.waits() || session.idle {
+        if session.waits() {
             None
         } else if let Some(tool) = running_tool {
             tool.start
@@ -62,7 +62,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
     let (speaker_name, activity_label, detail_subject, since_iso) =
         if let Some(session) = active_session {
             let name = session_display_name(session);
-            if session.waits() || session.idle {
+            if session.waits() {
                 let command = running_tool.map(|tool| tool.present().subject);
                 let command = command.filter(|subject| !subject.is_empty());
                 (Some(name), session.activity_label.clone(), command, None)

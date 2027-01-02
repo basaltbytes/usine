@@ -444,10 +444,15 @@ export class AttemptJournal extends Context.Service<
       attemptId: AttemptId,
       supervision: Supervision,
     ) => Effect.Effect<void, JournalError>;
-    /** Stores a queued operator input, replacing one with the same input sequence. */
+    /**
+     * Stores a queued operator input, replacing one with the same input sequence, and the
+     * `supervision` that it implies, as `supervise` does, in one transaction. So a restart never
+     * finds a Hold or pause that the input ended without the input.
+     */
     readonly queueInput: (
       attemptId: AttemptId,
       input: QueuedInput,
+      supervision: Supervision,
     ) => Effect.Effect<void, JournalError>;
     /**
      * Removes queued input `inputSequence` and appends `receipts` to the outbox in one transaction,

@@ -11,6 +11,7 @@ import {
   scriptedServer,
   event,
   execution,
+  goesOn,
   interrupted,
   launched,
   oldExecutionEnds,
@@ -78,9 +79,10 @@ describe("OpenCode runtime", () => {
         }
         yield* Fiber.join(steering);
         for (const line of execution(id.value, "SUCCESSOR")) yield* bridge.emit(line);
+        yield* goesOn(bridge);
         const result = yield* running.result;
         yield* ended;
-        assert.strictEqual(result.message, "SUCCESSOR");
+        assert.strictEqual(result.message, "TASK DONE");
         const tags = seen.map(({ _tag }) => _tag);
         assert.notInclude(
           tags,

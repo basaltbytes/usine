@@ -242,7 +242,7 @@ impl RuntimeActor {
                     action,
                     ..
                 } => {
-                    let clear_draft = matches!(action, InterveneKind::OperatorMessage(_));
+                    let clear_draft = matches!(action, InterveneKind::Message { .. });
                     self.sink.emit(BackendEvent::InterveneFinished {
                         run_id,
                         attempt_id,

@@ -187,15 +187,15 @@ pub(super) fn show(state: &mut AppState, session: Session, draft: &str) {
 pub(super) fn sent(state: &mut AppState) {
     show(state, Session::Working, "");
     let message = json!({
-        "_tag": "OperatorMessage", "id": "m-1", "message": "Also check a run that waits for CI."
+        "_tag": "Steer", "id": "m-1", "message": "Also check a run that waits for CI."
     });
-    let held = json!({ "held": true, "paused": false, "queued": true });
+    let queued = json!({ "held": false, "paused": false, "queued": true });
     if let Some(detail) = state
         .active_run
         .as_mut()
         .and_then(|run| run.detail.as_mut())
     {
-        detail.transcript.push(applied(7, "56:30", message, held));
+        detail.transcript.push(applied(7, "56:30", message, queued));
     }
 }
 

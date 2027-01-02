@@ -27,6 +27,7 @@ import {
   ClaudeSdk,
 } from "../../../src/harness/claude/claude.ts";
 import type { ClaudeUserMessage } from "../../../src/harness/claude/sdk.ts";
+import { CONTINUATION_MESSAGE } from "../../../src/harness/continuation.ts";
 import {
   ChildRequest,
   ChildSessionJournal,
@@ -275,6 +276,33 @@ export const assistant = (text: string) => ({
   type: "assistant",
   message: { model: "claude-sonnet-4-6", content: [{ type: "text", text }] },
 });
+
+/** Takes Claude's input up to the message `content`, and returns the UUID of that message. */
+export const inputOf = (inputs: Queue.Dequeue<ClaudeUserMessage>, content: string) =>
+  Effect.gen(function* () {
+    let sent = yield* Queue.take(inputs);
+    while (sent.message.content !== content) sent = yield* Queue.take(inputs);
+    return sent.uuid;
+  });
+
+/**
+ * Waits until Claude gets the input that goes on with the task after an answer that only replies to
+ * the operator, and answers it with a turn whose answer is `Task done`.
+ */
+export const goesOn = (
+  inputs: Queue.Dequeue<ClaudeUserMessage>,
+  output: Queue.Queue<Schema.Json, Cause.Done>,
+) =>
+  Effect.gen(function* () {
+    yield* inputOf(inputs, CONTINUATION_MESSAGE);
+    yield* Queue.offerAll(output, [
+      state("running"),
+      assistant("Task done"),
+      answered("Task done"),
+      state("idle"),
+    ]);
+  });
+
 /** A turn that answers while a background command runs. */
 export const answeredWithWork = [
   state("running"),

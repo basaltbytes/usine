@@ -11,11 +11,24 @@ import {
   TokenCount,
   type AgentSessionEvent,
 } from "@usine/core/agent/session";
+import { Steer } from "@usine/core/attempt/channel";
+import { jsonKey } from "@usine/core/json-key";
 import { WorkerName } from "@usine/core/worker";
-import { Cause, Effect, Fiber, Layer, Option, Queue, Result, Schema, Stream } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { Tool, Toolkit } from "effect/ai";
 import { LocalProcess } from "../../src/child-host/child-host.ts";
-import { ChildProcessLost } from "../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../src/child-host/loss.ts";
 import {
   antigravityPrintArgs,
   resolveAntigravityHome,
@@ -50,7 +63,7 @@ import { unsupportedAntigravityVersion } from "../../src/harness/antigravity/pre
 import { serveAntigravityTools } from "../../src/harness/antigravity/tools.ts";
 import { admitBrain, AdmissionContext } from "../../src/harness/admission.ts";
 import { catalog } from "../../src/harness/catalog.ts";
-import { continuationPolicy } from "../../src/harness/continuation.ts";
+import { CONTINUATION_MESSAGE, continuationPolicy } from "../../src/harness/continuation.ts";
 import { SessionSpec, StartPrompt, StartResume } from "../../src/harness/contract.ts";
 import { apiKeys } from "../../src/harness/pool.ts";
 import { RolePlacements, RoleSpec } from "../../src/harness/role.ts";
@@ -65,10 +78,12 @@ import {
   WorkingDirectory,
 } from "../../src/runtime.ts";
 import {
+  acpReply,
   LOGIN_DEFAULTS,
   makeAntigravitySpec as makeSpec,
   neonBrain,
   noLoginLock,
+  openSession,
   sampleSession,
 } from "./support.ts";
 
@@ -508,6 +523,62 @@ describe("Antigravity harness", () => {
         assert.deepStrictEqual(usage.session.pool, Option.some(apiKeys.id));
       }),
     ),
+  );
+
+  // Catches a continuation that waits for a turn that never starts.
+  it.effect("starts one more turn after a turn that only answered a steer", () =>
+    Effect.gen(function* () {
+      const notifications = yield* Queue.make<
+        AntigravityNotification,
+        SessionOperationError | Cause.Done
+      >();
+      const prompts: Array<string> = [];
+      const steered = yield* Deferred.make<void>();
+      const says = (text: string) =>
+        Queue.offer(notifications, {
+          method: "session/update",
+          params: {
+            sessionId: "conv-123",
+            update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+          },
+        });
+      const fakeServer = Layer.succeed(AntigravityAcpServer, {
+        stop: () => Effect.void,
+        runPrint: () => Effect.succeed({ exitCode: 0, stdout: "", stderr: "" }),
+        open: () =>
+          Effect.succeed({
+            close: Queue.end(notifications).pipe(Effect.asVoid),
+            notifications: Stream.fromQueue(notifications),
+            mcpServers: [],
+            notify: () => Effect.void,
+            request: (_op, method, params) =>
+              Effect.gen(function* () {
+                if (method !== "session/prompt") return acpReply(method);
+                prompts.push(jsonKey(params));
+                if (prompts.length === 1) {
+                  yield* Deferred.await(steered);
+                  yield* says("It has the parser.");
+                } else if (prompts.length === 3) yield* says("Task done");
+                // The reader takes the text before the turn's response arrives.
+                for (let spin = 0; spin < 50; spin++) yield* Effect.yieldNow;
+                return { stopReason: "end_turn" };
+              }),
+          } satisfies AntigravityConnection),
+      });
+      const runtime = yield* antigravityRuntime.pipe(
+        Effect.provide([fakeServer, noLoginLock, NodeServices.layer]),
+      );
+      const { running } = yield* openSession(runtime, makeSpec({ credential: "api-key" }));
+      const read = yield* Deferred.make<void>();
+      yield* running.intervene(Steer.make({ message: "Why this file?" }), () =>
+        Deferred.succeed(read, undefined).pipe(Effect.asVoid),
+      );
+      yield* Deferred.await(read);
+      yield* Deferred.succeed(steered, undefined);
+      assert.strictEqual((yield* running.result).message, "Task done");
+      assert.lengthOf(prompts, 3);
+      assert.include(prompts[2], CONTINUATION_MESSAGE);
+    }).pipe(Effect.scoped),
   );
 
   // Catches a completion of a brain without an effort that asks Antigravity for one.

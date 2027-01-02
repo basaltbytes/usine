@@ -6,7 +6,7 @@ import type { OperatorMessageId } from "@usine/core/agent/session";
 import { TestClock } from "effect/testing";
 import { WorkerName } from "@usine/core/worker";
 import { type ChildHost, LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
-import { ChildProcessLost } from "../../src/child-host/process.ts";
+import { ChildProcessLost } from "../../src/child-host/loss.ts";
 import { AdmissionContext, AdmittedBrain } from "../../src/harness/admission.ts";
 import {
   CONTINUATION_MESSAGE,

@@ -141,11 +141,9 @@ pub enum OperatorActionPayload {
         message: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<String>,
-    },
-    OperatorMessage {
-        message: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
+        /// Whether the message also ends the Hold of the session.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        release: bool,
     },
     Interrupt,
     Release,
@@ -156,7 +154,6 @@ impl std::fmt::Debug for OperatorActionPayload {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Steer { .. } => "Steer",
-            Self::OperatorMessage { .. } => "OperatorMessage",
             Self::Interrupt => "Interrupt",
             Self::Release => "Release",
             Self::ReturnAnswer => "ReturnAnswer",
@@ -310,6 +307,7 @@ mod tests {
             action: OperatorActionPayload::Steer {
                 message: "Focus on tests".to_owned(),
                 id: None,
+                release: false,
             },
         };
         let s = serde_json::to_string(&req).expect("serialize");

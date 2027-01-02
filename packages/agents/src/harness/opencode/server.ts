@@ -11,13 +11,9 @@ import {
   Stream,
 } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+import type { ChildProcessLost } from "../../child-host/loss.ts";
 import { startChildProcess } from "../../child-host/node.ts";
-import {
-  ChildProcessLost,
-  type ProcessTarget,
-  processError,
-  stopChildProcess,
-} from "../../child-host/process.ts";
+import { type ProcessTarget, processError, stopChildProcess } from "../../child-host/process.ts";
 import { ChildSessionLifecycle, SessionOperationError } from "../../runtime.ts";
 import { type BridgeClient, bridgeClient, bridgeCommand } from "./bridge/client.ts";
 

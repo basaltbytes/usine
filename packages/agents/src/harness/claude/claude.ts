@@ -6,7 +6,13 @@ import {
   environmentHome,
 } from "../continuation.ts";
 import { type SessionSpec, type Start } from "../contract.ts";
-import { parentFields, resolvedSession, startPrompt, startReference } from "../adapter.ts";
+import {
+  parentFields,
+  resolvedSession,
+  restoredOperatorTurn,
+  startPrompt,
+  startReference,
+} from "../adapter.ts";
 import { HarnessCatalog } from "../harness.ts";
 import { claudeInspection } from "./inspect.ts";
 import { claudePreflight } from "./preflight.ts";
@@ -532,6 +538,7 @@ const makeClaudeSessions = Effect.gen(function* () {
       submitted,
       decode: claudeReceipts,
       send: (message, _activity, id) => send(message, id),
+      startOwnTurn: (message) => send(message),
       pause: Effect.void,
       beforeFinish: Effect.void,
       maxBackgroundWaitMinutes: spec.maxBackgroundWaitMinutes,
@@ -905,6 +912,19 @@ const makeClaudeSessions = Effect.gen(function* () {
       annotations: { harnessSessionId: reference.id },
     });
     yield* Effect.forkScoped(recovery.loop);
+    // A message to an idle session starts a turn, so one that is unread beside an idle report can have
+    // been lost before Claude got it. Claude skips a message whose UUID it already has.
+    if (submitted.length > 0 && Option.isSome(policy.restored.idle) && !policy.restored.paused)
+      for (const message of policy.restored.unread) {
+        yield* Effect.logInfo(
+          "Resending an operator message to the idle reattached Claude session",
+          {
+            sessionId: session.id,
+            messageId: message.id,
+          },
+        );
+        yield* send(restoredOperatorTurn(message), message.id);
+      }
 
     const interrupt = Effect.logInfo("Interrupting Claude child session", {
       sessionId: session.id,

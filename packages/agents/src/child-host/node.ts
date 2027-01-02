@@ -9,8 +9,8 @@ import {
 } from "./child-host.ts";
 import { hostCommand, hostSpawn } from "./command.ts";
 import { SessionOperationError } from "../runtime.ts";
+import { ChildProcessLost } from "./loss.ts";
 import {
-  ChildProcessLost,
   type ProcessCommand,
   type ProcessOptions,
   type ProcessTarget,

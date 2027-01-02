@@ -590,7 +590,6 @@ impl UsineClient {
             .await
     }
 
-    /// Sends the requests of `action` in their order, and stops at the first that fails.
     pub async fn intervene(
         &self,
         run_id: &str,
@@ -598,19 +597,17 @@ impl UsineClient {
         target: Option<InterventionTarget>,
         action: &InterveneKind,
     ) -> Result<(), ApiError> {
-        for action in action.requests() {
-            let _: OkResponse = self
-                .send_json(
-                    Method::POST,
-                    &["api", "runs", run_id, "intervene"],
-                    &InterveneRequest {
-                        attempt_id: attempt_id.to_owned(),
-                        target: target.clone(),
-                        action,
-                    },
-                )
-                .await?;
-        }
+        let _: OkResponse = self
+            .send_json(
+                Method::POST,
+                &["api", "runs", run_id, "intervene"],
+                &InterveneRequest {
+                    attempt_id: attempt_id.to_owned(),
+                    target,
+                    action: action.request(),
+                },
+            )
+            .await?;
         Ok(())
     }
 

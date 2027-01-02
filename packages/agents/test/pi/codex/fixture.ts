@@ -160,3 +160,14 @@ export const completionSpec = (model: string, effort: string | null = "low") => 
     environment: { HOME: "/home/worker" },
   });
 };
+
+/** A command that ran in `turnId`. After it, the answer of the turn is no reply to a steer. */
+export const ranCommand = (turnId: string) =>
+  ["inProgress", "completed"].map((status) => ({
+    method: status === "completed" ? "item/completed" : "item/started",
+    params: {
+      threadId: "thread-1",
+      turnId,
+      item: { type: "commandExecution", id: "after-steer", status },
+    },
+  }));
