@@ -28,7 +28,7 @@ export const pluginCopy = {
   lastPreflight: "Last preflight",
   origin: "Origin",
   bundled: "Bundled",
-  declared: "Declared in usine.yaml",
+  declared: "Declared",
   unknownVersion: "Unknown",
   noAdapter: "None",
   load: {

@@ -69,7 +69,10 @@ export const PluginManifestView = Schema.Struct({
   /** The JSON Schema of the settings under the plugin's entry in `plugins`. */
   settings: PluginJsonSchemaView,
   secrets: Schema.Array(PluginSecretView),
-  /** The host patterns that the plugin's HTTP client can reach, such as `*.sentry.io`. */
+  /**
+   * The host patterns that the plugin's HTTP client can reach, such as `*.sentry.io`. Where the
+   * manifest names a setting, this is the host of the setting's URL.
+   */
   egress: Schema.Array(Schema.String),
   streams: Schema.Array(PluginStreamView),
   /** Whether the plugin receives deliveries at `POST /webhooks/<plugin>`. */

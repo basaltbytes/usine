@@ -10,7 +10,7 @@ import {
   PluginsView,
   PluginView,
 } from "@usine/api/configuration";
-import { Context, DateTime, Effect, Layer, Option, Predicate } from "effect";
+import { Context, DateTime, Effect, Layer, Option } from "effect";
 import { CurrentInstance } from "../../current-instance/current-instance.ts";
 import { pluginEntry, secretValues, unconfigured } from "../../plugins/host/host.ts";
 import { importedPlugin, LoadedPlugins, type PluginLoad } from "../../plugins/loaded/loaded.ts";
@@ -19,6 +19,7 @@ import type { AnyPlugin } from "../../plugins/registry.ts";
 import { PluginSupervisor, TriggerSources } from "../../plugins/supervisor.ts";
 import { PluginNotFoundError } from "../errors.ts";
 import { BackendUnavailableError } from "../setup.ts";
+import { egressHosts } from "./egress.ts";
 import {
   factoryEventSentence,
   pluginAgentOperations,
@@ -67,10 +68,8 @@ const manifestView = Effect.fn("Operator.pluginManifest")(function* (
     });
     return Option.none<PluginManifestView>();
   }
-  const { secrets } = Option.getOrElse(
-    pluginEntry(instance.config, plugin.name),
-    () => unconfigured,
-  );
+  const entry = Option.getOrElse(pluginEntry(instance.config, plugin.name), () => unconfigured);
+  const { secrets } = entry;
   const variables = new Map(Object.entries(secrets));
   const set = yield* secretValues(plugin.name, secrets);
   const manifest: PluginManifestView = {
@@ -82,7 +81,7 @@ const manifestView = Effect.fn("Operator.pluginManifest")(function* (
       variable: variables.get(id) ?? null,
       set: set.has(id),
     })),
-    egress: json.value.egress.map((entry) => (Predicate.isString(entry) ? entry : entry.setting)),
+    egress: yield* egressHosts(plugin, entry),
     streams: plugin.streams.map((stream, index) => ({
       name: stream.name,
       label: stream.label,

@@ -205,7 +205,7 @@ pub(super) fn plugin_summary_section(
             text(if plugin.bundled {
                 "Bundled"
             } else {
-                "Declared in usine.yaml"
+                "Declared"
             })
             .font(theme.kit.ty.small_medium)
             .color(theme.colors.text),

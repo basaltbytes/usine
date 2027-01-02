@@ -10,13 +10,16 @@ import { definePlugin } from "@usine/plugin";
 import { HostPattern, SecretId } from "@usine/plugin/host";
 import { Operations } from "@usine/plugin/operation";
 import { Sources } from "@usine/plugin/source";
+import sentryPlugin from "@usine/plugin-sentry";
+import { webhookPlugin } from "@usine/plugin-webhook";
 import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
 import { LoadedPlugins, type PluginLoad } from "../../src/plugins/loaded/loaded.ts";
 import { PluginPreflights } from "../../src/plugins/preflight/preflight.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { OperatorPlugins } from "../../src/operator/plugins/plugins.ts";
 import { toApiError } from "../../src/operator/api-errors.ts";
-import { fixedInstanceLayer } from "../support/current-instance.ts";
+import type { AnyPlugin } from "../../src/plugins/registry.ts";
+import { fixedConfigLayer, fixedInstanceLayer } from "../support/current-instance.ts";
 
 /** The value of the token's variable, which no answer may hold. */
 const SECRET_VALUE = "sntrys_value-that-must-never-be-served";
@@ -180,6 +183,33 @@ const setupLayer = Layer.unwrap(
 
 const environment = ConfigProvider.fromUnknown({ SENTRY_AUTH_TOKEN: SECRET_VALUE });
 
+/** Returns the hosts that the view shows for `plugin`, whose entry has `settings`. */
+const shownHosts = Effect.fn("shownHosts")(function* (
+  plugin: AnyPlugin,
+  settings: Schema.JsonObject,
+) {
+  const config = yield* Schema.decodeEffect(UsineConfig)({
+    version: 1,
+    repos: [],
+    plugins: { [plugin.name]: settings },
+  });
+  const load: PluginLoad = {
+    _tag: "Loaded",
+    origin: origin(plugin.name),
+    plugin,
+    level: "0.4",
+    adapter: Option.none(),
+  };
+  const view = yield* Effect.flatMap(OperatorPlugins, (plugins) => plugins.view).pipe(
+    Effect.provide(
+      OperatorPlugins.layer.pipe(
+        Layer.provide(Layer.merge(fixedConfigLayer(config), LoadedPlugins.layer([load]))),
+      ),
+    ),
+  );
+  return view.plugins[0]?.manifest?.egress;
+});
+
 const encoded = Schema.encodeEffect(Schema.fromJsonString(PluginsView));
 
 describe("OperatorPlugins", () => {
@@ -259,6 +289,69 @@ describe("OperatorPlugins", () => {
       Effect.provide(pluginsLayer),
       Effect.provideService(ConfigProvider.ConfigProvider, environment),
     ),
+  );
+
+  // Catches a setting's name shown as a host, and a host lost to an entry that doesn't decode.
+  it.effect.each<readonly [string, AnyPlugin, Schema.JsonObject, ReadonlyArray<string>]>([
+    [
+      "the entry's URL",
+      sentryPlugin,
+      { organization: "acme", projects: ["web"], base_url: "https://sentry.acme.dev:9000/x" },
+      ["sentry.acme.dev"],
+    ],
+    [
+      "the default without a value",
+      sentryPlugin,
+      { organization: "acme", projects: ["web"] },
+      ["sentry.io"],
+    ],
+    [
+      "the entry's URL when another setting is missing",
+      sentryPlugin,
+      { base_url: "https://sentry.acme.dev" },
+      ["sentry.acme.dev"],
+    ],
+    ["the default when another setting is missing", sentryPlugin, {}, ["sentry.io"]],
+    [
+      "nothing for a value that isn't a URL",
+      sentryPlugin,
+      { organization: "acme", projects: ["web"], base_url: "sentry" },
+      [],
+    ],
+    ["nothing without a value or a default", webhookPlugin, {}, []],
+    [
+      "each host of a table once",
+      webhookPlugin,
+      {
+        endpoints: {
+          deploys: { url: "https://hooks.acme.dev/deploys" },
+          alerts: { url: "https://hooks.acme.dev/alerts" },
+          chat: { url: "https://chat.acme.dev" },
+        },
+      },
+      ["hooks.acme.dev", "chat.acme.dev"],
+    ],
+  ])("shows as the host of a setting %s", ([, plugin, settings, hosts]) =>
+    Effect.map(shownHosts(plugin, settings), (shown) => assert.deepStrictEqual(shown, hosts)),
+  );
+
+  // Catches one plugin's broken settings schema that fails the page of every plugin.
+  it.effect("keeps the fixed hosts of a plugin whose settings schema throws", () =>
+    Effect.gen(function* () {
+      const throwing = definePlugin({
+        ...sentry,
+        settings: Schema.Struct({
+          organization: Schema.String.check(
+            Schema.makeFilter(() => {
+              throw new Error("a bug in the plugin");
+            }),
+          ),
+        }),
+        egress: [HostPattern.make("*.sentry.io"), { setting: "organization" }],
+      });
+      const shown = yield* shownHosts(throwing, { organization: "https://sentry.acme.dev" });
+      assert.deepStrictEqual(shown, ["*.sentry.io"]);
+    }),
   );
 
   it.effect("runs a plugin's preflight on demand and shows it as the last one", () =>

@@ -307,6 +307,8 @@ it("lists plugin states under the trust sentence and opens a plugin from its sta
 it("renders a plugin's settings form from its served schema, its reach, and its operations", async () => {
   await mount("/configuration/plugins/sentry");
   await expect.element(page.getByText(trust)).toBeVisible();
+  // The entry is in the stored configuration, so the origin names no file.
+  await expect.element(page.getByText("Declared", { exact: true })).toBeVisible();
   const organization = page.getByRole("textbox", { name: "Organization" });
   await expect.element(organization).toHaveValue("acme");
   await expect.element(page.getByText("The organization slug.")).toBeVisible();
