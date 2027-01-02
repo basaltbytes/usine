@@ -222,7 +222,7 @@ const slots = ({ used, capacity }) =>
   ]);
 ```
 
-- `ui.meter` shows how much of `max` is in use. Up to a `max` of 24, each unit has a bar of its own. `label` is what a screen reader says.
+- `ui.meter` shows how much of `max` is in use. With whole numbers and a `max` of up to 24, each unit has a bar of its own. Otherwise, a single bar shows the share. `label` is what a screen reader says.
 - `ui.sparkline([3, 5, 4])` draws a line, and `ui.bars([3, 5, 4])` draws a bar for each number. Set `color` to one of the [colors](/reference/desktop-plugins/manifest/#colors), and `w` and `h` for the size. A sparkline has at most 500 values, and `ui.bars` has at most 100.
 
 The column **Last preflight** shows an age with `ui.relativeTime`. For the time since a start, such as how long a run takes, use `ui.elapsed(run.startedAt)`. With `until`, as in `ui.elapsed(run.startedAt, { until: run.endedAt })`, it shows the whole duration once the run has ended.

@@ -5,27 +5,36 @@ use super::nodes::drawn;
 use super::*;
 use crate::ui::tests_design::pixel_of;
 
-/// The rows from top to bottom in which the node `key` paints something, as `[first, last]` shares
-/// of its height, for its left and its right half.
-fn painted(rt: &mut Runtime<AppState>, key: &str) -> [Option<[f32; 2]>; 2] {
+/// The pixels that the node `key` paints, row by row: how far each is from the left and from the
+/// top, as shares of the size of the node, and its color.
+fn ink(rt: &mut Runtime<AppState>, key: &str) -> Vec<([f32; 2], [u8; 4])> {
     let path = named(rt, key).path;
     let pixels = rt.capture_subtree_pixels(&path).expect("the node");
     let (width, height) = pixels.size();
-    let mut halves = [None; 2];
-    for (at, pixel) in pixels.rgba().as_chunks::<4>().0.iter().enumerate() {
-        if pixel[3] < 128 {
-            continue;
-        }
+    let pixels = pixels.rgba();
+    let all = pixels.as_chunks::<4>().0.iter().enumerate();
+    let painted = all.filter(|(_, pixel)| pixel[3] >= 128);
+    let place = |at: usize| {
         let (x, y) = (at % width as usize, at / width as usize);
-        let share = y as f32 / height as f32;
-        let half = &mut halves[usize::from(x >= width as usize / 2)];
-        let [first, _] = half.unwrap_or([share; 2]);
-        *half = Some([first, share]);
+        [x as f32 / width as f32, y as f32 / height as f32]
+    };
+    painted.map(|(at, pixel)| (place(at), *pixel)).collect()
+}
+
+/// The rows from top to bottom in which the node `key` paints something, as `[first, last]` shares
+/// of its height, for its left and its right half.
+fn painted(rt: &mut Runtime<AppState>, key: &str) -> [Option<[f32; 2]>; 2] {
+    let mut halves = [None; 2];
+    for ([x, y], _) in ink(rt, key) {
+        let half = &mut halves[usize::from(x >= 0.5)];
+        let [first, _] = half.unwrap_or([y; 2]);
+        *half = Some([first, y]);
     }
     halves
 }
 
-/// Catches a range of zero that divides by it, and a chart whose line is at an edge or missing.
+/// Catches a range of zero that divides by it, a chart whose line is at an edge or missing, and one
+/// that has only the dot of its last value.
 #[test]
 fn a_sparkline_without_a_range_is_flat() {
     for values in ["[7]", "[7, 7, 7]", "[0]", "[0, 0]", "[-3, -3]"] {
@@ -38,7 +47,42 @@ fn a_sparkline_without_a_range_is_flat() {
         for [first, last] in [left, right] {
             assert!(first > 0.3 && last < 0.7, "{values}: {first} to {last}");
         }
+        let across = ink(&mut rt, "line").into_iter().map(|([x, _], _)| x);
+        let (start, end) = across.fold((1.0_f32, 0.0_f32), |(start, end), x| {
+            (start.min(x), end.max(x))
+        });
+        assert!(start < 0.1 && end > 0.9, "{values}: {start} to {end}");
     }
+}
+
+/// Catches a chart that leaves out the color of the script, in its line or only in its dot.
+#[test]
+fn a_chart_has_the_color_that_it_gets() {
+    for node in ["sparkline", "bars"] {
+        let (mut rt, problem) = drawn(&format!(
+            "ui.col([
+  ui.{node}([5, 5, 5, 5], {{ key: 'plain' }}),
+  ui.{node}([5, 5, 5, 5], {{ key: 'failed', color: 'run-failed' }}),
+])"
+        ));
+        assert_eq!(problem, None, "{node}");
+        let colors = &rt.state.theme.colors;
+        let [accent, failed] = [colors.accent, colors.run_failed].map(pixel_of);
+        for (key, color, other) in [("plain", accent, failed), ("failed", failed, accent)] {
+            let ink = ink(&mut rt, key);
+            // The dot of a line is at its right end.
+            let left = ink.iter().filter(|([x, _], _)| *x < 0.5);
+            let left: Vec<_> = left.map(|(_, pixel)| *pixel).collect();
+            let has = |color| left.iter().any(|pixel| is_near(*pixel, color));
+            assert!(has(color) && !has(other), "{node}, {key}: {left:?}");
+        }
+    }
+}
+
+/// Whether `pixel` has `color`, however much of the pixel a thin line covers.
+fn is_near(pixel: [u8; 4], color: [u8; 4]) -> bool {
+    let mut channels = pixel.iter().zip(color).take(3);
+    channels.all(|(a, b)| a.abs_diff(b) < 12)
 }
 
 /// Catches a line upside down, one that starts at zero instead of the lowest value, and a range that
@@ -148,8 +192,9 @@ fn a_wrong_list_of_numbers_is_refused_once() {
     }
 }
 
-/// Catches a meter that is wider than its maximum, one that divides by zero, one that draws hundreds
-/// of bars, and one that a screen reader can't read.
+/// Catches a meter that is wider than its maximum, one that divides by zero, which `ProgressBar`
+/// refuses in a test, one that draws hundreds of bars or rounds a fraction to whole ones, and one
+/// that a screen reader can't read.
 #[test]
 fn a_meter_shows_the_share_that_is_in_use() {
     for (given, name, width, filled) in [
@@ -159,6 +204,8 @@ fn a_meter_shows_the_share_that_is_in_use() {
         ("value: 24, max: 24", "24 of 24", 166.0, 1.0),
         ("value: 10, max: 40", "10 of 40", 96.0, 0.25),
         ("value: 1.5, max: 2", "1.5 of 2", 96.0, 0.75),
+        ("value: 3.5, max: 3", "3 of 3", 96.0, 1.0),
+        ("value: 1, max: 2.5", "1 of 2.5", 96.0, 0.4),
         ("value: 3, max: 0", "0 of 0", 96.0, 0.0),
         ("value: 2, max: 6, label: 'Slots'", "Slots", 40.0, 0.33),
     ] {
@@ -172,9 +219,7 @@ fn a_meter_shows_the_share_that_is_in_use() {
         let across = pixels.size().0 as usize;
         let pixels = pixels.rgba();
         let pixels = pixels.as_chunks::<4>().0;
-        let is_used = |pixel: &[u8; 4]| {
-            pixel[3] > 128 && pixel.iter().zip(used).all(|(a, b)| a.abs_diff(b) < 12)
-        };
+        let is_used = |pixel: &[u8; 4]| pixel[3] > 128 && is_near(*pixel, used);
         let last = pixels
             .iter()
             .enumerate()

@@ -1,5 +1,11 @@
 //! The times that the app counts in cards, in a window that draws only when something wakes it.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use rune::{KeyedWakeKind, Tx};
+
 use super::super::display::rest;
 use super::ages::{Clock, mount_with_clock, sleep};
 use super::nodes::drawn;
@@ -33,16 +39,33 @@ fn clocks(rt: &Runtime<AppState>) -> usize {
     rt.state.desktop_plugins.clocks.active_count()
 }
 
+/// The wakes that the host of the scripts asks for in one frame, each after how long.
+pub(super) fn wakes(rt: &mut Runtime<AppState>) -> Vec<Duration> {
+    let now = rt.clock();
+    let mut tx = Tx::at(now);
+    rt.state.poll_scripts(now, &mut tx);
+    let asked = tx.requested();
+    let keyed = asked.keyed_wakes().filter_map(|wake| match wake.kind {
+        KeyedWakeKind::Cancel => None,
+        KeyedWakeKind::After(time) => Some(time),
+        other => panic!("another kind of wake: {other:?}"),
+    });
+    asked.wakes().chain(keyed).collect()
+}
+
 /// Catches a clock that stands still, one that runs the script or builds the view again for each
-/// second, and a page that wakes the app for each of its clocks.
+/// second, a page that wakes the app for each of its clocks, and nodes with keys of their own that
+/// share a clock.
 #[test]
 fn two_hundred_clocks_count_with_one_wake_a_second_and_no_call() {
     let (mut rt, clock) = mount_times(
         &["a"],
-        "a: () => ui.col(Array.from({ length: 200 }, (_, at) => ui.elapsed(ago(at % 50))))",
+        "a: () => ui.col(Array.from({ length: 200 }, (_, at) => ui.elapsed(ago(at % 50), { key: at })))",
     );
     assert_eq!(body(&rt, "a")[..3], ["0s", "1s", "2s"]);
     rest(&mut rt);
+    assert_eq!(clocks(&rt), 200);
+    assert_eq!(wakes(&mut rt), [Duration::from_secs(1)]);
     let before = (calls(&rt, "builds"), rt.stats.rebuilds);
     for second in 1..=5 {
         let sleep = rest(&mut rt).expect("a wake for the clocks");
@@ -83,6 +106,59 @@ fn each_node_counts_from_its_own_start() {
     assert_eq!(body(&rt, "b"), ["Press 3", "22s", "32s", "42s"]);
 }
 
+/// Catches a clock that counts for another card than its own, and so stops when that one is hidden.
+#[test]
+fn a_clock_goes_on_when_another_card_is_hidden() {
+    for (hidden, shown) in [("a", "b"), ("b", "a")] {
+        let age = r#"() => ui.relativeTime(ago(300), { key: "time" })"#;
+        let (mut rt, clock) = mount_times(
+            &["a", "b"],
+            &format!(r#"{hidden}: () => ui.elapsed(ago(1), {{ key: "time" }}), {shown}: {age}"#),
+        );
+        let layout = json!({ "overview": [format!("builds.{shown}")] });
+        configure(&mut rt, json!({}), layout);
+        let sleep = rest(&mut rt).expect("a wake for the age");
+        assert_eq!(sleep.as_secs_f64().round(), 15.0, "{shown}");
+        clock.set(clock.get() + chrono::TimeDelta::seconds(70));
+        rt.frame(sleep.as_secs_f64());
+        assert_eq!(body(&rt, shown), ["6m ago"]);
+    }
+}
+
+/// Catches a clock that a card draws first while the window is idle, and that stands still because
+/// the host looked for clocks before the draw.
+#[test]
+fn the_first_clock_of_an_idle_window_wakes_it() {
+    let (mut rt, _clock) = mount_times(&["a"], r#"a: () => ui.text("Old")"#);
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let woken = Arc::clone(&wakes);
+    let wake = move || {
+        woken.fetch_add(1, Ordering::Relaxed);
+    };
+    let host = &mut rt.state.desktop_plugins;
+    host.attach(Arc::new(wake), None);
+    let slots = format!(
+        r#"let presses = 0;
+export default definePlugin({{ slots: {{ overview: {{ a: () => ui.col([
+  ui.button("Press", {{ key: "press", onPress: () => {{ presses += 1; }} }}),
+  ui.text(presses),
+  presses > 1 && ui.elapsed("{START}"),
+]) }} }} }});"#
+    );
+    save(&mut rt, draws(&["a"], &slots));
+    assert_eq!(rest(&mut rt), None);
+
+    for (shown, wakes_it) in [(&["Press", "1"][..], false), (&["Press", "2", "0s"], true)] {
+        wakes.store(0, Ordering::Relaxed);
+        rt.click("press");
+        rt.frame(FRAME);
+        assert_eq!(body(&rt, "a"), shown);
+        assert_eq!(wakes.load(Ordering::Relaxed) > 0, wakes_it, "{shown:?}");
+    }
+    rt.frame(FRAME);
+    assert!(rest(&mut rt).is_some());
+}
+
 /// Catches a clock that wakes the app for a card that nobody sees, and one that doesn't go on when
 /// the card is back.
 #[test]
@@ -116,6 +192,23 @@ fn a_reload_ends_the_clocks_of_the_version_before_it() {
     save(&mut rt, draws(&["a"], slots));
     assert_eq!(rest(&mut rt), None);
     assert_eq!(body(&rt, "a"), ["New"]);
+}
+
+/// Catches a wake and a clock that stay when no script is left, because the host then has nothing
+/// to do.
+#[test]
+fn the_last_plugin_takes_its_clocks_along() {
+    let card = "a: () => ui.relativeTime(ago(300))";
+    for event in [
+        BackendEvent::PluginRemoved("builds".to_owned()),
+        BackendEvent::PluginFilesLoaded(all(Vec::new(), &[])),
+    ] {
+        let (mut rt, _clock) = mount_times(&["a"], card);
+        assert!(rest(&mut rt).is_some());
+        assert_eq!(clocks(&rt), 1);
+        rt.update(|state, tx| state.apply_backend_event(event, tx));
+        assert_eq!((rest(&mut rt), clocks(&rt)), (None, 0));
+    }
 }
 
 /// Catches a clock in a store that grows with each draw, and one that goes on for a node which the

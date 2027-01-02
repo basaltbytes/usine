@@ -11,17 +11,12 @@ use crate::ui::statistics::{plain_bars, plain_sparkline};
 /// The width of a meter that is one bar.
 const METER_WIDTH: f32 = 96.0;
 
-/// A number of a meter. One below zero counts as zero.
+/// A number of a meter.
 fn amount(args: &NodeArgs, name: &str) -> Result<f64, String> {
     match args.get(name) {
-        Some(Prop::Number(number)) if number.is_finite() => Ok(number.max(0.0)),
+        Some(Prop::Number(number)) if number.is_finite() => Ok(*number),
         _ => Err(format!("{name} must be a finite number")),
     }
-}
-
-/// `number`, when it is small enough for a bar of its own for each unit.
-fn units(number: f64) -> Option<u64> {
-    (number.fract() == 0.0 && number <= f64::from(u32::MAX)).then_some(number as u64)
 }
 
 pub(super) fn meter(
@@ -31,10 +26,14 @@ pub(super) fn meter(
     theme: &UsineTheme,
 ) -> Result<El, String> {
     let max = amount(args, "max")?;
-    let value = amount(args, "value")?.min(max);
+    let value = amount(args, "value")?;
+    // Before the limits below, which make a whole number of a fraction above `max`.
+    let is_whole = value.fract() == 0.0 && max.fract() == 0.0;
+    let [value, max] = [value, max].map(|number| number.max(0.0));
+    let value = value.min(max);
     let label = text(args, "label")?.unwrap_or_else(|| format!("{value} of {max}"));
-    let bars = units(value).zip(units(max).filter(|max| *max > 0));
-    let bars = bars.and_then(|(used, capacity)| slot_bars(used, capacity, theme));
+    let bars = (is_whole && max > 0.0).then(|| slot_bars(value as u64, max as u64, theme));
+    let bars = bars.flatten();
     let meter = row().center_y();
     let meter = match bars {
         Some(bars) => meter.child(bars),

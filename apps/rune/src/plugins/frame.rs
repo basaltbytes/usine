@@ -65,6 +65,10 @@ impl AppState {
             }
         }
         if host.scripts.is_empty() {
+            // The window can keep the nodes of the last script for a while, and with them its clocks.
+            host.clocks.clear();
+            tx.cancel_wake(CLOCK_WAKE);
+            tx.cancel_wake(AGE_WAKE);
             self.report_ids_once(tx);
             return false;
         }
