@@ -86,6 +86,12 @@ pub(super) fn readonly_settings_body(state: &AppState, theme: &UsineTheme) -> El
         ))
         .child(field_divider(theme))
         .child(fact_row(
+            "Repository trust",
+            mono_val(settings.repository_trust.clone()),
+            theme,
+        ))
+        .child(field_divider(theme))
+        .child(fact_row(
             "Web pages",
             mono_val(settings.web_pages.clone()),
             theme,

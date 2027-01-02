@@ -15,8 +15,12 @@ use crate::ui::components::{Callout, SegmentedControl, Switch, compact_empty_sta
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::brain::{BrainField, BrainForm, SupervisorPage};
 use crate::ui::settings::editor::{
-    ensure_nested_object, field_block, field_divider, field_problem, field_row, settings_card,
+    ensure_nested_object, field_block, field_divider, field_problem, field_row, set_optional,
+    settings_card,
 };
+
+/// The `settings.repository_trust` of an instance whose configuration doesn't have the key.
+const DEFAULT_REPOSITORY_TRUST: &str = "members";
 
 pub(super) fn supervisor_brain(page: SupervisorPage) -> BrainForm {
     BrainForm::supervisor(page, |s| {
@@ -117,6 +121,9 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
     // 1. Orchestrator & Limits
     let allow_credits =
         value_at(val, &["settings", "allow_usage_credits"]).and_then(Value::as_bool) == Some(true);
+    let repository_trust = value_at(val, &["settings", "repository_trust"])
+        .and_then(Value::as_str)
+        .unwrap_or(DEFAULT_REPOSITORY_TRUST);
 
     let limits_body = col()
         .w_full()
@@ -263,6 +270,31 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 })
                 .build(theme)
                 .key("instance-allow-usage-credits"),
+            theme,
+        ))
+        .child(field_divider(theme))
+        .child(field_row(
+            "Repository trust",
+            None,
+            SegmentedControl::new(
+                "instance-repository-trust",
+                "Repository trust",
+                [
+                    (DEFAULT_REPOSITORY_TRUST, "Members"),
+                    ("all", "All"),
+                    ("none", "None"),
+                ],
+                repository_trust,
+            )
+            .disabled(disabled)
+            .on_pick(|s, next, _| {
+                let root = ensure_root_object(s);
+                let settings = ensure_nested_object(root, "settings");
+                let chosen = (next != DEFAULT_REPOSITORY_TRUST).then(|| next.into());
+                set_optional(settings, "repository_trust", chosen);
+                s.entity_editor.changed();
+            })
+            .build(theme),
             theme,
         ))
         .child(field_divider(theme))
