@@ -75,12 +75,30 @@ impl App {
         Self::start(paths, file, options)
     }
 
+    /// Launches the app with the local server that answers at `url`.
+    pub(super) fn launch_local(tmp: &TempDir, url: &str) -> Self {
+        let paths = temp_paths(tmp);
+        let file = paths.config_file.clone();
+        let local = Some((url.to_owned(), "admin".to_owned()));
+        Self::start_with(paths, file, LaunchOptions::default(), local)
+    }
+
     fn start(paths: DesktopPaths, file: PathBuf, options: LaunchOptions) -> Self {
+        Self::start_with(paths, file, options, None)
+    }
+
+    fn start_with(
+        paths: DesktopPaths,
+        file: PathBuf,
+        options: LaunchOptions,
+        local: Option<(String, String)>,
+    ) -> Self {
         let sink = Arc::new(EventRecorder::new());
         let store = Arc::new(TestStore::new());
         let mut cfg = ActorStartConfig::new(options, sink.clone(), store.clone());
         cfg.paths_override = Some(paths);
         cfg.headless = true;
+        cfg.preconnected_local = local;
         Self {
             handle: start_runtime_with_config(cfg),
             sink,

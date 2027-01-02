@@ -500,6 +500,7 @@ static SCENES: &[SceneEntry] = &[
     ("overview-plugin-card-hover", plugins::card_hover),
     ("overview-plugin-card-error", plugins::card_error),
     ("overview-plugin-card-loading", plugins::card_loading),
+    ("overview-script-request", plugins::card_request),
     ("sidebar-plugin-section", plugins::section),
     ("sidebar-plugin-section-folded", plugins::section_folded),
     ("agent-plugin-section", plugins::agent_section),
@@ -514,6 +515,10 @@ static SCENES: &[SceneEntry] = &[
     ("desktop-plugins", plugins::dialog),
     ("desktop-plugins-detail", plugins::dialog_detail),
     ("desktop-plugins-detail-error", plugins::dialog_detail_error),
+    (
+        "desktop-plugins-detail-requests",
+        plugins::dialog_detail_requests,
+    ),
     (
         "desktop-plugins-detail-used-key",
         plugins::dialog_detail_used_key,

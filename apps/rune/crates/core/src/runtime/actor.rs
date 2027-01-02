@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{OnceCell, mpsc, watch};
 use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
 
@@ -19,7 +19,7 @@ use crate::config::{
     ConfigFile, DesktopPaths, LaunchOptions, ReviewCommentsFile, resolve_instance_dir,
 };
 use crate::keychain::SecretStore;
-use crate::plugins::PluginReader;
+use crate::plugins::{PluginHttp, PluginReader};
 use crate::runtime::ActorStartConfig;
 use crate::runtime::browser_auth::PendingBrowserAuth;
 use crate::runtime::computer::Computers;
@@ -223,6 +223,8 @@ pub(super) struct RuntimeActor {
     pub(super) headless: bool,
     pub(super) updater: Option<UpdaterHandle>,
     plugins: Option<PluginReader>,
+    /// What sends the requests of scripts, from the first one on.
+    plugin_http: Arc<OnceCell<PluginHttp>>,
     /// The script that blocked the window, until `config.json` has it off.
     blocked_plugin: Option<String>,
     pub(super) computers: Computers,
@@ -331,6 +333,7 @@ pub(crate) async fn run_actor(
         headless: config.headless,
         updater: None,
         plugins: None,
+        plugin_http: Arc::default(),
         blocked_plugin: None,
         #[cfg(test)]
         preconnected_local: config.preconnected_local,
@@ -649,7 +652,8 @@ impl RuntimeActor {
             AppCommand::LoadDesktopPlugins { .. }
             | AppCommand::SetPluginEnabled { .. }
             | AppCommand::PreparePluginPath(_)
-            | AppCommand::CreateDesktopPlugin { .. } => self.handle_plugin_command(cmd),
+            | AppCommand::CreateDesktopPlugin { .. }
+            | AppCommand::PluginFetch { .. } => self.handle_plugin_command(cmd),
             AppCommand::OpenTask {
                 repository, number, ..
             } => {

@@ -11,6 +11,31 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "FetchOptions",
+        fields: &[
+            Field { name: "method", optional: true },
+            Field { name: "headers", optional: true },
+            Field { name: "body", optional: true },
+        ],
+    },
+    Shape {
+        name: "FetchResponse",
+        fields: &[
+            Field { name: "status", optional: false },
+            Field { name: "ok", optional: false },
+            Field { name: "headers", optional: false },
+            Field { name: "text", optional: false },
+            Field { name: "json", optional: false },
+        ],
+    },
+    Shape {
+        name: "HttpError",
+        fields: &[
+            Field { name: "code", optional: false },
+            Field { name: "message", optional: false },
+        ],
+    },
+    Shape {
         name: "Item",
         fields: &[
             Field { name: "number", optional: false },

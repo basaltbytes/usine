@@ -268,7 +268,7 @@ A plugin declares its pages in `plugin.json`. Each page needs a function with th
   "id": "ci-builds",
   "name": "CI builds",
   "version": "0.1.0",
-  "contract": "0.8",
+  "contract": "0.9",
   "contributes": {
     "pages": [{ "id": "runs", "title": "All recent runs", "icon": "history" }]
   }
@@ -276,6 +276,78 @@ A plugin declares its pages in `plugin.json`. Each page needs a function with th
 ```
 
 The command for this page is `page.open:ci-builds.runs`.
+
+## Get data from another service
+
+`init.js` can send requests to other services, such as a status page or a build server, with `http.fetch`. A [plugin](/guides/write-a-desktop-plugin/) can't.
+
+`init.js` is a plain text file, so don't put a token or a password in it.
+
+1. Add a card to `init.js` that reads the status of GitHub:
+
+   ```js title="init.js"
+   import { http } from "@usine/desktop";
+
+   let github = { text: "Reading the status…", color: "text-muted" };
+
+   /** @param {any} page @returns {page is { status: { description: string } }} */
+   const hasStatus = (page) => typeof page?.status?.description === "string";
+
+   const readGitHub = async () => {
+     try {
+       const answer = await http.fetch("https://www.githubstatus.com/api/v2/status.json");
+       if (!answer.ok) throw new Error(`The status page answered ${answer.status}`);
+       const page = answer.json();
+       if (!hasStatus(page)) throw new Error("The status page answered without a status");
+       github = { text: page.status.description, color: "text" };
+     } catch (error) {
+       github = { text: error.message, color: "run-failed" };
+     }
+     setTimeout(readGitHub, 60000);
+   };
+   readGitHub();
+
+   addEntry("overview", {
+     id: "github",
+     title: "GitHub",
+     position: 46,
+     draw: () => ui.text(github.text, { color: github.color }),
+   });
+   ```
+
+2. Save the file. **Overview** shows the card **GitHub** with a text such as `All Systems Operational`. The script reads the status again one minute after each answer. If the request fails, the card shows the error.
+
+The functions that draw a card, an inspector section, a page, or an entry can't call `http.fetch`, because each answer would make them draw and ask again. Send the request from a timer, a command, or `onPress`, keep the answer in a variable, and draw from the variable.
+
+`http.fetch` takes an address and [`FetchOptions`](/reference/desktop-plugins/functions/#fetchoptions) with `method`, `headers`, and `body`. To send JSON, give `body` a text from `JSON.stringify`. The promise resolves to a [`FetchResponse`](/reference/desktop-plugins/functions/#fetchresponse) for every status, also 404 and 500, so check `ok`. What `json()` returns can have any shape, so check it before you read its fields, as `hasStatus` does.
+
+These rules apply to each request:
+
+- The address starts with `https://`. `http://` works only for a service on this computer: `localhost`, `127.0.0.1`, or `[::1]`.
+- The address can't be a usine instance that the app is connected to or has a saved connection for. To read the data of the instance, use `data`.
+- The app never adds a token or a cookie, and keeps no cookie of an answer.
+- Requests use the proxy of the environment variables, such as `HTTPS_PROXY`. Without one, they use the HTTPS proxy in the settings of macOS or Windows, which the app reads once, at the first request. The exceptions in these settings apply, also the one for hosts without a dot, such as `https://build/`. The app doesn't read automatic proxy configuration. Requests to this computer use no proxy.
+- The app follows at most 10 redirects, but none from `https` to `http`. Your headers stay with the request only while the scheme, the host, and the port are the same.
+- A script has four requests in progress at the same time. The next ones wait. A script can send 60 requests in a minute, and a reload doesn't reset this count.
+- While the window is hidden, no new request goes out. The ones that wait go out when the window shows again.
+
+When a script stops or reloads, or the app connects to another instance, the script gets no more answers to the requests it sent before.
+
+If the app refuses a request, or the request fails, the promise rejects with an [`HttpError`](/reference/desktop-plugins/functions/#httperror). Its `message` also goes to the script's log, and its `code` is one of these:
+
+| Code | Reason |
+| --- | --- |
+| `not_allowed` | A plugin sent the request. |
+| `invalid_request` | The address, the method, a header, or the body isn't valid, or the options or `headers` aren't a plain object. `GET` and `HEAD` can't have a body. |
+| `header_not_allowed` | The request has a header that a script can't set: `Host`, `Cookie`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Upgrade`, or one that starts with `Proxy-` or `X-Usine-`. |
+| `request_too_large` | The address, the headers, and the body have more than 1 MiB together, or the request has more than 1,000 headers. |
+| `too_many_requests` | The script sent 60 requests in the last minute. |
+| `not_secure` | The address starts with `http://` and isn't on this computer, or a redirect leads from `https` to `http`. |
+| `instance_not_allowed` | The address is a usine instance. |
+| `too_many_redirects` | The request has more than 10 redirects. |
+| `timeout` | The whole answer didn't arrive within 15 seconds, with all redirects. |
+| `response_too_large` | The body of the answer has more than 2 MiB after decompression. |
+| `connection_failed` | The host doesn't exist, the app got no connection, the certificate isn't valid, or the answer ended early. |
 
 ## Functions
 
@@ -316,7 +388,7 @@ A command ID in a script has at most 512 bytes, with the target after its colon.
 
 ## What the language has
 
-Scripts are JavaScript modules in strict mode. The app runs them in an engine of its own, which isn't a browser or Node.js, so scripts can't read files or make requests.
+Scripts are JavaScript modules in strict mode. The app runs them in an engine of its own, which isn't a browser or Node.js, so scripts can't read files.
 
 `setTimeout` and `setInterval` work as in a browser, except that a delay of less than 50 ms counts as 50 ms. A script has at most 100 timers.
 

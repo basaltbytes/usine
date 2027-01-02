@@ -98,7 +98,7 @@ where
 }
 
 pub(crate) async fn read_http_request(
-    socket: &mut tokio::net::TcpStream,
+    socket: &mut (impl AsyncReadExt + Unpin),
 ) -> Option<RecordedRequest> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];

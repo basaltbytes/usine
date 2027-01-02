@@ -32,6 +32,11 @@ pub fn update_base_url() -> Option<String> {
     std::env::var(UPDATE_BASE_URL_ENV).ok()
 }
 
+/// The value of a variable about proxies, such as `HTTPS_PROXY`.
+pub(crate) fn proxy_variable(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
 pub(crate) fn is_successor() -> bool {
     std::env::var_os(SUCCESSOR_ENV).is_some()
 }

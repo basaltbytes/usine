@@ -77,6 +77,7 @@ impl AppState {
         self.menu_bar.window_visible = visible;
         if visible {
             self.menu_bar.window_hidden = false;
+            self.desktop_plugins.window_shows();
         }
         self.send(AppCommand::WindowVisible(visible));
     }

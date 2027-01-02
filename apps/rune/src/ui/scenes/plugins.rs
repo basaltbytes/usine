@@ -1,10 +1,13 @@
 //! Scenes of the desktop app's scripts. The host runs them as it does the user's own.
 
+use std::collections::BTreeMap;
+
 use chrono::DateTime;
 use rune::TextEdit;
 use serde_json::json;
 use usine_rune_core::plugins::{
-    NotCreated, Place, PluginFiles, PluginSource, RawScript, ScriptFiles,
+    HttpError, HttpErrorCode, NotCreated, Place, PluginFiles, PluginResponse, PluginSource,
+    RawScript, ScriptFiles,
 };
 
 use super::desktop::SCENE_NOW_MS;
@@ -84,7 +87,7 @@ pub(crate) fn plugin(
         "id": id,
         "name": name,
         "version": "0.1.0",
-        "contract": "0.8",
+        "contract": "0.9",
         "contributes": contributes,
     });
     plugin_from(PluginSource::Installed, id, &manifest, code)
@@ -230,6 +233,54 @@ pub(crate) fn card_error(state: &mut AppState) {
 pub(crate) fn card_loading(state: &mut AppState) {
     card(state);
     state.desktop_plugins.hold_starts();
+}
+
+/// A card with the builds of another service.
+const REQUEST: &str = r#"
+import { addEntry } from "@usine/desktop/init";
+import { format, http } from "@usine/desktop";
+import * as ui from "@usine/desktop/ui";
+
+let builds = [];
+http.fetch("https://ci.example.com/api/builds").then((answer) => {
+  builds = answer.json();
+});
+
+addEntry("overview", {
+  id: "builds",
+  title: "Builds of acme/core",
+  position: 45,
+  draw: () =>
+    ui.col({ mx: -16, my: -16 }, ui.each(builds, "id", "state", (build) =>
+      ui.row({ align: "center", gap: 12, px: 12, py: 12, hover: "hover-subtle" }, [
+        ui.icon("git-branch"),
+        ui.text(build.branch, { grow: 1, truncate: true }),
+        ui.pill(`#${build.id}`, { code: true }),
+        ui.text(format.duration(build.ms), { style: "mono-sm", color: "text-secondary" }),
+        ui.status(build.state),
+      ]),
+    )),
+});
+"#;
+
+/// The answer of the build server.
+const ANSWER: &str = r#"[
+  { "id": 4127, "branch": "main", "state": "running", "ms": 84000 },
+  { "id": 4126, "branch": "rename-the-columns-of-the-table-that-holds-the-runs-of-each-loop-and-worker", "state": "failed", "ms": 312000 },
+  { "id": 4125, "branch": "fix-login", "state": "succeeded", "ms": 268000 }
+]"#;
+
+pub(crate) fn card_request(state: &mut AppState) {
+    state.desktop_plugins.answer_with(|_| {
+        Ok(PluginResponse {
+            status: 200,
+            headers: BTreeMap::new(),
+            text: ANSWER.to_owned(),
+        })
+    });
+    seed(state, vec![user_script(REQUEST)], &[]);
+    let sections = ["running", "user.builds", "stalled", "recent-runs"];
+    state.slots.set_layout(&json!({ "overview": sections }));
 }
 
 /// A section between **Running** and **Conversations**.
@@ -645,6 +696,35 @@ pub(crate) fn dialog_detail(state: &mut AppState) {
 pub(crate) fn dialog_detail_error(state: &mut AppState) {
     dialog(state);
     state.desktop_plugins.detail = Some("deploys".to_owned());
+}
+
+/// The log has an address without encryption, a service that doesn't answer, and a loop of requests.
+pub(crate) fn dialog_detail_requests(state: &mut AppState) {
+    let requests = r#"
+import { http } from "@usine/desktop";
+
+const read = (url) => http.fetch(url).catch(() => {});
+read("http://ci.example.com/api/builds");
+for (let tries = 0; tries < 61; tries += 1) read("https://ci.example.com/api/builds");
+"#;
+    state.desktop_plugins.answer_with(|request| {
+        let (code, message) = match request.url().scheme() {
+            "http" => (
+                HttpErrorCode::NotSecure,
+                "http isn't allowed for ci.example.com. Use https.",
+            ),
+            _ => (
+                HttpErrorCode::Timeout,
+                "No answer from ci.example.com in 15 seconds",
+            ),
+        };
+        let message = message.to_owned();
+        Err(HttpError { code, message })
+    });
+    let code = format!("{INIT}{requests}");
+    seed(state, vec![user_script(&code)], &[]);
+    state.desktop_plugins.dialog_open = true;
+    state.desktop_plugins.detail = Some("user".to_owned());
 }
 
 pub(crate) fn dialog_empty(state: &mut AppState) {

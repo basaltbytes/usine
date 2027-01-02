@@ -5,6 +5,7 @@
 pub mod blocked;
 mod create;
 mod discover;
+mod http;
 mod manifest;
 mod page_id;
 mod script;
@@ -20,6 +21,8 @@ pub use usine_rune_plugin_contract as contract;
 
 pub use create::{NewPlugin, NotCreated};
 pub use discover::ScriptFolders;
+pub use http::{GivenBody, GivenRequest, HttpError, HttpErrorCode, PluginRequest, PluginResponse};
+pub(crate) use http::{PluginHttp, TIME_LIMIT};
 pub use manifest::{is_app_area, is_script_id};
 pub use page_id::{NotAPageId, PageId};
 pub use script::{

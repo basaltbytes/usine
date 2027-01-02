@@ -9,10 +9,10 @@ use crate::{Declaration, DeclaredField, Kind, Module, SlotUse};
 pub use shapes::SHAPES;
 
 /// The version of the contract.
-pub const VERSION: &str = "0.8";
+pub const VERSION: &str = "0.9";
 
 pub const MODULES: &[Module] = &[
-    Module { name: "@usine/desktop", functions: &["definePlugin", "commands.run", "data.overview", "data.projects", "data.onChange", "toast", "app.route", "app.onRoute", "app.connection", "format.relativeTime", "format.duration", "format.number"] },
+    Module { name: "@usine/desktop", functions: &["definePlugin", "commands.run", "data.overview", "data.projects", "data.onChange", "http.fetch", "toast", "app.route", "app.onRoute", "app.connection", "format.relativeTime", "format.duration", "format.number"] },
     Module { name: "@usine/desktop/ui", functions: &["row", "col", "box", "spacer", "text", "rich", "each", "virtualList", "icon", "pill", "status", "heading", "callout", "empty", "button", "iconButton", "link", "table", "markdown", "code", "diff", "meter", "sparkline", "bars", "elapsed", "relativeTime"] },
     Module { name: "@usine/desktop/init", functions: &["addCommand", "addEntry", "addPage", "bindKey"] },
 ];

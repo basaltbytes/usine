@@ -37,8 +37,12 @@ impl AppState {
         loop {
             self.desktop_plugins.started_at = None;
             changed |= self.poll_scripts_once(now, tx);
-            let mut scripts = self.desktop_plugins.scripts.iter();
-            if !scripts.any(|script| script.next.is_some()) {
+            let waits = |script: &HostedScript| {
+                let running = script.running();
+                script.next.is_some()
+                    || running.is_some_and(|it| it.engine.shared().fetches.has_unread())
+            };
+            if !self.desktop_plugins.scripts.iter().any(waits) {
                 return changed;
             }
         }
@@ -135,11 +139,16 @@ impl AppState {
     /// differ.
     fn poll_script(&mut self, id: &str, now: f64, tx: &mut Tx) -> bool {
         self.update_snapshots();
-        let Some(engine) = self.desktop_plugins.engine(id) else {
+        let host = &mut self.desktop_plugins;
+        let engine = host.engine(id);
+        let polled = engine
+            .as_ref()
+            .map(|engine| host.call_in_frame(id, engine, |engine| engine.poll(now, tx)));
+        let (Some(engine), Some(polled)) = (engine, polled) else {
             return false;
         };
-        let host = &mut self.desktop_plugins;
-        let polled = host.call_in_frame(id, &engine, |engine| engine.poll(now, tx));
+        // The script can have read answers, which frees their places.
+        self.send_fetches(id);
         // Before a limit, other callbacks can have run to their end.
         let mut changed = self.serve_script(id, tx);
         match polled {

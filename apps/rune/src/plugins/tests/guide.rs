@@ -2,6 +2,7 @@
 //! example `workers`.
 
 use usine_rune_core::api::types::PreflightCheckView;
+use usine_rune_core::plugins::{HttpError, HttpErrorCode, PluginResponse};
 
 use super::display::{Shown, in_details};
 use super::*;
@@ -93,6 +94,62 @@ fn the_examples_of_the_guide_run_together() {
     frame(&mut rt);
     press(&mut rt, 'u');
     assert_eq!(page(&rt), "nav.overview", "the second shortcut");
+}
+
+/// Catches an example of a request that shows nothing, or hides that the service doesn't answer.
+#[test]
+fn the_card_of_the_guide_shows_the_answer_and_the_error() {
+    let (mut rt, mut sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        state.take_plugin_files(all(init(), &[]));
+    });
+    frame(&mut rt);
+    let shows = |rt: &Runtime<AppState>, text: &str| {
+        let mut elements = rt.elements().into_iter();
+        elements.any(|e| e.path.contains("/overview-content/") && e.text.as_deref() == Some(text))
+    };
+    assert!(shows(&rt, "Reading the status…"));
+    let response = |status, text: &str| PluginResponse {
+        status,
+        headers: std::collections::BTreeMap::new(),
+        text: text.to_owned(),
+    };
+    let status =
+        r#"{ "status": { "indicator": "none", "description": "All Systems Operational" } }"#;
+    let failure = HttpError {
+        code: HttpErrorCode::Timeout,
+        message: "No answer from www.githubstatus.com in 15 seconds".to_owned(),
+    };
+    let answers = [
+        (Ok(response(200, status)), "All Systems Operational"),
+        (Ok(response(503, "")), "The status page answered 503"),
+        (
+            Ok(response(200, r#"{ "status": "up" }"#)),
+            "The status page answered without a status",
+        ),
+        (
+            Err(failure),
+            "No answer from www.githubstatus.com in 15 seconds",
+        ),
+    ];
+    for (result, text) in answers {
+        let asked = std::iter::from_fn(|| sent.try_recv().ok());
+        let asked = asked.filter_map(|command| match command {
+            AppCommand::PluginFetch { request, .. } => Some(request),
+            _ => None,
+        });
+        let [request] = asked.collect::<Vec<_>>()[..] else {
+            panic!("one request before {text}");
+        };
+        let event = BackendEvent::PluginFetched {
+            plugin: "user".to_owned(),
+            request,
+            result,
+        };
+        apply(&mut rt, event);
+        frame(&mut rt);
+        assert!(shows(&rt, text), "{text}");
+        wait(&mut rt, 61.0);
+    }
 }
 
 /// Catches an example of an inspector section that draws nothing or throws.

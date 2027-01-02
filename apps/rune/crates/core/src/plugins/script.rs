@@ -23,6 +23,11 @@ impl ScriptId {
         Self(USER.to_owned())
     }
 
+    /// Whether this is `init.js`, whose ID no plugin can have.
+    pub fn is_users(&self) -> bool {
+        self.0 == USER
+    }
+
     pub(super) fn of_plugin(id: &str) -> Result<Self, String> {
         if [USER, "usine"].contains(&id) || is_app_area(id) {
             return Err(format!("id can't be {id}, because usine uses it"));

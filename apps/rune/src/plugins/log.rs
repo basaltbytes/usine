@@ -52,11 +52,10 @@ impl ScriptLine {
 }
 
 impl ScriptLog {
-    /// Adds what the engine or the app says, or counts it when the last entry says the same.
-    pub(super) fn push(&mut self, level: LogLevel, text: &str) {
-        if let Some(text) = log_line(level, text) {
-            self.add(level, &text);
-        }
+    /// Adds what the engine or the app says, or counts it when the last entry says the same. Returns
+    /// whether the log has a new entry.
+    pub(super) fn push(&mut self, level: LogLevel, text: &str) -> bool {
+        log_line(level, text).is_some_and(|text| self.add(level, &text))
     }
 
     /// Adds what the script writes, in its own words, or counts it as [`Self::push`] does.
@@ -76,7 +75,7 @@ impl ScriptLog {
         }
     }
 
-    fn add(&mut self, level: LogLevel, text: &str) {
+    fn add(&mut self, level: LogLevel, text: &str) -> bool {
         let at = (self.clock)();
         let fingerprint = fingerprint(text);
         if let Some(line) = self.lines.back_mut()
@@ -85,7 +84,7 @@ impl ScriptLog {
         {
             line.count += 1;
             line.last = at;
-            return;
+            return false;
         }
         if self.lines.len() == MAX_LINES {
             self.lines.pop_front();
@@ -97,6 +96,7 @@ impl ScriptLog {
             count: 1,
             last: at,
         });
+        true
     }
 
     pub(super) fn lines(&self) -> Vec<ScriptLine> {

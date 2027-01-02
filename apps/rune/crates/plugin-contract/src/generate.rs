@@ -733,7 +733,7 @@ mod tests {
                 add(
                     &mut file["modules"][0],
                     "functions",
-                    json!({ "name": "probe", "signature": "(): Outer", "doc": "Is called." }),
+                    json!({ "name": "probe", "signature": "(): Outer", "doc": "Is called. Throws a `Failure`, no Report." }),
                 );
                 add(
                     named(&mut file["modules"], "@usine/desktop/ui"),
@@ -747,7 +747,7 @@ mod tests {
                         { "name": "added", "signature": "(): Report_Cafe\u{301}", "doc": "Is added." },
                     ] }),
                 );
-                for name in ["Report_Cafe\u{301}", "Report"] {
+                for name in ["Report_Cafe\u{301}", "Report", "Failure"] {
                     add(
                         file,
                         "shapes",
@@ -814,7 +814,7 @@ mod tests {
 
         assert_eq!(
             section(section(&functions, "## `@usine/desktop`"), "### `probe`"),
-            "\n```ts wrap\nprobe(): Outer\n```\n\nIs called.\n"
+            "\n```ts wrap\nprobe(): Outer\n```\n\nIs called. Throws a `Failure`, no Report.\n"
         );
         assert_eq!(
             section(&functions, "## `@usine/desktop/probe`"),
@@ -839,7 +839,11 @@ mod tests {
             section(types, "### `Report_Cafe\u{301}`"),
             "\nIs a report.\n\n```ts wrap\ntype Report_Cafe\u{301} = string;\n```\n"
         );
-        assert!(!types.contains("### `Report`\n"), "nothing names Report");
+        assert_eq!(
+            section(types, "### `Failure`"),
+            "\nIs a report.\n\n```ts wrap\ntype Failure = string;\n```\n"
+        );
+        assert!(!types.contains("### `Report`\n"), "no code names Report");
         let editor = std::fs::read_to_string(folder.join("usine.d.ts")).expect("the types");
         let (_, module) = editor
             .split_once("declare module \"@usine/desktop/probe\" {\n")

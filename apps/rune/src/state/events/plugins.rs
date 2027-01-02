@@ -19,6 +19,11 @@ impl AppState {
                 id,
                 result,
             } => self.finish_new_plugin(request, id, result, tx),
+            BackendEvent::PluginFetched {
+                plugin,
+                request,
+                result,
+            } => self.finish_fetch(&plugin, request, result),
             _ => {}
         }
     }

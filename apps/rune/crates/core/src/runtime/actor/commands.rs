@@ -141,7 +141,8 @@ impl RuntimeActor {
             cmd @ (AppCommand::LoadDesktopPlugins { .. }
             | AppCommand::SetPluginEnabled { .. }
             | AppCommand::PreparePluginPath(_)
-            | AppCommand::CreateDesktopPlugin { .. }) => self.handle_plugin_command(&cmd),
+            | AppCommand::CreateDesktopPlugin { .. }
+            | AppCommand::PluginFetch { .. }) => self.handle_plugin_command(&cmd),
             AppCommand::WindowVisible(visible) => {
                 self.refreshes.hidden = !visible;
                 if !visible && let Some((slot, _)) = self.refreshes.hover.take() {

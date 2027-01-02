@@ -215,6 +215,17 @@ return (host) => {
     };
   };
 
+  // Only such an object has its fields as entries. A list has numbers as names, and a Map has none.
+  const isRecord = (value) =>
+    value !== null && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+  // `host.fetch` resolves also for an error, because the app can't reject with its code.
+  const answered = ({ wasSent, code, message, status, headers, text }) => {
+    if (wasSent) host.received();
+    if (code) throw Object.assign(new Error(message), { name: "HttpError", code });
+    const ok = status >= 200 && status <= 299;
+    return { status, ok, headers, text, json: () => JSON.parse(text) };
+  };
+
   const desktop = {
     definePlugin(plugin) {
       if (!plugin || typeof plugin !== "object")
@@ -236,6 +247,20 @@ return (host) => {
       onChange(view, fn) {
         check("view", view);
         return listen(view, callable(fn, "data.onChange"));
+      },
+    }),
+    http: Object.freeze({
+      fetch(url, options = {}) {
+        // Its answer would have the function draw again, and so send the request again.
+        if (ui.draws())
+          throw new Error("draw can't send a request. Send it from a timer or onPress.");
+        if (host.draws())
+          throw new Error("show can't send a request. Send it from a timer or a command.");
+        // The app refuses a null here, as it refuses one that the script gave.
+        if (!isRecord(options)) return host.fetch(url, null).then(answered);
+        const { method = "GET", headers = {}, body } = options;
+        const pairs = isRecord(headers) ? Object.entries(headers).flat() : null;
+        return host.fetch(url, [method, pairs, body]).then(answered);
       },
     }),
     toast(text, options) {
