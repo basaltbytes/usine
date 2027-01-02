@@ -4,6 +4,7 @@
 //! that of a redirect. [`PluginHttp`] follows the redirects itself, so that no request goes to an
 //! address which that function didn't see.
 
+mod proxy;
 #[cfg(test)]
 mod tests;
 
@@ -15,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION, SET_COOKIE};
 use reqwest::redirect::Policy;
-use reqwest::{Client, Method, Response, StatusCode, Url};
+use reqwest::{Client, ClientBuilder, Method, Response, StatusCode, Url};
 use tracing::info;
 
 use super::one_line;
@@ -25,7 +26,11 @@ pub(crate) const TIME_LIMIT: Duration = Duration::from_secs(15);
 const MAX_REDIRECTS: usize = 10;
 /// The most that the address, the headers, and the body of a request have together, in bytes.
 const MAX_REQUEST: usize = 1 << 20;
-/// The longest body of a response after decompression, in bytes.
+/// How many headers a request has. `reqwest` and `hyper` add theirs to the same [`HeaderMap`], which
+/// panics when it's full.
+const MAX_HEADERS: usize = 1_000;
+/// The longest body of a response after decompression, in bytes. Its text can be three times as long,
+/// because each byte that isn't UTF-8 becomes a character of three bytes.
 const MAX_RESPONSE: usize = 2 << 20;
 const USER_AGENT: &str = "usine-desktop";
 
@@ -180,7 +185,9 @@ impl PluginRequest {
     /// Checks everything about a request but its host.
     pub fn new(given: GivenRequest) -> Result<Self, HttpError> {
         let url = read_address(&given.url.unwrap_or_default(), None)?;
-        let method = given.method.unwrap_or_default();
+        let method = given
+            .method
+            .ok_or_else(|| HttpError::invalid("The method must be text"))?;
         let method = match method.to_ascii_uppercase().as_str() {
             "GET" => Method::GET,
             "HEAD" => Method::HEAD,
@@ -211,18 +218,21 @@ impl PluginRequest {
         let given = given
             .headers
             .ok_or_else(|| HttpError::invalid("The headers must be an object"))?;
+        let too_large = |message: String| HttpError::new(HttpErrorCode::RequestTooLarge, message);
+        if given.len() > MAX_HEADERS {
+            let message = format!("The request has more than {MAX_HEADERS} headers");
+            return Err(too_large(message));
+        }
         let mut size = url.as_str().len() + body.as_ref().map_or(0, String::len);
-        let mut fits = true;
         let mut headers = HeaderMap::new();
         for (name, value) in given {
             size += name.len() + value.as_ref().map_or(0, String::len);
             let (name, value) = read_header(&name, value.as_deref())?;
-            // Two names can differ only in their case. The map has room for 32,768 of them.
-            fits &= headers.try_append(name, value).is_ok();
+            // Two names can differ only in their case.
+            headers.append(name, value);
         }
-        if !fits || size > MAX_REQUEST {
-            let message = "The request is over 1 MiB";
-            return Err(HttpError::new(HttpErrorCode::RequestTooLarge, message));
+        if size > MAX_REQUEST {
+            return Err(too_large("The request is over 1 MiB".to_owned()));
         }
         Ok(Self {
             method,
@@ -337,7 +347,6 @@ fn shown_host(url: &Url) -> String {
 }
 
 /// Sends the requests of scripts. It has no token of an instance and keeps no cookie.
-#[derive(Clone)]
 pub(crate) struct PluginHttp {
     /// For this computer, which no proxy reaches.
     local: Client,
@@ -351,9 +360,18 @@ struct Progress {
 }
 
 impl PluginHttp {
-    pub(crate) fn new() -> Result<Self, reqwest::Error> {
+    pub(crate) async fn new() -> Result<Self, reqwest::Error> {
+        let proxy = proxy::of_system().await;
+        Self::from_base(|| match &proxy {
+            Some(proxy) => Client::builder().proxy(proxy.clone()),
+            None => Client::builder(),
+        })
+    }
+
+    /// Makes both clients from what `base` returns. A test gives them a proxy or a certificate.
+    fn from_base(base: impl Fn() -> ClientBuilder) -> Result<Self, reqwest::Error> {
         let client = || {
-            Client::builder()
+            base()
                 .redirect(Policy::none())
                 .referer(false)
                 .user_agent(USER_AGENT)

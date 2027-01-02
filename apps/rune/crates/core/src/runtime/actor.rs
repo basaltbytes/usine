@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{OnceCell, mpsc, watch};
 use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
 
@@ -224,7 +224,7 @@ pub(super) struct RuntimeActor {
     pub(super) updater: Option<UpdaterHandle>,
     plugins: Option<PluginReader>,
     /// What sends the requests of scripts, from the first one on.
-    plugin_http: Option<PluginHttp>,
+    plugin_http: Arc<OnceCell<PluginHttp>>,
     /// The script that blocked the window, until `config.json` has it off.
     blocked_plugin: Option<String>,
     pub(super) computers: Computers,
@@ -333,7 +333,7 @@ pub(crate) async fn run_actor(
         headless: config.headless,
         updater: None,
         plugins: None,
-        plugin_http: None,
+        plugin_http: Arc::default(),
         blocked_plugin: None,
         #[cfg(test)]
         preconnected_local: config.preconnected_local,

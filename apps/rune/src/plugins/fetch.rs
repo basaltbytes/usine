@@ -6,7 +6,7 @@
 //! minute and the places in progress belong to the script, and a reload doesn't reset them.
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -47,6 +47,13 @@ pub(super) struct Asked {
     requests: RefCell<Vec<Waiting>>,
     /// Whether the script asked for more than [`MAX_IN_A_MINUTE`] in one go.
     too_much: Cell<bool>,
+    /// How many answers wait for the script to read them. Each keeps its place among the
+    /// [`MAX_IN_PROGRESS`].
+    ///
+    /// RUNE-PIN: the engine's `CompletionLimits` count bytes and not texts, and one poll can leave
+    /// answers for the next. With the places, a script has at most four answers in memory that it
+    /// hasn't read: 8 MiB of text, or 24 MiB when no byte of them is UTF-8.
+    unread: Cell<usize>,
 }
 
 impl Asked {
@@ -56,7 +63,19 @@ impl Asked {
             log,
             requests: RefCell::default(),
             too_much: Cell::default(),
+            unread: Cell::default(),
         }
+    }
+
+    /// Whether an answer waits for the script.
+    pub fn has_unread(&self) -> bool {
+        self.unread.get() > 0
+    }
+
+    /// How many requests wait for the host to look.
+    #[cfg(test)]
+    pub fn count(&self) -> usize {
+        self.requests.borrow().len()
     }
 
     fn ask(&self, request: PluginRequest, done: Completer) {
@@ -65,7 +84,7 @@ impl Asked {
             return requests.push(Waiting { request, done });
         }
         self.too_much.set(true);
-        done.complete(answer(Err(HttpError::too_many_requests(MAX_IN_A_MINUTE))));
+        done.complete(refusal(HttpError::too_many_requests(MAX_IN_A_MINUTE)));
     }
 
     /// Refuses a request at once. A script can ask for any number of these in a loop, and only the
@@ -76,7 +95,7 @@ impl Asked {
             let (plugin, reason) = (self.script.as_str(), &error.message);
             warn!(%plugin, reason, "Refused what a script asked for");
         }
-        done.complete(answer(Err(error)));
+        done.complete(refusal(error));
     }
 }
 
@@ -98,19 +117,10 @@ struct Sent {
 /// What a script used of its limits, whichever of its versions did.
 #[derive(Default)]
 pub(super) struct Usage {
-    in_progress: Vec<Place>,
+    /// The numbers of the requests that the runtime hasn't answered.
+    in_progress: Vec<u64>,
     /// When the script asked for its requests of the last minute.
     asked: Vec<f64>,
-}
-
-/// One of the [`MAX_IN_PROGRESS`] places.
-struct Place {
-    request: u64,
-    /// Whether the answer waits for the script to read it.
-    ///
-    /// RUNE-PIN: the engine's `CompletionLimits` count bytes and not texts. The place is free only
-    /// once the script has its answer, so at most four of them, of 2 MiB each, are in memory.
-    answered: bool,
 }
 
 impl Usage {
@@ -123,34 +133,36 @@ impl Usage {
         }
         fits
     }
-
-    /// Whether an answer waits for its script.
-    pub fn has_answers(&self) -> bool {
-        self.in_progress.iter().any(|place| place.answered)
-    }
-
-    /// Frees the places of the answers that the script has read.
-    pub fn free_answered(&mut self) {
-        self.in_progress.retain(|place| !place.answered);
-    }
 }
 
-/// Makes the function of the host behind `http.fetch`. Its promise resolves to the response, or to
-/// the code and the message of an error, because a [`Completer`] rejects only with a text.
-pub(super) fn function(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResult<Val> {
-    let shared = Rc::clone(shared);
-    host.async_function("fetch", move |ctx, args, done| {
-        let request = if is_users {
+/// Makes the functions of the host behind `http.fetch`. The promise of `fetch` resolves to the
+/// response, or to the code and the message of an error, because a [`Completer`] rejects only with a
+/// text. `received` frees the place of an answer.
+pub(super) fn functions(
+    host: &mut Host<'_>,
+    shared: &Rc<Shared>,
+) -> JsResult<[(&'static str, Val); 2]> {
+    let asking = Rc::clone(shared);
+    let fetch = host.async_function("fetch", move |ctx, args, done| {
+        let asked = &asking.fetches;
+        let request = if asked.script.is_users() {
             PluginRequest::new(given(ctx, &args))
         } else {
             Err(HttpError::not_allowed())
         };
         match request {
-            Ok(request) => shared.fetches.ask(request, done),
-            Err(error) => shared.fetches.refuse(error, done),
+            Ok(request) => asked.ask(request, done),
+            Err(error) => asked.refuse(error, done),
         }
         Ok(())
-    })
+    })?;
+    let reading = Rc::clone(shared);
+    let received = host.ctx().new_local_fn("received", move |_, _| {
+        let unread = &reading.fetches.unread;
+        unread.set(unread.get().saturating_sub(1));
+        Ok(Val::UNDEFINED)
+    });
+    Ok([("fetch", fetch), ("received", received)])
 }
 
 /// Reads the address, the method, the list of the names and values of the headers in turn, and the
@@ -180,29 +192,35 @@ fn given(ctx: &HostCtx<'_>, args: &[Val]) -> GivenRequest {
     }
 }
 
-/// What the promise of `host.fetch` resolves to.
+/// What the promise of `host.fetch` resolves to for a request that never went out.
+fn refusal(error: HttpError) -> Data {
+    Data::Map(problem(error))
+}
+
+/// What the promise of `host.fetch` resolves to for a request that went out. The script then calls
+/// `received`.
 fn answer(result: Result<PluginResponse, HttpError>) -> Data {
-    let fields = match result {
+    let mut fields = match result {
         Ok(response) => {
             let headers = response.headers.into_iter();
             let headers = headers.map(|(name, value)| (name, Data::String(value)));
-            vec![
-                ("status", Data::Integer(response.status.into())),
-                ("headers", Data::Map(headers.collect())),
-                ("text", Data::String(response.text)),
-            ]
+            BTreeMap::from([
+                ("status".to_owned(), Data::Integer(response.status.into())),
+                ("headers".to_owned(), Data::Map(headers.collect())),
+                ("text".to_owned(), Data::String(response.text)),
+            ])
         }
-        Err(error) => vec![
-            ("code", Data::from(error.code.name())),
-            ("message", Data::String(error.message)),
-        ],
+        Err(error) => problem(error),
     };
-    let fields = fields.into_iter();
-    Data::Map(
-        fields
-            .map(|(name, value)| (name.to_owned(), value))
-            .collect(),
-    )
+    fields.insert("wasSent".to_owned(), Data::Bool(true));
+    Data::Map(fields)
+}
+
+fn problem(error: HttpError) -> BTreeMap<String, Data> {
+    BTreeMap::from([
+        ("code".to_owned(), Data::from(error.code.name())),
+        ("message".to_owned(), Data::String(error.message)),
+    ])
 }
 
 impl AppState {
@@ -228,7 +246,7 @@ impl AppState {
             }
             too_much = true;
             let error = HttpError::too_many_requests(MAX_IN_A_MINUTE);
-            asked.done.complete(answer(Err(error)));
+            asked.done.complete(refusal(error));
         }
         if too_much && !std::mem::replace(&mut script.spent.fetched_too_much, true) {
             let error = HttpError::too_many_requests(MAX_IN_A_MINUTE);
@@ -249,7 +267,8 @@ impl AppState {
             let ScriptState::Running(running) = &mut script.state else {
                 return;
             };
-            if script.fetched.in_progress.len() >= MAX_IN_PROGRESS {
+            let unread = running.engine.shared().fetches.unread.get();
+            if script.fetched.in_progress.len() + unread >= MAX_IN_PROGRESS {
                 return;
             }
             let Some(Waiting { request, done }) = running.fetches.waiting.pop_front() else {
@@ -262,10 +281,7 @@ impl AppState {
                 done,
                 _wanted: holds,
             });
-            script.fetched.in_progress.push(Place {
-                request: number,
-                answered: false,
-            });
+            script.fetched.in_progress.push(number);
             host.last_fetch = number;
             match answers {
                 Some(answers) => self.finish_fetch(id, number, answers(&request)),
@@ -290,22 +306,20 @@ impl AppState {
         let Some(script) = self.desktop_plugins.get_mut(id) else {
             return;
         };
+        script.fetched.in_progress.retain(|sent| *sent != request);
         let sent = match &mut script.state {
             ScriptState::Running(running) => {
                 let sent = &mut running.fetches.sent;
                 let place = sent.iter().position(|sent| sent.request == request);
-                place.map(|at| sent.swap_remove(at))
+                place.map(|at| (sent.swap_remove(at), Rc::clone(&running.engine)))
             }
             _ => None,
         };
-        let places = &mut script.fetched.in_progress;
-        let Some(sent) = sent else {
-            places.retain(|place| place.request != request);
+        let Some((sent, engine)) = sent else {
             return self.send_fetches(id);
         };
-        for place in places.iter_mut().filter(|place| place.request == request) {
-            place.answered = true;
-        }
+        let unread = &engine.shared().fetches.unread;
+        unread.set(unread.get() + 1);
         if let Err(error) = &result {
             // The runtime has written it to the log of the app.
             script.note(LogLevel::Warn, &error.message);

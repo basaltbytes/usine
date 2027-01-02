@@ -473,7 +473,7 @@ pub(in crate::runtime) fn test_actor_at(
         headless: true,
         updater: None,
         plugins: None,
-        plugin_http: None,
+        plugin_http: Arc::default(),
         blocked_plugin: None,
         preconnected_local: None,
         updater_override: None,
@@ -506,6 +506,7 @@ mod conversations;
 mod late_reads;
 mod mutations;
 mod notices;
+mod plugins;
 mod reads;
 mod task_order;
 mod task_review;
@@ -584,7 +585,7 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
         headless: true,
         updater: None,
         plugins: None,
-        plugin_http: None,
+        plugin_http: Arc::default(),
         blocked_plugin: None,
         preconnected_local: None,
         updater_override: None,
@@ -901,7 +902,7 @@ async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking
         headless: true,
         updater: None,
         plugins: None,
-        plugin_http: None,
+        plugin_http: Arc::default(),
         blocked_plugin: None,
         preconnected_local: None,
         updater_override: None,

@@ -482,12 +482,14 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         Ok(())
     })?;
 
-    let fetch = fetch::function(host, shared, is_users)?;
+    let fetches = fetch::functions(host, shared)?;
 
     let ctx = host.ctx();
     let object = ctx.new_object(16);
     ctx.obj_set_str(object, "run", run);
-    ctx.obj_set_str(object, "fetch", fetch);
+    for (name, function) in fetches {
+        ctx.obj_set_str(object, name, function);
+    }
     ctx.obj_set_str(object, "isUsers", Val::bool(is_users));
     ctx.obj_set_str(object, "mostCharacters", Val::num(MAX_CHARACTERS as f64));
 

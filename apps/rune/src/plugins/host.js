@@ -215,8 +215,11 @@ return (host) => {
     };
   };
 
+  // Only such an object has its fields as entries. A list has numbers as names, and a Map has none.
+  const isRecord = (value) => [Object.prototype, null].includes(Object.getPrototypeOf(value));
   // `host.fetch` resolves also for an error, because the app can't reject with its code.
-  const answered = ({ code, message, status, headers, text }) => {
+  const answered = ({ wasSent, code, message, status, headers, text }) => {
+    if (wasSent) host.received();
     if (code) throw Object.assign(new Error(message), { name: "HttpError", code });
     const ok = status >= 200 && status <= 299;
     return { status, ok, headers, text, json: () => JSON.parse(text) };
@@ -254,8 +257,8 @@ return (host) => {
           throw new Error("show can't send a request. Send it from a timer or a command.");
         const { method, headers, body } = options ?? {};
         const given = headers ?? {};
-        const pairs = typeof given === "object" ? Object.entries(given).flat() : null;
-        return host.fetch(url, String(method ?? "GET"), pairs, body).then(answered);
+        const pairs = isRecord(given) ? Object.entries(given).flat() : null;
+        return host.fetch(url, method ?? "GET", pairs, body).then(answered);
       },
     }),
     toast(text, options) {

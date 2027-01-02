@@ -122,6 +122,10 @@ fn the_card_of_the_guide_shows_the_answer_and_the_error() {
         (Ok(response(200, status)), "All Systems Operational"),
         (Ok(response(503, "")), "The status page answered 503"),
         (
+            Ok(response(200, r#"{ "status": "up" }"#)),
+            "The status page answered without a status",
+        ),
+        (
             Err(failure),
             "No answer from www.githubstatus.com in 15 seconds",
         ),

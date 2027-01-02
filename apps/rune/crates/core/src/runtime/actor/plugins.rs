@@ -109,7 +109,7 @@ impl RuntimeActor {
     }
 
     fn fetch_for_plugin(
-        &mut self,
+        &self,
         plugin: String,
         request: u64,
         what: &PluginRequest,
@@ -117,17 +117,17 @@ impl RuntimeActor {
     ) {
         let (what, sink) = (what.clone(), Arc::clone(&self.sink));
         let instances = self.instance_addresses();
-        let http = self.plugin_http().map_err(|error| {
-            warn!(%plugin, %error, "No client for the requests of scripts");
-            HttpError::no_client(&what, error)
-        });
+        let http = Arc::clone(&self.plugin_http);
         tokio::spawn(async move {
-            let result = match http {
+            let result = match http.get_or_try_init(PluginHttp::new).await {
                 Ok(http) => {
                     http.fetch(&plugin, what, &wanted, &instances, TIME_LIMIT)
                         .await
                 }
-                Err(error) => Err(error),
+                Err(error) => {
+                    warn!(%plugin, %error, "No client for the requests of scripts");
+                    Err(HttpError::no_client(&what, error))
+                }
             };
             sink.emit(BackendEvent::PluginFetched {
                 plugin,
@@ -135,14 +135,6 @@ impl RuntimeActor {
                 result,
             });
         });
-    }
-
-    fn plugin_http(&mut self) -> Result<PluginHttp, reqwest::Error> {
-        if let Some(http) = &self.plugin_http {
-            return Ok(http.clone());
-        }
-        let http = PluginHttp::new()?;
-        Ok(self.plugin_http.insert(http).clone())
     }
 
     /// The addresses of every saved instance, and of the connected one.

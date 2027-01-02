@@ -164,8 +164,8 @@ declare module "@usine/desktop" {
     headers: Record<string, string>;
     /** The body, read as UTF-8. */
     text: string;
-    /** Reads the body as JSON. Throws a `SyntaxError` when it isn't. */
-    json: () => any;
+    /** Reads the body as JSON. Throws a `SyntaxError` when it isn't. Check the value before you read its fields, because the service decides what it is. */
+    json: () => unknown;
   }
 
   /** The `Error` with the name `HttpError` that `http.fetch` rejects with. */
@@ -870,7 +870,7 @@ declare module "@usine/desktop" {
     onChange(view: DataView, fn: () => void): Remove;
   };
   export const http: {
-    /** Sends a request to another service. Only `init.js` can call it. The promise resolves for every status, also 404 and 500, and rejects with an `HttpError` when the request is refused or fails. The address starts with `https://`, or with `http://` for a service on this computer, and can't be a usine instance. A request has 15 seconds with all its redirects, of which it follows at most 10. The address, the headers, and the body have at most 1 MiB together, and the answer has at most 2 MiB. Four requests are in progress at the same time, and a script sends at most 60 in a minute. The `show` function of an entry and the function that draws a card, an inspector section, or a page can't call this. */
+    /** Sends a request to another service. Only `init.js` can call it. The promise resolves for every status, also 404 and 500, and rejects with an `HttpError` when the request is refused or fails. The address starts with `https://`, or with `http://` for a service on this computer, and can't be a usine instance. A request has 15 seconds with all its redirects, of which it follows at most 10. The address, the headers, and the body have at most 1 MiB together, with at most 1,000 headers, and the answer has at most 2 MiB. Four requests are in progress at the same time, and a script sends at most 60 in a minute. The `show` function of an entry and the function that draws a card, an inspector section, or a page can't call this. */
     fetch(url: string, options?: FetchOptions): Promise<FetchResponse>;
   };
   /** Shows a notice that starts with the plugin's name. The app cuts it after 200 characters. `tone` sets its icon and color. At most three show in ten seconds. */

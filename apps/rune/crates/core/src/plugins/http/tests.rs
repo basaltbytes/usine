@@ -2,9 +2,14 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
+use reqwest::{Certificate, Proxy};
 use serde_json::json;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio_rustls::TlsAcceptor;
+use tokio_rustls::rustls::ServerConfig;
+use tokio_rustls::rustls::pki_types::pem::PemObject;
+use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tracing::instrument::WithSubscriber;
 
 use super::*;
@@ -40,12 +45,23 @@ fn with_headers(headers: &[(&str, &str)]) -> Option<Vec<(String, Option<String>)
     Some(owned.collect())
 }
 
+fn clients() -> PluginHttp {
+    PluginHttp::from_base(Client::builder).expect("the clients")
+}
+
 /// Sends `given` as the runtime does, with the instances at `instances`.
 async fn fetch_beside(
     given: GivenRequest,
     instances: &[&str],
 ) -> Result<PluginResponse, HttpError> {
-    let http = PluginHttp::new().expect("the clients");
+    fetch_with(&clients(), given, instances).await
+}
+
+async fn fetch_with(
+    http: &PluginHttp,
+    given: GivenRequest,
+    instances: &[&str],
+) -> Result<PluginResponse, HttpError> {
     let instances: Vec<Url> = instances
         .iter()
         .map(|url| url.parse().expect("an address"))
@@ -156,20 +172,131 @@ async fn http_works_only_for_this_computer() {
             (HttpErrorCode::NotSecure, words)
         );
     }
+}
 
-    let address = |url: &str| url.parse::<Url>().expect("an address");
-    let before = address("https://ci.example.com/a");
-    for to in ["http://ci.example.com/b", "http://localhost:8080/b"] {
-        assert_eq!(
-            refusal(check_address(&address(to), Some(&before), &[])),
-            (
-                HttpErrorCode::NotSecure,
-                "A redirect from https to http isn't allowed".to_owned()
-            )
-        );
+/// Catches a request to another computer that leaves without the proxy, and one to this computer
+/// that the proxy gets.
+#[tokio::test]
+async fn only_requests_to_other_computers_use_the_proxy() {
+    let (proxy, asked) = spawn_mock_http(|_| MockResponse::json(502, &json!("down"))).await;
+    let (local, reached) = spawn_mock_http(|_| MockResponse::no_content()).await;
+    let proxy = Proxy::all(&proxy).expect("a proxy");
+    let base = || Client::builder().proxy(proxy.clone());
+    let http = PluginHttp::from_base(base).expect("the clients");
+
+    let response = fetch_with(&http, get(&local), &[]).await;
+    assert_eq!(response.expect("a response").status, 204);
+    assert_eq!(requests(&reached).len(), 1);
+    assert!(requests(&asked).is_empty());
+
+    let failed = fetch_with(&http, get("https://ci.example.com/private"), &[]).await;
+    assert_eq!(refusal(failed).0, HttpErrorCode::ConnectionFailed);
+    let asked = requests(&asked).into_iter();
+    let asked: Vec<_> = asked.map(|sent| (sent.method, sent.target)).collect();
+    let tunnel = ("CONNECT".to_owned(), "ci.example.com:443".to_owned());
+    assert_eq!(asked, [tunnel]);
+}
+
+/// The certificate of `localhost`, which signs itself, and its key.
+const LOCALHOST: &[u8] = include_bytes!("tests/localhost.pem");
+
+/// Answers `http` and `https` on one port, and records the scheme and the request. The path
+/// `/to/<origin>` leads to `/end` of this origin with the same port.
+async fn spawn_both() -> (u16, Arc<Mutex<Vec<(&'static str, RecordedRequest)>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    let certificate = CertificateDer::from_pem_slice(LOCALHOST).expect("a certificate");
+    let key = PrivateKeyDer::from_pem_slice(LOCALHOST).expect("a key");
+    let config = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate], key);
+    let acceptor = TlsAcceptor::from(Arc::new(config.expect("the certificate")));
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let records = Arc::clone(&recorded);
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut first = [0];
+            // A handshake of TLS starts with this byte, and no method does.
+            let is_secure = socket.peek(&mut first).await.is_ok() && first == [0x16];
+            let (scheme, request) = if is_secure {
+                let Ok(mut socket) = acceptor.accept(socket).await else {
+                    continue;
+                };
+                ("https", answer_redirect(&mut socket, port).await)
+            } else {
+                ("http", answer_redirect(&mut socket, port).await)
+            };
+            if let Some(request) = request {
+                records.lock().expect("lock").push((scheme, request));
+            }
+        }
+    });
+    (port, recorded)
+}
+
+async fn answer_redirect(
+    socket: &mut (impl AsyncReadExt + AsyncWriteExt + Unpin),
+    port: u16,
+) -> Option<RecordedRequest> {
+    let request = read_http_request(socket).await?;
+    let head = match request.target.strip_prefix("/to/") {
+        Some(origin) => format!("302 Found\r\nLocation: {origin}:{port}/end"),
+        None => "204 No Content".to_owned(),
+    };
+    let answer = format!("HTTP/1.1 {head}\r\nConnection: close\r\n\r\n");
+    socket.write_all(answer.as_bytes()).await.ok()?;
+    socket.shutdown().await.ok()?;
+    Some(request)
+}
+
+/// Catches a redirect from `https` that goes on without encryption, and a token that goes along
+/// when only the host or only the scheme changes.
+#[tokio::test]
+async fn a_redirect_on_the_same_port_can_lead_to_another_origin() {
+    let (port, recorded) = spawn_both().await;
+    let trusted = Certificate::from_pem(LOCALHOST).expect("a certificate");
+    let base = || Client::builder().add_root_certificate(trusted.clone());
+    let http = PluginHttp::from_base(base).expect("the clients");
+    let sent = async |from: &str, to: &str| {
+        let given = GivenRequest {
+            headers: with_headers(&[("Authorization", "secret")]),
+            ..get(&format!("{from}:{port}/to/{to}"))
+        };
+        let result = fetch_with(&http, given, &[]).await;
+        let requests = std::mem::take(&mut *recorded.lock().expect("lock"));
+        let requests = requests.into_iter().map(|(scheme, mut request)| {
+            let has_token = request.headers.remove("authorization").is_some();
+            (scheme, request.headers["host"].clone(), has_token)
+        });
+        (result, requests.collect::<Vec<_>>())
+    };
+    let (localhost, address) = (format!("localhost:{port}"), format!("127.0.0.1:{port}"));
+
+    let (result, requests) = sent("https://localhost", "http://localhost").await;
+    let words = "A redirect from https to http isn't allowed".to_owned();
+    assert_eq!(refusal(result), (HttpErrorCode::NotSecure, words));
+    assert_eq!(requests, [("https", localhost.clone(), true)]);
+
+    for (from, to, first, second) in [
+        ("http://localhost", "https://localhost", &localhost, "https"),
+        ("http://127.0.0.1", "http://localhost", &address, "http"),
+    ] {
+        let (result, requests) = sent(from, to).await;
+        assert_eq!(result.expect("a response").status, 204, "{from} to {to}");
+        let expected = [
+            ("http", first.clone(), true),
+            (second, localhost.clone(), false),
+        ];
+        assert_eq!(requests, expected, "{from} to {to}");
     }
-    let secure = address("https://localhost:8443/b");
-    assert_eq!(check_address(&secure, Some(&before), &[]), Ok(()));
+}
+
+/// Catches the mark that some services put before their text, which `JSON.parse` refuses.
+#[tokio::test]
+async fn the_text_has_no_byte_order_mark() {
+    let answer = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n\u{feff}{}";
+    let origin = spawn_raw(answer.into(), false).await;
+    assert_eq!(fetch(get(&origin)).await.expect("a response").text, "{}");
 }
 
 /// Catches a script that reaches an instance of usine, directly, by another name of the computer, or
@@ -326,7 +453,7 @@ async fn a_request_that_nobody_waits_for_follows_no_redirect() {
         .as_ref()
         .map(Arc::downgrade);
     let request = PluginRequest::new(get(&origin)).expect("a request");
-    let http = PluginHttp::new().expect("the clients");
+    let http = clients();
     let holds = holds.expect("the script");
     let sent = http.fetch("user", request, &holds, &[], TIME_LIMIT);
     assert_eq!(sent.await.expect("a response").status, 307);
@@ -363,7 +490,7 @@ async fn the_time_limit_covers_the_body() {
     let head = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc";
     let origin = spawn_raw(head.into(), true).await;
     let request = PluginRequest::new(get(&origin)).expect("a request");
-    let (http, wanted) = (PluginHttp::new().expect("the clients"), Arc::new(()));
+    let (http, wanted) = (clients(), Arc::new(()));
     let wanted = Arc::downgrade(&wanted);
     let limit = Duration::from_secs(1);
     let sent = http.fetch("user", request, &wanted, &[], limit);
@@ -433,6 +560,13 @@ async fn a_request_that_breaks_a_rule_never_leaves() {
         invalid(get(&format!("ftp://{host}")), address),
         invalid(get(&format!("http://me@{host}")), login),
         invalid(get(&format!("http://:secret@{host}")), login),
+        invalid(
+            GivenRequest {
+                method: None,
+                ..get(&origin)
+            },
+            "The method must be text",
+        ),
         invalid(method("TRACE"), "The method TRACE isn't allowed"),
         invalid(method("connect"), "The method connect isn't allowed"),
         invalid(
@@ -497,19 +631,26 @@ async fn a_request_that_breaks_a_rule_never_leaves() {
     let largest = "a".repeat(MAX_REQUEST - rest);
     let larger = post(&origin, &format!("{largest}a"));
     cases.push((larger, HttpErrorCode::RequestTooLarge, over()));
-    let many = (0..40_000).map(|at| (format!("a{at}"), Some(String::new())));
-    let many = GivenRequest {
-        headers: Some(many.collect()),
-        ..get(&origin)
+    let many = |count: usize| {
+        let headers = (0..count).map(|at| (format!("a{at}"), Some(String::new())));
+        GivenRequest {
+            headers: Some(headers.collect()),
+            ..get(&origin)
+        }
     };
-    cases.push((many, HttpErrorCode::RequestTooLarge, over()));
+    // The first is over by one. A `HeaderMap` takes the second, and panics at the next header.
+    for count in [MAX_HEADERS + 1, 24_576] {
+        let message = "The request has more than 1000 headers".to_owned();
+        cases.push((many(count), HttpErrorCode::RequestTooLarge, message));
+    }
 
     for (given, code, message) in cases {
         assert_eq!(refusal(fetch(given).await), (code, message));
     }
     assert!(requests(&recorded).is_empty());
     fetch(post(&origin, &largest)).await.expect("a response");
-    assert_eq!(requests(&recorded).len(), 1);
+    fetch(many(MAX_HEADERS)).await.expect("a response");
+    assert_eq!(requests(&recorded).len(), 2);
 }
 
 /// Catches a cookie that the app keeps, or shows to a script.
@@ -523,7 +664,7 @@ async fn cookies_are_neither_kept_nor_shown() {
         response
     })
     .await;
-    let http = PluginHttp::new().expect("the clients");
+    let http = clients();
     let holds = Arc::new(());
     let wanted = Arc::downgrade(&holds);
     for _ in 0..2 {
