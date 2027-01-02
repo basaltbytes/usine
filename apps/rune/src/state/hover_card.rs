@@ -12,7 +12,7 @@ const LEAVE: f64 = 0.12;
 pub enum CardKind {
     /// The state of a run, in its header.
     RunState,
-    /// A row of the sidebar's Running section.
+    /// The row of a run in the sidebar.
     RunningRow,
     /// Why a pull request can't merge, at its **Merge** button.
     MergeRefusal,

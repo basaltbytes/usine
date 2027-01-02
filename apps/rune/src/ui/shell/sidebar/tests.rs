@@ -1,6 +1,8 @@
 mod archive;
+mod bottom;
 mod conversations;
 mod keyboard;
+mod projects;
 mod runs;
 
 use rune::{Key, KeyEvent, Runtime};
@@ -101,31 +103,6 @@ fn a_conversation_shows_its_project_only_among_several() {
     assert_eq!(mark(&rt, "conv-1"), None);
 }
 
-/// Catches Instance rows that stay hidden because an earlier version saved their section as
-/// folded.
-#[test]
-fn a_saved_fold_of_instance_hides_nothing() {
-    let (mut rt, _rx) = mount("sidebar");
-    let saved = BackendEvent::PreferencesLoaded {
-        workspace: Default::default(),
-        review_comments: None,
-        folded_lanes: Default::default(),
-        folded_sidebar: ["instance".to_owned()].into(),
-        reader: Default::default(),
-    };
-    rt.update(|state, tx| state.apply_backend_event(saved, tx));
-    refresh(&mut rt);
-    for key in [
-        "agents",
-        "workers",
-        "plugins",
-        "members",
-        "instance-settings",
-    ] {
-        assert!(rt.find(&format!("nav-{key}")).is_some(), "{key}");
-    }
-}
-
 #[test]
 fn the_highlight_follows_the_page_while_a_conversation_loads() {
     let (mut rt, _rx) = mount("conversations");
@@ -160,6 +137,8 @@ fn folds_are_saved_and_come_back_with_the_preferences() {
     click(&mut rt, "nav-fold-agents");
     assert!(rt.find("nav-agent-coding-agent").is_none());
     assert_eq!(rt.state.route, Route::Overview, "the chevron opens no page");
+    click(&mut rt, "section-instance/section-header");
+    assert!(rt.find("nav-plugins").is_none());
     let mut folded = std::collections::BTreeSet::new();
     while let Ok(command) = rx.try_recv() {
         if let AppCommand::SetSidebarFolded { key, folded: true } = command {
@@ -182,25 +161,27 @@ fn folds_are_saved_and_come_back_with_the_preferences() {
     });
     restarted.frame(1.0 / 60.0);
     assert!(restarted.find("nav-conversation-conv-2").is_none());
+    assert!(restarted.find("nav-plugins").is_none());
+    click(&mut restarted, "section-instance/section-header");
     assert!(restarted.find("nav-agent-coding-agent").is_none());
     assert!(restarted.find("nav-worker-local-worker").is_some());
 }
 
 #[test]
-fn running_groups_work_by_project_even_when_the_project_has_several_repositories() {
+fn a_project_lists_the_runs_of_all_its_repositories_before_its_pages() {
     let (mut rt, _rx) = mount("sidebar");
     // Both runs are in the second repository of the Billing project.
-    let conversations = y(&rt, "section-conversations/section-header");
-    let core = y(&rt, "nav-task-acme_core-139");
-    for key in ["nav-run-run-27", "nav-run-run-31"] {
-        let row = y(&rt, key);
-        assert!(core < row && row < conversations, "{key}");
-    }
-    assert!(
-        rt.elements().iter().any(|e| {
-            e.path.contains("nav-run-run-27") && e.text.as_deref() == Some("Approval")
-        })
-    );
+    let order = [
+        "nav-project-core",
+        "nav-task-acme_core-139",
+        "nav-tasks-core",
+        "nav-project-billing",
+        "nav-run-run-27",
+        "nav-run-run-31",
+        "nav-tasks-billing",
+    ];
+    let tops = order.map(|key| y(&rt, key));
+    assert!(tops.is_sorted_by(|a, b| a < b), "{tops:?}");
 
     click(&mut rt, "nav-run-run-31");
     assert_eq!(

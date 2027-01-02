@@ -8,10 +8,14 @@ use usine_rune_core::commands::AppCommand;
 use super::refresh::shows_configuration;
 use super::{AppState, ConversationTarget, Destination, Route};
 
-/// Fold key of the Running section, and its ID in the sidebar's slot.
-pub const RUNNING: &str = "running";
 /// Fold key of the Conversations section, and its ID in the sidebar's slot.
 pub const CONVERSATIONS: &str = "conversations";
+/// ID of the Projects section in the sidebar's slot. The section doesn't fold.
+pub const PROJECTS: &str = "projects";
+/// Fold key of the Instance section, and its ID in the slot of the sidebar's bottom.
+pub const INSTANCE: &str = "instance";
+/// Goes before the ID of a project in its fold key.
+const PROJECT_FOLD: &str = "project:";
 /// Conversations that the section lists before its "Show more" row.
 const CONVERSATIONS_SHOWN: usize = 5;
 /// Conversations that each press of "Show more" adds.
@@ -19,10 +23,22 @@ const CONVERSATIONS_ADDED: usize = 20;
 /// Items that the section of a script lists before its "Show more" row, and that each press adds.
 const ITEMS_SHOWN: usize = 50;
 
+/// The key under which the rows of the project `id` fold.
+pub fn project_fold_key(id: &str) -> String {
+    format!("{PROJECT_FOLD}{id}")
+}
+
+/// The project whose rows fold under `key`.
+pub fn folded_project(key: &str) -> Option<&str> {
+    key.strip_prefix(PROJECT_FOLD)
+}
+
 /// Sections and groups are open unless their key is folded.
 #[derive(Default)]
 pub struct SidebarUiState {
     pub(super) folded: BTreeSet<String>,
+    /// Whether rows are hidden under the end of the scrolling list.
+    pub rows_below: bool,
     /// Rows added by "Show more", under the fold key of their section.
     pub(super) added: BTreeMap<String, usize>,
     pub account_menu_open: bool,
@@ -71,30 +87,35 @@ impl AppState {
         }
     }
 
-    /// Returns whether the rows of a section are on screen.
-    pub(super) fn shows_sidebar_section(&self, key: &str) -> bool {
+    /// Whether the runs of `project` have their rows. A run without a known project always has one.
+    pub(crate) fn lists_runs_of(&self, project: Option<&str>) -> bool {
+        project.is_none_or(|project| self.sidebar_open(&project_fold_key(project)))
+    }
+
+    /// Returns whether a section is on screen.
+    fn shows_sidebar_section(&self, id: &str) -> bool {
         self.sidebar.is_open()
             && self.can_read_overview()
             && !self.in_setup()
-            && self.slots.sidebar.lists(key)
-            && self.sidebar_open(key)
+            && self.slots.sidebar.lists(id)
     }
 
-    /// Returns whether the Running section shows the time of an attempt. A run that waits for the
-    /// operator shows its reason instead.
+    /// Returns whether a project shows the time of an attempt. A run that waits for the operator
+    /// shows its reason instead.
     pub(super) fn sidebar_shows_attempt(&self) -> bool {
         let needs = self.overview.as_ref().map_or(&[][..], |o| o.needs_you());
-        self.shows_sidebar_section(RUNNING)
+        self.shows_sidebar_section(PROJECTS)
             && self.desk.running.iter().any(|entry| {
-                !needs
-                    .iter()
-                    .any(|need| need.run_id() == Some(entry.run.id.as_str()))
+                let run = entry.run.id.as_str();
+                let waits = needs.iter().any(|need| need.run_id() == Some(run));
+                !waits && self.lists_runs_of(self.project_of_run(&entry.run).as_deref())
             })
     }
 
     /// Returns whether the open Conversations section lists a conversation.
     pub(super) fn sidebar_shows_conversation(&self) -> bool {
         self.shows_sidebar_section(CONVERSATIONS)
+            && self.sidebar_open(CONVERSATIONS)
             && self.shows_conversations()
             && !self.listed_conversations().is_empty()
     }

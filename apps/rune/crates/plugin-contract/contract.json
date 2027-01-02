@@ -1,5 +1,5 @@
 {
-  "version": "0.7",
+  "version": "0.8",
   "modules": [
     {
       "name": "@usine/desktop",
@@ -881,6 +881,7 @@
   ],
   "slots": [
     { "name": "sidebar", "shape": "rows" },
+    { "name": "sidebar.bottom", "closed": "not yet" },
     { "name": "status_bar", "shape": "status" },
     { "name": "inspector.agent", "shape": "view" },
     { "name": "inspector.worker", "shape": "view" },

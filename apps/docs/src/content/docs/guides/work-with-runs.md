@@ -17,7 +17,7 @@ The buttons beside the title are the ones that the state calls for. The **More a
 
 ## Find the work in progress
 
-In the web UI, each project in the sidebar lists what waits for you, then the runs in progress. A run that belongs to no listed project comes before the first project. In the desktop app, **Running** in the sidebar lists the same work by project. Each row has the harness's icon, the issue, and the time of the newest attempt, or `Approval`, `Question`, `Failed`, `Budget used`, or `Waiting`. A run on the item of a plugin, such as a Sentry issue, has the name of that item instead, also in **Running** on **Overview**. Hover over a row to see the whole title, what the agent does now or why the work waits, the loop, the model, and the worker. Select a row to open its run, or for a used budget, its task. A run that waits for CI isn't listed.
+Each project in the sidebar lists what waits for you, then the runs in progress. A run that belongs to no listed project comes before the first project. Each row has the harness's icon, the issue, and the time of the newest attempt, or `Approval`, `Question`, `Failed`, `Budget used`, or `Waiting`. A run on the item of a plugin, such as a Sentry issue, has the name of that item instead, also in **Running** on **Overview**. Hover over a row to see the whole title, what the agent does now or why the work waits, the loop, the model, and the worker. Select a row to open its run, or for a used budget, its task. A run that waits for CI isn't listed.
 
 ## Follow and steer work
 

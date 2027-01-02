@@ -15,6 +15,9 @@ use crate::ui::conversations::composer::setup_required_card;
 use crate::ui::conversations::{menu, scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 
+/// The least width of the time of a row, which leaves room for the archive button.
+const ARCHIVE_WIDTH: f32 = 24.0;
+
 /// Stable DOM key for an inbox row.
 pub fn inbox_row_key(conversation_id: &str) -> String {
     format!("panel-conv-row-{}", sanitize_key_segment(conversation_id))
@@ -209,7 +212,7 @@ fn inbox_row(
         .help(full_time_label(&entry.last_activity));
     let time = match menu::archive_button(state, entry, ConversationList::Inbox) {
         // The arrow keys move over the rows without the focus that lights a hover group.
-        Some(archive) => menu::swap_on_hover(time, archive, kb_focused),
+        Some(archive) => menu::swap_on_hover(time, archive, kb_focused, 0.0).min_w(ARCHIVE_WIDTH),
         None => time,
     };
 

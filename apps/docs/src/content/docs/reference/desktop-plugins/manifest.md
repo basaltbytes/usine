@@ -7,7 +7,7 @@ This page is generated from `contract.json`, `manifest.json`, and `ui.json` in `
 
 ## Contract version
 
-`0.7`
+`0.8`
 
 ## Fields
 
@@ -86,6 +86,7 @@ What `plugin.json` holds.
 | Slot | Shape |
 | --- | --- |
 | `sidebar` | `rows` |
+| `sidebar.bottom` | Not available yet |
 | `status_bar` | `status` |
 | `inspector.agent` | `view` |
 | `inspector.worker` | `view` |

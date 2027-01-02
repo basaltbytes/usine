@@ -9,7 +9,7 @@ use crate::{Declaration, DeclaredField, Kind, Module, SlotUse};
 pub use shapes::SHAPES;
 
 /// The version of the contract.
-pub const VERSION: &str = "0.7";
+pub const VERSION: &str = "0.8";
 
 pub const MODULES: &[Module] = &[
     Module { name: "@usine/desktop", functions: &["definePlugin", "commands.run", "data.overview", "data.projects", "data.onChange", "toast", "app.route", "app.onRoute", "app.connection", "format.relativeTime", "format.duration", "format.number"] },
@@ -29,6 +29,7 @@ pub const ROLES: &[&str] = &["alert", "article", "blockquote", "button", "cell",
 
 pub const SLOTS: &[(&str, SlotUse)] = &[
     ("sidebar", SlotUse::Shape("rows")),
+    ("sidebar.bottom", SlotUse::Closed("not yet")),
     ("status_bar", SlotUse::Shape("status")),
     ("inspector.agent", SlotUse::Shape("view")),
     ("inspector.worker", SlotUse::Shape("view")),

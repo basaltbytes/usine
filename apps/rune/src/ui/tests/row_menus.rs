@@ -163,7 +163,7 @@ fn a_member_who_may_not_approve_has_no_approve() {
 
 /// A row of each kind with a page of its own: its scene and its key.
 const ROWS: [(&str, &str); 11] = [
-    ("sidebar", "nav-tasks-core"),
+    ("sidebar-mixed-runs", "nav-tasks-core"),
     ("overview-stats", "nav-agents"),
     ("sidebar", "nav-run-run-142"),
     ("sidebar", "nav-conversation-conv-3"),
@@ -601,7 +601,7 @@ fn the_menu_closes_when_the_layout_leaves_out_its_row() {
         ("sidebar", "nav-run-run-142"),
         ("sidebar", "nav-task-acme_core-139"),
         ("sidebar", "nav-project-core"),
-        ("sidebar", "nav-tasks-core"),
+        ("sidebar-mixed-runs", "nav-tasks-core"),
         ("sidebar-agents-menu", "nav-agents"),
         ("sidebar-agents-menu", "nav-workers"),
         ("overview-running-menu", "running-run-142"),
@@ -613,6 +613,7 @@ fn the_menu_closes_when_the_layout_leaves_out_its_row() {
         let config = OperatorConfig {
             layout: serde_json::json!({
                 "sidebar": ["overview"],
+                "sidebar.bottom": [],
                 "overview": ["needs-attention"],
             }),
             ..OperatorConfig::default()
@@ -624,16 +625,16 @@ fn the_menu_closes_when_the_layout_leaves_out_its_row() {
     }
 }
 
-/// Catches the menu of a run that stays on screen after a key folds the section of its row, and one
+/// Catches the menu of a run that stays on screen after a key folds the project of its row, and one
 /// that comes back when a key unfolds it.
 #[test]
-fn the_menu_of_a_running_row_closes_when_its_section_folds() {
+fn the_menu_of_a_running_row_closes_when_its_project_folds() {
     let (mut rt, _sent) = mount("sidebar", |_| {});
     right_click(&mut rt, "nav-run-run-142");
     assert!(rt.find("copy-run-id").is_some());
     for (command, listed) in [(ids::SIDEBAR_FOLD, false), (ids::SIDEBAR_UNFOLD, true)] {
         rt.update(|state, tx| {
-            state.run_command(command.on("running"), tx);
+            state.run_command(command.on("project:core"), tx);
         });
         settle(&mut rt);
         assert_eq!(rt.find("nav-run-run-142").is_some(), listed);
@@ -715,7 +716,7 @@ fn the_menu_of_a_sidebar_row_closes_when_the_sidebar_drops_the_row() {
             project: "core".to_owned(),
         },
     ] {
-        let (mut rt, _sent) = mount("sidebar", |state| {
+        let (mut rt, _sent) = mount("sidebar-mixed-runs", |state| {
             state.show_tabs();
             state.route = route.clone();
         });
