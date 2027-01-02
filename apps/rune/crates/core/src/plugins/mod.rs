@@ -30,8 +30,8 @@ pub use manifest::{is_app_area, is_script_id};
 pub use page_id::{NotAPageId, PageId};
 pub use permissions::Permissions;
 pub use script::{
-    Place, PluginSource, RawScript, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
-    Unread,
+    Place, PluginId, PluginSource, RawScript, Refusal, ScriptCode, ScriptFiles, ScriptId,
+    ScriptVersion, Unread,
 };
 pub use starter::Reveal;
 pub(crate) use starter::prepare;
@@ -56,7 +56,7 @@ pub struct PluginFiles {
     pub disabled: Option<BTreeSet<String>>,
     /// The hosts that the user approved, by plugin of the plugins folder. Only the first event of a
     /// launch that reads scripts has them.
-    pub approvals: Option<BTreeMap<String, Permissions>>,
+    pub approvals: Option<BTreeMap<PluginId, Permissions>>,
     /// The script that blocked the window during the last launch. It is now off.
     pub blocked: Option<String>,
 }

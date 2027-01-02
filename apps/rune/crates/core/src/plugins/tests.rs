@@ -6,6 +6,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use notify::{EventKind, RecursiveMode, Watcher};
+use serde_json::Value;
 use tokio::sync::mpsc;
 
 use super::*;
@@ -19,6 +20,27 @@ fn declares(contributes: &str) -> String {
     format!(
         r#"{{ "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "{version}", "contributes": {contributes} }}"#
     )
+}
+
+/// The plugin `builds` with this `egress`, checked as the app checks what it read from disk.
+pub(super) fn with_egress(egress: &Value) -> ScriptFiles {
+    let mut manifest: Value = serde_json::from_str(&MANIFEST).expect("JSON");
+    manifest["egress"] = egress.clone();
+    let files = [
+        ("plugin.json", manifest.to_string()),
+        ("init.js", String::new()),
+    ];
+    let raw = RawScript {
+        place: Place::Plugin {
+            folder: "builds".to_owned(),
+            source: PluginSource::Installed,
+        },
+        files: Ok(BTreeMap::from(
+            files.map(|(path, text)| (path.to_owned(), text)),
+        )),
+        notes: Vec::new(),
+    };
+    raw.check()
 }
 
 fn write(root: &Path, path: &str, text: &str) {

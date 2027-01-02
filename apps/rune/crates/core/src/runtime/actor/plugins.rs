@@ -8,7 +8,7 @@ use tracing::{info, warn};
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
 use crate::plugins::{
-    Approvals, HttpError, NewPlugin, Permissions, PluginFiles, PluginHttp, PluginReader,
+    Approvals, HttpError, NewPlugin, Permissions, PluginFiles, PluginHttp, PluginId, PluginReader,
     PluginRequest, ScriptFolders, TIME_LIMIT, blocked, prepare,
 };
 
@@ -117,7 +117,7 @@ impl RuntimeActor {
     }
 
     /// Writes the file itself, so that two approvals are written in their order.
-    fn approve_plugin(&mut self, id: String, permissions: Permissions) {
+    fn approve_plugin(&mut self, id: PluginId, permissions: Permissions) {
         // A write without a read would remove the other approvals.
         let Some(approvals) = &mut self.plugin_approvals else {
             warn!(plugin = %id, "Approval ignored: scripts are not read");

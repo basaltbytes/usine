@@ -143,7 +143,7 @@ pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
         id,
         about,
         contributes: Box::new(contributes),
-        permissions: Permissions::of_egress(manifest.egress),
+        permissions: Permissions::of_egress(manifest.egress)?,
         unknown,
     })
 }
@@ -328,11 +328,11 @@ pub fn is_script_id(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
     use std::sync::LazyLock;
 
     use super::*;
-    use crate::plugins::{Place, PluginSource, RawScript, ScriptFiles};
+    use crate::plugins::tests::with_egress;
 
     static BUILDS: LazyLock<String> = LazyLock::new(|| {
         r#"{
@@ -450,27 +450,6 @@ mod tests {
                 format!("contributes.pages{expected}")
             );
         }
-    }
-
-    /// The plugin `builds` with this `egress`, checked as the app checks what it read from disk.
-    fn with_egress(egress: &Value) -> ScriptFiles {
-        let mut manifest: Value = serde_json::from_str(&BUILDS).expect("JSON");
-        manifest["egress"] = egress.clone();
-        let files = [
-            ("plugin.json", manifest.to_string()),
-            ("init.js", String::new()),
-        ];
-        let raw = RawScript {
-            place: Place::Plugin {
-                folder: "builds".to_owned(),
-                source: PluginSource::Installed,
-            },
-            files: Ok(BTreeMap::from(
-                files.map(|(path, text)| (path.to_owned(), text)),
-            )),
-            notes: Vec::new(),
-        };
-        raw.check()
     }
 
     /// Catches an error that doesn't tell the author which host or method to correct.
@@ -591,22 +570,6 @@ mod tests {
             assert!(script.version().is_ok(), "{egress}");
             assert_eq!(script.notes(), notes);
         }
-    }
-
-    /// Catches a plugin whose hosts the app never asks about, because its version doesn't have them.
-    #[test]
-    fn a_version_has_the_permissions_of_its_egress() {
-        let script = with_egress(&json!([
-            "ci.example.com",
-            { "host": "ci.example.com", "methods": ["POST"] },
-        ]));
-        let version = script.version().expect("a plugin");
-        let asked = serde_json::to_value(version.permissions()).expect("JSON");
-        let methods = ["GET", "HEAD", "POST"];
-        assert_eq!(
-            asked,
-            json!([{ "host": "ci.example.com", "methods": methods }])
-        );
     }
 
     /// Catches a manifest of a later version of usine that this one refuses, and a misspelled

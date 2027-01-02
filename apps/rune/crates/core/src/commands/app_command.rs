@@ -178,7 +178,7 @@ pub enum AppCommand {
     /// Saves that the user approved `permissions` for a plugin of the plugins folder. They replace
     /// the ones that the user approved before.
     ApproveDesktopPlugin {
-        id: String,
+        id: crate::plugins::PluginId,
         permissions: crate::plugins::Permissions,
     },
     /// Makes the file or the folder if needed. [`super::BackendEvent::PathReady`] answers.

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use usine_rune_plugin_contract::{Contributes, VERSION};
 
 use super::manifest::{self, Checked};
@@ -29,13 +30,7 @@ impl ScriptId {
     }
 
     pub(super) fn of_plugin(id: &str) -> Result<Self, String> {
-        if [USER, "usine"].contains(&id) || is_app_area(id) {
-            return Err(format!("id can't be {id}, because usine uses it"));
-        }
-        if !is_script_id(id) {
-            return Err(manifest::not_an_id("id"));
-        }
-        Ok(Self(id.to_owned()))
+        PluginId::try_from(id.to_owned()).map(|PluginId(id)| Self(id))
     }
 
     pub fn as_str(&self) -> &str {
@@ -49,6 +44,31 @@ impl ScriptId {
 }
 
 impl fmt::Display for ScriptId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// The ID of a plugin: the name of its folder, which is none that usine uses.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct PluginId(String);
+
+impl TryFrom<String> for PluginId {
+    type Error = String;
+
+    fn try_from(id: String) -> Result<Self, String> {
+        if [USER, "usine"].contains(&id.as_str()) || is_app_area(&id) {
+            return Err(format!("id can't be {id}, because usine uses it"));
+        }
+        if !is_script_id(&id) {
+            return Err(manifest::not_an_id("id"));
+        }
+        Ok(Self(id))
+    }
+}
+
+impl fmt::Display for PluginId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }

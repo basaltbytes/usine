@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tracing::warn;
 
-use super::Permissions;
+use super::{Permissions, PluginId};
 use crate::config::{ConfigError, atomic_write};
 
 /// What `approvals.json` holds: the approved hosts by place, and there by plugin.
@@ -17,7 +17,7 @@ use crate::config::{ConfigError, atomic_write};
 pub(crate) struct Approvals {
     /// Those of the plugins folder.
     #[serde(default)]
-    user: BTreeMap<String, Permissions>,
+    user: BTreeMap<PluginId, Permissions>,
     /// The places that only a later version of the app knows.
     #[serde(flatten)]
     others: Map<String, Value>,
@@ -37,7 +37,7 @@ impl Approvals {
     }
 
     /// The approved hosts of each plugin in the plugins folder.
-    pub(crate) fn of_user(&self) -> &BTreeMap<String, Permissions> {
+    pub(crate) fn of_user(&self) -> &BTreeMap<PluginId, Permissions> {
         &self.user
     }
 
@@ -46,7 +46,7 @@ impl Approvals {
     pub(crate) fn approve(
         &mut self,
         path: &Path,
-        id: String,
+        id: PluginId,
         permissions: Permissions,
     ) -> Result<(), ConfigError> {
         self.user.insert(id, permissions);

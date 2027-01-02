@@ -4,8 +4,8 @@ use std::path::Path;
 use super::preferences::App;
 use super::*;
 use crate::plugins::{
-    GivenBody, GivenRequest, HttpError, HttpErrorCode, Permissions, PluginFiles, PluginRequest,
-    PluginResponse, blocked,
+    GivenBody, GivenRequest, HttpError, HttpErrorCode, Permissions, PluginFiles, PluginId,
+    PluginRequest, PluginResponse, blocked,
 };
 
 impl App {
@@ -22,16 +22,20 @@ impl App {
     }
 
     /// What the user approved for each plugin, as the app hears it at launch.
-    async fn approvals(&self) -> Option<BTreeMap<String, Permissions>> {
+    async fn approvals(&self) -> Option<BTreeMap<PluginId, Permissions>> {
         self.disabled(0).await.approvals
     }
 
     fn approve(&self, id: &str, host: &str) {
         self.handle.send(AppCommand::ApproveDesktopPlugin {
-            id: id.to_owned(),
+            id: plugin_id(id),
             permissions: get_from(host),
         });
     }
+}
+
+fn plugin_id(id: &str) -> PluginId {
+    PluginId::try_from(id.to_owned()).expect("an ID of a plugin")
 }
 
 /// The permissions of a plugin that only gets data from `host`.
@@ -40,11 +44,11 @@ fn get_from(host: &str) -> Permissions {
     serde_json::from_value(saved).expect("permissions")
 }
 
-fn approved(plugins: &[(&str, &str)]) -> Option<BTreeMap<String, Permissions>> {
+fn approved(plugins: &[(&str, &str)]) -> Option<BTreeMap<PluginId, Permissions>> {
     let plugins = plugins.iter();
     Some(
         plugins
-            .map(|(id, host)| ((*id).to_owned(), get_from(host)))
+            .map(|(id, host)| (plugin_id(id), get_from(host)))
             .collect(),
     )
 }
@@ -203,7 +207,8 @@ async fn no_plugins_reads_no_script() {
     assert_eq!(app.sink.wait_for(0, answer).await, 0);
 }
 
-/// Catches a question at each launch, and an approval that removes the one of another plugin.
+/// Catches a question at each launch, an approval that removes the ones of other plugins, and a
+/// write that a crash leaves half done in the file.
 #[tokio::test]
 async fn approvals_are_there_at_the_next_launch() {
     let tmp = TempDir::new().expect("temp dir");
@@ -214,9 +219,72 @@ async fn approvals_are_there_at_the_next_launch() {
     app.approve("builds", "ci.example.com");
     app.handle.shutdown_and_wait();
 
+    let file = tmp.path().join("data/plugins/approvals.json");
+    let saved = std::fs::read_to_string(&file).expect("the approvals");
+    // A write into the file changes this name of it too. A new file in its place doesn't.
+    let before = tmp.path().join("before.json");
+    std::fs::hard_link(&file, &before).expect("another name");
     let app = App::launch(&tmp, "{}");
-    let both = approved(&[("builds", "ci.example.com"), ("deploys", "cd.example.com")]);
+    let both = [("builds", "ci.example.com"), ("deploys", "cd.example.com")];
+    assert_eq!(app.approvals().await, approved(&both));
+    app.approve("runs", "runs.example.com");
+    app.handle.shutdown_and_wait();
+    let kept = std::fs::read_to_string(&before).expect("the earlier file");
+    assert_eq!(kept, saved);
+
+    let app = App::launch(&tmp, "{}");
+    let [builds, deploys] = both;
+    let all = approved(&[builds, deploys, ("runs", "runs.example.com")]);
+    assert_eq!(app.approvals().await, all);
+}
+
+/// Catches an app that reads the file again after the launch, or sends the approvals again, so that
+/// an edit of the file approves something while the app runs.
+#[tokio::test]
+async fn the_approvals_are_read_and_sent_only_at_launch() {
+    let tmp = TempDir::new().expect("temp dir");
+    let file = temp_paths(&tmp).plugin_approvals_file;
+    let saved = |host| json!({ "user": { "builds": get_from(host) } }).to_string();
+    write_approvals(&file, &saved("ci.example.com"));
+    let app = App::launch(&tmp, "{}");
+    let builds = ("builds", "ci.example.com");
+    assert_eq!(app.approvals().await, approved(&[builds]));
+
+    write_approvals(&file, &saved("other.example.com"));
+    let from = app.sink.len();
+    app.edit(r#"{ "plugins": { "user": { "enabled": false } } }"#);
+    app.handle.send(AppCommand::ReloadConfig);
+    assert_eq!(app.disabled(from).await.approvals, None);
+    app.approve("deploys", "cd.example.com");
+    app.handle.shutdown_and_wait();
+    let sent = app.sink.snapshot().into_iter().filter(|event| {
+        matches!(event, BackendEvent::PluginFilesLoaded(files) if files.approvals.is_some())
+    });
+    assert_eq!(sent.count(), 1);
+
+    let app = App::launch(&tmp, "{}");
+    let both = approved(&[builds, ("deploys", "cd.example.com")]);
     assert_eq!(app.approvals().await, both);
+}
+
+/// Catches an approval that is lost because the app still connects.
+#[tokio::test]
+async fn an_approval_during_the_connection_is_saved() {
+    // Nothing accepts, so the app waits for the answer to its first request.
+    let silent = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let address = silent.local_addr().expect("an address");
+    let tmp = TempDir::new().expect("temp dir");
+    let options = LaunchOptions {
+        origin: Some(format!("http://{address}")),
+        ..LaunchOptions::default()
+    };
+    let app = App::launch_with(&tmp, "{}", options);
+    app.approve("builds", "ci.example.com");
+    app.handle.shutdown_and_wait();
+
+    let app = App::launch(&tmp, "{}");
+    let builds = approved(&[("builds", "ci.example.com")]);
+    assert_eq!(app.approvals().await, builds);
 }
 
 /// Catches a broken file that stops the app, approves something, or blocks the next approval.
@@ -230,6 +298,11 @@ async fn a_broken_file_approves_nothing_until_the_next_approval() {
         json!({ "user": null }).to_string(),
         json!({ "user": [builds] }).to_string(),
         json!({ "user": { "builds": builds, "deploys": ["cd.example.com"] } }).to_string(),
+        json!({ "user": { "builds": [["ci.example.com", ["GET"]]], "deploys": builds } })
+            .to_string(),
+        json!({ "user": { "": builds } }).to_string(),
+        json!({ "user": { "user": builds } }).to_string(),
+        json!({ "user": { "bad id": builds } }).to_string(),
     ] {
         let tmp = TempDir::new().expect("temp dir");
         let file = temp_paths(&tmp).plugin_approvals_file;
