@@ -162,7 +162,7 @@ it("navigates to project boards, task lists, a project's Loops, and Instance pag
     .toBe("/projects/product");
   await search("Product tasks");
   await expect
-    .element(dialog().getByRole("option", { name: "Product · Tasks", exact: true }))
+    .element(dialog().getByRole("option", { name: "Product · All tasks", exact: true }))
     .toHaveAttribute("aria-selected", "true");
   await userEvent.keyboard("{Enter}");
   await expect
@@ -198,7 +198,7 @@ it("lists project Loops, no project Settings, and no Instance pages with the ess
     .element(dialog().getByRole("option", { name: "Overview", exact: true }))
     .toBeVisible();
   await expect
-    .element(dialog().getByRole("option", { name: "Product · Tasks", exact: true }))
+    .element(dialog().getByRole("option", { name: "Product · All tasks", exact: true }))
     .toBeVisible();
   expect(
     dialog()
@@ -249,7 +249,7 @@ it("removes board commands after navigation and changes the available fold actio
     .element(dialog().getByRole("option", { name: "Fold Done lane", exact: true }))
     .toBeVisible();
   await dialog().getByRole("combobox").fill("board-test/repo tasks");
-  await dialog().getByRole("option", { name: "Product · Tasks", exact: true }).click();
+  await dialog().getByRole("option", { name: "Product · All tasks", exact: true }).click();
   await expect
     .poll(() => router.state.location.pathname, { timeout: 5_000 })
     .toBe("/projects/product/tasks");

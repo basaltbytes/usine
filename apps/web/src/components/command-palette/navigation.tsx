@@ -73,7 +73,7 @@ export const NavigationCommands = ({ overview, select, searching }: NavigationCo
           </CommandItem>,
           <CommandItem
             key={`${projectId(project)}:tasks`}
-            value={`${projectName(project)} ${project.repositories.join(" ")} tasks`}
+            value={`${projectName(project)} ${project.repositories.join(" ")} ${navigationCopy.allTasks}`}
             onSelect={() =>
               select(
                 () =>
@@ -85,7 +85,7 @@ export const NavigationCommands = ({ overview, select, searching }: NavigationCo
             }
           >
             <RepositoryMark repository={project.repository} />
-            {projectName(project)} · Tasks
+            {projectName(project)} · {navigationCopy.allTasks}
           </CommandItem>,
           ...projectPages.map(({ to, label }) => (
             <CommandItem
