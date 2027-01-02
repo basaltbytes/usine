@@ -682,6 +682,7 @@ const movedKeys = (file: InstancePath, fields: Schema.JsonObject) => {
     : Option.none();
 };
 
+// Stryker disable next-line StringLiteral: The span name only labels traces of the decoding.
 const decodeUsineYaml = Effect.fn("ConfigParser.decodeUsineYaml")(
   (file: InstancePath, source: string): Effect.Effect<UsineConfig, ConfigFileError> =>
     Effect.gen(function* () {

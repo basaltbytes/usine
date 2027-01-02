@@ -204,6 +204,7 @@ const unloadedRuleProblem = (file: InstancePath, { trigger }: SupervisorRule) =>
 };
 
 /** Checks the stored rule `entity` of a configuration with `projects`, on its own. */
+// Stryker disable next-line StringLiteral: The span name only labels traces of rule validation.
 const checkStoredRule = Effect.fn("Configuration.checkStoredRule")(function* (
   parser: ConfigParser["Service"],
   entity: ConfigurationEntity,
@@ -216,6 +217,7 @@ const checkStoredRule = Effect.fn("Configuration.checkStoredRule")(function* (
   });
   if (Result.isFailure(decoded)) {
     const error = ConfigFileError.fromSchema(file, decoded.failure);
+    // Stryker disable next-line ArrayDeclaration: A schema error always has details. The default only narrows the type.
     const details = detailProblems(file, error.details ?? []);
     const problems = Arr.isReadonlyArrayNonEmpty(details) ? details : Arr.of(error);
     return Result.fail({

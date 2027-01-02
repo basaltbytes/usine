@@ -406,6 +406,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         yield* Effect.logWarning("Kept a stored plugin entry that its plugin refuses", {
           entity: key,
           problems: problems.flatMap(({ details }) =>
+            // Stryker disable next-line ArrayDeclaration: Each problem of an entry has details. The default only narrows the type.
             (details ?? []).map(({ path, message }) => `${path.join(".")}: ${message}`),
           ),
         });

@@ -35,6 +35,9 @@ import {
   MOVED_POLL_INTERVAL_MESSAGE,
   PluginCatalog,
   MOVED_WEBHOOKS_MESSAGE,
+  PluginEntry,
+  pluginEntryProblems,
+  PluginPackageName,
 } from "../src/plugin/plugin.ts";
 import {
   testGitHubPlugin,
@@ -181,8 +184,32 @@ describe("plugin entries", () => {
           ],
         ],
       );
+      // A bundled plugin has no package to name, also while it isn't loaded.
+      const unloaded = makeConfigParser(makeExpressionEngine(), testStreamCatalog, {
+        plugins: [],
+        bundled: [testGitHubPlugin.name],
+      });
+      const bundled = yield* unloaded.parseUsineYaml(
+        file,
+        ["version: 1", "repos: []", "plugins:", "  github:", "    poll_interval: 30"].join("\n"),
+      );
+      expect(bundled.plugins[testGitHubPlugin.name]?.settings).toEqual({ poll_interval: 30 });
     }),
   );
+
+  // The loader checks an entry against the manifest it just read, without the names of the others.
+  it("refuses a package on a bundled plugin that only its manifest declares as bundled", () => {
+    const entry = PluginEntry.make({
+      package: Option.some(PluginPackageName.make("@usine/plugin-github")),
+      settings: { poll_interval: 30 },
+    });
+    const problems = pluginEntryProblems(
+      { plugins: [testGitHubPlugin], bundled: [] },
+      testGitHubPlugin.name,
+      entry,
+    );
+    expect(problems.map(({ path }) => path)).toEqual([["package"]]);
+  });
 
   it.effect("refuses the settings that moved to the GitHub plugin with their new places", () =>
     Effect.gen(function* () {

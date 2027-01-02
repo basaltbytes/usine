@@ -85,9 +85,7 @@ export const checkRules = (
   streams: StreamCatalog["Service"],
   engine: ExpressionEngine["Service"],
 ) =>
-  Effect.forEach(rules, (rule, index) => checkRule(file, rule, streams, engine, ["rules", index]), {
-    discard: true,
-  });
+  Effect.forEach(rules, (rule, index) => checkRule(file, rule, streams, engine, ["rules", index]));
 
 /**
  * A stored supervisor rule that the configuration store doesn't run because the current rules
@@ -96,9 +94,16 @@ export const checkRules = (
 export class QuarantinedRule extends Schema.TaggedClass<
   QuarantinedRule,
   Brand.Brand<"@usine/config/rule/QuarantinedRule">
->("@usine/config/QuarantinedRule")("QuarantinedRule", {
-  /** The validation failure that quarantines the rule. */
-  error: ConfigFileError,
-  /** The rule's key and its stored JSON value. */
-  entity: ConfigurationEntity,
-}) {}
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "@usine/config/QuarantinedRule",
+)(
+  // Stryker disable next-line StringLiteral: The tag only keeps the type apart from a quarantined loop's. No code reads it.
+  "QuarantinedRule",
+  {
+    /** The validation failure that quarantines the rule. */
+    error: ConfigFileError,
+    /** The rule's key and its stored JSON value. */
+    entity: ConfigurationEntity,
+  },
+) {}

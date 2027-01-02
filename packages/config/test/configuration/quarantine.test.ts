@@ -10,8 +10,9 @@ import {
 } from "@usine/core/expression";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import { SecretId } from "@usine/plugin/host";
 import type { StreamDescriptor } from "@usine/plugin/stream";
-import { Context, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { Context, Effect, FileSystem, Layer, Logger, Option, Schema } from "effect";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import {
   type Configuration,
@@ -54,13 +55,12 @@ const ping = (field: string): StreamDescriptor => {
   };
 };
 
-/** The manifest of echo whose `greeting` has the schema `greeting`. */
-const echo = (greeting: Schema.Codec<string | number>): KnownPlugin => ({
+const echo: KnownPlugin = {
   name: echoName,
   bundled: false,
-  settings: Schema.Struct({ greeting }),
+  settings: Schema.Struct({ greeting: Schema.String }),
   secrets: [],
-});
+};
 
 interface Server {
   /** The streams of the plugins that are loaded. */
@@ -71,12 +71,20 @@ interface Server {
 
 const loaded: Server = {
   streams: [...testStreams, ping("text")],
-  plugins: [echo(Schema.String)],
+  plugins: [echo],
 };
 /** A server that can't import echo. */
 const unloaded: Server = { streams: testStreams, plugins: [] };
-/** A server whose echo refuses its stored entry. */
-const refusing: Server = { streams: testStreams, plugins: [echo(Schema.Finite)] };
+/** A server whose echo refuses its stored entry, which maps no secret. */
+const refusing: Server = {
+  streams: testStreams,
+  plugins: [
+    {
+      ...echo,
+      secrets: [{ id: SecretId.make("token"), description: "Signs pings", required: true }],
+    },
+  ],
+};
 
 const change = (
   kind: ConfigurationEntityKind,
@@ -108,7 +116,19 @@ const quarantined = (configuration: Configuration) =>
   instanceOf(configuration).quarantinedRules.map(({ entity, error }) => [
     entity.key.key,
     error.message,
+    error.details?.map(({ path }) => path),
   ]);
+
+/** Reads the configuration of `store` and returns it with the warnings that the read logs. */
+const readWithWarnings = (store: ConfigurationStore["Service"]) =>
+  Effect.gen(function* () {
+    const warnings: Array<unknown> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(message);
+    });
+    const configuration = yield* store.read.pipe(Effect.withLogger(logger));
+    return { configuration, warnings };
+  });
 
 /** Stores a configuration with echo's entry and a paused rule, and returns how to open its store. */
 const storedEcho = Effect.gen(function* () {
@@ -158,8 +178,8 @@ const storedEcho = Effect.gen(function* () {
   return { open };
 });
 
-/** Returns the files of the problems that refuse a save of `changes`. */
-const refusedFiles = (
+/** Returns the file and the field paths of each problem that refuses a save of `changes`. */
+const refusals = (
   store: ConfigurationStore["Service"],
   changes: ReadonlyArray<ConfigurationChange>,
 ) =>
@@ -167,7 +187,10 @@ const refusedFiles = (
     const { number } = yield* store.read;
     const error = yield* store.commit({ expected: number, changes, ...metadata }).pipe(Effect.flip);
     assert(error._tag === "ConfigurationInvalid");
-    return error.problems.map(({ file }) => file);
+    return error.problems.map(({ file, details }) => [
+      file,
+      ...(details ?? []).map(({ path }) => path.join(".")),
+    ]);
   });
 
 const label = (name: string) => change("label", `app/${name}`, { name });
@@ -176,16 +199,25 @@ describe("a stored configuration that a plugin no longer accepts", () => {
   it.live("keeps a rule as written until its plugin loads again, without a revision", () =>
     Effect.gen(function* () {
       const { open } = yield* storedEcho;
-      const without = yield* (yield* open(unloaded)).read;
+      const store = yield* open(unloaded);
+      const { configuration: without, warnings } = yield* readWithWarnings(store);
       expect(instanceOf(without).config.rules).toEqual([]);
       expect(quarantined(without)).toEqual([
-        ["rule:ready", "The plugin of echo.ping isn't loaded."],
+        ["rule:ready", "The plugin of echo.ping isn't loaded.", [["trigger", "on"]]],
+      ]);
+      expect(warnings).toEqual([
+        [
+          "Quarantined a stored supervisor rule that validation rejects; it starts no turn",
+          { entity: "rule:ready", message: "The plugin of echo.ping isn't loaded." },
+        ],
       ]);
       expect(
         storedEntities(instanceOf(without)).find(({ key }) => key.kind === "rule")?.value,
       ).toEqual(rule);
 
-      const restored = yield* (yield* open(loaded)).read;
+      const reopened = yield* open(loaded);
+      const { configuration: restored, warnings: none } = yield* readWithWarnings(reopened);
+      expect(none).toEqual([]);
       expect(restored.number).toBe(1);
       expect(quarantined(restored)).toEqual([]);
       expect(instanceOf(restored).config.rules.map(({ name, paused }) => [name, paused])).toEqual([
@@ -202,14 +234,33 @@ describe("a stored configuration that a plugin no longer accepts", () => {
       const [found] = instanceOf(read).quarantinedRules;
       expect(found?.error.stage).toBe("expression");
       expect(found?.error.details?.map(({ path }) => path)).toEqual([["trigger", "if"]]);
+      // The rule stops no save that leaves it alone.
+      const saved = yield* store.commit({
+        expected: read.number,
+        changes: [label("ready")],
+        ...metadata,
+      });
+      expect(saved.changes.map(({ key }) => key.key)).toEqual(["label:app/ready"]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("reads an entry that its plugin refuses, unless the plugin ships with the server", () =>
     Effect.gen(function* () {
       const { open } = yield* storedEcho;
-      const read = yield* (yield* open(refusing)).read;
-      expect(instanceOf(read).config.plugins[echoName]?.settings).toEqual({ greeting: "hello" });
+      const store = yield* open(refusing);
+      const { configuration, warnings } = yield* readWithWarnings(store);
+      expect(instanceOf(configuration).config.plugins[echoName]?.settings).toEqual({
+        greeting: "hello",
+      });
+      expect(warnings).toContainEqual([
+        "Kept a stored plugin entry that its plugin refuses",
+        {
+          entity: "plugin:echo",
+          problems: [
+            "secrets.token: The plugin echo needs the secret token: map it to the environment variable that holds it",
+          ],
+        },
+      ]);
 
       const github: KnownPlugin = {
         name: PluginName.make("github"),
@@ -234,30 +285,55 @@ describe("a stored configuration that a plugin no longer accepts", () => {
       const store = yield* open(refusing);
       const saved = yield* store.commit({
         expected: (yield* store.read).number,
-        changes: [label("ready")],
+        changes: [
+          label("ready"),
+          // Only a new rule must start paused: a plugin can have a setting of the same name.
+          change("plugin", "pager", { package: "usine-plugin-pager", paused: false }),
+        ],
         ...metadata,
       });
-      expect(saved.changes.map(({ key }) => key.key)).toEqual(["label:app/ready"]);
+      expect(saved.changes.map(({ key }) => key.key).sort()).toEqual([
+        "label:app/ready",
+        "plugin:pager",
+      ]);
 
       const on = (stream: string) => ({ ...rule, trigger: { on: stream, if: "true" } });
-      for (const { changes, file } of [
-        { changes: [change("rule", "ready", on("ecoh.ping"), rule)], file: "rule:ready" },
+      for (const { changes, refused } of [
+        {
+          changes: [change("rule", "ready", on("ecoh.ping"), rule)],
+          refused: [["rule:ready", "trigger.on"]],
+        },
         {
           changes: [change("plugin", "echo", { ...entry, greeting: "hi" }, entry)],
-          file: "plugin:echo",
+          refused: [["plugin:echo", "secrets.token"]],
         },
         {
           // A new rule starts paused, also while its plugin isn't loaded.
           changes: [change("rule", "new", { ...on("echo.ping"), name: "new", paused: false })],
-          file: "rule:new",
+          refused: [["rule:new"]],
         },
         {
           changes: [change("rule", "new", { ...on("echo.ping"), name: "other" })],
-          file: "rule:new",
+          refused: [["rule:new"]],
+        },
+        {
+          // Each wrong field is a problem of its own, so that the editor marks them all.
+          changes: [
+            change("rule", "new", {
+              ...on("echo.ping"),
+              name: "new",
+              instruction: "",
+              cron: "0 9",
+            }),
+          ],
+          refused: [
+            ["rule:new", "cron"],
+            ["rule:new", "instruction"],
+          ],
         },
       ]) {
-        const files = yield* refusedFiles(store, changes);
-        expect(files).toEqual([file]);
+        const found = yield* refusals(store, changes);
+        expect(found).toEqual(refused);
       }
 
       // The rule's plugin has an entry, so the edit is stored and checked once the plugin loads.
@@ -291,8 +367,8 @@ describe("a stored configuration that a plugin no longer accepts", () => {
         before: Option.some(project.value),
         after: Option.none(),
       });
-      const files = yield* refusedFiles(store, [removal]);
-      expect(files).toEqual(["rule:ready"]);
+      const refused = yield* refusals(store, [removal]);
+      expect(refused).toEqual([["rule:ready", "scope.project"]]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
