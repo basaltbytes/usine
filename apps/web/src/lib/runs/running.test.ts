@@ -1,6 +1,7 @@
 import { RunningAttemptView } from "@usine/api/desk";
 import { BackgroundWaitNeed } from "@usine/api/needs";
 import { RunSummaryView } from "@usine/api/run";
+import { ProjectId } from "@usine/core/project";
 import { RunId } from "@usine/core/run";
 import { assert, describe, it } from "vitest";
 import { sentryItem } from "~/lib/needs-you/approval";
@@ -8,11 +9,13 @@ import { runningGroups } from "~/lib/runs/running";
 import { runningFixture } from "~/lib/runs/running-fixture";
 
 const { overview, needs, desk } = runningFixture();
+const usine = ProjectId.make("usine");
+const website = ProjectId.make("website");
 
 /** Returns each row as its number, its text on the right, and what its card says of the work. */
 const shown = (groups: ReturnType<typeof runningGroups>) =>
   groups.map(({ project, rows }) => [
-    project?.name ?? null,
+    project,
     rows.map(({ item, loop, word, step, reason }) => [
       item?.number ?? loop,
       word,
@@ -25,7 +28,7 @@ describe("runningGroups", () => {
   it("lists what waits for the operator, then the attempts, by project", () => {
     assert.deepStrictEqual(shown(runningGroups(overview, needs, desk.running)), [
       [
-        "basaltbytes/usine",
+        usine,
         [
           [2017, "Approval", "ready-for-agent added by usine-supervisor"],
           [2005, "Failed", "Out of memory"],
@@ -37,7 +40,7 @@ describe("runningGroups", () => {
         ],
       ],
       [
-        "basaltbytes/website",
+        website,
         [
           [87, "Failed", "Agent failure"],
           // It runs too, and has one row.
@@ -48,14 +51,14 @@ describe("runningGroups", () => {
   });
 
   it("puts the work of an unlisted project first, without a project", () => {
-    const [usine] = overview.projects;
-    assert.isDefined(usine);
-    const groups = runningGroups({ ...overview, projects: [usine] }, needs, desk.running);
+    const [first] = overview.projects;
+    assert.isDefined(first);
+    const groups = runningGroups({ ...overview, projects: [first] }, needs, desk.running);
     assert.deepStrictEqual(
-      groups.map(({ project, rows }) => [project?.name ?? null, rows.length]),
+      groups.map(({ project, rows }) => [project, rows.length]),
       [
         [null, 2],
-        ["basaltbytes/usine", 7],
+        [usine, 7],
       ],
     );
   });

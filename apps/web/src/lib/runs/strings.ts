@@ -429,9 +429,7 @@ export const runFact = {
 /** What follows the name of a paused loop. */
 export const pausedSuffix = ", paused";
 
-export const runningTitle = "Running";
-
-/** The words of the Running rows, in place of the time for work that waits for the operator. */
+/** The words of a run's row in the sidebar, in place of the time for work that waits. */
 export const runningWord = {
   running: "Running",
   approval: "Approval",

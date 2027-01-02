@@ -7,7 +7,7 @@ import type { WorkerStatus } from "../../src/worker-status.ts";
  * How long a test waits in real time for the scheduler's fibers to reach a state. It ends before
  * the 30-second test timeout in `vitest.config.ts`, so a stuck wait fails with its own message.
  */
-const progressTimeout = "25 seconds";
+export const progressTimeout = "25 seconds";
 
 /** Reads `state` every 10 ms until `until` accepts it. */
 export const eventually = <A, E, R>(state: Effect.Effect<A, E, R>, until: (state: A) => boolean) =>

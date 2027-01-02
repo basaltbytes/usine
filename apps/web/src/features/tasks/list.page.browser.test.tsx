@@ -101,7 +101,7 @@ const mount = async (path: string, width = 1440) => {
       </AccessContext.Provider>,
     ),
   );
-  await expect.element(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "All tasks", level: 1 })).toBeVisible();
   // The columns widen when Inter replaces the fallback font, which moves what a measured click hits.
   await document.fonts.ready;
 };
@@ -345,8 +345,8 @@ it("opens the task page from anywhere on a row, under its originating item", asy
     position: { x: runs.left - bounds.left + runs.width / 2, y: bounds.height / 2 },
   });
   await expect.poll(() => router.state.location.pathname).toBe(`${list}/9`);
-  await expect.poll(crumbTexts).toEqual(["board-test/repo", "Tasks", "Issue #9"]);
-  await crumbs().getByRole("link", { name: "Tasks", exact: true }).click();
+  await expect.poll(crumbTexts).toEqual(["board-test/repo", "All tasks", "Issue #9"]);
+  await crumbs().getByRole("link", { name: "All tasks", exact: true }).click();
   await expect.poll(() => router.state.location.pathname).toBe(list);
 });
 

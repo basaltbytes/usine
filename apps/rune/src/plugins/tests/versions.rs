@@ -67,7 +67,7 @@ fn renamed(code: &str) -> ScriptFiles {
         "id": "builds",
         "name": "Next",
         "version": "0.2.0",
-        "contract": "0.7",
+        "contract": "0.8",
         "contributes": declares("builds", "mod+shift+u"),
     });
     plugin_from(PluginSource::Installed, "builds", &manifest, code)
@@ -96,7 +96,7 @@ fn open_details(rt: &mut Runtime<AppState>, id: &str) {
 /// script stays stopped.
 #[test]
 fn a_script_that_stopped_starts_the_version_that_ran() {
-    let refusal = "Builds requires contract 0.8. This version of usine has 0.7.";
+    let refusal = "Builds requires contract 0.9. This version of usine has 0.8.";
     let broken = renamed("const = 1;");
     for (newer, words) in [
         (newer("console.log('wrong version ran');"), refusal),
@@ -549,7 +549,7 @@ bindKey("mod+o", "builds.opne");"#;
             "id": "builds",
             "name": "Builds",
             "version": "0.1.0",
-            "contract": "0.7",
+            "contract": "0.8",
             "contributes": declares("builds", key),
         })
         .to_string()
@@ -609,7 +609,7 @@ fn every_import_brings_in_its_file_and_a_type_brings_in_none() {
             "id": "builds",
             "name": "Builds",
             "version": "0.1.0",
-            "contract": "0.7",
+            "contract": "0.8",
             "contributes": { "slots": { "status_bar": [{ "id": "item" }] } },
         });
         let init = format!(
@@ -705,7 +705,7 @@ export default definePlugin({
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.7",
+        "contract": "0.8",
         "contributes": declares("builds", "mod+shift+u"),
     });
     let show = |source| {

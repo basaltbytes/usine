@@ -189,20 +189,28 @@ export const openRuns = (engine: RunEngine["Service"], runIds: ReadonlyArray<Run
     ),
   );
 
+/**
+ * Reads `state` until `until` accepts it, and returns the last read. Yields between reads and never
+ * sleeps, as the test clock doesn't move. Gives up after 500 reads.
+ */
+export const yieldUntil = Effect.fn("test.yieldUntil")(function* <A, E, R>(
+  state: Effect.Effect<A, E, R>,
+  until: (state: A) => boolean,
+) {
+  for (let tries = 0; tries < 500; tries += 1) {
+    const current = yield* state;
+    if (until(current)) return current;
+    yield* Effect.yieldNow;
+  }
+  return yield* state;
+});
+
 /** Yields until `count` Runs of `runIds` have an open Attempt, and returns them. */
 export const awaitOpen = (
   engine: RunEngine["Service"],
   runIds: ReadonlyArray<RunId>,
   count: number,
-) =>
-  Effect.gen(function* () {
-    for (let tries = 0; tries < 500; tries += 1) {
-      const open = yield* openRuns(engine, runIds);
-      if (open.length >= count) return open;
-      yield* Effect.yieldNow;
-    }
-    return yield* openRuns(engine, runIds);
-  });
+) => yieldUntil(openRuns(engine, runIds), (open) => open.length >= count);
 
 /** Lets the Run fibers run until each Run satisfies `done`. */
 export const settle = (

@@ -16,8 +16,13 @@ import { jsonKey } from "@usine/core/json-key";
 import type { PluginName } from "@usine/core/plugin";
 import type { AnyPlugin } from "@usine/orchestrator/plugins/registry";
 import { manifestJson } from "@usine/plugin/manifest";
-import { Effect, Option, Predicate, Schema } from "effect";
-import { afterSameImport, commitOf, readConfiguration } from "../configuration/runtime.ts";
+import { Array as Arr, Effect, Option, Predicate, Schema } from "effect";
+import {
+  afterSameImport,
+  commitOf,
+  FOLDER_IMPORTED,
+  readConfiguration,
+} from "../configuration/runtime.ts";
 import { withStoredConfiguration } from "../configuration/stored.ts";
 import { PluginCommandError } from "./command.ts";
 import type { Installation } from "./folder.ts";
@@ -93,6 +98,43 @@ const entryKey = (name: PluginName) =>
   ConfigurationEntityKey.make({ kind: "plugin", identifier: ConfigurationEntityId.make(name) });
 
 /**
+ * Returns `error` with `file`, which the entry of the plugin `name` was read from, as the file of
+ * that entry's problems. The problems of the instance folder's other files keep theirs.
+ */
+export const inEntryFile = (
+  { problems }: ConfigurationInvalid,
+  name: PluginName,
+  file: string,
+): ConfigurationInvalid => {
+  const entryFile = InstancePath.make(file);
+  const entity: ReadonlyArray<string> = [entryKey(name).key, `plugin/${name}`];
+  const field = `plugins.${name}`;
+  return ConfigurationInvalid.make({
+    problems: Arr.map(problems, (problem) => {
+      const { message } = problem;
+      if (entity.includes(problem.file)) {
+        return ConfigFileError.make({ ...problem, message, file: entryFile });
+      }
+      const separator = [".", ": "].find((text) => message.startsWith(`${field}${text}`));
+      return separator === undefined
+        ? problem
+        : ConfigFileError.make({
+            ...problem,
+            file: entryFile,
+            message: message.slice(field.length + separator.length),
+          });
+    }),
+  });
+};
+
+/** A plugin's entry that is in the configuration. */
+export interface DeclaredEntry {
+  readonly entry: Schema.JsonObject;
+  /** Whether the revision with the entry is the first one, with the files of the instance folder. */
+  readonly importedFolder: boolean;
+}
+
+/**
  * Stores the entry of `undeclared` that `write` returns as YAML, as a configuration revision, and
  * returns the entry. Before the first import, that revision has the rest of the instance folder's
  * configuration. Stores nothing when `write` returns `None`. Fills in `package` when the text has
@@ -128,7 +170,7 @@ export const declarePlugin = Effect.fn("PluginEntry.declare")(
     const text = yield* write;
     if (Option.isNone(text)) {
       yield* Effect.logInfo("The entry of a plugin wasn't saved", { plugin: origin.name });
-      return Option.none<Schema.JsonObject>();
+      return Option.none<DeclaredEntry>();
     }
     const parser = yield* ConfigParser;
     const parsed = yield* parseConfigurationEntity(parser, key, text.value);
@@ -165,7 +207,10 @@ export const declarePlugin = Effect.fn("PluginEntry.declare")(
         plugin: origin.name,
       });
     }
-    return Option.some<Schema.JsonObject>(value);
+    return Option.some<DeclaredEntry>({
+      entry: value,
+      importedFolder: Option.contains(latest.initial, FOLDER_IMPORTED),
+    });
   },
   (effect, directory, undeclared) =>
     withStoredConfiguration(directory, Option.some(undeclared), effect),

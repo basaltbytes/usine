@@ -39,7 +39,7 @@ fn listed(
         TaskList::Tasks => {
             tasks::listed_task(state, project, item_key).map(|task| Some(task.clone()))
         }
-        TaskList::Sidebar => sidebar::running::lists_task(state, item_key)
+        TaskList::Sidebar => sidebar::runs::lists_task(state, item_key)
             .then(|| board::card_of(state, project, item_key)),
     }
 }

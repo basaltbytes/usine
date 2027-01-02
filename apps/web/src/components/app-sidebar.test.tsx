@@ -88,15 +88,15 @@ describe("AppSidebar", () => {
     assert.include(text, "Sign out");
   });
 
-  it("lists Board, Tasks, Loops, and Settings for the only project", () => {
-    const { hrefs } = links("all");
+  // Catches a page that is missing, listed twice, or out of order.
+  it("lists All tasks, Board, Loops, and Settings under a project, in this order", () => {
+    const { hrefs, text } = links("all");
+    assert.include(text, "All tasks Board Loops Settings");
     assert.deepStrictEqual(
       hrefs.filter((href) => href.startsWith("/projects/basaltbytes-usine")),
       [
-        // The project row and its Board row open the same page.
-        "/projects/basaltbytes-usine",
-        "/projects/basaltbytes-usine",
         "/projects/basaltbytes-usine/tasks",
+        "/projects/basaltbytes-usine",
         "/projects/basaltbytes-usine/loops",
         // One Settings row for the General, Access, and History tabs.
         "/projects/basaltbytes-usine/settings",
@@ -138,18 +138,17 @@ describe("AppSidebar", () => {
     assert.include(text, "Sign out");
   });
 
-  it("keeps only Board, Tasks, and Loops under a project with the essential pages", () => {
+  it("keeps only All tasks, Board, and Loops under a project with the essential pages", () => {
     const { hrefs, text } = links("essential");
     assert.deepStrictEqual(
       hrefs.filter((href) => href.startsWith("/projects/")),
       [
-        "/projects/basaltbytes-usine",
-        "/projects/basaltbytes-usine",
         "/projects/basaltbytes-usine/tasks",
+        "/projects/basaltbytes-usine",
         "/projects/basaltbytes-usine/loops",
       ],
     );
-    for (const page of ["Board", "Tasks", "Loops"]) assert.include(text, page);
+    for (const page of ["All tasks", "Board", "Loops"]) assert.include(text, page);
     for (const page of ["Access", "History", "Settings"]) assert.notInclude(text, page);
   });
 

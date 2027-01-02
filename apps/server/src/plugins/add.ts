@@ -23,7 +23,8 @@ import {
   pluginHome,
 } from "./loader.ts";
 import { refuseOlderStore } from "../configuration/stored.ts";
-import { declarePlugin } from "./entry.ts";
+import { type UsineCommand, usineCommand } from "../instance/usine-command.ts";
+import { type DeclaredEntry, declarePlugin } from "./entry.ts";
 import { readInstallation, readSnapshot, type StagedPlugins, stagePlugins } from "./folder.ts";
 import { bundledPluginPackages, loaderInput, readDeclaredPlugins } from "./plugins.ts";
 import { isFromRepository, isSameRef, type PluginSource, sourceText } from "./source.ts";
@@ -88,6 +89,7 @@ const installSource = Effect.fn("PluginAdd.installSource")(function* (
   staged: StagedPlugins,
   source: PluginSource,
   input: LoaderInput,
+  usine: UsineCommand,
 ) {
   if (source._tag === "Npm") {
     const version = yield* chooseVersion(staged.directory, source, input);
@@ -95,6 +97,7 @@ const installSource = Effect.fn("PluginAdd.installSource")(function* (
       spec: `${source.name}@${version}`,
       scripts: source.name,
       without: [],
+      rewritten: [source.name],
     });
     return source.name;
   }
@@ -117,6 +120,7 @@ const installSource = Effect.fn("PluginAdd.installSource")(function* (
           spec: sourceText(source),
           scripts: source.repository,
           without: replaced,
+          rewritten: [],
         })
   ).pipe(
     Effect.catchTag("NpmError", (error) => {
@@ -144,7 +148,7 @@ const installSource = Effect.fn("PluginAdd.installSource")(function* (
     const names: Readonly<Record<string, PluginName>> = staged.installed.usine.plugins;
     return yield* PluginNotInstalledError.make({
       source: sourceText(source),
-      reason: `its package is ${name}, not ${other}. Run usine plugin remove ${names[other] ?? other} first.`,
+      reason: `its package is ${name}, not ${other}. Run ${usine(`plugin remove ${names[other] ?? other}`)} first.`,
     });
   }
   return name;
@@ -155,6 +159,7 @@ const conflict = (
   { origin, plugin }: InstalledPlugin,
   installed: Readonly<Record<string, PluginName>>,
   declared: ReadonlyArray<DeclaredPlugin>,
+  usine: UsineCommand,
 ): Option.Option<string> => {
   const { name } = origin;
   if (bundledPluginPackages.some((bundled) => bundledPluginName(bundled) === name)) {
@@ -170,7 +175,9 @@ const conflict = (
   );
   const holder = other ?? Option.getOrUndefined(entryPackage);
   if (holder !== undefined) {
-    return Option.some(`${holder} is already the plugin ${name}. Run usine plugin remove ${name}.`);
+    return Option.some(
+      `${holder} is already the plugin ${name}. Run ${usine(`plugin remove ${name}`)}.`,
+    );
   }
   const renamed = declared.find(
     (candidate) =>
@@ -178,7 +185,7 @@ const conflict = (
   );
   if (renamed !== undefined) {
     return Option.some(
-      `it is now named ${name}, and its entry is ${renamed.name}. Run usine plugin remove ${renamed.name}.`,
+      `it is now named ${name}, and its entry is ${renamed.name}. Run ${usine(`plugin remove ${renamed.name}`)}.`,
     );
   }
   return entry === undefined
@@ -212,13 +219,14 @@ export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
   yield* Effect.annotateCurrentSpan({ source: sourceText(source) });
   const snapshot = yield* readSnapshot(directory);
   const declared = yield* readDeclaredPlugins(directory);
+  const usine = yield* usineCommand(directory);
   const refuse = (reason: string) =>
     PluginNotInstalledError.make({ source: sourceText(source), reason: sentence(reason) });
   const { plugin, installation } = yield* Effect.scoped(
     Effect.gen(function* () {
       const staged = yield* stagePlugins(directory, snapshot);
       const input = { ...(yield* loaderInput(directory, declared)), plugins: staged.directory };
-      const packageName = yield* installSource(staged, source, input);
+      const packageName = yield* installSource(staged, source, input, usine);
       const load = yield* loadCandidate(input, packageName);
       if (load._tag !== "Loaded") {
         yield* Effect.logInfo("A plugin failed its trial load", {
@@ -239,7 +247,7 @@ export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
         // The entries can have changed while npm ran.
         check: Effect.gen(function* () {
           const latest = yield* readDeclaredPlugins(directory);
-          const problem = conflict(load, installed, latest);
+          const problem = conflict(load, installed, latest, usine);
           if (Option.isSome(problem)) return yield* refuse(problem.value);
           const kept = yield* keptRefusal(latest);
           if (Option.isSome(kept)) return yield* refuse(kept.value);
@@ -258,7 +266,13 @@ export const addPlugin = Effect.fn("PluginAdd.add")(function* <E, R>(
   const existing = latest.find(({ name }) => name === plugin.origin.name);
   if (existing !== undefined) {
     const kept = Schema.decodeUnknownOption(Schema.JsonObject)(existing.entry);
-    return { plugin, kept: true, entry: Result.succeed(kept) };
+    return {
+      plugin,
+      kept: true,
+      entry: Result.succeed(
+        Option.map(kept, (entry): DeclaredEntry => ({ entry, importedFolder: false })),
+      ),
+    };
   }
   const stored = yield* Option.match(entry, {
     onNone: () => Effect.succeedNone,

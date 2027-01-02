@@ -270,6 +270,7 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
     PluginCommandError: ({ message }) => message,
     PlatformError: ({ message }) => `${clause(message)}.`,
     PluginNotInstalledError: ({ source, reason }) => `${source} wasn't installed: ${reason}`,
+    PluginNotDeclaredError: ({ failure, next }) => `${failureMessage(failure)}\n${next}`,
     PluginNotRemovedError: ({ message }) => message,
     PluginsFolderError: ({ path, reason }) => `Could not change ${path}: ${clause(reason)}.`,
     NpmError: ({ reason }) => `npm failed: ${clause(reason)}.`,

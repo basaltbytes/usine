@@ -147,7 +147,7 @@ See [Agents reference](/reference/configuration/agents/) for supported harness v
 
 Optionally, select **Save** in the **Supervisor** section to ask questions about runs, tasks, and code from the page header. On a local instance, the supervisor runs directly on your machine using your local harness login.
 
-Select **Open usine** to start the runtime. Confirm that the terminal prints `usine is running at http://127.0.0.1:7331` and the web UI opens in **essential mode** with **Overview** and **Main** (**Board**, **Tasks**, and **Loops**). Open **Main > Loops** and verify that `implement-issue` is active; select **Resume** if it is paused.
+Select **Open usine** to start the runtime. Confirm that the terminal prints `usine is running at http://127.0.0.1:7331` and the web UI opens in **essential mode** with **Overview** and **Main** (**All tasks**, **Board**, and **Loops**). Open **Main > Loops** and verify that `implement-issue` is active; select **Resume** if it is paused.
 
 ## 4. Trigger and approve your first run
 
@@ -155,7 +155,7 @@ On GitHub, add the `ready-for-agent` label to an open issue in your repository (
 
 Within the next polling cycle (60 seconds by default), a run appears waiting for approval:
 
-1. Open **Main > Tasks**, select the issue's task, and select the `implement-issue` run under **History** to open the run drawer.
+1. Open **Main > All tasks**, select the issue's task, and select the `implement-issue` run under **History** to open the run drawer.
 2. Check the **Prompt** and **Trigger** tabs, then select **Approve**.
 3. Follow live progress in the **Transcript** tab, or select **Open run page** for the full view.
 4. When the run finishes, inspect the pull request summary under **Result** and the diff under **Files**. Review the changes before merging; the loop does not merge pull requests automatically.
@@ -168,7 +168,7 @@ If no run appears, open **Overview** and look under **Needs attention**. When us
 
 Press Ctrl+C in the terminal running `usine up` to stop the instance cleanly.
 
-Essential mode keeps the sidebar focused on **Overview**, **Board**, **Tasks**, **Loops**, and **Conversations** (when the supervisor is enabled). When you want to manage multiple agents, remote workers, members, device tokens, or statistics in the web UI, switch to all pages:
+Essential mode keeps the sidebar focused on **Overview**, **All tasks**, **Board**, **Loops**, and **Conversations** (when the supervisor is enabled). When you want to manage multiple agents, remote workers, members, device tokens, or statistics in the web UI, switch to all pages:
 
 ```sh
 usine config edit settings instance

@@ -10,6 +10,7 @@ import { knownPlugin } from "@usine/orchestrator/plugins/registry";
 import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
 import { Effect, Layer, Option } from "effect";
 import { packageVersion } from "../cli.ts";
+import { usineCommand } from "../instance/usine-command.ts";
 import type { InstalledPlugin } from "../plugins/loader.ts";
 import { instancePluginsLayer } from "../plugins/plugins.ts";
 import { ConfigCommandError } from "./command.ts";
@@ -37,8 +38,9 @@ export const refuseOlderStore = Effect.fn("Cli.refuseOlderStore")(function* (
       instanceDirectory: directory,
       migrations: pending,
     });
+    const usine = yield* usineCommand(directory);
     return yield* ConfigCommandError.make({
-      message: "Nothing changed: the runtime store is from an older version. Run usine up first.",
+      message: `Nothing changed: the runtime store is from an older version. Run ${usine("up")} first.`,
     });
   }
   return { version, exists: Option.isSome(existing) };

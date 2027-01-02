@@ -8,7 +8,6 @@ import { PluginName } from "@usine/core/plugin";
 import { Effect, FileSystem, Option, Path, Result, type Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
-import { runCommand } from "../../src/command.ts";
 import { configCommand } from "../../src/configuration/cli.ts";
 import { parseConfigCommand } from "../../src/configuration/command.ts";
 import { addPlugin } from "../../src/plugins/add.ts";
@@ -16,8 +15,8 @@ import { readPlugins } from "../../src/plugins/list.ts";
 import { readDeclaredPlugins } from "../../src/plugins/plugins.ts";
 import { removePlugin } from "../../src/plugins/remove.ts";
 import { type PluginSource, sourceText } from "../../src/plugins/source.ts";
-import { echoName, echoPackage } from "./echo.ts";
-import { writePlugin } from "./fixture.ts";
+import { echoName, echoPackage, scaffoldedManifest } from "./echo.ts";
+import { pluginRepository } from "./repository.ts";
 
 const mirrorName = PluginName.make("mirror");
 const mirrorPackage = "usine-plugin-mirror";
@@ -59,33 +58,6 @@ const installedPlugins = (directory: InstanceDirectory) =>
     ),
   );
 
-/** Creates a Git repository in `root` that has the plugin `name`, and returns its source. */
-const pluginRepository = Effect.fnUntraced(function* (
-  root: string,
-  name: string,
-  packageName: string,
-) {
-  const folder = writePlugin(root, packageName, { name, range: "*" });
-  const git = (...args: ReadonlyArray<string>) => runCommand("git", args, folder, "30 seconds");
-  yield* git("init", "--quiet");
-  yield* git("add", "-A");
-  yield* git(
-    "-c",
-    "user.name=usine",
-    "-c",
-    "user.email=usine@example.com",
-    "commit",
-    "--quiet",
-    "-m",
-    "Create the plugin",
-  );
-  return {
-    _tag: "Git",
-    repository: `git+file://${folder}`,
-    ref: Option.none(),
-  } satisfies PluginSource;
-});
-
 /**
  * Creates an instance that has only the two files of the `plugins` folder that are committed, for
  * echo and mirror, and a folder `incoming` to import.
@@ -126,12 +98,15 @@ describe("a change that restores the package of another plugin", { timeout: 120_
   // command could read the configuration.
   it.live("adds no plugin while the restored one refuses its entry", () =>
     Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
       const { directory, mirror, importEcho, exported } = yield* missingPackages;
+      yield* fileSystem.writeFileString(`${directory}/package.json`, scaffoldedManifest);
       yield* importEcho(17);
       const error = yield* add(directory, mirror).pipe(Effect.flip);
       assert(error._tag === "PluginNotInstalledError");
       assert.strictEqual(error.source, sourceText(mirror));
       assert.include(error.reason, "plugins.echo.greeting: Expected string");
+      assert.include(error.reason, "Run npm run usine -- config edit plugin echo.");
       const refused = yield* installedPlugins(directory);
       assert.deepStrictEqual(refused, []);
       yield* config(directory, "export", exported);

@@ -1,7 +1,9 @@
-use crate::ui::tests::open_page;
+use rune::{KeyedWakeKind, Tx};
 use usine_rune_core::api::types::NeedView;
 
 use super::*;
+use crate::ui::live_clock::{LIVE_CLOCK_WAKE, poll_live_timers};
+use crate::ui::tests::open_page;
 
 #[test]
 fn a_run_of_another_project_opens_under_its_own_project() {
@@ -41,8 +43,10 @@ fn a_need_outside_every_project_opens_overview() {
     assert_eq!(rt.state.route, Route::Overview);
 }
 
+/// Catches a run that has no row once its project is removed, and one that looks like a run of the
+/// project above it.
 #[test]
-fn the_work_of_a_removed_project_stays_listed_and_counted() {
+fn a_run_of_no_known_project_comes_before_the_first_project() {
     let (rt, _rx) = mount_scene("sidebar", SIZE, |state| {
         // The project's own read outlives it in the cache.
         assert!(state.projects.contains_key("billing"));
@@ -51,11 +55,10 @@ fn the_work_of_a_removed_project_stays_listed_and_counted() {
         };
         projects.retain(|project| project.project_id() != "billing");
     });
-    assert!(rt.find("nav-run-run-27").is_some());
-    let header = &node(&rt, "section-running")["children"][0];
-    let keys = rt.elements().into_iter().filter_map(|e| e.key);
-    let rows = keys.filter(|key| key.starts_with("nav-run-") || key.starts_with("nav-task-"));
-    assert_eq!(header["description"], format!("{} items", rows.count()));
+    for key in ["nav-run-run-27", "nav-run-run-31"] {
+        assert!(y(&rt, key) > y(&rt, "nav-new-project"), "{key}");
+        assert!(y(&rt, key) < y(&rt, "nav-project-core"), "{key}");
+    }
 }
 
 #[test]
@@ -94,14 +97,16 @@ fn live_sidebar() -> Runtime<AppState> {
         state.conversations[1].last_activity = now;
         state.route = Route::Plugins;
     });
-    rt.poll = Some(crate::ui::live_clock::poll_live_timers);
+    rt.poll = Some(poll_live_timers);
     rt
 }
 
 #[test]
 fn a_conversation_ages_while_the_window_is_idle() {
     let mut rt = live_sidebar();
-    click(&mut rt, "section-running/section-header");
+    for project in ["core", "billing"] {
+        click(&mut rt, &format!("nav-project-{project}"));
+    }
     let key = "nav-conversation-conv-2";
     assert_eq!(
         rt.state.live_clocks.current_text(key).as_deref(),
@@ -118,16 +123,25 @@ fn a_conversation_ages_while_the_window_is_idle() {
     );
 }
 
+/// Whether the app wakes the window to move a clock.
+fn wakes_for_a_clock(rt: &mut Runtime<AppState>) -> bool {
+    let now = rt.clock();
+    let mut tx = Tx::at(now);
+    poll_live_timers(&mut rt.state, now, &mut tx);
+    let mut wakes = tx.requested().keyed_wakes();
+    let wake = wakes.find(|wake| wake.key == LIVE_CLOCK_WAKE);
+    !matches!(wake.expect("a decision").kind, KeyedWakeKind::Cancel)
+}
+
+/// Catches a window that wakes for the time of a run or a conversation that no row shows.
 #[test]
-fn folded_sections_leave_the_window_asleep() {
+fn folded_projects_and_conversations_need_no_clock() {
     let mut rt = live_sidebar();
-    for section in ["running", "conversations"] {
-        click(&mut rt, &format!("section-{section}/section-header"));
-    }
-    for second in 1..5 {
-        rt.frame(f64::from(second));
-    }
-    assert_eq!(rt.wake_deadline(), None);
+    assert!(wakes_for_a_clock(&mut rt));
+    click(&mut rt, "section-conversations/section-header");
+    assert!(wakes_for_a_clock(&mut rt), "the run shows its time");
+    click(&mut rt, "nav-project-core");
+    assert!(!wakes_for_a_clock(&mut rt));
 }
 
 /// The words of the row `key`, from the left.
@@ -238,21 +252,4 @@ fn the_card_follows_the_pointer_from_row_to_row() {
     rt.key(KeyEvent::from(Key::Escape));
     refresh(&mut rt);
     assert!(rt.find("sidebar-run-card-card").is_none(), "Escape");
-}
-
-/// Catches a selected fill or a row that stops before the edges of the sidebar.
-#[test]
-fn rows_reach_both_edges_and_the_states_line_up() {
-    let (rt, _rx) = mount("sidebar-running-attention");
-    let elements = rt.elements();
-    let keyed = |key: &str| {
-        let found = elements.iter().find(|e| e.key.as_deref() == Some(key));
-        found.unwrap_or_else(|| panic!("missing {key}")).rect
-    };
-    let pane = keyed("sidebar-scroll");
-    for key in ["nav-run-run-2017", "nav-run-run-2016"] {
-        let row = keyed(key);
-        assert_eq!((row[0], row[2]), (pane[0], pane[2]), "{key}");
-    }
-    assert_eq!(pane[0], 0.0);
 }

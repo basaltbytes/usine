@@ -45,6 +45,8 @@ export const supervisorFieldsCopy = {
 /** The names of the menu groups, their pages, and the breadcrumbs of those pages. */
 export const navigationCopy = {
   instance: "Instance",
+  allTasks: "All tasks",
+  board: "Board",
   loops: "Loops",
   access: "Access",
   history: "History",

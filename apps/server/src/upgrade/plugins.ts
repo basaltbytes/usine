@@ -14,6 +14,7 @@ import {
 import { ChildProcessSpawner } from "effect/process";
 import semver from "semver";
 import { InstanceManifestError, SERVER_PACKAGE } from "../instance/manifest.ts";
+import { usineCommand } from "../instance/usine-command.ts";
 import {
   CONTRACT_PACKAGE,
   bundledPluginName,
@@ -24,7 +25,7 @@ import {
   pluginHome,
 } from "../plugins/loader.ts";
 import { bundledPluginPackages, readDeclaredPlugins } from "../plugins/plugins.ts";
-import { addCommand, isGitSpec } from "../plugins/source.ts";
+import { addArguments, isGitSpec } from "../plugins/source.ts";
 import { type PackageLookupError, dependenciesOf, resolveVersion } from "../registry.ts";
 
 /**
@@ -324,10 +325,11 @@ export const planPlugins = Effect.fn("Upgrade.planPlugins")(function* (
       }));
       if (Option.isNone(installed) && Option.isSome(managed) && isGitSpec(spec)) {
         // npm has another package at the name of a plugin that comes from a Git repository.
+        const usine = yield* usineCommand(directory);
         const missing: PluginVerdict = {
           _tag: "Refused",
           plugin,
-          reason: `it isn't installed; run ${addCommand(plugin.package, spec)}`,
+          reason: `it isn't installed; run ${usine(addArguments(plugin.package, spec))}`,
         };
         verdicts.push(missing);
         yield* logVerdict(missing, contract.value);

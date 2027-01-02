@@ -19,6 +19,9 @@ export type OpenAttempt =
     }
   | { readonly _tag: "Interrupted"; readonly attempt: Attempt };
 
+/** An open Attempt whose parent task stored its result before this process recorded it. */
+export type FinishedAttempt = Extract<OpenAttempt, { readonly _tag: "Finished" }>;
+
 /** The Worker slot that a Run holds for its next Attempt. */
 export interface HeldSlot {
   readonly lease: WorkerLease;
@@ -32,6 +35,10 @@ export const reattaching = (open: Option.Option<OpenAttempt>): Option.Option<Att
   Option.flatMap(open, (found) =>
     found._tag === "Live" ? Option.some(found.attempt) : Option.none(),
   );
+
+/** Returns the open Attempt and its stored result if its parent task finished. */
+export const finished = (open: Option.Option<OpenAttempt>): Option.Option<FinishedAttempt> =>
+  Option.filter(open, (found) => found._tag === "Finished");
 
 /**
  * Returns whether the Run starts a new Attempt, rather than reattaching a live one or recording the

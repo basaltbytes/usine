@@ -111,13 +111,17 @@ export const configurationLayerWith = (candidates: ReadonlyArray<KnownPlugin>) =
  */
 export const configurationLayer = configurationLayerWith([]);
 
+/** The message of the revision that first stores the files of the instance folder. */
+export const FOLDER_IMPORTED = "Imported from the instance folder" as const;
+const EMPTY_INITIALIZED = "Initialized empty configuration" as const;
+
 /** The configuration of an instance, which its store doesn't have before the first import. */
 interface InstanceConfiguration {
   readonly instance: LoadedInstance;
   /** The number of the stored revision, or zero before the first import. */
   readonly number: ConfigurationRevisionNumber;
   /** The message of the revision that first stores `instance`, or `None` once it's stored. */
-  readonly initial: Option.Option<string>;
+  readonly initial: Option.Option<typeof FOLDER_IMPORTED | typeof EMPTY_INITIALIZED>;
 }
 
 /**
@@ -218,9 +222,7 @@ export const readConfiguration = Effect.fn("Server.readConfiguration")(function*
   return {
     instance: imported,
     number: current.number,
-    initial: Option.some(
-      hasFiles ? "Imported from the instance folder" : "Initialized empty configuration",
-    ),
+    initial: Option.some(hasFiles ? FOLDER_IMPORTED : EMPTY_INITIALIZED),
   };
 });
 

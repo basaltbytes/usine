@@ -99,9 +99,9 @@ A section is a heading in the sidebar with a list of items under it. Your functi
    });
    ```
 
-2. Save the file. While a recent run has failed, **To check** shows below **Running**. If the function returns `null`, the heading goes too.
+2. Save the file. While a recent run has failed, **To check** shows above **Conversations**. If the function returns `null`, the heading goes too.
 
-The app's own sections have the positions 10, 20, 30, 40, 50, 60, and 70, and **Running** is at 40. To move or hide a section, [use its full ID in `config.json`](/guides/use-the-desktop-app/#arrange-the-sidebar-status-bar-inspector-and-overview), such as `user.to-check`.
+The app's own entries have the positions 10, 20, 30, 50, and 60, and **Conversations** is at 50. A section can't go below **Instance**, which stays at the bottom of the sidebar. To move or hide a section, [use its full ID in `config.json`](/guides/use-the-desktop-app/#arrange-the-sidebar-status-bar-inspector-and-overview), such as `user.to-check`.
 
 The function returns `items`, and can also return a `title` that replaces the heading. [`RowsItem`](/reference/desktop-plugins/functions/#rowsitem) lists the fields of an item. Only `label` is required. If an item has both `detail` and `count`, only `count` shows, and the script's log says so. A press on an item or **Enter** runs its `command`. Without one, nothing happens.
 
@@ -268,7 +268,7 @@ A plugin declares its pages in `plugin.json`. Each page needs a function with th
   "id": "ci-builds",
   "name": "CI builds",
   "version": "0.1.0",
-  "contract": "0.7",
+  "contract": "0.8",
   "contributes": {
     "pages": [{ "id": "runs", "title": "All recent runs", "icon": "history" }]
   }

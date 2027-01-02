@@ -111,7 +111,7 @@ beforeEach(async () => {
       </AccessContext.Provider>,
     ),
   );
-  await expect.element(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "All tasks", level: 1 })).toBeVisible();
 });
 afterEach(() => {
   flushSync(() => root.unmount());

@@ -11,7 +11,12 @@ import { readPlugins } from "../../src/plugins/list.ts";
 import { readDeclaredPlugins } from "../../src/plugins/plugins.ts";
 import { removePlugin } from "../../src/plugins/remove.ts";
 import { storePath, storeVersion, writeOldStore } from "../support/old-store.ts";
-import { echoName as name, echoPackage as packageName, undeclaredEcho } from "./echo.ts";
+import {
+  echoName as name,
+  echoPackage as packageName,
+  scaffoldedManifest,
+  undeclaredEcho,
+} from "./echo.ts";
 
 const listedEcho = (directory: InstanceDirectory) =>
   readPlugins(directory).pipe(
@@ -124,9 +129,12 @@ describe("removePlugin", () => {
     () =>
       Effect.gen(function* () {
         const { directory } = yield* undeclaredEcho;
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* fileSystem.writeFileString(`${directory}/package.json`, scaffoldedManifest);
         yield* writeOldStore(directory);
         const error = yield* removePlugin(directory, name).pipe(Effect.flip);
-        assert.strictEqual(error._tag, "ConfigCommandError");
+        assert(error._tag === "ConfigCommandError");
+        assert.include(error.message, "Run npm run usine -- up first.");
         const version = yield* storeVersion(storePath(directory));
         assert.strictEqual(version, "old");
         const listed = yield* listedEcho(directory);

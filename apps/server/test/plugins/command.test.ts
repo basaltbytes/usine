@@ -24,6 +24,7 @@ describe("parsePluginCommand", () => {
     ["add", "one", "two"],
     ["add", "usine-plugin-echo", "--entry"],
     ["add", "usine-plugin-echo", "--entry="],
+    ["add", "usine-plugin-echo", "--entry", "one.yaml", "--entry", "two.yaml"],
     ["remove"],
     ["list", "echo"],
   ]) {
@@ -31,6 +32,21 @@ describe("parsePluginCommand", () => {
       Effect.gen(function* () {
         const error = yield* Effect.flip(parsePluginCommand(args));
         assert.include(error.message, "Usage:");
+        assert.notInclude(error.message, "Unknown option --entry");
+      }),
+    );
+  }
+
+  for (const args of [
+    ["add", "usine-plugin-echo", "--nope"],
+    ["add", "usine-plugin-echo", "--nope", "--entry", "echo.yaml"],
+    ["list", "--nope"],
+    ["remove", "echo", "--nope"],
+  ]) {
+    it.effect(`names the unknown option of ${args.join(" ")} before the usage`, () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(parsePluginCommand(args));
+        assert.isTrue(error.message.startsWith("Unknown option --nope\n\nUsage:\n"));
       }),
     );
   }

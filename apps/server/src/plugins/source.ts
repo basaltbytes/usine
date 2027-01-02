@@ -85,8 +85,11 @@ export const isSameRef = (
 /** Whether the dependency spec `spec` of a `package.json` names a Git repository. */
 export const isGitSpec = (spec: string): boolean => /^(?:github:|git\+|git:)/u.test(spec);
 
-/** Returns the command that installs the plugin package `name` from `spec`, its version or Git spec. */
-export const addCommand = (name: string, spec: string): string => {
-  if (isGitSpec(spec)) return `usine plugin add ${spec}`;
-  return `usine plugin add ${semver.valid(spec) === null ? name : `${name}@${spec}`}`;
+/**
+ * Returns the arguments of `usine` that install the plugin package `name` from `spec`, its version
+ * or Git spec.
+ */
+export const addArguments = (name: string, spec: string): string => {
+  if (isGitSpec(spec)) return `plugin add ${spec}`;
+  return `plugin add ${semver.valid(spec) === null ? name : `${name}@${spec}`}`;
 };
