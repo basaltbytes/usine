@@ -23,6 +23,8 @@ export type FieldDefinition = {
   readonly labeledOptions?: readonly LabeledOption[];
   /** The label of the choice that stands for no value; "Choose…" by default. */
   readonly unsetOption?: string;
+  /** The choice that a missing value means, shown for it in place of `unsetOption`. Picking it removes the value. */
+  readonly defaultOption?: string;
   /** Values to offer for a text field, which accepts any other. */
   readonly suggestions?: ReadonlyArray<Suggestion>;
   readonly readOnly?: boolean;
@@ -40,6 +42,7 @@ export const FormField = ({
   options,
   labeledOptions,
   unsetOption = formCopy.choose,
+  defaultOption,
   suggestions,
   readOnly,
   optional,
@@ -50,7 +53,7 @@ export const FormField = ({
   const errors = problems.filter((problem) => problem.path.join(".") === path);
   const change = (text: string) => {
     const next =
-      optional === true && text === ""
+      (optional === true && text === "") || text === defaultOption
         ? undefined
         : kind === "number"
           ? text === ""
@@ -61,7 +64,7 @@ export const FormField = ({
   };
   const props = {
     id,
-    value: stringValue(fieldValue(value, path)),
+    value: stringValue(fieldValue(value, path) ?? defaultOption),
     readOnly,
     autoComplete: "off",
     spellCheck: false,
@@ -89,7 +92,7 @@ export const FormField = ({
         />
       ) : choices !== undefined ? (
         <NativeSelect {...props} className="w-full" disabled={readOnly}>
-          <option value="">{unsetOption}</option>
+          {defaultOption === undefined && <option value="">{unsetOption}</option>}
           {choices.map(({ value, label }) => (
             <option key={value} value={value}>
               {label}

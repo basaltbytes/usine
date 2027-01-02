@@ -1,4 +1,5 @@
 import { WebPages } from "@usine/core/configuration";
+import { RepositoryTrustMode } from "@usine/core/attempt/trust";
 import { UpgradeMode } from "@usine/core/upgrade";
 import { upgradeCopy } from "~/features/configuration/strings";
 
@@ -49,6 +50,13 @@ export const settingsFormFields = [
     kind: "number",
     description:
       "Max reconnect time after a restart before failing the attempt. Blank for no limit.",
+  },
+  {
+    path: "settings.repository_trust",
+    label: "Repository trust",
+    options: RepositoryTrustMode.literals,
+    defaultOption: "members",
+    description: "Checkouts whose own instructions, skills, and hooks are loaded.",
   },
   {
     path: "settings.output_retention_days",

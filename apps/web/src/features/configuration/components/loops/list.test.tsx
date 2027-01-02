@@ -685,6 +685,10 @@ describe("Settings page", () => {
       page,
       "settings.allow_usage_credits false Claude Code sessions pause at the plan limit until reset.",
     );
+    assert.include(
+      page,
+      "settings.repository_trust members Loads the repository's configuration, except for pull requests from forks.",
+    );
     assert.include(page, "settings.output_retention_days Not set Kept forever.");
     assert.include(page, "operator PhilDL");
     assert.include(page, "Last hint received None since startup");
