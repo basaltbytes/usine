@@ -83,6 +83,11 @@ const loaded: Server = {
 };
 /** A server whose echo has no streams. */
 const streamless: Server = { ...loaded, streams: testStreams };
+/** A server with a stream of its own, which belongs to no plugin. */
+const withOwnStream: Server = {
+  ...loaded,
+  streams: [...loaded.streams, { ...ping("text"), name: StreamName.make("usine.run") }],
+};
 /** A server that can't import echo. */
 const unloaded: Server = { streams: testStreams, plugins: [], running: [] };
 /** A server whose echo refuses its stored entry, which maps no secret. */
@@ -284,7 +289,8 @@ describe("a stored configuration that a plugin no longer accepts", () => {
         ],
         ...metadata,
       });
-      yield* write("loop:app/unknown", "trigger.on", '"sentry.issue"');
+      // The project app is stored, but no plugin has that name.
+      yield* write("loop:app/unknown", "trigger.on", '"app.issue"');
 
       const store = yield* open(unloaded);
       const { configuration, warnings } = yield* readWithWarnings(store);
@@ -494,9 +500,10 @@ describe("a stored configuration that a plugin no longer accepts", () => {
   );
 
   it.live.each([
-    { server: loaded, stream: "echo.pong", reason: "a misspelled stream" },
-    { server: streamless, stream: "echo.ping", reason: "a plugin without streams" },
-  ])("refuses a rule on $reason while the plugin is loaded", ({ server, stream }) =>
+    { server: loaded, stream: "echo.pong", reason: "a misspelled stream of a loaded plugin" },
+    { server: streamless, stream: "echo.ping", reason: "a loaded plugin without streams" },
+    { server: withOwnStream, stream: "usine.rnu", reason: "a misspelled stream of the server" },
+  ])("refuses a rule on $reason", ({ server, stream }) =>
     Effect.gen(function* () {
       const { open, write } = yield* storedEcho;
       const store = yield* open(server);

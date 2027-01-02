@@ -83,7 +83,9 @@ export const configurationEntities = (
 /** Returns the names of the plugins that `entities` has an entry for. */
 export const declaredPluginNames = (entities: Iterable<ConfigurationEntity>): ReadonlySet<string> =>
   new Set(
-    Array.from(entities).flatMap(({ key }) => (key.kind === "plugin" ? [key.identifier] : [])),
+    Array.from(entities)
+      .filter(({ key }) => key.kind === "plugin")
+      .map(({ key }) => key.identifier),
   );
 
 /** Returns the stored loops that the configuration store quarantined in `instance`. */
