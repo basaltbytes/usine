@@ -19,13 +19,14 @@ use crate::ui::components::{
     Callout, field_block, loading_skeleton_panel, nested_standard_card, open_external_url,
     page_heading, page_scroll, standard_card, status_badge, surface_card,
 };
+use crate::ui::settings::instance;
 
 use providers::providers_section;
 
 const MAX_GITHUB_APP_NAME_CHARS: usize = 34;
 
 pub fn view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
-    crate::ui::settings::instance::mount_supervisor_models(state, overlays);
+    instance::mount_supervisor_models(state, instance::SupervisorPage::Setup, overlays);
     let setup = state.setup.as_ref();
     let can_activate = setup.is_some_and(SetupStateView::can_activate);
     let subtitle = text(

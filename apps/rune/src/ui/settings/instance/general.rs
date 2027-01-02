@@ -13,13 +13,13 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, SegmentedControl, Switch, compact_empty_state};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::brain::{BrainField, BrainForm};
+use crate::ui::settings::brain::{BrainField, BrainForm, SupervisorPage};
 use crate::ui::settings::editor::{
     ensure_nested_object, field_block, field_divider, field_problem, field_row, settings_card,
 };
 
-fn supervisor_brain() -> BrainForm {
-    BrainForm::supervisor(|s| {
+pub(super) fn supervisor_brain(page: SupervisorPage) -> BrainForm {
+    BrainForm::supervisor(page, |s| {
         ensure_root_object(s);
     })
 }
@@ -361,7 +361,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
     let interface_card = settings_card("Interface & upgrades", None, None, interface_body, theme);
 
     // 3. Supervisor Brain
-    let mut supervisor_body = supervisor_fields(state, disabled, theme);
+    let mut supervisor_body = supervisor_fields(state, SupervisorPage::Settings, disabled, theme);
 
     let persona_key = "settings.supervisor_persona";
     let persona_label = "Supervisor persona";
@@ -540,15 +540,24 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
 }
 
 /// Shows the list of the supervisor's model while it is open.
-pub(crate) fn mount_supervisor_models(state: &AppState, overlays: &mut Vec<El>) {
+pub(crate) fn mount_supervisor_models(
+    state: &AppState,
+    page: SupervisorPage,
+    overlays: &mut Vec<El>,
+) {
     let harness = string_field_from_value(
         &state.entity_editor.form_value,
         &["settings", "supervisor", "harness"],
     );
-    supervisor_brain().mount_models(state, &harness, &[], overlays);
+    supervisor_brain(page).mount_models(state, &harness, &[], overlays);
 }
 
-pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {
+pub(crate) fn supervisor_fields(
+    state: &AppState,
+    page: SupervisorPage,
+    disabled: bool,
+    theme: &UsineTheme,
+) -> El {
     let val = &state.entity_editor.form_value;
     let supervisor_enabled =
         value_at(val, &["settings", "supervisor"]).is_some_and(Value::is_object);
@@ -558,7 +567,7 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
         .first()
         .cloned()
         .unwrap_or_default();
-    let form = supervisor_brain();
+    let form = supervisor_brain(page);
 
     let mut supervisor_body = col().w_full().gap(12.0).child(field_row(
         "Enable supervisor",
@@ -579,8 +588,11 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                         }),
                     );
                 }
-                let effort = supervisor_brain().input_key(BrainField::Effort);
+                let form = supervisor_brain(page);
+                let effort = form.input_key(BrainField::Effort);
                 s.entity_editor.form_inputs.remove(&effort);
+                let fields = [BrainField::Harness, BrainField::Model];
+                form.drop_refusals(&mut s.entity_editor, &fields);
                 s.entity_editor.changed();
             })
             .build(theme)
@@ -621,7 +633,7 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
             )
             // The catalog decides whether the model stays.
             .disabled(disabled || state.model_catalog_pending)
-            .on_pick(|s, next, _| supervisor_brain().pick_harness(s, next))
+            .on_pick(move |s, next, _| supervisor_brain(page).pick_harness(s, next))
             .build(theme)
         };
 
@@ -630,7 +642,7 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
             .child(field_block(
                 "Harness",
                 harness_hint,
-                field_problem(state, "settings.supervisor.harness"),
+                form.problem(state, BrainField::Harness),
                 harness_control,
                 theme,
             ))

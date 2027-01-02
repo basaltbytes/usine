@@ -13,6 +13,7 @@ import { saveSupervisor } from "~/features/setup/queries";
 import { supervisorCopy } from "~/features/setup/strings";
 import { rejectionMessage } from "~/lib/api";
 import { configurationQuery } from "~/lib/configuration/queries";
+import { supervisorFieldsCopy } from "~/lib/configuration/strings";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 
 type SupervisorFormProps = {
@@ -47,7 +48,7 @@ export const SupervisorForm = ({ initial, saved, cancel, harnessRef }: Superviso
   const invalid = isApiError(save.error, "configuration.invalid") ? save.error.data : undefined;
   const refused = supervisorProblems(invalid?.problems ?? []);
   const problems: ReadonlyArray<SupervisorProblem> = unchosen
-    ? [{ field: "harness", message: supervisorCopy.chooseHarness }]
+    ? [{ field: "harness", message: supervisorFieldsCopy.choose.harness }]
     : refused;
   // A refusal that names no supervisor field, such as a stale revision.
   const failure =

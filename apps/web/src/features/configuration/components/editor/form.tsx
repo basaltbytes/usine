@@ -200,6 +200,7 @@ const EditorForm = ({
             value={editor.value}
             onChange={(value) => changeDraft({ mode: "form", value })}
             problems={[...problems, ...refused]}
+            refused={refused}
           />
         )}
       </fieldset>

@@ -124,7 +124,6 @@ export const supervisorCopy = {
   change: "Change supervisor",
   cancel: "Cancel",
   saveMessage: "Configure the supervisor in setup",
-  chooseHarness: "Choose a harness.",
   beforeActivation: "Checked when usine opens",
   ready: "Ready",
   notReady: "Not ready",

@@ -122,6 +122,9 @@ pub(super) fn problem_notices(
     if editable {
         for problem in &ed.draft_problems {
             let path = problem.path_strings().join(".");
+            if config.hidden_draft_paths.contains(&path) {
+                continue;
+            }
             let message = if path.is_empty() {
                 problem.message.clone()
             } else {

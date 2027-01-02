@@ -625,6 +625,7 @@ pub fn detail_view(
         history_route: is_admin.then_some(Route::InstanceHistory),
         references: Vec::new(),
         allow_text_toggle: true,
+        hidden_draft_paths: Vec::new(),
     };
 
     let mut read_body = col()

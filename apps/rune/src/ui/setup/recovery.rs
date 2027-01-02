@@ -97,6 +97,7 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
         history_route: None,
         references: Vec::new(),
         allow_text_toggle: false,
+        hidden_draft_paths: Vec::new(),
     };
     let form = col()
         .w_full()
@@ -104,6 +105,7 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
         .children(supervisor_status(state, theme))
         .child(instance::supervisor_fields(
             state,
+            instance::SupervisorPage::Setup,
             ed.saving || ed.entity.is_none(),
             theme,
         ));

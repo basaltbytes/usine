@@ -62,6 +62,7 @@ fn test_config() -> EntityEditorConfig {
         history_route: Some(Route::InstanceHistory),
         references: vec!["core/implement".to_owned()],
         allow_text_toggle: true,
+        hidden_draft_paths: Vec::new(),
     }
 }
 
@@ -551,6 +552,7 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
             history_route: None,
             references: Vec::new(),
             allow_text_toggle: false,
+            hidden_draft_paths: Vec::new(),
         };
         let read_body = text("Clean read-only project view")
             .font(state.theme.kit.ty.ui)

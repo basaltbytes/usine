@@ -641,6 +641,7 @@ fn repository_detail_page(
         history_route,
         references,
         allow_text_toggle: true,
+        hidden_draft_paths: Vec::new(),
     };
 
     let form_body = repository_form_card(state, canonical_name, theme);

@@ -85,6 +85,7 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
         .then_some(history),
         references: Vec::new(),
         allow_text_toggle: false,
+        hidden_draft_paths: Vec::new(),
     };
     let back = Button::new(if loaded {
         "Back to form"

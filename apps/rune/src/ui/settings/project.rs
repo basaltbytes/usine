@@ -350,6 +350,7 @@ pub fn settings_view(
         history_route: state.can_access_route(&history).then_some(history),
         references: project_loop_references(state, project),
         allow_text_toggle: true,
+        hidden_draft_paths: Vec::new(),
     };
 
     let form_body = project_form_body(state, project, is_admin, theme);

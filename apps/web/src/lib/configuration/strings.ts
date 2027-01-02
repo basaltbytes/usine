@@ -23,6 +23,8 @@ export const supervisorFieldsCopy = {
   } satisfies Record<SupervisorPlacementKind, string>,
   model: "Supervisor model",
   effort: "Supervisor effort",
+  /** The problems of a harness and a model that are empty when the form is saved. */
+  choose: { harness: "Choose a harness.", model: "Choose a model." },
   /** The labels under a heading that already names the supervisor. */
   short: { harness: "Harness", model: "Model", effort: "Effort" },
   aboutHarness: "About the harness",
