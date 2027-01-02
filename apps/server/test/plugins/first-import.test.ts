@@ -252,7 +252,10 @@ describe("a change of the plugins before the first import", { timeout: 60_000 },
       Effect.gen(function* () {
         const { directory, declare, declareEcho, stored } = yield* notImported;
         yield* declare({ [missing]: {} });
-        yield* declareEcho(config(directory, "log").pipe(Effect.andThen(saved)));
+        const declared = yield* declareEcho(config(directory, "log").pipe(Effect.andThen(saved)));
+        // The import stored usine.yaml, so the command doesn't say that the declaration did.
+        assert(Option.isSome(declared));
+        assert.isFalse(declared.value.importedFolder);
         const entries = yield* stored;
         assert.sameDeepMembers(
           [...entries],

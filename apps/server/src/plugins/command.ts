@@ -35,16 +35,23 @@ export class PluginCommandError extends Schema.TaggedError<
   Brand.Brand<"@usine/server/plugins/command/PluginCommandError">
 >()("PluginCommandError", { message: Schema.String }) {}
 
-const usage = () =>
-  PluginCommandError.make({
-    message: `Usage:
+const USAGE = `Usage:
   usine plugin add <source> [--entry <file>]
   usine plugin list
   usine plugin remove <name>
 
 <source> is an npm package, such as @usine/plugin-sentry or usine-plugin-echo@1.2.0,
-or a GitHub repository, such as github:acme/usine-plugin-foo#v1.0.0.`,
-  });
+or a GitHub repository, such as github:acme/usine-plugin-foo#v1.0.0.`;
+
+const usage = () => PluginCommandError.make({ message: USAGE });
+
+/** Returns the error for `operands` that a command doesn't take, which names an unknown option. */
+const refuse = (operands: ReadonlyArray<string>) => {
+  const option = operands.find((arg) => arg.startsWith("-") && !/^--entry(?:=|$)/u.test(arg));
+  return option === undefined
+    ? usage()
+    : PluginCommandError.make({ message: `Unknown option ${option}\n\n${USAGE}` });
+};
 
 const isOperand = (value: string | undefined): value is string =>
   value !== undefined && value !== "" && !value.startsWith("-");
@@ -61,21 +68,23 @@ export const parsePluginCommand = (
       const end = inline ? flag + 1 : flag + 2;
       const operands = flag < 0 ? rest : [...rest.slice(0, flag), ...rest.slice(end)];
       const [source] = operands;
-      if (operands.length !== 1 || !isOperand(source)) return Effect.fail(usage());
+      if (operands.length !== 1 || !isOperand(source)) return Effect.fail(refuse(operands));
       if (flag < 0) return Effect.succeed(PluginAddCommand.make({ source, entry: Option.none() }));
       return isOperand(entry)
         ? Effect.succeed(PluginAddCommand.make({ source, entry: Option.some(entry) }))
         : Effect.fail(usage());
     }
     case "list":
-      return rest.length === 0 ? Effect.succeed(PluginListCommand.make()) : Effect.fail(usage());
+      return rest.length === 0
+        ? Effect.succeed(PluginListCommand.make())
+        : Effect.fail(refuse(rest));
     case "remove": {
       const [name] = rest;
       return rest.length === 1 && isOperand(name)
         ? Effect.succeed(PluginRemoveCommand.make({ name }))
-        : Effect.fail(usage());
+        : Effect.fail(refuse(rest));
     }
     default:
-      return Effect.fail(usage());
+      return Effect.fail(refuse(args));
   }
 };

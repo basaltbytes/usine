@@ -1,7 +1,28 @@
+import {
+  ConfigurationInvalid,
+  ConfigurationStoreError,
+  StaleRevision,
+} from "@usine/config/configuration";
 import type { InstanceDirectory } from "@usine/core/instance";
-import { Config, Console, Effect, FileSystem, Option, Path, Result } from "effect";
+import { EnginePersistenceError } from "@usine/engine/engine";
+import {
+  type Brand,
+  Config,
+  Console,
+  Effect,
+  FileSystem,
+  Option,
+  Path,
+  PlatformError,
+  Result,
+  Schema,
+} from "effect";
+import { CliVersionError } from "../cli.ts";
+import { ConfigCommandError } from "../configuration/command.ts";
 import { editText } from "../configuration/editor.ts";
 import { readManifest } from "../instance/manifest.ts";
+import { probeInstance } from "../instance/state.ts";
+import { type UsineCommand, usineCommand } from "../instance/usine-command.ts";
 import { addPlugin, secretVariables } from "./add.ts";
 import {
   type PluginAddCommand,
@@ -9,17 +30,36 @@ import {
   PluginCommandError,
   type PluginRemoveCommand,
 } from "./command.ts";
-import { declarePlugin, entryTemplate } from "./entry.ts";
-import { readInstallation } from "./folder.ts";
-import { installCommand, type ListedPlugin, pluginName, readPlugins, sourceLabel } from "./list.ts";
-import { type InstalledPlugin, loadCandidate } from "./loader.ts";
-import { loaderInput, readDeclaredPlugins } from "./plugins.ts";
+import { type DeclaredEntry, declarePlugin, entryTemplate, inEntryFile } from "./entry.ts";
+import { PluginsFolderError, readInstallation } from "./folder.ts";
+import {
+  installArguments,
+  type ListedPlugin,
+  pluginName,
+  readPlugins,
+  sourceLabel,
+} from "./list.ts";
+import { bundledPluginName, type InstalledPlugin, loadCandidate } from "./loader.ts";
+import { bundledPluginPackages, loaderInput, readDeclaredPlugins } from "./plugins.ts";
 import { removePlugin } from "./remove.ts";
 import { parsePluginSource } from "./source.ts";
 
-const RESTART_TO_LOAD = "Run usine restart to load it.";
+const howToDeclare = (usine: UsineCommand, name: string) =>
+  `Run ${usine(`config edit plugin ${name}`)} to declare it.`;
 
-const howToDeclare = (name: string) => `Run usine config edit plugin ${name} to declare it.`;
+/** Whether `usine up` runs in `directory`, also when its lock can't be read. */
+const isRunning = Effect.fn("Cli.pluginInstanceRuns")(function* (directory: InstanceDirectory) {
+  yield* Effect.annotateCurrentSpan({ directory });
+  return yield* probeInstance(directory).pipe(
+    Effect.map(({ _tag }) => _tag !== "Stopped"),
+    Effect.catchTag("InstanceLockError", ({ reason }) =>
+      Effect.logWarning("The instance lock can't be read; the instance counts as running", {
+        directory,
+        reason,
+      }).pipe(Effect.as(true)),
+    ),
+  );
+});
 
 /** Opens the entry of `plugin` in the editor. Returns `None` when the admin doesn't save it. */
 const editEntry = Effect.fn("Cli.editPluginEntry")(function* (plugin: InstalledPlugin) {
@@ -28,15 +68,52 @@ const editEntry = Effect.fn("Cli.editPluginEntry")(function* (plugin: InstalledP
   return saved ? Option.some(text) : Option.none<string>();
 });
 
-/** Prints the variables of the secrets in `entry` that the environment doesn't set. */
-const printUnsetVariables = Effect.fn("Cli.printUnsetVariables")(function* (
-  entry: Parameters<typeof secretVariables>[0],
+/**
+ * Prints what is left to do for a declared plugin: the variables of its secrets that the
+ * environment doesn't set, and the command that loads it. Says first when its entry was stored
+ * together with the files of the instance folder.
+ */
+const printDeclared = Effect.fn("Cli.printDeclared")(function* (
+  directory: InstanceDirectory,
+  usine: UsineCommand,
+  { entry, importedFolder }: DeclaredEntry,
 ) {
+  yield* Effect.annotateCurrentSpan({ directory });
+  if (importedFolder) {
+    yield* Console.log(`Stored usine.yaml. Change it with ${usine("config")} from now on.`);
+  }
   const unset = yield* Effect.filter(secretVariables(entry), (variable) =>
     Config.option(Config.String(variable)).pipe(Effect.orDie, Effect.map(Option.isNone)),
   );
   if (unset.length > 0) yield* Console.log(`Set ${unset.join(", ")} in .env.`);
+  const running = yield* isRunning(directory);
+  yield* Console.log(`Run ${usine(running ? "restart" : "up")} to load it.`);
 });
+
+const isConfigurationInvalid = Schema.is(ConfigurationInvalid);
+
+/** Why {@link declarePlugin} stored no entry that the editor or a file gave. */
+const DeclareFailure = Schema.Union([
+  CliVersionError,
+  ConfigCommandError,
+  ConfigurationInvalid,
+  ConfigurationStoreError,
+  EnginePersistenceError,
+  Schema.declare(PlatformError.isPlatformError),
+  PluginCommandError,
+  PluginsFolderError,
+  StaleRevision,
+]);
+
+/** A plugin is installed, and its entry wasn't stored. */
+export class PluginNotDeclaredError extends Schema.TaggedError<
+  PluginNotDeclaredError,
+  Brand.Brand<"@usine/server/plugins/cli/PluginNotDeclaredError">
+>("@usine/server/PluginNotDeclaredError")("PluginNotDeclaredError", {
+  failure: DeclareFailure,
+  /** The command that declares the plugin, as a sentence. */
+  next: Schema.String,
+}) {}
 
 const add = Effect.fn("Cli.pluginAdd")(function* (
   directory: InstanceDirectory,
@@ -48,6 +125,15 @@ const add = Effect.fn("Cli.pluginAdd")(function* (
       message: `${command.source} isn't an npm package or a GitHub repository.`,
     });
   }
+  const wanted = source.value;
+  if (wanted._tag === "Npm" && bundledPluginPackages.some((bundled) => bundled === wanted.name)) {
+    // A log entry would repeat the error that the command prints.
+    yield* Effect.annotateCurrentSpan({ package: wanted.name, refused: "bundled" });
+    return yield* PluginCommandError.make({
+      message: `${bundledPluginName(wanted.name)} ships with usine.`,
+    });
+  }
+  const usine = yield* usineCommand(directory);
   const given = yield* Effect.transposeOption(
     Option.map(command.entry, (file) =>
       Effect.gen(function* () {
@@ -69,21 +155,23 @@ const add = Effect.fn("Cli.pluginAdd")(function* (
     onNone: () => (interactive ? Option.some(editEntry) : Option.none()),
     onSome: (text) => Option.some(() => Effect.succeedSome(text)),
   });
-  const { plugin, kept, entry } = yield* addPlugin(directory, source.value, writeEntry);
+  const { plugin, kept, entry } = yield* addPlugin(directory, wanted, writeEntry);
   const { name, version } = plugin.origin;
   yield* Console.log(`Installed ${[name, ...Option.toArray(version)].join(" ")}.`);
   if (Result.isFailure(entry)) {
-    yield* Console.log(howToDeclare(name));
-    return yield* entry.failure;
+    const failure =
+      Option.isSome(command.entry) && isConfigurationInvalid(entry.failure)
+        ? inEntryFile(entry.failure, name, command.entry.value)
+        : entry.failure;
+    return yield* PluginNotDeclaredError.make({ failure, next: howToDeclare(usine, name) });
   }
   if (kept && Option.isSome(given)) {
     yield* Console.log(
-      `The entry of ${name} is unchanged. Run usine config edit plugin ${name} to change it.`,
+      `The entry of ${name} is unchanged. Run ${usine(`config edit plugin ${name}`)} to change it.`,
     );
   }
-  if (Option.isNone(entry.success)) return yield* Console.log(howToDeclare(name));
-  yield* printUnsetVariables(entry.success.value);
-  yield* Console.log(RESTART_TO_LOAD);
+  if (Option.isNone(entry.success)) return yield* Console.log(howToDeclare(usine, name));
+  yield* printDeclared(directory, usine, entry.success.value);
 });
 
 /** Returns `rows` as lines whose columns line up. */
@@ -101,6 +189,7 @@ const table = (rows: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string
 
 const list = Effect.fn("Cli.pluginList")(function* (directory: InstanceDirectory) {
   const plugins = yield* readPlugins(directory);
+  const usine = yield* usineCommand(directory);
   const row = (plugin: ListedPlugin) => [
     plugin.name,
     plugin.package,
@@ -111,7 +200,7 @@ const list = Effect.fn("Cli.pluginList")(function* (directory: InstanceDirectory
   const lines = table([["NAME", "PACKAGE", "VERSION", "SOURCE", "DECLARED"], ...plugins.map(row)]);
   const missing = plugins
     .filter(({ installed }) => !installed)
-    .map((plugin) => `${plugin.name} isn't installed. Run ${installCommand(plugin)}.`);
+    .map((plugin) => `${plugin.name} isn't installed. Run ${usine(installArguments(plugin))}.`);
   yield* Effect.forEach([...lines, ...missing], (line) => Console.log(line), { discard: true });
 });
 
@@ -133,7 +222,9 @@ const remove = Effect.fn("Cli.pluginRemove")(function* (
     });
     yield* Console.log(`Run ${manager} remove ${left.value} to remove the package.`);
   }
-  yield* Console.log("Run usine restart to unload it.");
+  if (!(yield* isRunning(directory))) return;
+  const usine = yield* usineCommand(directory);
+  yield* Console.log(`Run ${usine("restart")} to unload it.`);
 });
 
 /** Runs a `usine plugin` command in the instance folder `directory`. */
@@ -177,7 +268,7 @@ export const declareInEditor = Effect.fn("Cli.declarePlugin")(function* (
     return true;
   }
   yield* Console.log(`Declared ${load.origin.name}.`);
-  yield* printUnsetVariables(entry.value);
-  yield* Console.log(RESTART_TO_LOAD);
+  const usine = yield* usineCommand(directory);
+  yield* printDeclared(directory, usine, entry.value);
   return true;
 });

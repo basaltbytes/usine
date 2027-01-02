@@ -12,6 +12,12 @@ import { linkServerPackages, writePlugin } from "./fixture.ts";
 export const echoPackage = "usine-plugin-echo";
 export const echoName = PluginName.make("echo");
 
+/** The `package.json` of a folder that `create-usine` makes with npm. */
+export const scaffoldedManifest = jsonKey({
+  scripts: { usine: "usine" },
+  dependencies: { "@usine/server": "0.10.1" },
+});
+
 /** Installs another version of echo in the folder `plugins`, whose settings schema is `settings`. */
 export const replaceEcho = Effect.fnUntraced(function* (plugins: string, settings: string) {
   const fileSystem = yield* FileSystem.FileSystem;

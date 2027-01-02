@@ -380,7 +380,7 @@ ${before}`,
     const added = instance.usine("plugin", "add", ECHO, "--entry", entry);
     assert.match(added, /^Installing runs the package's install scripts/u);
     assert.match(added, /Installed echo 0\.1\.0\./u);
-    assert.match(added, /Run usine restart to load it\.\n$/u);
+    assert.match(added, /Run usine up to load it\.\n$/u);
     assert(!existsSync(join(directory, "package.json")), "The instance has a package.json");
     assert.deepEqual(instance.listed("echo"), ["echo", ECHO, "0.1.0", "npm", "yes"]);
     await instance.echoLoads("0.1.0");
@@ -556,7 +556,7 @@ projects: [api]
     assert.equal(interactive.listed("echo")[4], "no");
     assert.match(
       interactive.addedInTerminal(`${ECHO}@0.1.0`, interactive.saving(ENTRY)),
-      /Run usine restart to load it\.\n$/u,
+      /Run usine up to load it\.\n$/u,
     );
     assert.match(interactive.exported(), /greeting: hello/u);
     passed(
@@ -727,7 +727,7 @@ projects: [api]
     );
     await instance.started(async ({ loads, log }) => {
       assert.equal(loads.echo?.load, "Loaded", loads.echo?.reason);
-      assert.match(log(), /usine plugin add usine-plugin-echo@0\.1\.0/u);
+      assert.match(log(), /To move it, run npm run usine -- plugin add usine-plugin-echo@0\.1\.0/u);
     });
     assert.equal(instance.listed("echo")[3], "instance package.json");
     const exported = (name) => {

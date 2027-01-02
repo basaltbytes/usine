@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform's path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
+import { NodeServices } from "@effect/platform-node";
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 import { type AnyPlugin } from "@usine/orchestrator/plugins/registry";
 import type { PluginAdapter } from "@usine/orchestrator/plugins/adapters";
@@ -78,7 +79,7 @@ const load = (
     contract: options.contract ?? contract,
     adapters: options.adapters ?? [],
     hostServices: hostServicePackages,
-  });
+  }).pipe(Effect.provide(NodeServices.layer));
 
 /** The outcome of each load, with the reason of a plugin that isn't loaded. */
 const outcomes = (loads: ReadonlyArray<PluginLoad>) =>
@@ -101,7 +102,7 @@ describe("The plugin loader", () => {
         contract,
         adapters: [],
         hostServices: hostServicePackages,
-      });
+      }).pipe(Effect.provide(NodeServices.layer));
       assert.deepStrictEqual(
         loads.map((load) => [load.origin.name, load._tag, load.origin.bundled]),
         [
