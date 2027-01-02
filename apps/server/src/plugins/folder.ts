@@ -56,6 +56,8 @@ export class PluginsFolderError extends Schema.TaggedError<
   PluginsFolderError,
   Brand.Brand<"@usine/server/plugins/folder/PluginsFolderError">
 >("@usine/server/PluginsFolderError")("PluginsFolderError", {
+  /** What the command does with the folder, also when it fails at a read before a change. */
+  operation: Schema.Literals(["read", "change"]),
   path: Schema.String,
   reason: Schema.String,
 }) {}
@@ -115,7 +117,7 @@ const scriptsOf = ({ allowScripts, dependencies }: PluginsManifest) => {
 };
 
 const folderError = (path: string) => (error: { readonly message: string }) =>
-  PluginsFolderError.make({ path, reason: error.message });
+  PluginsFolderError.make({ operation: "change", path, reason: error.message });
 
 const readText = Effect.fn("PluginsFolder.readText")(function* (path: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -161,7 +163,7 @@ const readTexts = Effect.fn("PluginsFolder.readTexts")(function* (directory: str
   };
 });
 
-/** Reads what the `plugins` folder of the instance in `directory` has installed. */
+/** Reads what the `plugins` folder of the instance in `directory` has installed, for a change. */
 export const readSnapshot = Effect.fn("PluginsFolder.readSnapshot")(function* (directory: string) {
   const files = yield* pluginFiles(directory);
   const texts = yield* readTexts(directory);
@@ -171,9 +173,14 @@ export const readSnapshot = Effect.fn("PluginsFolder.readSnapshot")(function* (d
   return { manifest, texts } satisfies PluginsSnapshot;
 });
 
-/** Reads the `package.json` of the `plugins` folder of `directory`, or an empty one. */
+/** Reads the `package.json` of the `plugins` folder of `directory`, or an empty one, to show it. */
 export const readPluginsManifest = (directory: string) =>
-  readSnapshot(directory).pipe(Effect.map(({ manifest }) => manifest));
+  readSnapshot(directory).pipe(
+    Effect.mapBoth({
+      onSuccess: ({ manifest }) => manifest,
+      onFailure: ({ path, reason }) => PluginsFolderError.make({ operation: "read", path, reason }),
+    }),
+  );
 
 /**
  * Runs `change` while no other process runs one for the instance in `directory`, and waits for one
@@ -208,6 +215,7 @@ export const exclusively = Effect.fn("PluginsFolder.exclusively")(function* <A, 
     ),
     Effect.mapError((error) =>
       PluginsFolderError.make({
+        operation: "change",
         path: pluginsFolder(directory),
         reason: error._tag === "FileLockedError" ? "another command is changing it" : error.message,
       }),
@@ -229,6 +237,7 @@ export const whileUnchanged = <A, E, R>(
       if (!Equal.equals(current, snapshot.texts)) {
         yield* Effect.logInfo("Refused a change: another command changed the plugins first");
         return yield* PluginsFolderError.make({
+          operation: "change",
           path: pluginsFolder(directory),
           reason: "another command changed it",
         });
@@ -467,6 +476,7 @@ export const stagePlugins: (
   ): Effect.Effect<A, PluginsFolderError, R> =>
     Effect.mapError(effect, (error) =>
       PluginsFolderError.make({
+        operation: "change",
         path: plugins,
         reason: error._tag === "CommandError" ? error.reason : error.message,
       }),
