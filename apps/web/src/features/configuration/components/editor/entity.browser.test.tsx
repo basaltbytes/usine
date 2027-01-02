@@ -14,7 +14,7 @@ import { RegistryTag } from "@usine/core/repository";
 import { ContainerLimits } from "@usine/core/worker";
 import { Schema } from "effect";
 import { hashKey, type QueryClient } from "@tanstack/react-query";
-import { ConfigurationView } from "@usine/api/configuration";
+import { ConfigurationEntityView, ConfigurationView } from "@usine/api/configuration";
 import { renderCore } from "@usine/api/messages";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi, type MockInstance } from "vitest";
@@ -23,12 +23,7 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import { entityDraftQuery, entityQuery } from "~/features/configuration/queries";
 import { agentCopy, editorCopy, workerFormCopy } from "~/features/configuration/strings";
 import { createApp, openPage, removeApp } from "./page-fixture";
-import {
-  quarantinedLoopMessage,
-  quarantinedLoopText,
-  unloadedPluginLoop,
-  unloadedPluginMessage,
-} from "./quarantined-fixture";
+import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import "~/index.css";
 
@@ -347,11 +342,27 @@ it("opens a quarantined loop with its stored text and the message that quarantin
 
 // The editor asked to fix a loop that was correct.
 it("titles a loop whose plugin isn't loaded as such, and asks for no fix", async () => {
-  const loop = unloadedPluginLoop();
+  const message = "The plugin of sentry.issue isn't loaded.";
+  const loop = Schema.decodeSync(ConfigurationEntityView)({
+    key: { kind: "loop", identifier: "ghost" },
+    value: {},
+    text: '---\ntrigger:\n  on: sentry.issue\n  if: "true"\nagent: developer\n---\nImplement.\n',
+    number: 2,
+    can: {
+      replaceConfigurationEntity: { allowed: true },
+      deleteConfigurationEntity: { allowed: true },
+    },
+    quarantine: {
+      _tag: "ConfigFileError",
+      file: "projects/usine/loops/ghost.md",
+      stage: "plugin",
+      message,
+    },
+  });
   client.setQueryData(entityQuery(loop.key).queryKey, loop);
   await mount("/projects/usine/loops/ghost");
   await editText();
-  await expect.element(page.getByText(unloadedPluginMessage, { exact: true })).toBeVisible();
+  await expect.element(page.getByText(message, { exact: true })).toBeVisible();
   await expect.element(page.getByText("Plugin not loaded", { exact: true })).toBeVisible();
   await expect
     .element(page.getByText(editorCopy.quarantined, { exact: true }))
