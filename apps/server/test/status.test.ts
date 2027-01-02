@@ -396,14 +396,15 @@ describe("usine status", () => {
     }),
   );
 
-  // A load state of a later release was reported as a plugin that isn't loaded.
-  it.live("names no plugin as not loaded when it doesn't know the load state", () =>
+  // A load state of a later release was reported as a plugin that isn't loaded, and an empty
+  // name gave a line that named no plugin.
+  it.live.each([
+    { case: "an unknown load state", plugin: { name: "echo", load: "Pending" } },
+    { case: "an empty name", plugin: { name: "", load: "Failed" } },
+  ])("says that the plugins are unavailable when one has $case", ({ plugin }) =>
     Effect.gen(function* () {
       const directory = instanceFolder();
-      const plugins: Answer = {
-        status: 200,
-        body: { plugins: [{ name: "echo", load: "Pending" }] },
-      };
+      const plugins: Answer = { status: 200, body: { plugins: [plugin] } };
       const port = yield* fakeOperatorApi([], appIdentity, checkedNow, [], plugins);
       const { lines } = yield* statusWhileHeld(directory, port);
       const line = lines.find((entry) => entry.startsWith("  plugins "));
@@ -420,6 +421,8 @@ describe("usine status", () => {
       const report = yield* Effect.forkChild(statusWhileHeld(directory, port));
       yield* Effect.sync(() => requested.includes("/api/configuration/plugins")).pipe(
         Effect.repeat({ until: (sent) => sent, schedule: Schedule.spaced("10 millis") }),
+        // Below the test timeout of 5 seconds, so a request that is never sent fails here.
+        Effect.timeout("4 seconds"),
         TestClock.withLive,
       );
       yield* TestClock.adjust("5 seconds");
