@@ -193,6 +193,26 @@ it("writes settings.max_reattach_minutes and removes it when the admin clears th
   }
 });
 
+// Catches a form that saves a default that the admin didn't choose, and a default that stays in the
+// document once picked.
+it("writes settings.repository_trust when the admin picks a value other than the default", async () => {
+  const { changes, unmount } = renderSettings();
+  try {
+    const trust = page.getByRole("combobox", { name: "Repository trust", exact: true });
+    await expect.element(trust).toHaveValue("members");
+    await page.getByRole("spinbutton", { name: "Maximum child sessions" }).fill("3");
+    const others = { ci_poll_interval: 60, max_children: 3 };
+    expect(changes.at(-1)).toStrictEqual({ settings: others });
+    await trust.selectOptions("none");
+    expect(changes.at(-1)).toStrictEqual({ settings: { ...others, repository_trust: "none" } });
+    await trust.selectOptions("members");
+    await expect.element(trust).toHaveValue("members");
+    expect(changes.at(-1)).toStrictEqual({ settings: others });
+  } finally {
+    unmount();
+  }
+});
+
 it("resumes a rule and removes its selector when the last repository is cleared", async () => {
   const rule = {
     name: "ready",

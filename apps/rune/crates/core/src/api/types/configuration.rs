@@ -273,6 +273,9 @@ pub struct InstanceSettingsView {
     pub max_reattach_minutes: Option<u64>,
     #[serde(default)]
     pub allow_usage_credits: bool,
+    /// Which attempts load the repository's own configuration: `members`, `all`, or `none`.
+    #[serde(default)]
+    pub repository_trust: String,
     #[serde(default)]
     pub output_retention_days: Option<u64>,
     #[serde(default)]
@@ -811,6 +814,7 @@ mod tests {
                 "maxBackgroundWaitMinutes": 5,
                 "maxReattachMinutes": 45,
                 "allowUsageCredits": true,
+                "repositoryTrust": "none",
                 "outputRetentionDays": 14,
                 "webPages": "all",
                 "supervisorPlacement": "container",
@@ -846,6 +850,7 @@ mod tests {
         );
         assert_eq!(cfg.removed_workers.len(), 1);
         let settings = cfg.settings.expect("settings");
+        assert_eq!(settings.repository_trust, "none");
         assert_eq!(settings.web_pages, "all");
         assert_eq!(settings.max_reattach_minutes, Some(45));
         assert_eq!(

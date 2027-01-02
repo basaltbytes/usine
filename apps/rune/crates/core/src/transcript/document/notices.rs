@@ -496,9 +496,7 @@ pub(super) fn envelope_notice(
             if let Some(model) = payload.get("parentModel").and_then(Value::as_str) {
                 parts.push(model.to_owned());
             }
-            if let Some(msg) = conflicting_salvage_message(payload.get("conflictingSalvage")) {
-                parts.push(msg);
-            }
+            parts.extend(attempt_start_notes(payload, harness_label_fn));
             (
                 NoticeKind::Status,
                 "Attempt started".to_owned(),
@@ -670,7 +668,7 @@ pub(super) fn envelope_notice(
     })
 }
 
-pub(super) fn conflicting_salvage_message(value: Option<&Value>) -> Option<String> {
+fn conflicting_salvage_message(value: Option<&Value>) -> Option<String> {
     let obj = value?.as_object()?;
     let git_ref = obj.get("ref")?.as_str()?;
     let commit = obj.get("commit")?.as_str()?;
@@ -678,6 +676,44 @@ pub(super) fn conflicting_salvage_message(value: Option<&Value>) -> Option<Strin
     Some(format!(
         "Not applied: the previous attempt's work on {git_ref} at {short} conflicts with the current revision. It is still on {git_ref}"
     ))
+}
+
+/// The line about a checkout that isn't trusted, from the `repositoryTrust` of a `Started` event.
+fn untrusted_checkout_message(
+    trust: Option<&Value>,
+    harness_label_fn: &dyn Fn(&str) -> String,
+) -> Option<String> {
+    let trust = trust?;
+    if trust.get("_tag")?.as_str()? != "Locked" {
+        return None;
+    }
+    if let Some(harness) = trust.get("loadedBy").and_then(Value::as_str) {
+        return Some(format!(
+            "Repository configuration loaded without trust: {} has no setting to turn it off",
+            harness_label_fn(harness)
+        ));
+    }
+    let reason = match trust.get("reason")?.as_str()? {
+        "fork" => "pull request from a fork",
+        "setting" => "repository_trust is none",
+        _ => "origin of the pull request is unknown",
+    };
+    Some(format!("Repository configuration not loaded: {reason}"))
+}
+
+/// What an operator has to know about the start of an attempt, one line each: previous work that
+/// isn't applied, then the repository's configuration in a checkout that isn't trusted.
+pub(super) fn attempt_start_notes(
+    started: &Value,
+    harness_label_fn: &dyn Fn(&str) -> String,
+) -> Vec<String> {
+    conflicting_salvage_message(started.get("conflictingSalvage"))
+        .into_iter()
+        .chain(untrusted_checkout_message(
+            started.get("repositoryTrust"),
+            harness_label_fn,
+        ))
+        .collect()
 }
 
 pub(super) fn session_activity_label(

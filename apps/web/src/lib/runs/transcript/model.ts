@@ -6,7 +6,7 @@ import type { AttemptView } from "@usine/api/run";
 import type { TranscriptEventView } from "@usine/api/transcript";
 import { DateTime, Match, Option, type Schema } from "effect";
 import { brainLine, clockLabel, durationLabel } from "~/lib/strings";
-import { conflictingSalvageMessage, failureMessage } from "~/lib/runs/strings";
+import { attemptStartNotes, failureMessage } from "~/lib/runs/strings";
 import {
   indexSessions,
   type SessionEvents,
@@ -453,12 +453,12 @@ export const projectTranscript = (
       notice(
         record,
         Match.valueTags(payload, {
-          Started: ({ parentModel, conflictingSalvage }): NoticeContent => ({
+          Started: (started): NoticeContent => ({
             kind: "status",
             label: "Attempt started",
             detail: [
-              ...Option.toArray(parentModel),
-              ...Option.toArray(Option.map(conflictingSalvage, conflictingSalvageMessage)),
+              ...Option.toArray(started.parentModel),
+              ...attemptStartNotes(started, harnessLabel),
             ].join(". "),
             format: "plain",
             tone: "plain",

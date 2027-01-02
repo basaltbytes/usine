@@ -473,6 +473,7 @@ describe("provisioned machine", () => {
             projectTranscript([], view.attempts, [], new Set(), (harness) => harness),
             view.attempts,
             [],
+            String,
           )}
           selection={{ _tag: "Event" }}
           reading={null}
@@ -541,6 +542,7 @@ describe("Attempt start", () => {
           projectTranscript([], attempts, [], new Set(), (harness) => harness),
           attempts,
           [],
+          String,
         )}
         selection={{ _tag: "Event" }}
         reading={null}
@@ -796,6 +798,7 @@ describe("Run approval", () => {
           projectTranscript([], view.attempts, [], new Set(), (harness) => harness),
           view.attempts,
           [],
+          String,
         )}
         selection={{ _tag: "Event" }}
         reading={null}

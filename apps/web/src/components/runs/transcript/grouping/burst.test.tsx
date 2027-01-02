@@ -104,6 +104,7 @@ const document = (events: ReadonlyArray<TranscriptEventView>) =>
     projectTranscript(events, [], [], new Set(), (harness) => harness),
     [],
     events,
+    String,
   );
 const groups = (events: ReadonlyArray<TranscriptEventView>): ReadonlyArray<Burst> =>
   document(events)
@@ -595,6 +596,7 @@ it("renders a held child from session state when its activity is outside the loa
           projectTranscript(page, [running], sessionState, new Set(), (harness) => harness),
           [running],
           page,
+          String,
         )}
         selection={{ _tag: "Attempt", attemptId: attempt, sessionKey: null }}
         reading={null}

@@ -284,6 +284,50 @@ fn choosing_a_channel_by_name_saves_its_release_tag() {
     assert_eq!(saved["settings"]["upgrade_channel"], "next");
 }
 
+/// Catches a save that writes a default that the operator didn't choose, and one that keeps the key
+/// after the operator picked the default again.
+#[test]
+fn repository_trust_is_saved_only_when_it_is_not_the_default() {
+    for (picks, saved_value) in [
+        (&[][..], None),
+        (&["None"][..], Some("none")),
+        (&["None", "Members"][..], None),
+    ] {
+        let (mut state, mut rx) = make_instance_state();
+        state.entity_editor.changed();
+        let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let choice = |rt: &Runtime<AppState>, name: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|el| {
+                    el.path.contains("instance-repository-trust")
+                        && el.role == "radio"
+                        && el.label.as_deref() == Some(name)
+                })
+                .expect("choice")
+                .path
+        };
+        for name in picks {
+            let path = choice(&rt, name);
+            rt.click(&path);
+            rt.frame(1.0 / 60.0);
+        }
+        rt.click("entity-save-settings-instance");
+        let Ok(AppCommand::SaveConfigurationEntity { replacement, .. }) = rx.try_recv() else {
+            panic!("expected settings save");
+        };
+        let saved = replacement.value.expect("value");
+        assert_eq!(
+            saved["settings"]
+                .get("repository_trust")
+                .and_then(Value::as_str),
+            saved_value,
+            "{picks:?}"
+        );
+    }
+}
+
 #[test]
 fn settings_save_preserves_unknown_keys_and_omits_unset_and_retired_fields() {
     let base = json!({
@@ -612,7 +656,9 @@ fn instance_settings_provider_actions_cancel_upgrade_and_non_admin_hiding() {
 #[test]
 fn space_and_enter_move_the_supervisor_switch() {
     let switch = "instance-supervisor-enabled";
-    let (mut rt, _rx) = mount_scene("instance-settings", (1360.0, 860.0), |_| {});
+    // The window shows the whole page, so Tab scrolls nothing. In a shorter one, Rune's check of the
+    // paint that it reuses while scrolling can fail on this page, whatever the switch does.
+    let (mut rt, _rx) = mount_scene("instance-settings", (1360.0, 3600.0), |_| {});
     let mut stops = 0;
     while rt.presented_focus_key() != Some(switch) {
         assert!(stops < 100, "Tab doesn't reach the switch");

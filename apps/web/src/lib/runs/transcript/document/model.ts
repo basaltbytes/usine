@@ -14,7 +14,7 @@ import type {
 import type { LabelView } from "@usine/api/board";
 import type { TranscriptEventView } from "@usine/api/transcript";
 import { Match, Option } from "effect";
-import { conflictingSalvageMessage, failureMessage } from "~/lib/runs/strings";
+import { attemptStartNotes, failureMessage } from "~/lib/runs/strings";
 import { poolMeters, type PoolMeter } from "~/lib/runs/transcript/cache";
 import {
   type NoticeTone,
@@ -360,6 +360,7 @@ const chapterRows = (
   envelope: TranscriptNotice | undefined,
   attempt: AttemptView | undefined,
   attemptId: AttemptId,
+  harnessLabel: (id: Harness) => string,
 ): ReadonlyArray<ChapterRow> => {
   const rows: Array<ChapterRow> = [];
   const repeated = end === null ? null : terminalText(end);
@@ -540,18 +541,18 @@ const chapterRows = (
       continue;
     }
     if (origin._tag === "Envelope" && origin.payload._tag === "Started") {
-      const salvage = origin.payload.conflictingSalvage;
-      if (Option.isSome(salvage)) {
+      attemptStartNotes(origin.payload, harnessLabel).forEach((text, index) => {
         flush();
         rows.push({
           _tag: "Note",
           ...at,
+          key: index === 0 ? entry.key : `${entry.key}:${index}`,
           speaker: null,
-          text: conflictingSalvageMessage(salvage.value),
+          text,
           tone: "plain",
           connectivity: null,
         });
-      }
+      });
       continue;
     }
     flush();
@@ -615,12 +616,13 @@ const chapterRows = (
 /**
  * Returns the reader document: one chapter per Attempt, tool calls grouped between messages, a
  * parent's copy of a child's message omitted, and a final message that the outcome repeats shown
- * only as the outcome.
+ * only as the outcome. `harnessLabel` names a harness that a note mentions.
  */
 export const readerDocument = (
   projection: TranscriptProjection,
   attempts: ReadonlyArray<AttemptView>,
   events: ReadonlyArray<TranscriptEventView>,
+  harnessLabel: (id: Harness) => string,
 ): ReaderDocument => {
   const owners = new Map<string, TranscriptSession>();
   for (const session of projection.sessions)
@@ -678,6 +680,7 @@ export const readerDocument = (
         envelope,
         attempt,
         attemptId,
+        harnessLabel,
       ),
       meters: poolMeters(sent),
       endedAt: Option.orElse(Option.fromNullishOr(attempt?.endedAt), () =>

@@ -389,6 +389,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         maxBackgroundWaitMinutes: Option.getOrNull(settings.maxBackgroundWaitMinutes),
         maxReattachMinutes: Option.getOrNull(settings.maxReattachMinutes),
         allowUsageCredits: settings.allowUsageCredits,
+        repositoryTrust: settings.repositoryTrust,
         outputRetentionDays: Option.getOrNull(settings.outputRetentionDays),
         webPages: settings.webPages,
         supervisorPlacement: placement.kind,

@@ -119,6 +119,7 @@ const document = (
     projectTranscript(events, attempts, [], new Set(), (harness) => harness),
     attempts,
     events,
+    String,
   );
 const shown = (rows: ReadonlyArray<ChapterRow>) =>
   rows.flatMap((row) =>
@@ -804,6 +805,7 @@ describe("background work", () => {
         ),
         attempts,
         events,
+        String,
       ).chapters[0];
       assert(chapter !== undefined);
       return notes(chapter.rows);

@@ -666,8 +666,15 @@ pub fn build_chapters(
             });
 
             let state_label = chapter_state_label(live, end.as_ref(), attempt);
-            let rows =
-                build_chapter_rows(&own, &owner_speakers, end, envelope, attempt, &attempt_id);
+            let rows = build_chapter_rows(
+                &own,
+                &owner_speakers,
+                end,
+                envelope,
+                attempt,
+                &attempt_id,
+                harness_label_fn,
+            );
             let meters = extract_pool_meters(&sent);
             let connectivity = if live {
                 open_connectivity(&sent)

@@ -4,6 +4,7 @@ import {
   hintStatusCopy,
   settingsStatusTitle,
   supervisorCopy,
+  repositoryTrustEffect,
   webPagesEffect,
 } from "~/features/configuration/strings";
 import { GitHubIdentity } from "~/features/configuration/components/github-identity";
@@ -159,6 +160,11 @@ const groups = (
         effect: settings.allowUsageCredits
           ? "Claude Code sessions continue on metered credits after the plan limit."
           : "Claude Code sessions pause at the plan limit until reset.",
+      },
+      {
+        key: "settings.repository_trust",
+        value: mono(settings.repositoryTrust),
+        effect: repositoryTrustEffect[settings.repositoryTrust],
       },
     ],
   ],

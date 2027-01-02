@@ -1,3 +1,4 @@
+import { catalog } from "@usine/agents/harness";
 import {
   type CheckoutOrigin,
   repositoryTrust,
@@ -18,6 +19,7 @@ import { DEFAULT_BRANCH_REVISION } from "../trigger-submission.ts";
  * checkout, and the harness then reads the configuration of that commit. For an item of a stream
  * without pull requests, the default branch is the repository's own, and another revision has the
  * origin `unknown`. An item that can't be read, or whose stream isn't registered, is `unknown`.
+ * The decision names the Attempt's harness if it loads the configuration whatever the decision.
  */
 export const repositoryTrustFor = (
   projections: Pick<ItemProjectionReader["Service"], "get">,
@@ -63,11 +65,20 @@ export const repositoryTrustFor = (
     const attemptId = execution.attempt.id;
     yield* Effect.annotateCurrentSpan({ attemptId, mode });
     const origin = yield* originOf(execution);
-    const trust = repositoryTrust(mode, origin);
+    const { harness } = execution.agent.brain;
+    const ignoredBy = Option.exists(
+      catalog.get(harness),
+      ({ ignoresRepositoryTrust }) => ignoresRepositoryTrust,
+    )
+      ? Option.some(harness)
+      : Option.none();
+    const trust = repositoryTrust(mode, origin, ignoredBy);
     yield* Effect.logInfo(
       trust._tag === "Trusted"
         ? "The Attempt's checkout is trusted"
-        : "The repository's configuration isn't loaded",
+        : Option.isSome(trust.loadedBy)
+          ? "The harness loads the repository's configuration from a checkout that isn't trusted"
+          : "The repository's configuration isn't loaded",
       {
         attemptId,
         runId: execution.run.id,

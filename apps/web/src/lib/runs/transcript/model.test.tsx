@@ -230,6 +230,17 @@ const rateLimits = (sequence: number, usedPercent: number, pool = "chatgptPlan")
 
 const history = { cursors: [], loading: false, error: null, load: () => {} };
 
+const documentOf = (
+  events: ReadonlyArray<TranscriptEventView>,
+  attempts: ReadonlyArray<AttemptView> = [liveAttempt],
+) =>
+  readerDocument(
+    projectTranscript(events, attempts, [], new Set(), String),
+    attempts,
+    events,
+    String,
+  );
+
 /**
  * Renders the reader for `events`, with the bursts that contain the `open` tool calls expanded and
  * the capabilities query in the `capabilities` state.
@@ -246,11 +257,7 @@ const reader = (
     >
       <MessageScrollerProvider>
         <Transcript
-          document={readerDocument(
-            projectTranscript(events, attempts, [], new Set(), (harness) => harness),
-            attempts,
-            events,
-          )}
+          document={documentOf(events, attempts)}
           runTask="Review the task"
           history={history}
         />
@@ -296,11 +303,7 @@ describe("run transcript", () => {
       LabelView.make({ name: GitHubLabelName.make(name), color, description: null });
     const comment = "https://github.com/basaltbytes/usine/issues/247#issuecomment-6216970836";
     const document = withGitHubChanges(
-      readerDocument(
-        projectTranscript(events, [liveAttempt], [], new Set(), (harness) => harness),
-        [liveAttempt],
-        events,
-      ),
+      documentOf(events),
       new Map([
         [
           attemptId,
@@ -504,7 +507,7 @@ describe("run transcript", () => {
       calls.map(({ state }) => state._tag),
       ["Stopped", "Running"],
     );
-    const document = readerDocument(projection, [failed, retried], events);
+    const document = readerDocument(projection, [failed, retried], events, String);
     assert.deepStrictEqual(
       document.chapters.map(({ live }) => live),
       [false, true],
@@ -545,7 +548,7 @@ describe("run transcript", () => {
       );
       assert.strictEqual(projection.sessions[0]?.status, "Stopped");
       assert.strictEqual(tools(events)[0]?.state._tag, "Stopped");
-      assert.isFalse(readerDocument(projection, [liveAttempt], events).chapters[0]?.live);
+      assert.isFalse(readerDocument(projection, [liveAttempt], events, String).chapters[0]?.live);
       const markup = reader(events);
       assert.notInclude(markup, "Current activity");
       assert.notInclude(markup.replace(/<[^>]+>/gu, ""), "running");
@@ -579,11 +582,7 @@ describe("run transcript", () => {
       record(1, AttemptChannel.Started.make({})),
       sessionEvent(2, TextOutput.make({ session: child, text: "Child explanation" })),
     ];
-    const document = readerDocument(
-      projectTranscript(events, [liveAttempt], [], new Set(), (harness) => harness),
-      [liveAttempt],
-      events,
-    );
+    const document = documentOf(events);
     assert.deepStrictEqual(document.chapters[0]?.parent, { _tag: "NoSession" });
     const markup = reader(events);
     assert.include(markup.replace(/<[^>]+>/gu, ""), "Child reviewer on Codex,");
@@ -597,11 +596,7 @@ describe("run transcript", () => {
       record(1, AttemptChannel.Started.make({ parentModel: Option.some(brain.model) })),
       sessionEvent(2, TextOutput.make({ session: child, text: "Child explanation" })),
     ];
-    const document = readerDocument(
-      projectTranscript(events, [liveAttempt], [], new Set(), (harness) => harness),
-      [liveAttempt],
-      events,
-    );
+    const document = documentOf(events);
     assert.deepStrictEqual(document.chapters[0]?.parent, { _tag: "Model", model: brain.model });
     const markup = reader(events);
     assert.include(markup, "Parent model");

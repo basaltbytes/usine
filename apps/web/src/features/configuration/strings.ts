@@ -430,6 +430,13 @@ export const webPagesEffect = {
     "Overview, boards, tasks, and runs only. Run usine config edit settings instance to restore all pages.",
 } as const;
 
+/** What each `settings.repository_trust` value does, for the Settings page. */
+export const repositoryTrustEffect = {
+  members: "Loads the repository's configuration, except for pull requests from forks.",
+  all: "Loads the repository's configuration, including for pull requests from forks.",
+  none: "Doesn't load the repository's configuration.",
+} as const;
+
 export const settingsExtraCopy = {
   usageCredits: "Allow usage credits (continue on metered credits after plan limit)",
   supervisor: "Run a supervisor",

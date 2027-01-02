@@ -330,6 +330,14 @@ export class HarnessDescriptor extends Schema.Class<
         { message: "Expected one capability profile per placement and credential route" },
       ),
     ),
+    /**
+     * Whether the harness loads the checkout's own configuration also when the session doesn't
+     * trust the checkout, because it has no setting to turn that off.
+     */
+    ignoresRepositoryTrust: Schema.Boolean.pipe(
+      Schema.withConstructorDefault(Effect.succeed(false)),
+      Schema.withDecodingDefaultKey(Effect.succeed(false)),
+    ),
     placementReason: Schema.NonEmptyString,
     credentialReason: Schema.NonEmptyString,
     /** The billing pools of the harness's sessions; a credential route determines at most one. */

@@ -384,14 +384,14 @@ const warningsIn = (warnings: Array<unknown>) =>
     if (logLevel === "Warn") warnings.push(message);
   });
 
-/** The instance files with both time limits set and usage credits allowed. */
+/** The instance files with the limits set, usage credits allowed, and no repository trusted. */
 const limitFiles = files.map(([path, content]) =>
   path === "usine.yaml"
     ? ([
         path,
         content.replace(
           "  ci_poll_interval: 30\n",
-          "  ci_poll_interval: 30\n  max_attempt_minutes: 600\n  max_background_wait_minutes: 5\n  max_reattach_minutes: 45\n  allow_usage_credits: true\n  web_pages: essential\n",
+          "  ci_poll_interval: 30\n  max_attempt_minutes: 600\n  max_background_wait_minutes: 5\n  max_reattach_minutes: 45\n  allow_usage_credits: true\n  repository_trust: none\n  web_pages: essential\n",
         ),
       ] as const)
     : ([path, content] as const),
@@ -770,17 +770,19 @@ describe("Configuration view", () => {
       }),
   );
 
-  it.effect("shows each limit's own setting and the web pages", () =>
+  it.effect("shows each limit's own setting, the repository trust, and the web pages", () =>
     Effect.gen(function* () {
       const view = yield* readConfigurationOf(limitFiles);
       assert.strictEqual(view.settings.maxAttemptMinutes, 600);
       assert.strictEqual(view.settings.maxBackgroundWaitMinutes, 5);
       assert.strictEqual(view.settings.maxReattachMinutes, 45);
       assert.isTrue(view.settings.allowUsageCredits);
+      assert.strictEqual(view.settings.repositoryTrust, "none");
       assert.strictEqual(view.settings.webPages, "essential");
       const defaults = (yield* readConfiguration).settings;
       assert.isNull(defaults.maxReattachMinutes);
       assert.isFalse(defaults.allowUsageCredits);
+      assert.strictEqual(defaults.repositoryTrust, "members");
       assert.strictEqual(defaults.webPages, "all");
     }),
   );

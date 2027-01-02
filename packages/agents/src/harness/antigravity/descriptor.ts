@@ -173,6 +173,7 @@ export const antigravity = HarnessDescriptor.make({
       ...capabilities,
     }),
   ],
+  ignoresRepositoryTrust: true,
   placementReason: "Antigravity requires a process host",
   credentialReason:
     "Antigravity uses its own Google login or a Gemini API key from the attempt or the gateway",

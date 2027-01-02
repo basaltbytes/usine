@@ -593,6 +593,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
             max_background_wait_minutes: Some(15),
             max_reattach_minutes: Some(60),
             allow_usage_credits: false,
+            repository_trust: "members".to_owned(),
             output_retention_days: Some(30),
             web_pages: "all".to_owned(),
             supervisor_placement: Some("local".to_owned()),

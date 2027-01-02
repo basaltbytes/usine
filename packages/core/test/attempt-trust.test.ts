@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
+import { Harness } from "../src/agent/brain.ts";
 import {
   CheckoutOrigin,
+  RepositoryTrust,
   repositoryTrust,
   repositoryTrustFields,
   type RepositoryTrustMode,
@@ -71,4 +73,29 @@ describe("repositoryTrustFields", () => {
   ])("names the decision and the reason for the origin $origin", ({ origin, fields }) => {
     assert.deepStrictEqual(repositoryTrustFields(decisionFor(origin)), fields);
   });
+
+  // Catches a log that says an agent works without configuration that its harness loaded.
+  it("names the harness that loads the configuration of a checkout that isn't trusted", () => {
+    const harness = Option.some(Harness.make("other"));
+    const fields = (origin: CheckoutOrigin) =>
+      repositoryTrustFields(Option.some(repositoryTrust("members", origin, harness)));
+    assert.deepStrictEqual(fields("fork"), {
+      repositoryTrust: "Locked",
+      mode: "members",
+      reason: "fork",
+      loadedBy: Harness.make("other"),
+    });
+    assert.notProperty(fields("repository"), "loadedBy");
+  });
+});
+
+describe("RepositoryTrust", () => {
+  // Catches a run page that fails for a run whose decision was stored before `loadedBy` existed.
+  it.effect("reads a decision stored without the harness that ignores it", () =>
+    Effect.gen(function* () {
+      const stored = { _tag: "Locked", mode: "members", reason: "fork" };
+      const trust = yield* Schema.decodeUnknownEffect(RepositoryTrust)(stored);
+      assert.deepStrictEqual(trust, repositoryTrust("members", "fork"));
+    }),
+  );
 });
