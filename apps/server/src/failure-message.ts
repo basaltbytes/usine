@@ -272,7 +272,8 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
     PluginNotInstalledError: ({ source, reason }) => `${source} wasn't installed: ${reason}`,
     PluginNotDeclaredError: ({ failure, next }) => `${failureMessage(failure)}\n${next}`,
     PluginNotRemovedError: ({ message }) => message,
-    PluginsFolderError: ({ path, reason }) => `Could not change ${path}: ${clause(reason)}.`,
+    PluginsFolderError: ({ operation, path, reason }) =>
+      `Could not ${operation} ${path}: ${clause(reason)}.`,
     NpmError: ({ reason }) => `npm failed: ${clause(reason)}.`,
     ConfigurationInvalid: ({ problems }) =>
       `Configuration is invalid; no revision was written.\n${problemLines(problems)}`,

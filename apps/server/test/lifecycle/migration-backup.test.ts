@@ -104,7 +104,7 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
 
       const backups = yield* run(backupsOf(directory));
       assert.lengthOf(backups, 1);
-      assert.match(backups[0] ?? "", /^runtime-\d{8}T\d{6}Z-unknown\.sqlite$/u);
+      assert.match(backups[0] ?? "", /^runtime-\d{8}T\d{6}Z\.sqlite$/u);
       const path = `${backupsFolder(directory)}/${backups[0] ?? ""}`;
       const copied = yield* run(storeVersion(path));
       assert.strictEqual(copied, "old");
@@ -166,7 +166,7 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
     {
       failure: "the copy fails",
       prepare: damageStore,
-      reason: /\/runtime-[^/]+-unknown\.sqlite \(database disk image is malformed\)\. Check/u,
+      reason: /\/runtime-\d{8}T\d{6}Z\.sqlite \(database disk image is malformed\)\. Check/u,
     },
   ])("stops before the migration when $failure", ({ prepare, reason }) =>
     Effect.gen(function* () {
@@ -301,7 +301,7 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
       yield* startAndStop(directory);
 
       const written = (yield* run(backupsOf(directory))).filter((name) =>
-        name.endsWith("-unknown.sqlite"),
+        /^runtime-\d{8}T\d{6}Z\.sqlite$/u.test(name),
       );
       assert.lengthOf(written, 1);
       const version = yield* run(storeVersion(`${backupsFolder(directory)}/${written[0] ?? ""}`));
@@ -317,7 +317,7 @@ describe("usine up on a store of an older version", { timeout: SCENARIO_TIMEOUT_
       yield* run(writeOldStore(directory, "manual"));
       const fileSystem = yield* FileSystem.FileSystem;
       yield* fileSystem.makeDirectory(folder);
-      const others = ["before-upgrade.sqlite", "runtime-20261231T000000Z-unknown.sqlite"];
+      const others = ["before-upgrade.sqlite", "runtime-20261231T000000Z.sqlite"];
       for (const name of others) yield* run(backup(directory, `${folder}/${name}`));
 
       for (const note of ["1", "2", "3", "4", "5"]) {
@@ -458,8 +458,7 @@ describe("usine config on a store of an older version", { timeout: SCENARIO_TIME
     const command = yield* parseConfigCommand(["export", `${directory}/exported`]);
     yield* run(configCommand(directory, command));
   });
-  const refusal =
-    "Nothing changed: the runtime store is from an older version. Run usine up first.";
+  const refusal = "The runtime store is from an older version. Run usine up first.";
 
   // Catches a migration without a backup between the install of a release and its first start.
   it.live("stops before a migration of any ledger", () =>

@@ -448,7 +448,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
   let backupPath = Option.none<string>();
   if (hasStore) {
     const now = yield* DateTime.now;
-    backupPath = Option.some(path.join(files.backups, storeBackupName(now, writer)));
+    backupPath = Option.some(path.join(files.backups, storeBackupName(now, Option.some(writer))));
   }
   if (Option.isSome(backupPath))
     yield* fileSystem

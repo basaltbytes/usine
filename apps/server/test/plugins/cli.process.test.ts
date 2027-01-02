@@ -138,6 +138,27 @@ describe("usine plugin", { timeout: 60_000 }, () => {
     );
   }
 
+  // Catches a list that says it couldn't change a file that it only reads.
+  it.live("says whether it reads or changes a plugins/package.json that isn't JSON", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { directory, plugins, source, write, plugin } = yield* newInstance;
+      yield* fileSystem.makeDirectory(plugins);
+      yield* write("plugins/package.json", "<<<<<<< HEAD\n{}\n");
+      const file = `${yield* fileSystem.realPath(directory)}/plugins/package.json`;
+      const failures = [
+        { args: ["list"], message: `Could not read ${file}: ` },
+        { args: ["add", source], message: `Could not change ${file}: ` },
+        { args: ["remove", "echo"], message: `Could not change ${file}: ` },
+      ];
+      for (const { args, message } of failures) {
+        const { status, stderr } = yield* plugin(...args);
+        assert.strictEqual(status, 1);
+        assert.include(stderr, message);
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   // The script alone doesn't make the folder one that installs usine: the admin runs a global one.
   it.live("prints the global usine in a folder that has the script but not the server", () =>
     Effect.gen(function* () {

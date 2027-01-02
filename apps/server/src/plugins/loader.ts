@@ -518,6 +518,14 @@ export const pluginHome = (
       });
 };
 
+/**
+ * Returns why the `package.json` in `folder` can't be read, or `None` when it reads or is missing.
+ */
+const unreadableManifest = (folder: string): Option.Option<string> =>
+  existsSync(join(folder, "package.json"))
+    ? Result.getFailure(readJson(folder, decodeInstanceManifest))
+    : Option.none();
+
 /** Returns where the plugin package `name` is installed, or why it can't load. */
 const locatePlugin = Effect.fnUntraced(function* (input: LoaderInput, name: string) {
   const home = pluginHome(input, name);
@@ -525,6 +533,17 @@ const locatePlugin = Effect.fnUntraced(function* (input: LoaderInput, name: stri
     Option.map(installed, (directory) => ({ parent: packageParent(folder), directory })),
   );
   if (Option.isSome(location)) return Result.succeed<PackageLocation>(location.value);
+  const folder = input.plugins ?? pluginsFolder(input.directory);
+  const unreadable = unreadableManifest(folder);
+  if (Option.isSome(unreadable)) {
+    yield* Effect.logWarning("Could not look for a plugin in the plugins folder", {
+      package: name,
+      folder,
+      reason: unreadable.value,
+    });
+    // `usine plugin add` fails on the same file, so the reason names no command.
+    return Result.fail("plugins/package.json isn't valid JSON");
+  }
   const spec = Option.match(home, { onNone: () => "", onSome: (found) => found.spec });
   const usine = yield* usineCommand(input.directory);
   return Result.fail(`${name} isn't installed; run ${usine(addArguments(name, spec))}`);
