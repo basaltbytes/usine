@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Agent, AgentName } from "@usine/core/agent";
 import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { LoopName } from "@usine/core/loop";
+import { StepCompletion } from "@usine/core/step/result";
 import {
   Context,
   DateTime,
@@ -12,12 +13,14 @@ import {
   Layer,
   Option,
   Ref,
+  Result,
   Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { RetryRequest, RunEngine, Submission } from "../src/engine/engine.ts";
 import { LoopControl } from "../src/loop-control/loop-control.ts";
-import { engineLayer, submission, testAgent, withInstance } from "./support.ts";
+import { StepExecutor } from "../src/step-executor.ts";
+import { engineLayer, stepResult, submission, testAgent, withInstance } from "./support.ts";
 import {
   awaitOpen,
   behindGateway,
@@ -451,6 +454,81 @@ describe("provider capacity without a reset time", () => {
             const done = yield* settle(engine, runs, (state) => state === "Succeeded");
             assert.lengthOf(done, 3);
           }).pipe(Effect.provide(engineLayer(directory, provider.executor)));
+        }),
+      ),
+  );
+
+  // Catches a stored result that doesn't settle its group: the waiting Run then sleeps through the
+  // backoff although the provider answers again.
+  it.effect(
+    "releases the waiting Run when a restart records a later Attempt's stored success",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const running = yield* Deferred.make<void>();
+          const free = yield* Deferred.make<void>();
+          yield* Deferred.succeed(free, undefined);
+          // The provider refuses only the first Attempt. The next one still runs at the restart.
+          const provider = yield* scriptedProvider(minutes(1), {
+            answers: false,
+            holds: [running, free],
+          });
+          const scope = yield* Scope.make();
+          const services = yield* Scope.provide(
+            Layer.build(engineLayer(directory, provider.executor)),
+            scope,
+          );
+          const before = Context.get(services, RunEngine);
+          const refused = yield* claimed(before, submission({ number: 1, item: "item-1" }));
+          yield* settle(before, [refused]);
+          const later = yield* claimed(before, submission({ number: 2, item: "item-2" }));
+          yield* settle(before, [later]);
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* before.retry(
+            later,
+            RetryRequest.make({ requestedBy: Option.none(), amendment: Option.none() }),
+          );
+          const open = yield* awaitOpen(before, [later], 1);
+          assert.deepStrictEqual(open, [later]);
+          yield* Scope.close(scope, Exit.void);
+
+          const stored = yield* Deferred.make<void>();
+          const executor = Layer.effect(
+            StepExecutor,
+            Effect.map(StepExecutor, (scripted) =>
+              StepExecutor.of({
+                ...scripted,
+                outcome: () =>
+                  Deferred.await(stored).pipe(
+                    Effect.as(
+                      Option.some(
+                        Result.succeed(
+                          StepCompletion.fromResult(stepResult("finished before the restart")),
+                        ),
+                      ),
+                    ),
+                  ),
+              }),
+            ),
+          ).pipe(Layer.provide(provider.executor));
+          yield* Effect.gen(function* () {
+            const engine = yield* RunEngine;
+            yield* settle(engine, [refused]);
+            const [wait] = yield* engine.capacityWaits;
+            assert.deepStrictEqual(wait?.runIds, [refused]);
+
+            // The clock doesn't move, so only the stored success can end the wait.
+            yield* Deferred.succeed(stored, undefined);
+            const [released, recorded] = yield* settle(
+              engine,
+              [refused, later],
+              (state) => state === "Succeeded",
+            );
+            assert.lengthOf(released?.attempts ?? [], 2);
+            assert.lengthOf(recorded?.attempts ?? [], 1);
+            const waits = yield* engine.capacityWaits;
+            assert.deepStrictEqual(waits, []);
+          }).pipe(Effect.provide(engineLayer(directory, executor)));
         }),
       ),
   );
