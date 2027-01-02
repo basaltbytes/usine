@@ -299,6 +299,73 @@ fn index_sessions_merges_session_state_tracks_controls_and_dedups_interventions(
     );
 }
 
+/// Catches an attempt that works without the repository's instructions and doesn't say so, one that
+/// says so although its harness loaded them, and a line in the normal case.
+#[test]
+fn an_attempt_starts_with_a_line_when_its_checkout_is_not_trusted() {
+    let conflict = json!({
+        "ref": "usine/salvage/run/1",
+        "commit": "0123456789abcdef0123456789abcdef01234567"
+    });
+    let locked = |reason: &str| json!({ "_tag": "Locked", "mode": "members", "reason": reason });
+    let mut ignored = locked("fork");
+    ignored["loadedBy"] = json!("harness-a");
+    for (started, expected) in [
+        (
+            json!({ "repositoryTrust": locked("fork") }),
+            vec!["Repository configuration not loaded: pull request from a fork"],
+        ),
+        (
+            json!({ "repositoryTrust": locked("setting") }),
+            vec!["Repository configuration not loaded: repository_trust is none"],
+        ),
+        (
+            json!({ "repositoryTrust": locked("unknown") }),
+            vec!["Repository configuration not loaded: origin of the pull request is unknown"],
+        ),
+        (
+            json!({ "repositoryTrust": ignored }),
+            vec![
+                "Repository configuration loaded without trust: Harness A has no setting to turn it off",
+            ],
+        ),
+        (
+            json!({ "repositoryTrust": {
+                "_tag": "Trusted", "mode": "members", "reason": "repository-branch"
+            } }),
+            vec![],
+        ),
+        (json!({}), vec![]),
+        (
+            json!({ "conflictingSalvage": conflict, "repositoryTrust": locked("fork") }),
+            vec![
+                "Not applied: the previous attempt's work on usine/salvage/run/1 at 0123456 conflicts with the current revision. It is still on usine/salvage/run/1",
+                "Repository configuration not loaded: pull request from a fork",
+            ],
+        ),
+    ] {
+        let mut payload = started.clone();
+        payload["_tag"] = json!("Started");
+        let detail = sample_detail(
+            vec![sample_attempt("att-1", 1, None)],
+            vec![ev(1, "att-1", payload)],
+            Vec::new(),
+            Vec::new(),
+        );
+        let doc = build_reader_document(&detail, None, &harness_label);
+        let (keys, texts): (HashSet<_>, Vec<_>) = doc.chapters[0]
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                ChapterRow::Note { key, text, .. } => Some((key.as_str(), text.as_str())),
+                _ => None,
+            })
+            .unzip();
+        assert_eq!(texts, expected, "{started}");
+        assert_eq!(keys.len(), expected.len(), "{started}");
+    }
+}
+
 #[test]
 fn a_restarted_session_leaves_a_note_between_its_messages() {
     let child = child_session_json("child-1", "developer");

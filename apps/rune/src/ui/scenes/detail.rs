@@ -160,7 +160,10 @@ pub(crate) fn sample_run_detail() -> RunDetailView {
                 direction: "outbound".to_owned(),
                 target: None,
                 operator: None,
-                payload: json!({ "_tag": "Started" }),
+                payload: json!({
+                    "_tag": "Started",
+                    "repositoryTrust": { "_tag": "Locked", "mode": "members", "reason": "fork" }
+                }),
             },
             TranscriptEventView {
                 sequence: 2,

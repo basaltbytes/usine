@@ -7,6 +7,7 @@ pub(super) fn build_chapter_rows(
     envelope: Option<&ProjectedNotice>,
     attempt: Option<&AttemptView>,
     attempt_id: &str,
+    harness_label_fn: &dyn Fn(&str) -> String,
 ) -> Vec<ChapterRow> {
     let mut rows: Vec<ChapterRow> = Vec::new();
     let ending_comparable = end
@@ -311,8 +312,9 @@ pub(super) fn build_chapter_rows(
                     NoticeOrigin::Envelope { payload }
                         if payload.get("_tag").and_then(Value::as_str) == Some("Started") =>
                     {
-                        if let Some(msg) =
-                            conflicting_salvage_message(payload.get("conflictingSalvage"))
+                        for (index, text) in attempt_start_notes(payload, harness_label_fn)
+                            .into_iter()
+                            .enumerate()
                         {
                             flush(
                                 &mut rows,
@@ -322,12 +324,16 @@ pub(super) fn build_chapter_rows(
                                 &mut snapshots,
                             );
                             rows.push(ChapterRow::Note {
-                                key: notice.key.clone(),
+                                key: if index == 0 {
+                                    notice.key.clone()
+                                } else {
+                                    format!("{}:{index}", notice.key)
+                                },
                                 sequence: notice.sequence,
                                 latest_sequence: notice.latest_sequence,
                                 received_at: notice.received_at.clone(),
                                 speaker: None,
-                                text: msg,
+                                text,
                                 tone: NoticeTone::Plain,
                                 connectivity: None,
                             });
