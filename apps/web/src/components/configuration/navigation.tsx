@@ -32,7 +32,7 @@ import { projectId, projectName, type ProjectIdentity } from "~/lib/overview";
 import { membersLabel } from "~/lib/strings";
 
 /**
- * The pages of one project after Board and Tasks. Every member who can read the project gets them:
+ * The pages of one project after All tasks and Board. Every member who can read the project gets them:
  * the server lets them read its configuration and its revisions. A page with a `tab` is a tab of
  * the project's Settings, which has one row in the sidebar.
  */

@@ -19,11 +19,15 @@ Connect a browser to a running instance and open a project board.
    ```
 
 2. Sign in with GitHub, or run `usine sign-in-link` in the instance folder and open the printed link. Each link works once and expires after ten minutes.
-3. Select a project in the sidebar, then open **Board**, **Tasks**, or **Loops**.
+3. Under a project in the sidebar, select **All tasks**, **Board**, or **Loops**.
 
 ## Check the result
 
-The sidebar lists the projects you have access to. Selecting a project opens its board, which groups tasks into lanes and links to task pages and run drawers. If no project appears, ask an instance admin to check your role bindings.
+The sidebar lists the projects you have access to. Each project lists its [runs](/guides/work-with-runs/#find-the-work-in-progress), then its pages. **Board** groups tasks into lanes and links to task pages and run drawers. If no project appears, ask an instance admin to check your role bindings.
+
+Select a project to fold or unfold it. A folded project shows how many entries need attention and how many runs are in progress. An open project shows the first number only if it is higher than the number of its runs that wait for you, such as when GitHub access fails.
+
+**Instance** stays at the bottom while the projects scroll. Select its name to fold or unfold it. The browser remembers what you folded.
 
 For a shared URL, [expose the instance over HTTPS](/guides/expose-an-instance/). Authentication applies on loopback as well as behind a reverse proxy.
 
@@ -31,20 +35,20 @@ For a shared URL, [expose the instance over HTTPS](/guides/expose-an-instance/).
 
 Hover over a board card’s run time to see the exact timestamp and what it measures. Hover over a failure or stall note to read the full message. A label’s tooltip shows its description when available. The **+** count lists the remaining labels.
 
-In **Tasks**, hover over a task title, status time, or list of loops to see the full text or timestamp. You can also use Tab to focus a task title, a lane’s fold button, or a sidebar project with multiple repositories to see its tooltip.
+In **All tasks**, hover over a task title, status time, or list of loops to see the full text or timestamp. You can also use Tab to focus a task title, a lane’s fold button, or a sidebar project with multiple repositories to see its tooltip.
 
 Middle-click a board card, a task row, or a configuration row with a linked name to open its details in a new tab. Buttons and other links in the card or row keep their own actions.
 
-If a run opened an issue, for example from a Sentry issue, that run belongs to the issue's task, even when no other loop has run on the issue. The item that the run came from appears under the title in **Tasks**, and beside the run in the history of the task page. If that run fails, only the task of its own item needs attention. The card of the issue that it opened has no **Retry** or other action for it.
+If a run opened an issue, for example from a Sentry issue, that run belongs to the issue's task, even when no other loop has run on the issue. The item that the run came from appears under the title in **All tasks**, and beside the run in the history of the task page. If that run fails, only the task of its own item needs attention. The card of the issue that it opened has no **Retry** or other action for it.
 
-When you open an item from a board lane, **Tasks**, or another list and go back to the list, it shows the same place. Reloading the browser page clears these positions.
+When you open an item from a board lane, **All tasks**, or another list and go back to the list, it shows the same place. Reloading the browser page clears these positions.
 
 ## Essential mode
 
 For a local instance or focused workspace, **essential mode** (`settings.web_pages: essential`) shows only the operational screens:
 
 - **Overview** (without **Statistics**)
-- Each project's **Board**, **Tasks** list, and **Loops** (Flow view, list, and loop pages)
+- Each project's **All tasks**, **Board**, and **Loops** (Flow view, list, and loop pages)
 - Task pages and run pages (including the run drawer and actions such as **Approve** and **Retry**)
 - **Conversations** and the header supervisor inbox while the supervisor status is **Ready**
 

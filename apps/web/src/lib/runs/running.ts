@@ -10,7 +10,7 @@ import { Option } from "effect";
 import { cardIdentity, taskCard, type TitledItem } from "~/components/item/identity";
 import type { ItemRef } from "~/components/item/mark";
 import { needKindLabel } from "~/lib/needs-you/strings";
-import { projectForRepository, projectId, projectName } from "~/lib/overview";
+import { projectForRepository, projectId } from "~/lib/overview";
 import { type CallStep, callStep } from "~/lib/runs/transcript/grouping/summary";
 import { presentTool } from "~/lib/runs/transcript/tool/presentation";
 import {
@@ -52,13 +52,17 @@ export interface RunningRow {
   readonly reason: string | null;
 }
 
-/** The rows of a project; those of no known project have none. */
+/** Returns what names the work of a row: its issue, the item of its stream, or its loop. */
+export const runningTitleOf = ({ item, source, loop }: RunningRow): string =>
+  item?.title ?? source?.label ?? loop;
+
+/** Returns whether a row opens the page of the run `openRun`. */
+export const opensRun = ({ target }: RunningRow, openRun: RunId | undefined): boolean =>
+  target._tag === "Run" && target.runId === openRun;
+
+/** The rows of a project, or with `null`, those of no known project. */
 export interface RunningGroup {
-  readonly project: {
-    readonly id: ProjectId;
-    readonly name: string;
-    readonly repository: RepositoryName;
-  } | null;
+  readonly project: ProjectId | null;
   readonly rows: ReadonlyArray<RunningRow>;
 }
 
@@ -287,17 +291,10 @@ export const runningGroups = (
     ...running.map((entry) => attemptRow(overview, entry)),
   ])
     if (!rows.has(placed.row.key)) rows.set(placed.row.key, placed);
-  const rowsOf = (id: ProjectId | null) =>
-    [...rows.values()].filter(({ project }) => project === id).map(({ row }) => row);
-  return [
-    { project: null, rows: rowsOf(null) },
-    ...overview.projects.map((project) => ({
-      project: {
-        id: projectId(project),
-        name: projectName(project),
-        repository: project.repository,
-      },
-      rows: rowsOf(projectId(project)),
-    })),
-  ].filter((group) => group.rows.length > 0);
+  return [null, ...overview.projects.map(projectId)]
+    .map((id) => ({
+      project: id,
+      rows: [...rows.values()].filter(({ project }) => project === id).map(({ row }) => row),
+    }))
+    .filter((group) => group.rows.length > 0);
 };

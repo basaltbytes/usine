@@ -13,7 +13,8 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { assert, expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { RunningRows } from "~/components/runs/running-rows";
+import { RunningCards } from "~/components/runs/running/card";
+import { RunningRows } from "~/components/runs/running/rows";
 import { RunningNow } from "~/features/overview/components/running-now";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
@@ -105,7 +106,11 @@ it("names a run on a plugin's item by the item, in the sidebar and in Overview",
         <WithRouter>
           <div className="flex gap-8 p-4 text-sm">
             <nav aria-label="Sidebar" className="w-66 shrink-0 px-2">
-              <RunningRows groups={groups} openRun={undefined} />
+              <RunningCards>
+                <ul>
+                  <RunningRows rows={groups.flatMap(({ rows }) => rows)} openRun={undefined} />
+                </ul>
+              </RunningCards>
             </nav>
             <main className="min-w-0 flex-1">
               <RunningNow running={running} workers={desk.workers} now={now} />

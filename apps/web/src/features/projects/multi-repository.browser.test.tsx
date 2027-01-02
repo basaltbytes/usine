@@ -142,9 +142,9 @@ const mount = async (path: string, width: number) => {
   return router;
 };
 
-it("shows the repository count when hovering over or focusing the project link", async () => {
+it("shows the repository count when hovering over or focusing the project row", async () => {
   await mount("/projects/product", 1440);
-  const project = page.getByRole("link", { name: "Product", exact: true }).first();
+  const project = page.getByRole("button", { name: "Product", exact: true });
   expect(await tooltipText(project)).toBe("2 repositories");
   expect(await keyboardTooltipText(project)).toBe("2 repositories");
 });

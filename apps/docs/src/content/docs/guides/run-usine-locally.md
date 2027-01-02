@@ -15,7 +15,7 @@ Run an instance on your Mac or Linux machine. On Windows, [run usine in WSL2](/g
 
 ## Quick local setup with essential mode
 
-For a single-developer local instance, **essential mode** (`settings.web_pages: essential`) hides multi-user and server administration pages (Instance settings, Members, Workers, Agents, Tokens, and Statistics). You see only **Overview**, each project's **Board**, **Tasks**, and **Loops** (including the Flow view to edit loops and labels), plus **Conversations** once the supervisor is ready.
+For a single-developer local instance, **essential mode** (`settings.web_pages: essential`) hides multi-user and server administration pages (Instance settings, Members, Workers, Agents, Tokens, and Statistics). You see only **Overview**, each project's **All tasks**, **Board**, and **Loops** (including the Flow view to edit loops and labels), plus **Conversations** once the supervisor is ready.
 
 1. Install the CLI as the Unix user who will run the instance:
 
