@@ -49,6 +49,14 @@ const restart = Effect.fn("test.restart")(function* (
   return Context.get(services, RunEngine);
 });
 
+/** Returns a submission of `loop` that shares one Item with the other submissions of this function. */
+const onSharedItem = (number: number, loop: string) =>
+  Submission.make({
+    ...submission({ number, item: "same-item" }),
+    itemMode: Option.some("shared"),
+    loop: LoopName.make(loop),
+  });
+
 /** Returns a `LoopEffects` whose Loops have one outcome with one effect, which runs `apply`. */
 const outcomeEffect = (apply: Effect.Effect<void>) =>
   Layer.succeed(LoopEffects)({
@@ -72,6 +80,22 @@ const outcomeEffect = (apply: Effect.Effect<void>) =>
       ),
     apply: () => apply,
   });
+
+/**
+ * Returns the reads of an Attempt whose parent task is live until `stored` has its result. The first
+ * read, which startup makes, doesn't find the task live, so startup keeps no slot for the Run to
+ * reattach in, and the Run reserves one.
+ */
+const liveWithoutSlot = Effect.fn("test.liveWithoutSlot")(function* () {
+  const stored = yield* Ref.make(Option.none<Result.Result<StepCompletion, AttemptFailure>>());
+  const readAtStartup = yield* Ref.make(false);
+  const isLive = Ref.getAndSet(readAtStartup, true).pipe(
+    Effect.flatMap((byRun) =>
+      byRun ? Effect.map(Ref.get(stored), Option.isNone) : Effect.succeed(false),
+    ),
+  );
+  return { stored, isLive } as const;
+});
 
 // Catches a stored result that is recorded outside attempt admission: the process then stops in the
 // middle of the outcome's effects.
@@ -123,19 +147,10 @@ it.live("records the result that a live Attempt stores while its Run waits for a
         assert(open !== undefined);
         const executions = yield* Ref.make(0);
         const reservedOn = yield* Ref.make<ReadonlyArray<Option.Option<WorkerName>>>([]);
-        const stored = yield* Ref.make(
-          Option.none<Result.Result<StepCompletion, AttemptFailure>>(),
-        );
-        // Startup doesn't find the parent task live, so it keeps no slot for the Run to reattach in.
-        const readAtStartup = yield* Ref.make(false);
+        const { stored, isLive } = yield* liveWithoutSlot();
         const { executor } = yield* slottedExecutor([]);
         const engine = yield* restart(directory, executor, {
-          isLive: () =>
-            Ref.getAndSet(readAtStartup, true).pipe(
-              Effect.flatMap((byRun) =>
-                byRun ? Effect.map(Ref.get(stored), Option.isNone) : Effect.succeed(false),
-              ),
-            ),
+          isLive: () => isLive,
           outcome: () => Ref.get(stored),
           reserve: (_runId, _submission, worker) =>
             Ref.update(reservedOn, (workers) => [...workers, worker]).pipe(
@@ -171,15 +186,9 @@ it.live("records a stored result once a canceled Attempt on its Item is confirme
   withInstance((directory) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const onItem = (number: number, loop: string) =>
-          Submission.make({
-            ...submission({ number, item: "same-item" }),
-            itemMode: Option.some("shared"),
-            loop: LoopName.make(loop),
-          });
         const [canceled, finished] = yield* stopDuringAttempts(directory, [
-          onItem(1, "fix"),
-          onItem(2, "review"),
+          onSharedItem(1, "fix"),
+          onSharedItem(2, "review"),
         ]);
         assert(canceled !== undefined && finished !== undefined);
         yield* committedBeforeCrash(directory, (store) => store.cancel(canceled.runId));
@@ -217,6 +226,68 @@ it.live("records a stored result once a canceled Attempt on its Item is confirme
         );
         const checkouts = yield* Ref.get(reconciled);
         assert.deepStrictEqual(checkouts, [finished.id, canceled.id]);
+      }),
+    ),
+  ),
+);
+
+// Catches a result that arrives during the reservation and closes its Run while the parent task of
+// another Loop's Attempt on the same Item may still run. The Run was live before the reservation, so
+// it didn't check for pending stops then.
+it.live("holds a result stored during the slot wait until a canceled Attempt is stopped", () =>
+  withInstance((directory) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const [canceled, open] = yield* stopDuringAttempts(directory, [
+          onSharedItem(1, "fix"),
+          onSharedItem(2, "review"),
+        ]);
+        assert(canceled !== undefined && open !== undefined);
+        const { stored, isLive } = yield* liveWithoutSlot();
+        const reserving = yield* Deferred.make<void>();
+        const granted = yield* Deferred.make<void>();
+        const released = yield* Deferred.make<void>();
+        const worker = yield* slottedExecutor([]);
+        yield* Ref.set(worker.unstoppable, true);
+        const engine = yield* restart(directory, worker.executor, {
+          isLive: (attemptId) => (attemptId === open.id ? isLive : Ref.get(worker.unstoppable)),
+          outcome: (attemptId) => (attemptId === open.id ? Ref.get(stored) : Effect.succeedNone),
+          reserve: () =>
+            Deferred.succeed(reserving, undefined).pipe(
+              Effect.andThen(Deferred.await(granted)),
+              Effect.as({
+                worker: open.worker,
+                kind: "local",
+                release: Deferred.succeed(released, undefined),
+              }),
+            ),
+          // The Attempt to cancel reattaches in the slot that startup kept for it.
+          execute: () => Effect.never,
+        });
+        yield* Deferred.await(reserving).pipe(Effect.timeout(progressTimeout));
+        const unconfirmed = yield* engine.cancel(canceled.runId).pipe(Effect.flip);
+        assert.strictEqual(unconfirmed._tag, "AttemptCancellationError");
+
+        yield* Ref.set(stored, Option.some(storedSuccess));
+        yield* Deferred.succeed(granted, undefined);
+        yield* Deferred.await(released).pipe(Effect.timeout(progressTimeout));
+        const waiting = yield* engine.inspect(open.runId);
+        assert.strictEqual(waiting.run.state._tag, "Running");
+        assert.deepStrictEqual(
+          waiting.attempts.map(({ outcome }) => outcome),
+          [Option.none()],
+        );
+
+        yield* Ref.set(worker.unstoppable, false);
+        const recorded = yield* waitFor(
+          engine,
+          open.runId,
+          ({ run }) => run.state._tag === "Succeeded",
+        );
+        assert.deepStrictEqual(
+          recorded.attempts.map(({ id }) => id),
+          [open.id],
+        );
       }),
     ),
   ),
