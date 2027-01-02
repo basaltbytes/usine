@@ -55,6 +55,7 @@ export default defineConfig({
             { label: "Overview", slug: "get-started" },
             { label: "Quickstart", slug: "get-started/quickstart" },
             { label: "Concepts", slug: "get-started/concepts" },
+            { label: "Plugins", slug: "get-started/plugins" },
           ],
         },
         {

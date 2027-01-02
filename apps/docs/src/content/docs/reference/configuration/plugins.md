@@ -5,6 +5,8 @@ description: The plugins table, the bundled github and schedule plugins, the Git
 
 A plugin contributes the streams that loops trigger on, such as `github.issue` or `schedule`. It can also check its settings, run a preflight, and receive webhook deliveries from its tool. usine ships with the `github`, `schedule`, and `webhook` plugins and loads the other plugins that you install with [`usine plugin add`](/reference/cli/#usine-plugin). To install a plugin, see [Install a plugin](/guides/install-a-plugin/).
 
+[Server and desktop plugins](/get-started/plugins/) explains the two kinds of plugins and which one to use.
+
 ## Plugins table
 
 `plugins` in `usine.yaml` is a table keyed by plugin name. Each entry is a configuration entity of kind `plugin`, whose identifier is the plugin's name.

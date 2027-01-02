@@ -5,7 +5,7 @@ description: Add commands, keyboard shortcuts, status bar entries, sidebar secti
 
 Write JavaScript to add commands, keyboard shortcuts, status bar entries, sections in the sidebar, cards on **Overview**, sections in the inspector of an agent or a worker, and pages to the [desktop app](/guides/use-the-desktop-app/). Your own script is `init.js`. The app applies a change when you save the file. To share what you made, [write a desktop plugin](/guides/write-a-desktop-plugin/).
 
-These scripts change only your desktop app. To add streams to an instance, see [Install a plugin](/guides/install-a-plugin/).
+These scripts change only your desktop app. To add streams to an instance, use a server plugin: [Server and desktop plugins](/get-started/plugins/) compares the two kinds.
 
 ## Prerequisites
 
