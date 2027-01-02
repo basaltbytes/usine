@@ -3,10 +3,16 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { jsonKey } from "@usine/core/json-key";
-import { Duration, Effect, FileSystem, Path, type Schema } from "effect";
+import { DateTime, Duration, Effect, FileSystem, Path, Schema } from "effect";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
+import { DEFAULT_LOG_LEVEL, Port } from "../../src/cli.ts";
 import { holdFileLock } from "../../src/file-lock.ts";
-import { instanceFiles } from "../../src/instance/record.ts";
+import {
+  instanceFiles,
+  InstanceLaunch,
+  InstanceRecord,
+  ProcessId,
+} from "../../src/instance/record.ts";
 import { sourceText } from "../../src/plugins/source.ts";
 import { runCli } from "../support/up.ts";
 import { echoName, echoPackage } from "./echo.ts";
@@ -32,6 +38,7 @@ const newInstance = Effect.gen(function* () {
   const plugin = (...args: ReadonlyArray<string>) =>
     Effect.sync(() => runCli(directory, ["plugin", ...args]));
   return {
+    root,
     directory,
     agents,
     plugins: path.join(directory, "plugins"),
@@ -47,6 +54,21 @@ const newInstance = Effect.gen(function* () {
         }),
       ),
   };
+});
+
+/** The record of a `usine up` that runs, with the PID of this process. */
+const runningRecord = InstanceRecord.make({
+  pid: ProcessId.make(process.pid),
+  version: "0.10.1",
+  startedAt: DateTime.makeUnsafe("2027-01-02T08:00:00.000Z"),
+  launch: InstanceLaunch.make({
+    node: process.execPath,
+    nodeOptions: [],
+    script: "/opt/usine/dist/main.js",
+    port: Port.make(8112),
+    logLevel: DEFAULT_LOG_LEVEL,
+    allowVolatileInstance: false,
+  }),
 });
 
 const scripts = { usine: "usine" };
@@ -69,24 +91,36 @@ const forms: ReadonlyArray<{
   },
 ];
 
+const missingPackage = "usine-plugin-missing";
+
 describe("usine plugin", { timeout: 60_000 }, () => {
   for (const { folder, manifest, usine } of forms) {
     // A folder from create-usine has no global `usine`, so the printed commands didn't run there.
     it.live(`prints commands that run in a folder ${folder}`, () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const { directory, plugins, source, write, printed } = yield* newInstance;
+        const { directory, plugins, source, write, plugin, printed } = yield* newInstance;
         if (manifest !== undefined) yield* write("package.json", jsonKey(manifest));
-        const { folder: state, lock } = instanceFiles(directory);
+        yield* write(
+          "usine.yaml",
+          jsonKey({ version: 2, repos: [], plugins: { missing: { package: missingPackage } } }),
+        );
+        const { folder: state, lock, record } = instanceFiles(directory);
         yield* fileSystem.makeDirectory(state);
-        // The commands find a running instance.
+        // The commands find an instance that is starting, and then one that runs.
         yield* holdFileLock(lock, Duration.seconds(1));
 
         const undeclared = yield* printed("add", source);
         assert.include(undeclared, `Run ${usine} config edit plugin echo to declare it.\n`);
-        const added = yield* printed("add", source, "--entry", "echo.yaml");
+        const { stdout: added, stderr } = yield* plugin("add", source, "--entry", "echo.yaml");
         assert.include(added, `Change it with ${usine} config from now on.\n`);
         assert.include(added, `Run ${usine} restart to load it.\n`);
+        assert.include(stderr, `isn't installed; run ${usine} plugin add ${missingPackage}`);
+        const running = yield* Schema.encodeEffect(InstanceRecord)(runningRecord);
+        yield* fileSystem.writeFileString(record, jsonKey(running));
+        const again = yield* printed("add", source, "--entry", "echo.yaml");
+        const edit = `Run ${usine} config edit plugin echo to change it.\n`;
+        assert.include(again, `The entry of echo is unchanged. ${edit}`);
         yield* fileSystem.remove(`${plugins}/node_modules`, { recursive: true });
         const listed = yield* printed("list");
         assert.include(listed, `echo isn't installed. Run ${usine} plugin add ${source}.\n`);
@@ -108,6 +142,16 @@ describe("usine plugin", { timeout: 60_000 }, () => {
       assert.strictEqual(removed, "Removed echo.\n");
       const second = yield* printed("add", source, "--entry", "echo.yaml");
       assert.include(second, "Installed echo 1.2.3.\nRun usine up to load it.\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("doesn't say that it stores usine.yaml in a folder without one", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { directory, source, printed } = yield* newInstance;
+      yield* fileSystem.remove(`${directory}/usine.yaml`);
+      const added = yield* printed("add", source, "--entry", "echo.yaml");
+      assert.include(added, "Installed echo 1.2.3.\nRun usine up to load it.\n");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -139,17 +183,49 @@ describe("usine plugin", { timeout: 60_000 }, () => {
   );
 
   // npm installed a second copy, whose trial load failed with a log entry and an unclear reason.
-  it.live("installs no plugin that ships with usine", () =>
+  it.live("installs no plugin that ships with usine, and logs nothing", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const { plugins, plugin } = yield* newInstance;
-      const { status, stdout, stderr } = yield* plugin("add", "@usine/plugin-github@latest");
-      assert.strictEqual(status, 1);
-      assert.strictEqual(stdout, "");
-      assert.include(stderr, "github ships with usine.\n");
-      assert.notInclude(stderr, "ERROR");
+      const { plugins, write, plugin } = yield* newInstance;
+      yield* write(".env", "USINE_LOG_LEVEL=info\n");
+      for (const source of ["@usine/plugin-github", "@usine/plugin-github@latest"]) {
+        const { status, stdout, stderr } = yield* plugin("add", source);
+        assert.strictEqual(status, 1);
+        assert.strictEqual(stdout, "");
+        // A log entry would come before the error.
+        assert.isTrue(stderr.startsWith("github ships with usine.\n"), stderr);
+      }
       const installed = yield* fileSystem.exists(plugins);
       assert.isFalse(installed);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // While the entry of the bundled plugin is invalid, that plugin doesn't load, and so another
+  // package could take its name.
+  it.live("installs no other package with the name of a plugin that ships with usine", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { root, plugins, write, plugin } = yield* newInstance;
+      const other = yield* pluginRepository(root, "github", "usine-plugin-other");
+      yield* write(
+        "usine.yaml",
+        jsonKey({ version: 2, repos: [], plugins: { github: { poll_interval: false } } }),
+      );
+      const { status, stderr } = yield* plugin("add", sourceText(other));
+      assert.strictEqual(status, 1);
+      assert.include(stderr, "wasn't installed: usine ships with a plugin named github.\n");
+      const installed = yield* fileSystem.exists(`${plugins}/package.json`);
+      assert.isFalse(installed);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // The command line printed the usage without the reason.
+  it.live("names an unknown option before the usage", () =>
+    Effect.gen(function* () {
+      const { plugin } = yield* newInstance;
+      const { status, stderr } = yield* plugin("add", "x", "--nope");
+      assert.strictEqual(status, 1);
+      assert.isTrue(stderr.startsWith("Unknown option --nope\n\nUsage:\n"), stderr);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

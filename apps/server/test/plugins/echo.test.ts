@@ -103,7 +103,7 @@ class EchoInstance extends Context.Service<
           contract: contract.value,
           adapters: pluginAdapters,
           hostServices: hostServicePackages,
-        });
+        }).pipe(Effect.provide(NodeServices.layer));
       return { compiler, load };
     }),
   );

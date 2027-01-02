@@ -447,7 +447,7 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
       );
 
       assert(refused._tag === "PluginRefusedError");
-      assert.include(failureMessage(refused), "run usine plugin add github:acme/fixture#v1.");
+      assert.include(failureMessage(refused), "run npx usine plugin add github:acme/fixture#v1.");
     }),
   );
 

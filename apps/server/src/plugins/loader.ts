@@ -19,7 +19,8 @@ import { manifestJson } from "@usine/plugin/manifest";
 import { Cause, Duration, Effect, Layer, Option, Predicate, Result, Schema } from "effect";
 import { resolve as resolveImport } from "import-meta-resolve";
 import semver from "semver";
-import { addCommand } from "./source.ts";
+import { usineCommand } from "../instance/usine-command.ts";
+import { addArguments } from "./source.ts";
 
 /** The package of the plugin contract, whose version is the contract's level. */
 export const CONTRACT_PACKAGE = "@usine/plugin";
@@ -518,17 +519,16 @@ export const pluginHome = (
 };
 
 /** Returns where the plugin package `name` is installed, or why it can't load. */
-const locatePlugin = (input: LoaderInput, name: string): Result.Result<PackageLocation, string> => {
+const locatePlugin = Effect.fnUntraced(function* (input: LoaderInput, name: string) {
   const home = pluginHome(input, name);
   const location = Option.flatMap(home, ({ folder, package: installed }) =>
     Option.map(installed, (directory) => ({ parent: packageParent(folder), directory })),
   );
+  if (Option.isSome(location)) return Result.succeed<PackageLocation>(location.value);
   const spec = Option.match(home, { onNone: () => "", onSome: (found) => found.spec });
-  return Result.fromOption(
-    location,
-    () => `${name} isn't installed; run ${addCommand(name, spec)}`,
-  );
-};
+  const usine = yield* usineCommand(input.directory);
+  return Result.fail(`${name} isn't installed; run ${usine(addArguments(name, spec))}`);
+});
 
 const PackageOfEntry = Schema.Struct({ package: Schema.optionalKey(Schema.String) });
 
@@ -588,7 +588,7 @@ export const loadPlugins = Effect.fn("PluginLoader.load")(function* (input: Load
       continue;
     }
     const origin = originOf(name, false, packageName.value);
-    const location = locatePlugin(input, packageName.value);
+    const location = yield* locatePlugin(input, packageName.value);
     if (Result.isFailure(location)) {
       loads.push(refused(origin, location.failure));
       continue;
@@ -645,7 +645,7 @@ export const loadUndeclared = Effect.fn("PluginLoader.loadUndeclared")(function*
     false,
     packageName,
   );
-  const location = locatePlugin(input, packageName);
+  const location = yield* locatePlugin(input, packageName);
   if (Result.isFailure(location)) return refused(provisional, location.failure);
   const load = yield* isolated(provisional, loadPackage(provisional, location.success, input));
   return load._tag === "Loaded"

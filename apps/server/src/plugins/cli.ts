@@ -1,5 +1,10 @@
-import { ConfigurationInvalid } from "@usine/config/configuration";
+import {
+  ConfigurationInvalid,
+  ConfigurationStoreError,
+  StaleRevision,
+} from "@usine/config/configuration";
 import type { InstanceDirectory } from "@usine/core/instance";
+import { EnginePersistenceError } from "@usine/engine/engine";
 import {
   type Brand,
   Config,
@@ -8,9 +13,12 @@ import {
   FileSystem,
   Option,
   Path,
+  PlatformError,
   Result,
   Schema,
 } from "effect";
+import { CliVersionError } from "../cli.ts";
+import { ConfigCommandError } from "../configuration/command.ts";
 import { editText } from "../configuration/editor.ts";
 import { readManifest } from "../instance/manifest.ts";
 import { probeInstance } from "../instance/state.ts";
@@ -23,7 +31,7 @@ import {
   type PluginRemoveCommand,
 } from "./command.ts";
 import { type DeclaredEntry, declarePlugin, entryTemplate, inEntryFile } from "./entry.ts";
-import { readInstallation } from "./folder.ts";
+import { PluginsFolderError, readInstallation } from "./folder.ts";
 import {
   installArguments,
   type ListedPlugin,
@@ -41,6 +49,7 @@ const howToDeclare = (usine: UsineCommand, name: string) =>
 
 /** Whether `usine up` runs in `directory`, also when its lock can't be read. */
 const isRunning = Effect.fn("Cli.pluginInstanceRuns")(function* (directory: InstanceDirectory) {
+  yield* Effect.annotateCurrentSpan({ directory });
   return yield* probeInstance(directory).pipe(
     Effect.map(({ _tag }) => _tag !== "Stopped"),
     Effect.catchTag("InstanceLockError", ({ reason }) =>
@@ -69,6 +78,7 @@ const printDeclared = Effect.fn("Cli.printDeclared")(function* (
   usine: UsineCommand,
   { entry, importedFolder }: DeclaredEntry,
 ) {
+  yield* Effect.annotateCurrentSpan({ directory });
   if (importedFolder) {
     yield* Console.log(`Stored usine.yaml. Change it with ${usine("config")} from now on.`);
   }
@@ -83,16 +93,24 @@ const printDeclared = Effect.fn("Cli.printDeclared")(function* (
 const isConfigurationInvalid = Schema.is(ConfigurationInvalid);
 
 /** Why {@link declarePlugin} stored no entry that the editor or a file gave. */
-type DeclareFailure = Effect.Error<
-  ReturnType<typeof declarePlugin<Effect.Error<ReturnType<typeof editEntry>>, never>>
->;
+const DeclareFailure = Schema.Union([
+  CliVersionError,
+  ConfigCommandError,
+  ConfigurationInvalid,
+  ConfigurationStoreError,
+  EnginePersistenceError,
+  Schema.declare(PlatformError.isPlatformError),
+  PluginCommandError,
+  PluginsFolderError,
+  StaleRevision,
+]);
 
 /** A plugin is installed, and its entry wasn't stored. */
 export class PluginNotDeclaredError extends Schema.TaggedError<
   PluginNotDeclaredError,
   Brand.Brand<"@usine/server/plugins/cli/PluginNotDeclaredError">
 >("@usine/server/PluginNotDeclaredError")("PluginNotDeclaredError", {
-  failure: Schema.declare((value): value is DeclareFailure => value instanceof Error),
+  failure: DeclareFailure,
   /** The command that declares the plugin, as a sentence. */
   next: Schema.String,
 }) {}
@@ -109,9 +127,8 @@ const add = Effect.fn("Cli.pluginAdd")(function* (
   }
   const wanted = source.value;
   if (wanted._tag === "Npm" && bundledPluginPackages.some((bundled) => bundled === wanted.name)) {
-    yield* Effect.logInfo("Not installing a plugin that ships with the server", {
-      package: wanted.name,
-    });
+    // A log entry would repeat the error that the command prints.
+    yield* Effect.annotateCurrentSpan({ package: wanted.name, refused: "bundled" });
     return yield* PluginCommandError.make({
       message: `${bundledPluginName(wanted.name)} ships with usine.`,
     });

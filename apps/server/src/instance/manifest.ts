@@ -51,7 +51,7 @@ export class InstanceManifest extends Schema.Class<
   /** The spec of `@usine/server` if it points at a local folder instead of a registry version. */
   linkedServer: Schema.Option(Schema.String),
   packageManager: PackageManager,
-  /** Whether `scripts` has `usine`, which a folder from `create-usine` runs the CLI with. */
+  /** Whether the script `usine` is only `usine`, as in a folder from `create-usine`. */
   usineScript: Schema.Boolean,
   /** The lockfiles that exist next to `package.json`. */
   lockfiles: Schema.Array(Schema.String),
@@ -102,7 +102,7 @@ export const parseManifest = (
               ? Option.some(server[1])
               : Option.none(),
           packageManager: packageManagerOf(manifest.packageManager, lockfiles),
-          usineScript: manifest.scripts?.usine !== undefined,
+          usineScript: manifest.scripts?.usine?.trim() === "usine",
           lockfiles,
         });
       },

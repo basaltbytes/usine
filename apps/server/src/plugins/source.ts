@@ -93,7 +93,3 @@ export const addArguments = (name: string, spec: string): string => {
   if (isGitSpec(spec)) return `plugin add ${spec}`;
   return `plugin add ${semver.valid(spec) === null ? name : `${name}@${spec}`}`;
 };
-
-/** Returns the command of a global `usine` with {@link addArguments}. */
-export const addCommand = (name: string, spec: string): string =>
-  `usine ${addArguments(name, spec)}`;

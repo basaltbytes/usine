@@ -15,7 +15,7 @@ import { readPlugins } from "../../src/plugins/list.ts";
 import { readDeclaredPlugins } from "../../src/plugins/plugins.ts";
 import { removePlugin } from "../../src/plugins/remove.ts";
 import { type PluginSource, sourceText } from "../../src/plugins/source.ts";
-import { echoName, echoPackage } from "./echo.ts";
+import { echoName, echoPackage, scaffoldedManifest } from "./echo.ts";
 import { pluginRepository } from "./repository.ts";
 
 const mirrorName = PluginName.make("mirror");
@@ -98,12 +98,15 @@ describe("a change that restores the package of another plugin", { timeout: 120_
   // command could read the configuration.
   it.live("adds no plugin while the restored one refuses its entry", () =>
     Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
       const { directory, mirror, importEcho, exported } = yield* missingPackages;
+      yield* fileSystem.writeFileString(`${directory}/package.json`, scaffoldedManifest);
       yield* importEcho(17);
       const error = yield* add(directory, mirror).pipe(Effect.flip);
       assert(error._tag === "PluginNotInstalledError");
       assert.strictEqual(error.source, sourceText(mirror));
       assert.include(error.reason, "plugins.echo.greeting: Expected string");
+      assert.include(error.reason, "Run npm run usine -- config edit plugin echo.");
       const refused = yield* installedPlugins(directory);
       assert.deepStrictEqual(refused, []);
       yield* config(directory, "export", exported);

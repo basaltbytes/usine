@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { PluginName } from "@usine/core/plugin";
 import { Effect, Option, Schema } from "effect";
+import { usineCommand } from "../instance/usine-command.ts";
 import { pluginDependencies, readPluginsManifest } from "./folder.ts";
 import {
   bundledPluginName,
@@ -152,8 +153,9 @@ export const logInstancePackages = Effect.fn("Plugins.logInstancePackages")(
     const declared = yield* readDeclaredPlugins(directory);
     for (const plugin of yield* listPlugins(directory, declared)) {
       if (plugin.place !== "instance" || !plugin.declared) continue;
+      const usine = yield* usineCommand(directory);
       yield* Effect.logInfo(
-        `The plugin ${plugin.name} loads from the instance's package.json. To move it, run usine ${installArguments(plugin)}`,
+        `The plugin ${plugin.name} loads from the instance's package.json. To move it, run ${usine(installArguments(plugin))}`,
       );
     }
   },
