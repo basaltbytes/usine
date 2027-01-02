@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -123,6 +124,15 @@ impl LiveClock {
         text(self.reserved.clone()).live_text(&self.text)
     }
 
+    /// The text element of the clock, as wide as what it shows. When that changes, the window places
+    /// what is beside it again without a call to `view`.
+    #[track_caller]
+    pub fn fitted_el(&self) -> El {
+        text(self.label())
+            .live_text_reflow(&self.text)
+            .instant_changes()
+    }
+
     /// What the clock shows now.
     pub fn label(&self) -> String {
         self.text.get().to_string()
@@ -208,6 +218,11 @@ impl ClockEntry {
         outgrown
     }
 
+    /// Whether an element still shows the clock. Each one has a copy of the handle.
+    fn is_held(&self) -> bool {
+        Arc::strong_count(&self.handle.source) > 1
+    }
+
     fn cadence(&self) -> Option<Duration> {
         self.since_ms?;
         Some(self.cadence_override.unwrap_or_else(|| self.kind.cadence()))
@@ -240,6 +255,19 @@ impl ClockEntry {
             self.suffix,
             &self.fallback_date,
         ))
+    }
+
+    /// Shows the time `now_ms`. Returns whether the text changed, and whether the element of the
+    /// clock is too narrow for it.
+    fn tick(&mut self, now_ms: i64) -> (bool, bool) {
+        let Some(next) = self.format_at(now_ms) else {
+            return (false, false);
+        };
+        if self.handle.get().as_ref() == next.as_str() {
+            return (false, false);
+        }
+        let outgrown = self.fit(&next);
+        (self.handle.set(next), outgrown)
     }
 }
 
@@ -476,16 +504,9 @@ impl LiveClockStore {
         let mut tightest: Option<Duration> = None;
 
         for entry in inner.entries.values_mut() {
-            if let Some(next) = entry.format_at(now_ms)
-                && entry.handle.get().as_ref() != next.as_str()
-            {
-                if entry.fit(&next) {
-                    inner.width_revision += 1;
-                }
-                if entry.handle.set(next) {
-                    updated += 1;
-                }
-            }
+            let (changed, outgrown) = entry.tick(now_ms);
+            updated += usize::from(changed);
+            inner.width_revision += u64::from(outgrown);
             if let Some(cadence) = entry.cadence_at(now_ms) {
                 tightest = Some(match tightest {
                     Some(prev) => prev.min(cadence),
@@ -494,6 +515,22 @@ impl LiveClockStore {
             }
         }
         (updated, tightest)
+    }
+
+    /// [`Self::tick_at`] for a store whose elements outlive a `view()` pass, such as those that a
+    /// script keeps. Forgets the clocks that no element has any longer, and updates those whose key
+    /// `is_shown` accepts. Returns their tightest cadence.
+    pub fn tick_held(&self, now_ms: i64, is_shown: impl Fn(&str) -> bool) -> Option<Duration> {
+        let mut inner = self.inner.borrow_mut();
+        inner.entries.retain(|_, entry| entry.is_held());
+        let entries = inner.entries.iter_mut();
+        let shown = entries.filter(|(key, _)| is_shown(key));
+        shown
+            .filter_map(|(_, entry)| {
+                entry.tick(now_ms);
+                entry.cadence_at(now_ms)
+            })
+            .min()
     }
 
     /// Looks up the current string of a bound clock handle (used in unit tests).
