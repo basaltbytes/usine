@@ -1113,6 +1113,15 @@ mod tests {
         assert_eq!(replacement.value.unwrap(), value);
     }
 
+    /// Catches an origin that names `usine.yaml`, which has no entry for an added plugin.
+    #[test]
+    fn plugin_detail_shows_an_external_plugin_as_declared() {
+        let mut plugins = sample_plugins_view();
+        plugins.plugins[0].bundled = false;
+        let (rt, _rx) = mount_plugin_form(plugins, json!({}));
+        assert!(collect_texts(&rt).iter().any(|t| t == "Declared"));
+    }
+
     #[test]
     fn plugin_detail_renders_summary_yaml_editor_and_missing_entry_add_flow() {
         let (tx, mut rx) = mpsc::unbounded_channel();
