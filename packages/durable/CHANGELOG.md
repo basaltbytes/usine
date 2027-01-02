@@ -1,5 +1,110 @@
 # @usine/durable
 
+## 0.6.0
+
+### Minor Changes
+
+- 7df6dae: **Breaking**: agent files, their `decision` settings, and `settings.supervisor` have `options` in place of `effort`: write `options: { effort: high }` where you had `effort: high`. The first start moves the stored efforts, and `usine config import` refuses a folder that still has `effort`, so export the folder again or edit its files.
+- 1bc3ee2: An attempt no longer ends as a success with nothing pushed when Claude Code restarts while a background command runs. The restarted process first reports that command with an empty result without a model turn; the session skips it and answers the message that continues the work. If such a result, or only an idle signal, ends a turn that follows an answer that waits for background work, the session still returns that answer. Any other successful empty result of Claude Code fails the session with "The agent session ended without an answer", unless queued user turns follow it, and so does a turn that the model answered in and that goes idle without a result, unless a message that starts another turn is pending. A message that arrives after a turn's result and before Claude Code is idle, or within the five minutes after the background work ends, gets its own answer instead of the earlier one, and a process restart sends it again if Claude Code didn't read it. If Claude Code cancels the message, the message is reported unread and the session returns the earlier answer. When a loop requires CI and a session ends as a success without its branch on origin, the attempt fails with "The agent session ended without pushing its branch.", and its checkout is salvaged. A run whose checkout is still at the head of the pull request that started it isn't affected. usine retries the attempt once, from the salvage if it was pushed, unless the attempt reported issues or the run has no automatic attempts left. A restart keeps the failure. The message names the processes that the kernel killed for memory in the attempt's container, with the memory limit. `@usine/core/attempt/failure` has `InfraFailure.branchUnpushed`, which `agentFinished` excludes, and `isBranchUnpushed`, `@usine/core/attempt` has `describeOutOfMemoryKills`, and `@usine/core/ci` has `startingHead` and `unpushedBranchFailure`. `AttemptRuntime.recordResult` and `AttemptJournal.recordResult` also accept an `AttemptFailure`, which `finished` returns as `FailureRecorded`.
+- 5658c02: An agent that continues after a server restart is told what it lost: "The server restarted. Your background commands stopped and `/tmp` is empty." Outside a container, where `/tmp` stays, the message names only the background commands. Such a continuation doesn't count toward the limit of three continuations within ten minutes, so an attempt survives any number of restarts. The transcript shows **Server restarted** where the conversation continues, from the new optional key `serverRestarted` of `SessionStarted`.
+- fd9827e: usine sends the effort of an agent, a decision brain, or the supervisor to its harness as written. An effort is any text of 1 to 64 characters, so a level that a new harness version adds works without a usine upgrade, and an agent's effort that the harness refuses fails the attempt with the harness's own message, without a retry. If the harness refuses the effort of a decision brain, the attempt completes with the child's report, as for any other failed decision. `off` still turns thinking off for Claude Code. The web and desktop forms accept any effort and suggest the usual ones. Earlier versions translated some efforts, so the first start replaces the stored ones with the value that the harness received, in one configuration revision: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode, in agents, decision brains, and `settings.supervisor`. In the packages, `Effort` is a branded string schema, a request that Codex or OpenCode refuses fails with the new `HarnessRefusedError`, and `EFFORTS` and `UnsupportedEffortError` are removed.
+- 1736da4: Loops can give agents plugin tools through `tools`, restrict each tool with `with`, and set a per-attempt `tool_budget`. Handlers use the plugin’s credentials on the server. The run page shows actions alongside loop effects. Failed actions appear in Needs attention without a retry option.
+- 861d35a: Agents on Claude Code and Codex now load the repository's own configuration by default: instruction files, skills, and settings, and on Claude Code also hooks and MCP servers. Pull requests from forks are excluded. Set `settings.repository_trust` to `none` to get the earlier behavior, or to `all` to include forks. `if` conditions and prompts on `github.pr` can read `item.isCrossRepository`, and the `pullRequest` handler of a source plugin must return `origin`.
+- 7555b53: Loops can select a work repository by name or expression. Sources own their item keys and describe the items shown on run pages. The SQLite upgrade preserves existing item history, pending resets, and step outputs. `CodeHost` supplies repository URLs and attempt credentials. Agents report issues they open with `[usine:issue <number>]`. usine verifies the issues and links them to the originating run and item. If verification fails, the attempt stops without an automatic retry to avoid opening duplicates.
+- 3ce5368: The SQLite store subpaths export their migration ledger: its table and the names of its migrations. Pass these ledgers to `pendingMigrations` of `@usine/engine/local-sqlite` to check a whole runtime store.
+
+### Patch Changes
+
+- 08a7b86: A Claude Code session returns the answer of the last turn that its input started, and no earlier one. A session that reattaches to a running process after a server restart waits for the turn of a message that Claude Code hasn't read, instead of returning the answer of the turn before it, unless Claude Code reports no session state: such a version's first result covers the message if it doesn't name the messages that it read. A turn that reads a message during a tool call and then goes idle without a result fails the session with "The agent session ended without an answer" instead of waiting forever, unless another message can still start a turn. If Claude Code cancels a queued message, or completes it without a model turn, a held session reports its last answer idle again, a session that was idle in a pause until the message resumed it is paused again and returns nothing until another message, and a session whose last result counted that message returns that result. `RunningSession.steer` is removed: call `RunningSession.intervene(Steer.make({ message }), onDelivery)`. The stub in `@usine/durable/testing` no longer has it.
+- b411dc8: Rewrote all published package READMEs into concise npm landing pages covering package overview, installation, usage examples, exported subpaths, documentation links, contributing steps, and license.
+- db87691: Needs attention lists a session’s remaining background work after its answer has waited 15 minutes. Operators can select **Return the answer now** to stop that work and return the stored answer. The default wait remains unlimited.
+- 0937b22: A retry can report an issue that an earlier attempt of the same run opened. Verification rejects issues created between attempts or during overlapping work by the same agent on the same item in another run. Comments and reviews still belong to individual attempts.
+- Updated dependencies [3b170af]
+- Updated dependencies [65ca26d]
+- Updated dependencies [a6e76f2]
+- Updated dependencies [ae9702f]
+- Updated dependencies [dd0b939]
+- Updated dependencies [ef995b1]
+- Updated dependencies [dd0b939]
+- Updated dependencies [4d9c518]
+- Updated dependencies [7df6dae]
+- Updated dependencies [68fd65f]
+- Updated dependencies [905f42e]
+- Updated dependencies [38a8040]
+- Updated dependencies [5cf410b]
+- Updated dependencies [08a7b86]
+- Updated dependencies [1bc3ee2]
+- Updated dependencies [b411dc8]
+- Updated dependencies [14edee7]
+- Updated dependencies [50f06bb]
+- Updated dependencies [d4f63fe]
+- Updated dependencies [67b375c]
+- Updated dependencies [67b375c]
+- Updated dependencies [4d3a5c1]
+- Updated dependencies [2102e22]
+- Updated dependencies [fae950b]
+- Updated dependencies [5658c02]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [c400b70]
+- Updated dependencies [33f1ddd]
+- Updated dependencies [0abd87c]
+- Updated dependencies [e474c90]
+- Updated dependencies [b26993c]
+- Updated dependencies [fd9827e]
+- Updated dependencies [4c63f56]
+- Updated dependencies [4dbdfbd]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [5c4e320]
+- Updated dependencies [3609688]
+- Updated dependencies [12fbfdf]
+- Updated dependencies [b8d63b9]
+- Updated dependencies [249ba15]
+- Updated dependencies [499b12f]
+- Updated dependencies [08a7b86]
+- Updated dependencies [9d93c9f]
+- Updated dependencies [344afc0]
+- Updated dependencies [905f42e]
+- Updated dependencies [bb72fb4]
+- Updated dependencies [b26993c]
+- Updated dependencies [35b163b]
+- Updated dependencies [5cf410b]
+- Updated dependencies [693902a]
+- Updated dependencies [b77f42a]
+- Updated dependencies [1736da4]
+- Updated dependencies [586f618]
+- Updated dependencies [56ce3d3]
+- Updated dependencies [5658c02]
+- Updated dependencies [3756f0b]
+- Updated dependencies [db87691]
+- Updated dependencies [c400b70]
+- Updated dependencies [634ca4e]
+- Updated dependencies [861d35a]
+- Updated dependencies [3f9b7bd]
+- Updated dependencies [5658c02]
+- Updated dependencies [f0ec7b5]
+- Updated dependencies [db87691]
+- Updated dependencies [a9d333a]
+- Updated dependencies [d46eda4]
+- Updated dependencies [58faf80]
+- Updated dependencies [026a1a1]
+- Updated dependencies [27eacbd]
+- Updated dependencies [7555b53]
+- Updated dependencies [cfdb0ee]
+- Updated dependencies [1e1b721]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [50e4ee3]
+- Updated dependencies [52f73d9]
+- Updated dependencies [28a98b1]
+- Updated dependencies [91b8765]
+- Updated dependencies [b971c8c]
+- Updated dependencies [580c61f]
+- Updated dependencies [0937b22]
+- Updated dependencies [b26993c]
+- Updated dependencies [bec6fea]
+  - @usine/core@0.11.0
+  - @usine/agents@0.9.0
+
 ## 0.5.0
 
 ### Minor Changes

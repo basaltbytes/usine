@@ -1,6 +1,6 @@
 {
   "name": "@usine/durable",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "The usine attempt runtime: an event-driven coordinator that runs each Attempt's children and keeps the Attempt in a journal, resumed after an orchestrator restart.",
   "license": "AGPL-3.0-only",
   "repository": {

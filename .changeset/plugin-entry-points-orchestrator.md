@@ -1,5 +1,0 @@
----
-"@usine/orchestrator": minor
----
-
-The supervisor runs each plugin's settings check before it builds the plugin's layer: a problem is a failure with the setting's path and keeps the plugin stopped until its settings change, and a check without a result is reported without stopping the plugin. `PluginSettingsChecks.run` (`@usine/orchestrator/plugins/settings-check`) runs a check on a candidate configuration within ten seconds. `PluginOperations` (`@usine/orchestrator/plugins/operations`) holds the plugins' operations and the core's, registered under `usine`, and `call` checks the caller's right before it runs a handler within thirty seconds. `TriggerSources.delivered` hands a webhook delivery to a plugin's source within two seconds, and `verifySignature` (`@usine/orchestrator/plugins/webhook`) checks a delivery's signature over its raw bytes. The registry refuses an operation outside the plugin's name, with the scope `target`, or whose label isn't in its catalog, and a webhook verified with an undeclared secret. `RunningSources.attach` takes a plugin's source and operation handlers together, and `HostServices` entries can carry facts for settings checks.
