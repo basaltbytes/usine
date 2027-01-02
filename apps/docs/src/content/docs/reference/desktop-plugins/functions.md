@@ -550,6 +550,34 @@ type StallReason =
 | `text` | `string` | Yes | The body, read as UTF-8. |
 | `json` | `() => any` | Yes | Reads the body as JSON. Throws a `SyntaxError` when it isn't. |
 
+### `HttpError`
+
+The `Error` with the name `HttpError` that `http.fetch` rejects with.
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `code` | `HttpErrorCode` | Yes | Why the request was refused or failed. |
+| `message` | `string` | Yes | The reason in words, without the path, the query, and the headers. |
+
+### `HttpErrorCode`
+
+Why `http.fetch` failed.
+
+```ts wrap
+type HttpErrorCode =
+  | "not_allowed"
+  | "invalid_request"
+  | "header_not_allowed"
+  | "request_too_large"
+  | "too_many_requests"
+  | "not_secure"
+  | "instance_not_allowed"
+  | "too_many_redirects"
+  | "timeout"
+  | "response_too_large"
+  | "connection_failed";
+```
+
 ### `Item`
 
 An issue or a pull request.

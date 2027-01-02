@@ -108,13 +108,19 @@ pub(super) fn ui(contract: &Contract) -> Result<String, String> {
     Ok(page.0)
 }
 
-/// The names of the shapes that a signature takes or returns, and of those in their own types.
+/// The names of the shapes that a signature takes or returns or that its doc has in code, such as the
+/// error of a promise, and of those in their own types.
 fn used_shapes(contract: &Contract) -> Vec<&str> {
     let functions = contract.modules.iter().flat_map(|module| &module.functions);
-    let signatures = functions.map(|function| function.signature.as_str());
+    let functions = functions.map(|function| (&function.signature, &function.doc));
     let globals = contract.globals.iter();
-    let declarations = globals.map(|global| global.declaration.as_str());
-    let mut waiting: Vec<&str> = signatures.chain(declarations).collect();
+    let globals = globals.map(|global| (&global.declaration, &global.doc));
+    let mut waiting: Vec<&str> = Vec::new();
+    for (code, doc) in functions.chain(globals) {
+        waiting.push(code);
+        let doc = doc.as_deref().unwrap_or_default();
+        waiting.extend(doc.split('`').skip(1).step_by(2));
+    }
     let mut used = Vec::new();
     while let Some(code) = waiting.pop() {
         for shape in &contract.shapes {
