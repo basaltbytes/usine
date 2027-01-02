@@ -26,17 +26,21 @@ import { type Editor, editorLayer } from "./support/editor.ts";
 const run = (directory: string, args: ReadonlyArray<string>, edit?: Editor) =>
   Effect.gen(function* () {
     const lines: Array<string> = [];
+    const logs: Array<unknown> = [];
+    const logger = Logger.make<unknown, void>(({ message }) => {
+      logs.push(message);
+    });
     const exit = yield* parseConfigCommand(args).pipe(
       Effect.flatMap((command) => configCommand(InstanceDirectory.make(directory), command)),
       Effect.provideService(Console.Console, {
         ...globalThis.console,
         log: (line) => lines.push(String(line)),
       }),
-      Effect.provide([editorLayer(edit), Logger.layer([])]),
+      Effect.provide([editorLayer(edit), Logger.layer([logger])]),
       Effect.provide(NodeServices.layer),
       Effect.exit,
     );
-    return { exit, lines };
+    return { exit, lines, logs };
   });
 
 const output = (directory: string, args: ReadonlyArray<string>, edit?: Editor) =>
@@ -392,6 +396,48 @@ it.effect("replaces a quarantined loop when the import supplies a valid definiti
     const lines = yield* output(directory, ["import", directory]);
     expect(lines).toContain("Changed loop acme-project/implement");
     expect(storedLoop()).toEqual([{ labels: null }]);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+// The import read only the quarantined loops: it logged nothing, and the repair failed.
+it.effect("keeps a quarantined rule that an export leaves out, and repairs it from a folder", () =>
+  Effect.gen(function* () {
+    const directory = yield* directoryFixture;
+    const fs = yield* FileSystem.FileSystem;
+    const yaml = yield* fs.readFileString(`${directory}/usine.yaml`);
+    const rule = {
+      name: "ready",
+      scope: { _tag: "Instance" },
+      trigger: { on: "github.issue", if: "true" },
+      instruction: "Answer the issue.",
+    };
+    yield* fs.writeFileString(`${directory}/usine.yaml`, `${yaml}rules: [${jsonKey(rule)}]\n`);
+    yield* output(directory, ["import", directory]);
+    const database = yield* openDatabase(directory);
+    database.exec(
+      "UPDATE usine_configuration_entities SET value = json_set(value, '$.value.trigger.on', 'BAD') WHERE key = 'rule:ready'",
+    );
+    const storedStream = () =>
+      database
+        .prepare(
+          "SELECT json_extract(value, '$.value.trigger.on') AS stream FROM usine_configuration_entities WHERE key = 'rule:ready'",
+        )
+        .get()?.stream;
+
+    const exported = `${directory}/exported`;
+    yield* output(directory, ["export", exported]);
+    const { exit, lines, logs } = yield* run(directory, ["import", exported]);
+    yield* exit;
+    expect(lines).toEqual(["No configuration changes."]);
+    expect(logs).toContainEqual([
+      "Kept a quarantined stored entity that the imported folder doesn't contain",
+      { entity: "rule:ready" },
+    ]);
+    expect(storedStream()).toBe("BAD");
+
+    const repaired = yield* output(directory, ["import", directory]);
+    expect(repaired).toContain("Changed rule ready");
+    expect(storedStream()).toBe("github.issue");
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 

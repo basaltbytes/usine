@@ -6,9 +6,7 @@ import { PluginName } from "@usine/core/plugin";
 import type { SecretDeclaration } from "@usine/plugin";
 import { SecretId } from "@usine/plugin/host";
 import { parseYamlDocument } from "../yaml/document.ts";
-import { problemsError } from "../problems.ts";
 import {
-  Array as Arr,
   type Brand,
   Context,
   Effect,
@@ -124,7 +122,7 @@ export interface KnownPlugin {
  */
 export const PluginCatalog: Context.Reference<KnownPlugins> = Context.Reference<KnownPlugins>(
   "@usine/config/plugin/plugin/PluginCatalog",
-  { defaultValue: () => ({ plugins: [], bundled: [] }) },
+  { defaultValue: () => ({ plugins: [], bundled: [], loaded: [] }) },
 );
 
 /** What {@link PluginCatalog} holds. */
@@ -135,7 +133,12 @@ export interface KnownPlugins {
    * so that the entry of one whose manifest the server doesn't hold needs no `package`.
    */
   readonly bundled: ReadonlyArray<PluginName>;
+  /** The names of the plugins that the server loaded, also of those without streams. */
+  readonly loaded: ReadonlyArray<PluginName>;
 }
+
+/** What an entry is checked against. */
+type PluginManifests = Pick<KnownPlugins, "plugins" | "bundled">;
 
 const problem = (path: Problem["path"], message: string): Problem => ({
   path,
@@ -157,7 +160,7 @@ const settingsProblems = (
   );
 
 /** Returns whether the plugin `name` ships with the server, loaded or not. */
-export const isBundledPlugin = (catalog: KnownPlugins, name: PluginName): boolean =>
+export const isBundledPlugin = (catalog: PluginManifests, name: PluginName): boolean =>
   Option.match(Option.fromUndefinedOr(catalog.plugins.find((plugin) => plugin.name === name)), {
     onNone: () => catalog.bundled.includes(name),
     onSome: (plugin) => plugin.bundled,
@@ -172,7 +175,7 @@ export const isBundledPlugin = (catalog: KnownPlugins, name: PluginName): boolea
  * when the plugin is loaded.
  */
 export const pluginEntryProblems = (
-  catalog: KnownPlugins,
+  catalog: PluginManifests,
   name: PluginName,
   entry: PluginEntry,
 ): ReadonlyArray<Problem> => {
@@ -250,17 +253,3 @@ export const declaredPluginEntries = (
     ),
     Effect.map(({ plugins }) => plugins ?? {}),
   );
-
-/** Fails with the problems of the `entries` of `file` that `catalog` finds, at their paths. */
-export const checkPluginEntries = (
-  file: InstancePath,
-  catalog: KnownPlugins,
-  entries: Readonly<Record<string, PluginEntry>>,
-): Effect.Effect<void, ConfigFileError> => {
-  const problems = Object.entries(entries).flatMap(([name, entry]) =>
-    pluginEntryProblems(catalog, PluginName.make(name), entry).map(
-      ({ path, message }): Problem => ({ path: ["plugins", name, ...path], message }),
-    ),
-  );
-  return Arr.isArrayNonEmpty(problems) ? Effect.fail(problemsError(file, problems)) : Effect.void;
-};

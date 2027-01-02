@@ -21,6 +21,7 @@ import {
   ConfigurationEntity,
   ConfigurationEntityId,
   ConfigurationEntityKey,
+  type ConfigurationEntityKind,
   ConfigurationInvalid,
   ConfigurationRevision,
   ConfigurationRevisionNumber,
@@ -98,12 +99,13 @@ const labelKey = (identifier: string) =>
   });
 const labelEntity = (identifier: string, value: Schema.Json) =>
   ConfigurationEntity.make({ key: labelKey(identifier), value });
-const added = (identifier: string, value: Schema.Json) =>
+const addedEntity = (kind: ConfigurationEntityKind, identifier: string, value: Schema.Json) =>
   ConfigurationChange.make({
-    key: labelKey(identifier),
+    key: ConfigurationEntityKey.make({ kind, identifier: ConfigurationEntityId.make(identifier) }),
     before: Option.none(),
     after: Option.some(value),
   });
+const added = (identifier: string, value: Schema.Json) => addedEntity("label", identifier, value);
 const problemsOf = (entities: ReadonlyArray<ConfigurationEntity>) =>
   validateConfiguration(parser, entities).pipe(
     Effect.flip,
@@ -707,13 +709,24 @@ it.live("moves the labels of a version 1 store in the commit that converts it to
     const migrated = yield* Effect.fromResult(migrateProjects(opened.instance.value));
     const revision = yield* store.commit({
       expected: opened.number,
-      changes: configurationDiff(
-        configurationEntities(opened.instance.value),
-        configurationEntities(migrated),
-      ),
+      changes: [
+        ...configurationDiff(
+          configurationEntities(opened.instance.value),
+          configurationEntities(migrated),
+        ),
+        // The rule's plugin isn't loaded, so the store quarantines it in the same commit.
+        addedEntity("plugin", "pager", { package: "usine-plugin-pager" }),
+        addedEntity("rule", "page", {
+          name: "page",
+          scope: { _tag: "Instance" },
+          trigger: { on: "pager.ping", if: "true" },
+          instruction: "Answer the page.",
+        }),
+      ],
       actor: metadata.actor,
       message: Option.some("Migrated repositories and loops to projects"),
     });
+    expect(revision.changes.map(({ key }) => key.key)).toContain("rule:page");
     expect(revision.message).toEqual(
       Option.some(
         "Migrated repositories and loops to projects. Moved each declared label into the projects that use it, or into every project when none does",
@@ -734,7 +747,8 @@ it.live("moves the labels of a version 1 store in the commit that converts it to
     const current = yield* store.read;
     expect(current.number).toBe(3);
     assert(Option.isSome(current.instance));
-    const { config, loops, warnings } = current.instance.value;
+    const { config, loops, quarantinedRules, warnings } = current.instance.value;
+    expect(quarantinedRules.map(({ entity }) => entity.key.key)).toEqual(["rule:page"]);
     expect(config.version).toBe(2);
     expect(
       config.projects.map(({ id, labels }) => [id, labels.map(({ name }) => name).sort()]),

@@ -55,7 +55,7 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
     });
   }
   const installed = named.find(({ place }) => place === "plugins");
-  const check = (instance: LoadedInstance, declared: boolean) => {
+  const check = Effect.fnUntraced(function* (instance: LoadedInstance, declared: boolean) {
     const loops = listening(instance, name, "loop");
     const rules = listening(instance, name, "rule");
     if (loops.length + rules.length > 0) {
@@ -63,16 +63,18 @@ export const removePlugin = Effect.fn("PluginRemove.remove")(function* (
         ...(loops.length === 0 ? [] : [`Loops on ${name}: ${loops.join(", ")}.`]),
         ...(rules.length === 0 ? [] : [`Supervisor rules on ${name}: ${rules.join(", ")}.`]),
       ];
-      return Effect.fail(
-        PluginNotRemovedError.make({
-          message: `${listeners.join(" ")} Remove them or change their triggers first.`,
-        }),
-      );
+      yield* Effect.logInfo("Refused to remove a plugin that loops or supervisor rules listen to", {
+        plugin: name,
+        loops,
+        rules,
+      });
+      return yield* PluginNotRemovedError.make({
+        message: `${listeners.join(" ")} Remove them or change their triggers first.`,
+      });
     }
-    return declared || named.length > 0
-      ? Effect.void
-      : Effect.fail(PluginNotRemovedError.make({ message: `No plugin is named ${name}.` }));
-  };
+    if (!declared && named.length === 0)
+      return yield* PluginNotRemovedError.make({ message: `No plugin is named ${name}.` });
+  });
   if (installed === undefined) {
     yield* undeclarePlugin(directory, name, check, (removal) =>
       whileUnchanged(

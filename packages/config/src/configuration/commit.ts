@@ -7,7 +7,7 @@ import { retiredEffort } from "../brain-form.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { qualifyingProject } from "@usine/core/project";
 import { Array as Arr, Effect, Equal, Option, Record, Result, Schema } from "effect";
-import { exeDevWorkerRefusal, type UsineConfig } from "../factory.ts";
+import { exeDevWorkerRefusal, UsineConfig } from "../factory.ts";
 import { AgentFile } from "../agent.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
@@ -22,6 +22,7 @@ import { LoopFile, loopPath, QuarantinedStoredLoop } from "../loop.ts";
 import { LoopName } from "@usine/core/loop";
 import { type ConfigParser, formatAgent, interpolations, retiredLoopKeys } from "../parser.ts";
 import { PluginName } from "@usine/core/plugin";
+import { type PluginEntry, PluginEntryFromYaml } from "../plugin/plugin.ts";
 import { matchesLoop } from "../project/operations.ts";
 import { QuarantinedRule, SupervisorRule } from "../rule.ts";
 import { pluginOfStream } from "../stream/catalog.ts";
@@ -191,6 +192,17 @@ const detailProblems = (
     }),
   );
 
+/** Returns one error of `file` for each problem of a stored value that `error` reports. */
+const schemaProblems = (
+  file: InstancePath,
+  error: Schema.SchemaError,
+): Arr.NonEmptyReadonlyArray<ConfigFileError> => {
+  const joined = ConfigFileError.fromSchema(file, error);
+  // Stryker disable next-line ArrayDeclaration: A schema error always has details. The default only narrows the type.
+  const problems = detailProblems(file, joined.details ?? []);
+  return Arr.isReadonlyArrayNonEmpty(problems) ? problems : Arr.of(joined);
+};
+
 /** Returns the error of `rule` whose stream no loaded plugin has. */
 const unloadedRuleProblem = (file: InstancePath, { trigger }: SupervisorRule) => {
   const message = `The plugin of ${trigger.on} isn't loaded.`;
@@ -209,17 +221,16 @@ const checkStoredRule = Effect.fn("Configuration.checkStoredRule")(function* (
   parser: ConfigParser["Service"],
   entity: ConfigurationEntity,
   projects: ReadonlySet<string>,
-): Effect.fn.Return<Result.Result<Schema.Json, InvalidRule>> {
+): Effect.fn.Return<Result.Result<SupervisorRule, InvalidRule>> {
+  // Stryker disable next-line ObjectLiteral: The attribute only labels traces of rule validation.
+  yield* Effect.annotateCurrentSpan({ entity: entity.key.key });
   const file = InstancePath.make(entity.key.key);
   const decoded = Schema.decodeUnknownResult(SupervisorRule)(entity.value, {
     errors: "all",
     onExcessProperty: "error",
   });
   if (Result.isFailure(decoded)) {
-    const error = ConfigFileError.fromSchema(file, decoded.failure);
-    // Stryker disable next-line ArrayDeclaration: A schema error always has details. The default only narrows the type.
-    const details = detailProblems(file, error.details ?? []);
-    const problems = Arr.isReadonlyArrayNonEmpty(details) ? details : Arr.of(error);
+    const problems = schemaProblems(file, decoded.failure);
     return Result.fail({
       rule: QuarantinedRule.make({ error: joinedProblems(file, problems), entity }),
       problems,
@@ -227,9 +238,6 @@ const checkStoredRule = Effect.fn("Configuration.checkStoredRule")(function* (
     });
   }
   const rule = decoded.success;
-  // A quarantined rule has its defaults written, as a loaded one does, so that a change chains
-  // whether the plugin is loaded or not. The value just decoded, so it encodes.
-  const value = yield* Effect.orDie(Schema.encodeEffect(SupervisorRule)(rule));
   const { scope } = rule;
   const own = [
     ...(rule.name === entity.key.identifier ? [] : [problem(file, MISMATCHED_NAME_MESSAGE)]),
@@ -241,7 +249,10 @@ const checkStoredRule = Effect.fn("Configuration.checkStoredRule")(function* (
   ];
   const checked = yield* parser.checkRule(file, rule).pipe(Effect.result);
   const problems = [...own, ...(Result.isFailure(checked) ? [checked.failure] : [])];
-  if (!Arr.isReadonlyArrayNonEmpty(problems)) return Result.succeed(value);
+  if (!Arr.isReadonlyArrayNonEmpty(problems)) return Result.succeed(rule);
+  // A quarantined rule has its defaults written, as a loaded one does, so that a change chains
+  // whether the plugin is loaded or not. The value just decoded, so it encodes.
+  const value = yield* Effect.orDie(Schema.encodeEffect(SupervisorRule)(rule));
   const plugin = pluginOfStream(rule.trigger.on) ?? rule.trigger.on;
   const unloaded = Option.isSome(parser.unloadedStream(file, value, new Set([plugin])));
   return Result.fail({
@@ -302,16 +313,9 @@ export const validateStoredConfiguration = (
       )
         problems.push(problem(entry.key.key, MISMATCHED_NAME_MESSAGE));
     }
-    const projectIds = new Set<string>(projects.map(({ key }) => key.identifier));
-    const rules: Array<Schema.Json> = [];
-    const invalidRules: Array<InvalidRule> = [];
-    for (const entry of entities.filter(({ key }) => key.kind === "rule")) {
-      const checked = yield* checkStoredRule(parser, entry, projectIds);
-      if (Result.isSuccess(checked)) rules.push(checked.success);
-      else invalidRules.push(checked.failure);
-    }
-    const config = yield* parser
-      .decodeUsineYaml(
+    // The rules and the plugins' entries are checked on their own below.
+    const core = yield* parser
+      .parseUsineYaml(
         InstancePath.make("usine.yaml"),
         writeYaml({
           ...settingsFields,
@@ -327,41 +331,33 @@ export const validateStoredConfiguration = (
             }),
           ),
           bindings: values("binding"),
-          rules,
-          plugins: Object.fromEntries(
-            entities
-              .filter(({ key }) => key.kind === "plugin")
-              .map(({ key, value }) => [key.identifier, value]),
-          ),
+          rules: [],
+          plugins: {},
         }),
       )
       .pipe(Effect.result);
-    if (Result.isFailure(config)) {
-      const error = config.failure;
+    if (Result.isFailure(core)) {
+      const error = core.failure;
       if (error.details === undefined) problems.push(error);
       else
         for (const detail of error.details) {
           const [group, index, ...path] = detail.path;
           const kind =
-            group === "plugins"
-              ? "plugin"
-              : group === "bindings"
-                ? "binding"
-                : group === "projects"
-                  ? "project"
-                  : group === "workers"
-                    ? "worker"
-                    : group === "repos"
-                      ? "repository"
-                      : "settings";
+            group === "bindings"
+              ? "binding"
+              : group === "projects"
+                ? "project"
+                : group === "workers"
+                  ? "worker"
+                  : group === "repos"
+                    ? "repository"
+                    : "settings";
           const found =
             kind === "settings"
               ? settings
-              : kind === "plugin"
-                ? entities.find(({ key }) => key.kind === "plugin" && key.identifier === index)
-                : entities
-                    .filter(({ key }) => key.kind === kind)
-                    .find((_, position) => position === index);
+              : entities
+                  .filter(({ key }) => key.kind === kind)
+                  .find((_, position) => position === index);
           // A project's labels are entities of their own: a problem in one names that label, and
           // a problem of the list, such as a duplicate name, names the project.
           const [field, position, ...labelPath] = path;
@@ -390,15 +386,42 @@ export const validateStoredConfiguration = (
     }
 
     const refusedEntries: Array<RefusedEntry> = [];
-    if (Result.isSuccess(config)) {
-      for (const [identifier, entry] of Object.entries(config.success.plugins)) {
-        const name = PluginName.make(identifier);
-        const key = `plugin:${name}`;
-        const found = detailProblems(key, parser.pluginEntryProblems(name, entry));
-        if (parser.isBundled(name)) problems.push(...found);
-        else if (Arr.isReadonlyArrayNonEmpty(found)) refusedEntries.push({ key, problems: found });
+    const entries: Array<readonly [PluginName, PluginEntry]> = [];
+    for (const entity of entities.filter(({ key }) => key.kind === "plugin")) {
+      const { key, identifier } = entity.key;
+      const name = Schema.decodeResult(PluginName)(identifier);
+      const entry = Schema.decodeUnknownResult(PluginEntryFromYaml)(entity.value, {
+        errors: "all",
+        onExcessProperty: "error",
+      });
+      if (Result.isFailure(name) || Result.isFailure(entry)) {
+        const errors = [Result.getFailure(name), Result.getFailure(entry)];
+        problems.push(
+          ...Arr.getSomes(errors).flatMap((error) => schemaProblems(InstancePath.make(key), error)),
+        );
+        continue;
       }
+      entries.push([name.success, entry.success]);
+      const found = detailProblems(key, parser.pluginEntryProblems(name.success, entry.success));
+      if (parser.isBundled(name.success)) problems.push(...found);
+      else if (Arr.isReadonlyArrayNonEmpty(found)) refusedEntries.push({ key, problems: found });
     }
+    const projectIds = new Set<string>(
+      Result.match(core, {
+        onFailure: () => projects.map(({ key }) => key.identifier),
+        onSuccess: (decoded) => decoded.projects.map(({ id }) => id),
+      }),
+    );
+    const rules: Array<SupervisorRule> = [];
+    const invalidRules: Array<InvalidRule> = [];
+    for (const entry of entities.filter(({ key }) => key.kind === "rule")) {
+      const checked = yield* checkStoredRule(parser, entry, projectIds);
+      if (Result.isSuccess(checked)) rules.push(checked.success);
+      else invalidRules.push(checked.failure);
+    }
+    const config = Result.map(core, (decoded) =>
+      UsineConfig.make({ ...decoded, rules, plugins: Record.fromEntries(entries) }),
+    );
 
     for (const entry of projects) {
       const value = Schema.decodeUnknownResult(Schema.Struct({ id: Schema.String }))(entry.value);

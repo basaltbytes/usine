@@ -1759,7 +1759,6 @@ describe("TestPolling", () => {
         parseAgentFile: () => Effect.die("unused"),
         parseLoopFile: () => Effect.die("unused"),
         parseUsineYaml: () => Effect.die("unused"),
-        decodeUsineYaml: () => Effect.die("unused"),
         checkRule: () => Effect.die("unused"),
         pluginEntryProblems: () => [],
         isBundled: () => false,

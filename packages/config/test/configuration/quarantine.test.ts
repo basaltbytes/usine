@@ -8,18 +8,22 @@ import {
   TypeReference,
   Variable,
 } from "@usine/core/expression";
+import { jsonKey } from "@usine/core/json-key";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { SecretId } from "@usine/plugin/host";
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import { Context, Effect, FileSystem, Layer, Logger, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import {
   type Configuration,
   ConfigurationChange,
+  type ConfigurationEntity,
   ConfigurationEntityId,
   ConfigurationEntityKey,
   type ConfigurationEntityKind,
+  ConfigurationInvalid,
   ConfigurationStore,
   storedEntities,
 } from "../../src/configuration/store.ts";
@@ -67,14 +71,19 @@ interface Server {
   readonly streams: ReadonlyArray<StreamDescriptor>;
   /** The manifests that the server imported beside the bundled ones. */
   readonly plugins: ReadonlyArray<KnownPlugin>;
+  /** The plugins that the server loaded beside the bundled ones. */
+  readonly running: ReadonlyArray<PluginName>;
 }
 
 const loaded: Server = {
   streams: [...testStreams, ping("text")],
   plugins: [echo],
+  running: [echoName],
 };
+/** A server whose echo has no streams. */
+const streamless: Server = { ...loaded, streams: testStreams };
 /** A server that can't import echo. */
-const unloaded: Server = { streams: testStreams, plugins: [] };
+const unloaded: Server = { streams: testStreams, plugins: [], running: [] };
 /** A server whose echo refuses its stored entry, which maps no secret. */
 const refusing: Server = {
   streams: testStreams,
@@ -84,6 +93,7 @@ const refusing: Server = {
       secrets: [{ id: SecretId.make("token"), description: "Signs pings", required: true }],
     },
   ],
+  running: [],
 };
 
 const change = (
@@ -98,6 +108,9 @@ const change = (
     after: Option.some(after),
   });
 
+const removal = ({ key, value }: ConfigurationEntity) =>
+  ConfigurationChange.make({ key, before: Option.some(value), after: Option.none() });
+
 const rule = {
   name: "ready",
   scope: { _tag: "Instance" },
@@ -111,6 +124,11 @@ const entry = { package: "usine-plugin-echo", greeting: "hello" };
 const instanceOf = ({ instance }: Configuration) => {
   assert(Option.isSome(instance));
   return instance.value;
+};
+const storedEntity = (configuration: Configuration, key: string) => {
+  const entity = storedEntities(instanceOf(configuration)).find((stored) => stored.key.key === key);
+  assert(entity !== undefined, key);
+  return entity;
 };
 const quarantined = (configuration: Configuration) =>
   instanceOf(configuration).quarantinedRules.map(({ entity, error }) => [
@@ -135,7 +153,7 @@ const storedEcho = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
   const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
-  const open = ({ streams, plugins }: Server) =>
+  const open = ({ streams, plugins, running }: Server) =>
     Layer.build(
       sqliteConfigurationLayer.pipe(
         Layer.provide(
@@ -153,6 +171,7 @@ const storedEcho = Effect.gen(function* () {
                     ),
                     ...plugins,
                   ],
+                  loaded: [...testPlugins.loaded, ...running],
                 }),
               ),
             ),
@@ -175,7 +194,12 @@ const storedEcho = Effect.gen(function* () {
     ],
     ...metadata,
   });
-  return { open };
+  const database = yield* Layer.build(sqlite);
+  const sql = Context.get(database, SqlClient.SqlClient);
+  /** Writes `value` at `path` of the stored value of `key`, without validation. */
+  const write = (key: string, path: string, value: string) =>
+    sql`UPDATE usine_configuration_entities SET value = json_set(value, ${`$.value.${path}`}, json(${value})) WHERE key = ${key}`;
+  return { open, write };
 });
 
 /** Returns the file and the field paths of each problem that refuses a save of `changes`. */
@@ -360,15 +384,100 @@ describe("a stored configuration that a plugin no longer accepts", () => {
         ...metadata,
       });
       const current = yield* store.read;
-      const project = storedEntities(instanceOf(current)).find(({ key }) => key.kind === "project");
-      assert(project !== undefined);
-      const removal = ConfigurationChange.make({
-        key: project.key,
-        before: Option.some(project.value),
-        after: Option.none(),
-      });
-      const refused = yield* refusals(store, [removal]);
+      const project = storedEntity(current, "project:app");
+      const refused = yield* refusals(store, [removal(project)]);
       expect(refused).toEqual([["rule:ready", "scope.project"]]);
+      const renamed = { id: "other", name: "App", repositories: ["acme/app"] };
+      const mismatched = yield* refusals(store, [change("project", "app", renamed, project.value)]);
+      expect(mismatched).toEqual([["project:app"], ["rule:ready", "scope.project"]]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("accepts a rule on a plugin that isn't loaded only if the save leaves its entry", () =>
+    Effect.gen(function* () {
+      const { open } = yield* storedEcho;
+      const store = yield* open(unloaded);
+      const page = { ...rule, name: "page", trigger: { on: "pager.ping", if: "true" } };
+      yield* store.commit({
+        expected: (yield* store.read).number,
+        changes: [
+          change("plugin", "pager", { package: "usine-plugin-pager" }),
+          change("rule", "page", page),
+        ],
+        ...metadata,
+      });
+      const current = yield* store.read;
+      expect(quarantined(current).map(([key]) => key)).toEqual(["rule:ready", "rule:page"]);
+
+      const refused = yield* refusals(store, [
+        removal(storedEntity(current, "plugin:echo")),
+        change("rule", "ready", { ...rule, instruction: "Answer." }, rule),
+      ]);
+      expect(refused).toEqual([["rule:ready", "trigger.on"]]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.each([
+    { server: loaded, stream: "echo.pong", reason: "a misspelled stream" },
+    { server: streamless, stream: "echo.ping", reason: "a plugin without streams" },
+  ])("refuses a rule on $reason while the plugin is loaded", ({ server, stream }) =>
+    Effect.gen(function* () {
+      const { open, write } = yield* storedEcho;
+      const store = yield* open(server);
+      const trigger = { on: stream, if: "true" };
+      const refused = yield* refusals(store, [
+        change("rule", "new", { ...rule, name: "new", trigger }),
+      ]);
+      expect(refused).toContainEqual(["rule:new", "trigger.on"]);
+
+      yield* write("rule:ready", "trigger.on", jsonKey(stream));
+      const read = yield* store.read;
+      expect(quarantined(read).map(([, message]) => message)).toEqual([
+        `Rule ready needs a registered item stream that accepts on and if alone. Check ${stream}.`,
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // One problem hid the others, so a repair took one start for each.
+  it.live("names the problems of every entity when the stored configuration can't be read", () =>
+    Effect.gen(function* () {
+      const { open, write } = yield* storedEcho;
+      const store = yield* open(loaded);
+      const unreadable = yield* refusals(store, [
+        change("plugin", "Bad name", { package: "usine-plugin-bad" }),
+        change("plugin", "sms", { package: 5, secrets: { "bad id": "TOKEN" } }),
+      ]);
+      expect(unreadable).toEqual([
+        ["plugin:Bad name", ""],
+        ["plugin:sms", "package"],
+        ["plugin:sms", "secrets.bad id"],
+      ]);
+
+      yield* write("settings:instance", "version", "99");
+      yield* write("plugin:github", "poll_interval", '"often"');
+      yield* write("plugin:github", "wrong", "true");
+      yield* write("rule:ready", "trigger.on", '"BAD"');
+      yield* write("rule:ready", "scope", '{"_tag":"Project","project":"app"}');
+      const error = yield* store.read.pipe(Effect.flip);
+      assert(Schema.is(ConfigurationInvalid)(error.cause));
+      expect(
+        error.cause.problems.map(({ file, details }) => [
+          file,
+          details?.map(({ path }) => path.join(".")),
+        ]),
+      ).toEqual([
+        ["settings:instance", ["version"]],
+        ["plugin:github", ["wrong"]],
+        ["plugin:github", ["poll_interval"]],
+        ["rule:ready", ["trigger.on"]],
+      ]);
+      // A rule whose project the configuration has names only its own problem.
+      yield* write("rule:ready", "trigger.on", '"echo.pong"');
+      const scoped = yield* store.read.pipe(Effect.flip);
+      assert(Schema.is(ConfigurationInvalid)(scoped.cause));
+      expect(
+        scoped.cause.problems.filter(({ file }) => file === "rule:ready").map((at) => at.details),
+      ).toEqual([[expect.objectContaining({ path: ["trigger", "on"] })]]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

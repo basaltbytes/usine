@@ -50,6 +50,8 @@ export const checkRule: CheckRule = Effect.fn("ConfigParser.checkRule")(function
   engine: ExpressionEngine["Service"],
   path: ReadonlyArray<string | number> = [],
 ) {
+  // Stryker disable next-line ObjectLiteral: The attributes only label traces of rule validation.
+  yield* Effect.annotateCurrentSpan({ file, rule: name, stream: trigger.on });
   const stream = streams.get(trigger.on);
   if (
     Option.isNone(stream) ||

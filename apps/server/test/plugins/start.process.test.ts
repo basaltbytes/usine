@@ -216,7 +216,35 @@ describe("usine up", { timeout: 120_000 }, () => {
   );
 });
 
-describe("usine plugin remove", { timeout: 60_000 }, () => {
+/** Checks that `usine plugin remove echo` refuses with `message` and changes nothing. */
+const assertRemovalRefused = Effect.fnUntraced(function* (
+  directory: InstanceDirectory,
+  message: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const state = Effect.all({
+    files: fileSystem.readDirectory(`${directory}/plugins`, { recursive: true }),
+    manifest: fileSystem.readFileString(`${directory}/plugins/package.json`),
+    entries: readDeclaredPlugins(directory),
+  });
+  const before = yield* state;
+  const result = runCli(directory, ["plugin", "remove", "echo"]);
+  assert.strictEqual(result.status, 1);
+  assert.include(result.stderr, `${message} Remove them or change their triggers first.`);
+  const after = yield* state;
+  assert.deepStrictEqual(after, before);
+  assert.deepStrictEqual(after.entries, [
+    { name: echoName, entry: { package: echoPackage, greeting: "hello" } },
+  ]);
+});
+
+const removeEchoLoop = (directory: InstanceDirectory) =>
+  sqlite(
+    directory,
+    (sql) => sql`DELETE FROM usine_configuration_entities WHERE key = 'loop:app/pings'`,
+  );
+
+describe("usine plugin remove", { timeout: 120_000 }, () => {
   // The removal went through while only a rule listened, and the next start exited.
   it.live.each([
     { listeners: "a rule", message: "Supervisor rules on echo: ready." },
@@ -226,27 +254,22 @@ describe("usine plugin remove", { timeout: 60_000 }, () => {
     },
   ])("refuses while $listeners of the instance listens to the plugin", ({ listeners, message }) =>
     Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
       const { directory } = yield* echoInstance;
-      if (listeners === "a rule")
-        yield* sqlite(
-          directory,
-          (sql) => sql`DELETE FROM usine_configuration_entities WHERE key = 'loop:app/pings'`,
-        );
-      const state = Effect.all({
-        files: fileSystem.readDirectory(`${directory}/plugins`, { recursive: true }),
-        manifest: fileSystem.readFileString(`${directory}/plugins/package.json`),
-        entries: readDeclaredPlugins(directory),
-      });
-      const before = yield* state;
-      const result = runCli(directory, ["plugin", "remove", "echo"]);
-      assert.strictEqual(result.status, 1);
-      assert.include(result.stderr, `${message} Remove them or change their triggers first.`);
-      const after = yield* state;
-      assert.deepStrictEqual(after, before);
-      assert.deepStrictEqual(after.entries, [
-        { name: echoName, entry: { package: echoPackage, greeting: "hello" } },
-      ]);
+      if (listeners === "a rule") yield* removeEchoLoop(directory);
+      yield* assertRemovalRefused(directory, message);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // A removal that counts only paused or loaded rules takes the plugin from a resumed rule.
+  it.live("refuses while a resumed rule waits for the plugin, which isn't loaded", () =>
+    Effect.gen(function* () {
+      const { directory, installEcho } = yield* echoInstance;
+      yield* config(directory, ["edit", "rule", "ready"], "sed -i.bak s/true/false/");
+      yield* removeEchoLoop(directory);
+      yield* installEcho({ range: "^99.0.0" });
+      const without = yield* loadedAtStart(directory);
+      assert.deepStrictEqual(without.rules, [{ ...unloadedRule, paused: false }]);
+      yield* assertRemovalRefused(directory, "Supervisor rules on echo: ready.");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

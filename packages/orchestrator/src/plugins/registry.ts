@@ -248,7 +248,7 @@ export const knownPlugin = (
 /**
  * The settings and secrets that a configuration's entries are checked against: those of each
  * plugin that the loader imported, loaded or failed after its import under its own name, with the
- * names of the plugins that ship with the server, whatever their load.
+ * names of the plugins that ship with the server, whatever their load, and of the loaded ones.
  */
 const knownPlugins = (loads: ReadonlyArray<PluginLoad>): KnownPlugins => ({
   plugins: loads.flatMap((load) =>
@@ -261,6 +261,7 @@ const knownPlugins = (loads: ReadonlyArray<PluginLoad>): KnownPlugins => ({
     ),
   ),
   bundled: loads.filter(({ origin }) => origin.bundled).map(({ origin }) => origin.name),
+  loaded: loadedPlugins(loads).map(({ name }) => name),
 });
 
 /**

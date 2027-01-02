@@ -64,10 +64,9 @@ import {
   PromptTemplate,
 } from "./loop.ts";
 import { AgentPersona, AgentName, DecisionBrain } from "@usine/core/agent";
-import type { PluginName, StreamName } from "@usine/core/plugin";
+import { PluginName, type StreamName } from "@usine/core/plugin";
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import {
-  checkPluginEntries,
   isBundledPlugin,
   MOVED_POLL_INTERVAL_MESSAGE,
   MOVED_WEBHOOKS_MESSAGE,
@@ -682,45 +681,21 @@ const movedKeys = (file: InstancePath, fields: Schema.JsonObject) => {
     : Option.none();
 };
 
-// Stryker disable next-line StringLiteral: The span name only labels traces of the decoding.
-const decodeUsineYaml = Effect.fn("ConfigParser.decodeUsineYaml")(
-  (file: InstancePath, source: string): Effect.Effect<UsineConfig, ConfigFileError> =>
-    Effect.gen(function* () {
-      const yaml = yield* parseYaml(file, source);
-      const fields = jsonObject(yaml);
-      // An empty list, which earlier versions exported, declares nothing and is dropped.
-      const declared = Option.flatMap(fields, ({ labels }) => Option.fromUndefinedOr(labels));
-      if (Option.exists(declared, (labels) => !Array.isArray(labels) || labels.length > 0)) {
-        const message = Option.exists(fields, ({ version }) => version === 1)
-          ? VERSION_1_LABELS_MESSAGE
-          : INSTANCE_LABELS_MESSAGE;
-        return yield* ConfigFileError.make({
-          file,
-          stage: "schema",
-          expression: Option.none(),
-          message,
-          details: [{ path: ["labels"], message }],
-        });
-      }
-      const moved = Option.flatMap(fields, (value) => movedKeys(file, value));
-      if (Option.isSome(moved)) return yield* moved.value;
-      const retired = retiredEffort(file, "settings", yaml);
-      if (Option.isSome(retired)) return yield* retired.value;
-      const withoutLabels = Option.map(fields, ({ labels: _labels, ...rest }) => rest);
-      const settings = Option.flatMap(withoutLabels, (value) =>
-        Option.fromUndefinedOr(value.settings),
-      );
-      const config = Option.isNone(withoutLabels)
-        ? yaml
-        : Option.isSome(settings)
-          ? { ...withoutLabels.value, settings: yield* dropRemovedKeys(file, settings.value) }
-          : withoutLabels.value;
-      return yield* Schema.decodeUnknownEffect(UsineConfig)(config, {
-        onExcessProperty: "error",
-        errors: "all",
-      }).pipe(Effect.mapError((error) => schemaError(file, error)));
-    }),
-);
+/** Fails with the problems of `config`'s plugin entries that `catalog` finds, at their paths. */
+const checkPluginEntries = (
+  file: InstancePath,
+  catalog: KnownPlugins,
+  config: UsineConfig,
+): Effect.Effect<UsineConfig, ConfigFileError> => {
+  const problems = Object.entries(config.plugins).flatMap(([name, entry]) =>
+    pluginEntryProblems(catalog, PluginName.make(name), entry).map(
+      ({ path, message }): Problem => ({ path: ["plugins", name, ...path], message }),
+    ),
+  );
+  return Arr.isArrayNonEmpty(problems)
+    ? Effect.fail(problemsError(file, problems))
+    : Effect.succeed(config);
+};
 
 const makeParseUsineYaml = (
   catalog: KnownPlugins,
@@ -730,10 +705,41 @@ const makeParseUsineYaml = (
   Effect.fn("ConfigParser.parseUsineYaml")(
     (file: InstancePath, source: string): Effect.Effect<UsineConfig, ConfigFileError> =>
       Effect.gen(function* () {
-        const config = yield* decodeUsineYaml(file, source);
-        yield* checkRules(file, config.rules, streams, engine);
-        yield* checkPluginEntries(file, catalog, config.plugins);
-        return config;
+        const yaml = yield* parseYaml(file, source);
+        const fields = jsonObject(yaml);
+        // An empty list, which earlier versions exported, declares nothing and is dropped.
+        const declared = Option.flatMap(fields, ({ labels }) => Option.fromUndefinedOr(labels));
+        if (Option.exists(declared, (labels) => !Array.isArray(labels) || labels.length > 0)) {
+          const message = Option.exists(fields, ({ version }) => version === 1)
+            ? VERSION_1_LABELS_MESSAGE
+            : INSTANCE_LABELS_MESSAGE;
+          return yield* ConfigFileError.make({
+            file,
+            stage: "schema",
+            expression: Option.none(),
+            message,
+            details: [{ path: ["labels"], message }],
+          });
+        }
+        const moved = Option.flatMap(fields, (value) => movedKeys(file, value));
+        if (Option.isSome(moved)) return yield* moved.value;
+        const retired = retiredEffort(file, "settings", yaml);
+        if (Option.isSome(retired)) return yield* retired.value;
+        const withoutLabels = Option.map(fields, ({ labels: _labels, ...rest }) => rest);
+        const settings = Option.flatMap(withoutLabels, (value) =>
+          Option.fromUndefinedOr(value.settings),
+        );
+        const config = Option.isNone(withoutLabels)
+          ? yaml
+          : Option.isSome(settings)
+            ? { ...withoutLabels.value, settings: yield* dropRemovedKeys(file, settings.value) }
+            : withoutLabels.value;
+        const decoded = yield* Schema.decodeUnknownEffect(UsineConfig)(config, {
+          onExcessProperty: "error",
+          errors: "all",
+        }).pipe(Effect.mapError((error) => schemaError(file, error)));
+        yield* checkRules(file, decoded.rules, streams, engine);
+        return yield* checkPluginEntries(file, catalog, decoded);
       }),
   );
 
@@ -1126,11 +1132,6 @@ export class ConfigParser extends Context.Service<
       file: InstancePath,
       source: string,
     ) => Effect.Effect<UsineConfig, ConfigFileError>;
-    /** Parses `usine.yaml` contents without the checks of the rules and of the plugins' entries. */
-    readonly decodeUsineYaml: (
-      file: InstancePath,
-      source: string,
-    ) => Effect.Effect<UsineConfig, ConfigFileError>;
     /** Checks the stream and the condition of `rule`, at paths inside the rule. */
     readonly checkRule: (
       file: InstancePath,
@@ -1197,9 +1198,8 @@ export class ConfigParser extends Context.Service<
     /**
      * Returns the problem of a loop or rule `value`, in either form, whose `trigger.on` names a stream
      * of a plugin that isn't loaded, or `None`: a plugin that ships with the server or one of
-     * `declared`, which the configuration has an entry for, and that declares no registered
-     * stream. A stream of any other unregistered plugin returns `None`, so that validation
-     * refuses it.
+     * `declared`, which the configuration has an entry for. Any other unregistered stream returns
+     * `None`, so that validation refuses it.
      */
     readonly unloadedStream: (
       file: InstancePath,
@@ -1245,7 +1245,6 @@ export const makeConfigParser = (
   configWarnings: makeConfigWarnings(engine),
   checkLoopDraft: makeCheckLoopDraft(tools, effects, engine, streams),
   parseUsineYaml: makeParseUsineYaml(plugins, streams, engine),
-  decodeUsineYaml,
   checkRule: (file, rule) => checkRule(file, rule, streams, engine),
   pluginEntryProblems: (name, entry) => pluginEntryProblems(plugins, name, entry),
   isBundled: (name) => isBundledPlugin(plugins, name),
@@ -1274,6 +1273,8 @@ export const makeConfigParser = (
         const named = declared.has(plugin) || plugins.bundled.some((bundled) => bundled === plugin);
         return !named ||
           Option.isSome(streams.get(stream)) ||
+          plugins.loaded.some((name) => name === plugin) ||
+          // The server's own streams belong to no plugin.
           streams.streams.some(({ name }) => pluginOfStream(name) === plugin)
           ? Option.none()
           : Option.some(unknownStreamError(file, streams, stream));

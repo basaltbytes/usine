@@ -34,9 +34,9 @@ import { FetchHttpClient } from "effect/http";
 const catalogWith = (candidates: ReadonlyArray<KnownPlugin>) =>
   Layer.effect(
     PluginCatalog,
-    Effect.map(PluginCatalog, ({ plugins, bundled }) => ({
-      plugins: [...plugins, ...candidates],
-      bundled,
+    Effect.map(PluginCatalog, (known) => ({
+      ...known,
+      plugins: [...known.plugins, ...candidates],
     })),
   );
 

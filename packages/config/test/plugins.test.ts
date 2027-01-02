@@ -188,6 +188,7 @@ describe("plugin entries", () => {
       const unloaded = makeConfigParser(makeExpressionEngine(), testStreamCatalog, {
         plugins: [],
         bundled: [testGitHubPlugin.name],
+        loaded: [],
       });
       const bundled = yield* unloaded.parseUsineYaml(
         file,
@@ -445,6 +446,7 @@ describe("plugin entries", () => {
       const unloaded = makeConfigParser(makeExpressionEngine(), streams, {
         ...catalog,
         plugins: catalog.plugins.filter(({ name }) => name !== "schedule"),
+        loaded: catalog.loaded.filter((name) => name !== "schedule"),
       });
       const configuration = yield* withDeveloper([]);
       const saved = yield* commit(
@@ -661,7 +663,9 @@ it.live("moves the GitHub keys of a store that is invalid after the move for ano
       ...testGitHubPlugin,
       settings: Schema.Struct({ poll_interval: Schema.String }),
     };
-    const store = yield* openWith(parserWith({ plugins: [github], bundled: [github.name] }));
+    const store = yield* openWith(
+      parserWith({ plugins: [github], bundled: [github.name], loaded: [] }),
+    );
     const refused = yield* store.read.pipe(Effect.flip);
     assert(Schema.is(ConfigurationInvalid)(refused.cause));
     const messages = refused.cause.problems
