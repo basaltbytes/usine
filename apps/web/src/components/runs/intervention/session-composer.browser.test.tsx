@@ -213,7 +213,7 @@ it("sends with Enter, once, and takes a new line with Shift+Enter", async () => 
 // Catches a box that shows Pause while its message is on the way, and one that loses the text typed
 // meanwhile.
 it("keeps what the operator types while a message is sent", async () => {
-  await commands.interventionResponses(200, true);
+  await commands.interventionResponses(200, "deferred");
   mount(transcript([]));
   await box().fill("Go on");
   await button("Send").click();
@@ -237,7 +237,7 @@ it.each([
     events: [{ applied: { _tag: "Interrupt" }, state: { held: false, paused: true } }],
   },
 ])("keeps the draft typed during a $name", async ({ name, events }) => {
-  await commands.interventionResponses(200, true);
+  await commands.interventionResponses(200, "deferred");
   mount(transcript(events));
   await button(name).click();
   await expect.poll(actions).toHaveLength(1);

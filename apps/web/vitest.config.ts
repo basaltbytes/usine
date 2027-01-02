@@ -437,12 +437,16 @@ export default mergeConfig(
                     });
                   });
                 },
-                // Answers each intervention with `status`, after `releaseInterventions` when `hold` is
-                // set, and records it.
-                interventionResponses: async ({ page }, status: 200 | 503, hold?: boolean) => {
+                // Answers each intervention with `status` and records it: at once, or after
+                // `releaseInterventions` when `mode` is `deferred`.
+                interventionResponses: async (
+                  { page },
+                  status: 200 | 503,
+                  mode: "immediate" | "deferred" = "immediate",
+                ) => {
                   interventionRequests.set(page, []);
                   const released = new Promise<void>((resolve) => {
-                    if (hold !== true) resolve();
+                    if (mode === "immediate") resolve();
                     interventionReleases.set(page, resolve);
                   });
                   await page.unroute("**/api/agents");
