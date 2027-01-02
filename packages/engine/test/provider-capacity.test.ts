@@ -70,11 +70,9 @@ const stoppedAfterRefusal = Effect.fn("test.stoppedAfterRefusal")(function* (
   others: ReadonlyArray<Submission> = [],
 ) {
   const running = yield* Deferred.make<void>();
-  const free = yield* Deferred.make<void>();
-  yield* Deferred.succeed(free, undefined);
   const provider = yield* scriptedProvider(minutes(1), {
     answers: false,
-    holds: [running, ...others.map(() => running), free],
+    holds: [running],
   });
   const scope = yield* Scope.make();
   const services = yield* Scope.provide(
@@ -96,6 +94,8 @@ const stoppedAfterRefusal = Effect.fn("test.stoppedAfterRefusal")(function* (
   const open = yield* awaitOpen(engine, expected, expected.length);
   assert.deepStrictEqual(open, expected);
   yield* Scope.close(scope, Exit.void);
+  // An open Attempt may not have reached the provider yet, so no hold can depend on how many did.
+  yield* Deferred.succeed(running, undefined);
   return { provider, refused, later, others: otherRuns } as const;
 });
 
