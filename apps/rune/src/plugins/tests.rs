@@ -217,9 +217,9 @@ fn opens(id: &str, key: &str, code: &str) -> ScriptFiles {
     plugin(id, &name, contributes, code)
 }
 
-/// The plugin `builds` for the contract 0.10.
+/// The plugin `builds` for the contract 0.99, which the app doesn't have.
 fn newer(code: &str) -> ScriptFiles {
-    for_contract("0.10", code)
+    for_contract("0.99", code)
 }
 
 /// The plugin `builds` for the contract `version`.
@@ -556,18 +556,21 @@ fn a_plugin_that_is_off_gives_back_what_it_covered() {
 /// before.
 #[test]
 fn a_plugin_for_another_contract_is_not_started() {
-    for contract in ["0.8", "0.10"] {
-        let other = for_contract(contract, &code("nav.board", "Builds"));
+    for version in ["0.8", "0.99"] {
+        let other = for_contract(version, &code("nav.board", "Builds"));
         let (mut rt, _sent) = mount(vec![other], &[]);
-        assert_eq!(status(&rt, "builds"), Status::NotCompatible, "{contract}");
+        assert_eq!(status(&rt, "builds"), Status::NotCompatible, "{version}");
         assert_eq!(entry(&rt, "builds.item"), None);
         rt.update(|state, tx| {
             state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
         });
         frame(&mut rt);
-        let words = format!("Builds requires contract {contract}. This version of usine has 0.9.");
+        let words = format!(
+            "Builds requires contract {version}. This version of usine has {}.",
+            contract::VERSION
+        );
         let mut shown = rt.elements().into_iter().filter_map(|e| e.text);
-        assert!(shown.any(|text| text == words), "{contract}");
+        assert!(shown.any(|text| text == words), "{version}");
     }
 }
 

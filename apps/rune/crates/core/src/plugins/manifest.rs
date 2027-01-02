@@ -260,15 +260,17 @@ pub fn is_script_id(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::sync::LazyLock;
 
     use super::*;
 
-    const BUILDS: &str = r#"{
+    static BUILDS: LazyLock<String> = LazyLock::new(|| {
+        r#"{
         "$schema": "./usine.schema.json",
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.9",
+        "contract": "CONTRACT",
         "contributes": {
             "commands": [{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }],
             "slots": {
@@ -277,7 +279,9 @@ mod tests {
             },
             "pages": [{ "id": "history", "title": "Build history", "icon": "chart" }]
         }
-    }"#;
+    }"#
+        .replace("CONTRACT", contract::VERSION)
+    });
 
     fn problem(from: &str, to: &str) -> String {
         assert!(BUILDS.contains(from), "{from}");
@@ -457,7 +461,7 @@ mod tests {
             assert_eq!(error, format!("id can't be {taken}, because usine uses it"));
         }
         assert_eq!(
-            check(BUILDS, "other").expect_err("another folder"),
+            check(&BUILDS, "other").expect_err("another folder"),
             "id must be the name of the folder, other"
         );
     }
