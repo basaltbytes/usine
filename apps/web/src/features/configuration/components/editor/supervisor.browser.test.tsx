@@ -107,6 +107,7 @@ const noModel: Problem = {
   path: ["settings", "supervisor", "model"],
   message: "Expected a non-blank model ID",
 };
+const unknownHarness: Problem = { ...noHarness, message: "Unknown harness" };
 const unknownModel: Problem = { ...noModel, message: "Unknown model" };
 const tooManyChildren: Problem = {
   path: ["settings", "max_children"],
@@ -148,10 +149,13 @@ const draftChecked = () =>
   expect.element(page.getByText(tooManyChildren.message, { exact: true })).toBeVisible();
 
 // Catches an empty harness or model that shows a problem before the save, one that shows none, the
-// schema's message or the other field's prompt after it, and a chosen value whose problem waits for
-// the save.
+// schema's message or the other field's prompt after it, a chosen value whose problem waits for the
+// save, and one that hides a problem that only the save finds.
 it("asks for the harness and the model of a new supervisor only after a save", async () => {
-  await mountSettings(configurationFixture(), [refusalOf([noHarness, noModel])]);
+  await mountSettings(configurationFixture(), [
+    refusalOf([noHarness, noModel]),
+    refusalOf([unknownHarness]),
+  ]);
   const model = suggestedModels(modelCatalog, "codex")[0]?.id ?? "";
   await commands.configurationDraftAnswers(
     JSON.stringify([
@@ -176,6 +180,9 @@ it("asks for the harness and the model of a new supervisor only after a save", a
   await page.getByRole("option", { name: "Codex", exact: true }).click();
   await expect.element(supervisorField("model")).toHaveAccessibleDescription("Unknown model");
   await expect.element(supervisorField("harness")).not.toHaveAccessibleDescription(anyProblem);
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(supervisorField("harness")).toHaveAccessibleDescription(/Unknown harness$/u);
 });
 
 // Catches a field whose problem shows or stays hidden by whether the other field is empty.
@@ -185,10 +192,7 @@ it("holds back only the problem of the field that is empty", async () => {
   await commands.configurationDraftAnswers(
     JSON.stringify([
       draftAnswer({ harness: "", model: "unlisted" }, [noHarness, unknownModel]),
-      draftAnswer({ harness: "codex", model: "" }, [
-        { ...noHarness, message: "Unknown harness" },
-        noModel,
-      ]),
+      draftAnswer({ harness: "codex", model: "" }, [unknownHarness, noModel]),
     ]),
   );
   const supervised = page.getByRole("checkbox", { name: "Run a supervisor", exact: true });

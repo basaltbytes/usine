@@ -5,8 +5,8 @@ use rune::{Key, Runtime};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{
-    ConfigProblem, ConfigurationDraftView, ConfigurationEntityKey, ConfigurationReplacement,
-    EntityConfigProblem, ModelCatalog, ModelOptionChoice,
+    ConfigProblem, ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey,
+    ConfigurationReplacement, EntityConfigProblem, ModelCatalog, ModelOptionChoice,
 };
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, ConfigurationEntityProbe, ConfigurationWriteError,
@@ -289,31 +289,40 @@ impl Form {
         });
     }
 
-    /// Waits for the check that follows a change to the draft, and answers it with `problems`.
+    /// Waits for the check that follows a change to the form, and answers it with `problems`.
     fn check(&mut self, problems: &[ConfigProblem]) {
         // The form checks a draft once it has been unchanged for 300 ms.
         self.frame();
         self.rt.frame(0.5);
-        self.answer(problems);
+        let (request, draft) = self.sent_draft();
+        let ConfigurationDraft::Form { value } = draft else {
+            panic!("the form sent {draft:?}");
+        };
+        assert_eq!(value.pointer(self.path), Some(self.brain()));
+        // JSON is YAML too.
+        let text = value.to_string();
+        self.answer(request, value, &text, problems);
     }
 
-    /// Answers the draft that the form sent with `problems`.
-    fn answer(&mut self, problems: &[ConfigProblem]) {
-        let mut sent = std::iter::from_fn(|| self.rx.try_recv().ok());
-        let request = sent.find_map(|command| match command {
-            AppCommand::CheckConfigurationDraft { request, .. } => Some(request),
+    /// Returns the last draft that the editor sent to check, and the ID of its request.
+    fn sent_draft(&mut self) -> (String, ConfigurationDraft) {
+        let sent = std::iter::from_fn(|| self.rx.try_recv().ok());
+        let drafts = sent.filter_map(|command| match command {
+            AppCommand::CheckConfigurationDraft { request, draft, .. } => Some((request, draft)),
             _ => None,
         });
+        drafts.last().expect("a draft")
+    }
+
+    /// Answers the check `request` with the form and the text of its draft, and `problems`.
+    fn answer(&mut self, request: String, value: Value, text: &str, problems: &[ConfigProblem]) {
         let result = Ok(ConfigurationDraftView {
             key: ConfigurationEntityKey::new(self.kind, self.identifier),
-            value: self.rt.state.entity_editor.form_value.clone(),
-            text: String::new(),
+            value,
+            text: text.to_owned(),
             problems: problems.to_vec(),
         });
-        self.apply(BackendEvent::ConfigurationDraftChecked {
-            request: request.expect("a draft"),
-            result,
-        });
+        self.apply(BackendEvent::ConfigurationDraftChecked { request, result });
     }
 
     /// Saves the form, and answers that the instance refuses it for `problems`.
@@ -449,38 +458,95 @@ fn a_new_supervisor_asks_for_its_harness_and_model_only_after_a_save() {
     assert_eq!(form.alerts("Model"), ["Unknown model"]);
 }
 
-/// Catches a prompt at a field that the refused save doesn't name, and a refusal that outlives the
-/// supervisor that it was for, at the field or in the summary.
+/// Catches a prompt at an empty field that the refused save doesn't name, and a refusal that outlives
+/// the supervisor that it was for, at the field or in the summary.
 #[test]
 fn a_supervisor_that_is_turned_on_again_has_no_problem_of_the_one_before() {
-    let empty = [settings_problem("supervisor.model", NO_MODEL)];
-    let mut form = new_supervisor("instance-settings", &HARNESSES);
-    assert_eq!(form.brain(), &json!({ "harness": "codex", "model": "" }));
-    form.check(&empty);
-    assert_eq!(form.alerts("Model"), NONE);
-    form.save_refused_for(&empty);
-    assert_eq!(form.alerts("Harness"), NONE);
-    assert_eq!(form.alerts("Model"), ["Choose a model."]);
-    assert!(form.shows_refusal());
+    let no_harness = settings_problem("supervisor.harness", NO_HARNESS);
+    let no_model = settings_problem("supervisor.model", NO_MODEL);
+    let (harness, model) = (["Choose a harness."], ["Choose a model."]);
+    // Without a harness to start with, both fields are empty, and the save is refused for one.
+    for (harnesses, refused, at_harness, at_model) in [
+        (&HARNESSES[..], &no_model, &NONE[..], &model[..]),
+        (&[], &no_model, &NONE, &model),
+        (&[], &no_harness, &harness, &NONE),
+    ] {
+        let mut form = new_supervisor("instance-settings", harnesses);
+        let first = harnesses.first().copied().unwrap_or_default();
+        assert_eq!(form.brain(), &json!({ "harness": first, "model": "" }));
+        form.check(std::slice::from_ref(&no_model));
+        assert_eq!(form.alerts("Model"), NONE);
+        form.save_refused_for(std::slice::from_ref(refused));
+        assert_eq!(form.alerts("Harness"), at_harness);
+        assert_eq!(form.alerts("Model"), at_model);
+        assert!(form.shows_refusal());
 
-    form.click("instance-supervisor-enabled");
-    assert!(!form.shows_refusal());
-    form.click("instance-supervisor-enabled");
-    assert_eq!(form.alerts("Model"), NONE);
-    assert!(!form.shows_refusal());
+        form.click("instance-supervisor-enabled");
+        assert!(!form.shows_refusal());
+        form.click("instance-supervisor-enabled");
+        assert_eq!(form.alerts("Harness"), NONE);
+        assert_eq!(form.alerts("Model"), NONE);
+        assert!(!form.shows_refusal());
+    }
 }
 
-/// Catches a text editor that hides the problems of an empty model as the form does.
+/// Catches a text editor that hides the problem of an empty model as the form does, and one that
+/// leaves a text for its form while the text has no form. The answers are those of the server.
 #[test]
 fn the_text_of_a_new_supervisor_shows_the_problem_of_its_empty_model() {
+    const TEXT: &str = "version: 2
+settings:
+  supervisor:
+    harness: codex
+    model: \"\"
+  web_pages: all
+  upgrade_channel: latest
+  upgrade_mode: propose
+";
+    let settings = |model: &str| {
+        json!({
+            "version": 2,
+            "settings": {
+                "supervisor": { "harness": "codex", "model": model },
+                "web_pages": "all",
+                "upgrade_channel": "latest",
+                "upgrade_mode": "propose",
+            },
+        })
+    };
+    let source = |text: &str| ConfigurationDraft::Source {
+        text: text.to_owned(),
+    };
     let empty = [settings_problem("supervisor.model", NO_MODEL)];
-    let mut form = new_supervisor("instance-settings", &HARNESSES);
-    for (text_mode, shown) in [(true, true), (false, false)] {
-        form.toggle();
-        form.answer(&empty);
-        assert_eq!(form.rt.state.entity_editor.text_mode, text_mode);
-        assert_eq!(form.says(NO_MODEL), shown, "text: {text_mode}");
-    }
+    let mut form = Form::mount("instance-settings", |state| {
+        state.entity_editor.form_value = json!({ "version": 2, "settings": {} });
+    });
+    form.click("instance-supervisor-enabled");
+
+    form.toggle();
+    let (request, draft) = form.sent_draft();
+    let value = settings("");
+    assert_eq!(draft, ConfigurationDraft::Form { value });
+    form.answer(request, settings(""), TEXT, &empty);
+    assert!(form.rt.state.entity_editor.text_mode);
+    assert!(form.says(NO_MODEL));
+
+    form.toggle();
+    let (request, draft) = form.sent_draft();
+    assert_eq!(draft, source(TEXT));
+    form.answer(request, Value::Null, TEXT, &empty);
+    assert!(form.rt.state.entity_editor.text_mode);
+    assert!(form.says(NO_MODEL));
+
+    let corrected = TEXT.replace("\"\"", "typed");
+    form.type_in("entity-source-textarea-settings-instance", &corrected);
+    form.toggle();
+    let (request, draft) = form.sent_draft();
+    assert_eq!(draft, source(&corrected));
+    form.answer(request, settings("typed"), &corrected, &[]);
+    assert!(!form.rt.state.entity_editor.text_mode);
+    assert_eq!(form.brain()["model"], "typed");
+    assert_eq!(form.alerts("Model"), NONE);
 }
 
 /// Catches a change to one field that drops the refusal of a field that kept its value, and one that
@@ -500,11 +566,21 @@ fn a_change_drops_only_the_refusals_of_the_values_that_it_replaces() {
         settings_problem("supervisor.effort", TOO_LONG),
     ];
     form.save_refused_for(&refused);
+    form.set(BrainField::Model, "a");
+    assert_eq!(form.alerts("Model"), ["Unknown model"]);
     form.set(BrainField::Model, "another");
     assert_eq!(form.alerts("Harness"), ["Unknown harness"]);
     assert_eq!(form.alerts("Model"), NONE);
     assert_eq!(form.alerts("Effort"), [TOO_LONG]);
 
+    // The catalog doesn't list this model, so it stays with another harness.
+    form.save_refused_for(&refused);
+    form.set(BrainField::Harness, "pi");
+    assert_eq!(form.brain()["model"], "another");
+    assert_eq!(form.alerts("Harness"), NONE);
+    assert_eq!(form.alerts("Model"), ["Unknown model"]);
+
+    form.set(BrainField::Harness, "codex");
     form.set(BrainField::Model, "a");
     form.save_refused_for(&refused);
     form.set(BrainField::Harness, "pi");
@@ -514,7 +590,23 @@ fn a_change_drops_only_the_refusals_of_the_values_that_it_replaces() {
     assert_eq!(form.alerts("Effort"), [TOO_LONG]);
 }
 
-/// Catches **Supervisor setup** with the prompts of the instance settings.
+/// Catches a change of the harness that drops the refusal of an empty model, at the field or in the
+/// summary, when the catalog has no model to put in its place.
+#[test]
+fn an_empty_model_keeps_its_refusal_when_a_new_harness_has_no_model() {
+    let empty = [settings_problem("supervisor.model", NO_MODEL)];
+    let mut form = new_supervisor("instance-settings", &HARNESSES);
+    form.apply(BackendEvent::ModelCatalogLoadFailed);
+    form.save_refused_for(&empty);
+    form.set(BrainField::Harness, "pi");
+    assert_eq!(form.brain(), &json!({ "harness": "pi", "model": "" }));
+    form.check(&empty);
+    assert_eq!(form.alerts("Model"), ["Choose a model."]);
+    assert!(form.shows_refusal());
+}
+
+/// Catches **Supervisor setup** with the prompts of the instance settings, or with their rule that a
+/// new value drops the refusal of the one before.
 #[test]
 fn supervisor_setup_shows_the_problem_of_an_empty_model_at_once() {
     let empty = [settings_problem("supervisor.model", NO_MODEL)];
@@ -523,6 +615,10 @@ fn supervisor_setup_shows_the_problem_of_an_empty_model_at_once() {
     assert_eq!(form.alerts("Model"), [NO_MODEL]);
     form.save_refused_for(&empty);
     assert_eq!(form.alerts("Model"), [NO_MODEL]);
+    form.set(BrainField::Model, "another");
+    assert_eq!(form.brain()["model"], "another");
+    assert_eq!(form.alerts("Model"), [NO_MODEL]);
+    assert!(form.shows_refusal());
 }
 
 /// Catches a form that suggests something else than the web app for the same catalog, that hides

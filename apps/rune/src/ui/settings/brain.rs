@@ -174,8 +174,8 @@ impl BrainForm {
         }
     }
 
-    /// Drops the problems of a refused save at those of `fields` that have a prompt, because their
-    /// values changed. The problems of every other field stay until the next save.
+    /// Drops the problems of a refused save at those of `fields` that have a prompt. The problems of
+    /// every other field stay until the next save.
     pub fn drop_refusals(&self, editor: &mut EntityEditorState, fields: &[BrainField]) {
         let Some(ConfigurationWriteError::ConfigurationInvalid { problems, .. }) =
             &mut editor.write_error
@@ -216,11 +216,19 @@ impl BrainForm {
         self.owner.read(&state.entity_editor, field).to_owned()
     }
 
+    /// Writes `value` to `field`. A refusal is for the value that the save sent, so it stays at a
+    /// field that already has `value`.
+    fn replace(&self, editor: &mut EntityEditorState, field: BrainField, value: String) {
+        if self.owner.read(editor, field) != value {
+            self.drop_refusals(editor, &[field]);
+        }
+        self.owner.write(editor, field, value);
+    }
+
     /// Changes `field` as the operator typed it. A blank effort is an unset one.
     fn typed(&self, state: &mut AppState, field: BrainField, value: String) {
         (self.start)(state);
-        self.owner.write(&mut state.entity_editor, field, value);
-        self.drop_refusals(&mut state.entity_editor, &[field]);
+        self.replace(&mut state.entity_editor, field, value);
         state.entity_editor.changed();
     }
 
@@ -238,9 +246,7 @@ impl BrainForm {
         let model = self.owner.read(editor, BrainField::Model);
         let catalog = &state.model_catalog;
         if let Some(model) = catalog.replacement_model(previous, &harness, model) {
-            self.owner
-                .write(editor, BrainField::Model, model.to_owned());
-            self.drop_refusals(editor, &[BrainField::Model]);
+            self.replace(editor, BrainField::Model, model.to_owned());
         }
         self.typed(state, BrainField::Harness, harness);
     }
