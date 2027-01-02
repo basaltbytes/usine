@@ -8,7 +8,6 @@ import { PluginName } from "@usine/core/plugin";
 import { Effect, FileSystem, Option, Path, Result, type Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
-import { runCommand } from "../../src/command.ts";
 import { configCommand } from "../../src/configuration/cli.ts";
 import { parseConfigCommand } from "../../src/configuration/command.ts";
 import { addPlugin } from "../../src/plugins/add.ts";
@@ -17,7 +16,7 @@ import { readDeclaredPlugins } from "../../src/plugins/plugins.ts";
 import { removePlugin } from "../../src/plugins/remove.ts";
 import { type PluginSource, sourceText } from "../../src/plugins/source.ts";
 import { echoName, echoPackage } from "./echo.ts";
-import { writePlugin } from "./fixture.ts";
+import { pluginRepository } from "./repository.ts";
 
 const mirrorName = PluginName.make("mirror");
 const mirrorPackage = "usine-plugin-mirror";
@@ -58,33 +57,6 @@ const installedPlugins = (directory: InstanceDirectory) =>
         .map(({ name }) => name),
     ),
   );
-
-/** Creates a Git repository in `root` that has the plugin `name`, and returns its source. */
-const pluginRepository = Effect.fnUntraced(function* (
-  root: string,
-  name: string,
-  packageName: string,
-) {
-  const folder = writePlugin(root, packageName, { name, range: "*" });
-  const git = (...args: ReadonlyArray<string>) => runCommand("git", args, folder, "30 seconds");
-  yield* git("init", "--quiet");
-  yield* git("add", "-A");
-  yield* git(
-    "-c",
-    "user.name=usine",
-    "-c",
-    "user.email=usine@example.com",
-    "commit",
-    "--quiet",
-    "-m",
-    "Create the plugin",
-  );
-  return {
-    _tag: "Git",
-    repository: `git+file://${folder}`,
-    ref: Option.none(),
-  } satisfies PluginSource;
-});
 
 /**
  * Creates an instance that has only the two files of the `plugins` folder that are committed, for

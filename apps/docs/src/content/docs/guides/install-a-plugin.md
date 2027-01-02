@@ -65,6 +65,8 @@ In a folder that installs the server itself, such as one from `npm create usine`
    usine restart
    ```
 
+   If usine is stopped, run `usine up` instead.
+
 6. Add a loop on one of the plugin's streams, such as `echo.ping`. See [Write a loop](/guides/write-a-loop/).
 
 ## Check the result
@@ -97,6 +99,7 @@ usine runs without a plugin that it doesn't load, and quarantines the loops and 
 | --- | --- |
 | `1.1.0 needs @usine/plugin ^0.5.0, and this server has 0.4.0.` | No version is for your server. Upgrade usine, or wait for a version of the plugin for it. |
 | `The root of the repository has no usine plugin.` | Ask the plugin's author to publish it to npm, or to its own repository. |
+| `github ships with usine.` | Nothing to install. To change the plugin's settings, run `usine config edit plugin github`. |
 | `The repository can't be read.` | Check the repository's name. For a private repository, check that `git clone` works. |
 | `its package is new-plugin, not old-plugin.` | The repository has another plugin at this ref. Remove the old plugin with the command in the message, then add the new one. |
 | `another command changed it` | Another `usine plugin` command finished first. Run yours again. |
@@ -114,6 +117,10 @@ greeting: hello
 ```sh
 usine plugin add usine-plugin-echo --entry echo.yaml
 ```
+
+When the entry is invalid, the plugin stays installed without one, and the message names the problem in `echo.yaml`. Fix the file, then run the command again.
+
+Before the first `usine up`, the command also stores the folder's `usine.yaml`, and prints `Stored usine.yaml.` From then on, change the configuration with `usine config`, not in the file.
 
 ## Update or remove a plugin
 

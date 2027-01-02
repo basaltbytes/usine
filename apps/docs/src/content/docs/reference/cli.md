@@ -332,7 +332,7 @@ When a release has new migrations for the engine's or the configuration's tables
 
 ## usine plugin
 
-Run these commands in the instance folder, while usine runs or while it is stopped. A change applies at the next `usine restart`. See [Install a plugin](/guides/install-a-plugin/).
+Run these commands in the instance folder, while usine runs or while it is stopped. A change applies at the next start. The commands print the next step to run: `usine restart`, or `usine up` while usine is stopped. In a folder that installs the server itself, they print it as `npm run usine -- restart` or `pnpm usine restart`. See [Install a plugin](/guides/install-a-plugin/).
 
 When a release has new migrations for the engine's or the configuration's tables, `usine plugin remove` also exits without a change until `usine up` has migrated the database. So does `usine plugin add` when it would store an entry.
 
@@ -351,7 +351,9 @@ usine plugin add github:acme/usine-plugin-foo#v1.0.0
 
 Installs the plugin in the `plugins` folder with npm, loads it once, and stores its settings. It doesn't change the instance's `package.json`. Without a version, it takes the newest release whose range on `@usine/plugin` accepts the server's version, or the newest prerelease when no release does. When the plugin has an entry, the command replaces its version and keeps the entry. For an npm package whose version is already installed, it writes the package's files again, which repairs damaged ones. For the same repository and ref, it installs the commit in the lockfile again. Another ref replaces the commit.
 
-When the command refuses the plugin, the installed plugins stay as they were. When you leave the editor without saving, or the settings are invalid, the plugin is installed without an entry. `usine config edit plugin <name>` then adds one.
+When the command refuses the plugin, the installed plugins stay as they were. When you leave the editor without saving, or the settings are invalid, the plugin is installed without an entry. `usine config edit plugin <name>` then adds one. A plugin that ships with usine, such as `@usine/plugin-github`, is never installed.
+
+Before the first `usine up` in a folder, storing an entry also stores the folder's configuration files as the first revision, and the command prints `Stored usine.yaml.` Later edits of `usine.yaml` have no effect: change the configuration with [`usine config`](/reference/configuration/config/).
 
 ### usine plugin list
 

@@ -20,7 +20,7 @@ import {
   readDeclaredPlugins,
   serverModule,
 } from "./plugins.ts";
-import { addCommand, isGitSpec } from "./source.ts";
+import { addArguments, isGitSpec } from "./source.ts";
 
 /** What installed a plugin. */
 type PluginPlace = "server" | "plugins" | "instance";
@@ -45,9 +45,9 @@ export const sourceLabel = ({ place, spec }: ListedPlugin): string => {
   return Option.getOrElse(Option.filter(spec, isGitSpec), () => "npm");
 };
 
-/** Returns the command that installs `plugin` in the `plugins` folder at the version it has. */
-export const installCommand = (plugin: ListedPlugin): string =>
-  addCommand(
+/** Returns the arguments of `usine` that install `plugin` in `plugins` at the version it has. */
+export const installArguments = (plugin: ListedPlugin): string =>
+  addArguments(
     plugin.package,
     Option.filter(plugin.spec, isGitSpec).pipe(
       Option.orElse(() => plugin.version),
@@ -153,7 +153,7 @@ export const logInstancePackages = Effect.fn("Plugins.logInstancePackages")(
     for (const plugin of yield* listPlugins(directory, declared)) {
       if (plugin.place !== "instance" || !plugin.declared) continue;
       yield* Effect.logInfo(
-        `The plugin ${plugin.name} loads from the instance's package.json. To move it, run ${installCommand(plugin)}`,
+        `The plugin ${plugin.name} loads from the instance's package.json. To move it, run usine ${installArguments(plugin)}`,
       );
     }
   },

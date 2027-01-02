@@ -1,0 +1,155 @@
+// @module-tag git
+// @module-tag timing
+import { NodeServices } from "@effect/platform-node";
+import { assert, describe, it } from "@effect/vitest";
+import { jsonKey } from "@usine/core/json-key";
+import { Duration, Effect, FileSystem, Path, type Schema } from "effect";
+import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
+import { holdFileLock } from "../../src/file-lock.ts";
+import { instanceFiles } from "../../src/instance/record.ts";
+import { sourceText } from "../../src/plugins/source.ts";
+import { runCli } from "../support/up.ts";
+import { echoName, echoPackage } from "./echo.ts";
+import { pluginRepository } from "./repository.ts";
+
+/** Creates an instance folder that never started, and a Git repository that has echo. */
+const newInstance = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fileSystem.makeTempDirectoryScoped({
+    directory: sqliteTempDirectory(),
+    prefix: "usine-plugin-cli-",
+  });
+  const repository = yield* pluginRepository(root, echoName, echoPackage);
+  const source = sourceText(repository);
+  const directory = path.join(root, "instance");
+  const agents = path.join(directory, "agents");
+  yield* fileSystem.makeDirectory(agents, { recursive: true });
+  const write = (file: string, text: string) =>
+    fileSystem.writeFileString(path.join(directory, file), text);
+  yield* write("usine.yaml", jsonKey({ version: 2, repos: [{ name: "YOUR_ORG/YOUR_REPO" }] }));
+  yield* write("echo.yaml", "greeting: hello\n");
+  const plugin = (...args: ReadonlyArray<string>) =>
+    Effect.sync(() => runCli(directory, ["plugin", ...args]));
+  return {
+    directory,
+    agents,
+    plugins: path.join(directory, "plugins"),
+    source,
+    write,
+    plugin,
+    /** Runs `usine plugin` with `args`, which succeeds, and returns its output. */
+    printed: (...args: ReadonlyArray<string>) =>
+      plugin(...args).pipe(
+        Effect.map(({ status, stdout, stderr }) => {
+          assert.strictEqual(status, 0, stderr);
+          return stdout;
+        }),
+      ),
+  };
+});
+
+const scripts = { usine: "usine" };
+const dependencies = { "@usine/server": "0.10.1" };
+const forms: ReadonlyArray<{
+  readonly folder: string;
+  readonly manifest?: Schema.JsonObject;
+  readonly usine: string;
+}> = [
+  { folder: "without a package.json", usine: "usine" },
+  {
+    folder: "that create-usine makes with npm",
+    manifest: { scripts, dependencies },
+    usine: "npm run usine --",
+  },
+  {
+    folder: "that create-usine makes with pnpm",
+    manifest: { packageManager: "pnpm@11.20.0", scripts, dependencies },
+    usine: "pnpm usine",
+  },
+];
+
+describe("usine plugin", { timeout: 60_000 }, () => {
+  for (const { folder, manifest, usine } of forms) {
+    // A folder from create-usine has no global `usine`, so the printed commands didn't run there.
+    it.live(`prints commands that run in a folder ${folder}`, () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { directory, plugins, source, write, printed } = yield* newInstance;
+        if (manifest !== undefined) yield* write("package.json", jsonKey(manifest));
+        const { folder: state, lock } = instanceFiles(directory);
+        yield* fileSystem.makeDirectory(state);
+        // The commands find a running instance.
+        yield* holdFileLock(lock, Duration.seconds(1));
+
+        const undeclared = yield* printed("add", source);
+        assert.include(undeclared, `Run ${usine} config edit plugin echo to declare it.\n`);
+        const added = yield* printed("add", source, "--entry", "echo.yaml");
+        assert.include(added, `Change it with ${usine} config from now on.\n`);
+        assert.include(added, `Run ${usine} restart to load it.\n`);
+        yield* fileSystem.remove(`${plugins}/node_modules`, { recursive: true });
+        const listed = yield* printed("list");
+        assert.include(listed, `echo isn't installed. Run ${usine} plugin add ${source}.\n`);
+        const removed = yield* printed("remove", "echo");
+        assert.include(removed, `Run ${usine} restart to unload it.\n`);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+  }
+
+  // `usine restart` does nothing while the instance is stopped. After the first declaration, a
+  // change of usine.yaml had no effect, and no output said so.
+  it.live("prints usine up while stopped, and that the first declaration stores usine.yaml", () =>
+    Effect.gen(function* () {
+      const { source, printed } = yield* newInstance;
+      const stored = "Stored usine.yaml. Change it with usine config from now on.\n";
+      const first = yield* printed("add", source, "--entry", "echo.yaml");
+      assert.include(first, `Installed echo 1.2.3.\n${stored}Run usine up to load it.\n`);
+      const removed = yield* printed("remove", "echo");
+      assert.strictEqual(removed, "Removed echo.\n");
+      const second = yield* printed("add", source, "--entry", "echo.yaml");
+      assert.include(second, "Installed echo 1.2.3.\nRun usine up to load it.\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // The error named usine.yaml, and came after the command that declares the plugin.
+  it.live("names the refused entry file, then the command that declares the plugin", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { agents, source, write, plugin } = yield* newInstance;
+      const next = "Run usine config edit plugin echo to declare it.\n";
+      for (const [text, problem] of [
+        ["greeting: [1]\n", "bad.yaml (schema): greeting: Expected string\n"],
+        ["package: other\n", `bad.yaml (schema): Expected package: ${echoPackage}.\n`],
+        ["greeting: [\n", "bad.yaml (yaml): "],
+      ] as const) {
+        yield* write("bad.yaml", text);
+        const { status, stdout, stderr } = yield* plugin("add", source, "--entry", "bad.yaml");
+        assert.strictEqual(status, 1);
+        assert.include(stdout, "Installed echo 1.2.3.\n");
+        assert.notInclude(stdout, next);
+        assert.include(stderr, problem);
+        assert.isTrue(stderr.endsWith(next), stderr);
+      }
+      // A problem in another file of the folder isn't one of the entry file.
+      yield* fileSystem.remove(agents, { recursive: true });
+      const other = yield* plugin("add", source, "--entry", "echo.yaml");
+      assert.include(other.stderr, "agents (read): ");
+      assert.notInclude(other.stderr, "echo.yaml");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // npm installed a second copy, whose trial load failed with a log entry and an unclear reason.
+  it.live("installs no plugin that ships with usine", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { plugins, plugin } = yield* newInstance;
+      const { status, stdout, stderr } = yield* plugin("add", "@usine/plugin-github@latest");
+      assert.strictEqual(status, 1);
+      assert.strictEqual(stdout, "");
+      assert.include(stderr, "github ships with usine.\n");
+      assert.notInclude(stderr, "ERROR");
+      const installed = yield* fileSystem.exists(plugins);
+      assert.isFalse(installed);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
