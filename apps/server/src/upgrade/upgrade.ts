@@ -1,5 +1,9 @@
+import { createRequire } from "node:module";
+import semver from "semver";
 import { instanceUpgradeChannel } from "./channel.ts";
 import { requestSystemUpgrade } from "./client.ts";
+import { UpgradeError } from "./control.ts";
+import { olderVersionRefusal } from "./older.ts";
 import type { InstanceDirectory } from "@usine/core/instance";
 import {
   type Brand,
@@ -21,7 +25,6 @@ import {
   PackageManager,
   SERVER_PACKAGE,
   bumpPins,
-  compareVersions,
   installedEntryPoint,
   installedInInstance,
   parseManifest,
@@ -32,7 +35,7 @@ import {
 import { InstanceLaunch, type InstanceRecord, instanceFiles } from "../instance/record.ts";
 import { probeInstance } from "../instance/state.ts";
 import { ServiceUnit, supervisingService } from "../instance/service.ts";
-import { CONTRACT_PACKAGE } from "../plugins/loader.ts";
+import { CONTRACT_PACKAGE, installedVersion } from "../plugins/loader.ts";
 import { dependenciesOf, resolveVersion } from "../registry.ts";
 import { planPlugins, pluginLines, refuseIncompatiblePlugins } from "./plugins.ts";
 import {
@@ -282,6 +285,14 @@ const updateOverrides = Effect.fn("Cli.updatePluginOverrides")(function* (
 const printLines = (lines: ReadonlyArray<string>) =>
   Effect.forEach(lines, (line) => Console.log(line), { discard: true });
 
+/**
+ * Returns the version that an exact `pinned` names. For a range or a tag, returns the version in the
+ * `node_modules` next to `manifestPath`, or `pinned` if the package isn't installed.
+ */
+const installedServerVersion = (manifestPath: string, pinned: string): string =>
+  semver.valid(pinned) ??
+  Option.getOrElse(installedVersion(createRequire(manifestPath), SERVER_PACKAGE), () => pinned);
+
 const targetLabel = (command: UpgradeCommand, spec: string) =>
   (Option.isSome(command.version) ? "requested" : spec).padEnd(10);
 
@@ -290,7 +301,8 @@ const runningLine = (record: InstanceRecord, from: string) =>
 
 /**
  * Updates the instance's pins of `@usine/server` and its dependencies to the requested release or
- * the configured channel. Refuses when a plugin doesn't accept the release's `@usine/plugin`.
+ * the configured channel. Refuses a requested release that is older than the installed one, and skips
+ * an older channel release. Refuses when a plugin doesn't accept the release's `@usine/plugin`.
  * Writes the `overrides` entries of the plugins that an adapter serves, also when
  * the pin is already at the release. Stops the instance, backs up the stores to
  * `.usine/backups/`, installs with the instance's package manager, commits the pin change, and starts the
@@ -362,17 +374,21 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
   yield* Effect.annotateCurrentSpan({ spec });
   const previous = pin.value.spec;
   const target = yield* resolveVersion(directory, SERVER_PACKAGE, spec);
-  const older = Option.isNone(command.version) && compareVersions(target, previous) < 0;
-  const olderMessage = `The ${spec} release, ${target}, is older than the pinned ${previous}.`;
-  if (older) {
-    yield* Effect.logInfo("Skipping an older channel release", {
-      directory,
-      spec,
-      target,
-      previous,
-    });
+  const installed = installedServerVersion(manifestPath, previous);
+  const older = Option.map(olderVersionRefusal(target, installed), (refusal) =>
+    Option.isSome(command.version)
+      ? refusal
+      : `The ${spec} release, ${target}, is older than the pinned ${previous}.`,
+  );
+  if (Option.isSome(older)) {
+    const requested = Option.isSome(command.version);
+    yield* Effect.logInfo(
+      requested ? "Refusing an older requested release" : "Skipping an older channel release",
+      { directory, spec, target, previous, installed },
+    );
     if (!command.check) {
-      return yield* Console.log(`${olderMessage} To change the pin, run usine upgrade <version>.`);
+      if (requested) return yield* UpgradeError.make({ message: older.value });
+      return yield* Console.log(older.value);
     }
   }
 
@@ -393,7 +409,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
       `${targetLabel(command, spec)}${target}`,
       ...pluginLines(plugins),
     ]);
-    if (older) return yield* Console.log(olderMessage);
+    if (Option.isSome(older)) return yield* Console.log(older.value);
     if (previous === target) return yield* Console.log("The pin is up to date.");
     if (yield* Effect.isFailure(refuseIncompatiblePlugins(target, plugins))) return;
     return yield* Console.log(

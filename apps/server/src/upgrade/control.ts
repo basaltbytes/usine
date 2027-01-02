@@ -21,6 +21,7 @@ import type { RunId } from "@usine/core/run";
 import type { AttemptPhase } from "@usine/engine/engine";
 import { restartEffects, upgradeEffect } from "./effect.ts";
 import { compareVersions } from "../instance/manifest.ts";
+import { olderVersionRefusal } from "./older.ts";
 
 export class UpgradeError extends Schema.TaggedError<
   UpgradeError,
@@ -224,6 +225,15 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
         target: target.value,
         timing: input.timing,
       });
+      const refusal = olderVersionRefusal(target.value, options.running);
+      if (Option.isSome(refusal)) {
+        yield* Effect.logInfo("Server upgrade request rejected for an older release", {
+          previous: options.running,
+          target: target.value,
+          timing: input.timing,
+        });
+        return yield* UpgradeError.make({ message: refusal.value });
+      }
       const result = yield* outcome;
       if (Option.exists(result, (record) => record.status === "installing")) {
         return yield* UpgradeError.make({ message: "An upgrade is already in progress." });
