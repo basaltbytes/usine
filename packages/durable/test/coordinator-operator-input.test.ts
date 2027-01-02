@@ -1,7 +1,7 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { ChildBackend, ChildSessionJournal, SessionOperationError } from "@usine/agents/runtime";
-import { AgentSessionId, ToolStarted } from "@usine/core/agent/session";
+import { AgentSessionId } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import {
   Context,
@@ -43,6 +43,7 @@ import {
   toChild,
   toParent,
   until,
+  workAndReply,
 } from "./coordinator-support.ts";
 import {
   assertAdmitted,
@@ -124,11 +125,7 @@ describe("event-driven coordinator operator input", () => {
       });
       yield* process.attempts.intervene(attemptId, toParent(warning, "engine"));
       const queued = yield* stored(database, attemptId);
-      yield* child.readQueued;
-      yield* child.emit(
-        ToolStarted.make({ session: child.request.session, callId: "1", tool: "git", input: null }),
-      );
-      yield* child.reply("Pushed the work.");
+      yield* workAndReply(child, "Pushed the work.");
       const report = yield* Fiber.join(execution);
       const after = yield* stored(database, attemptId);
       const delivered = yield* child.interventions;
@@ -174,6 +171,28 @@ describe("event-driven coordinator operator input", () => {
       assert.isFalse(report.answeredOperator);
       assertAdmitted(attemptId, recording.outbound());
       assert.strictEqual(trace(recording.outbound()).at(-1), "Final");
+    }).pipe(Effect.scoped),
+  );
+
+  // Catches an attempt that ends with the agent's answer to the guard, before the agent's work.
+  it.live("ends with the report that follows an answer to the runaway guard", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("input/guard-answer");
+      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const execution = yield* process.execute(request, recordingSink().sink);
+      const child = yield* process.nextChild;
+      const warning = AttemptChannel.Steer.make({
+        message: "85 of 100 tokens used by this Attempt; commit and push your work now.",
+      });
+      yield* process.attempts.intervene(request.spec.attemptId, toParent(warning, "engine"));
+      yield* child.reply("I'll push now.");
+      yield* child.reply("Pushed the work.");
+      const report = yield* Fiber.join(execution);
+      yield* process.stop;
+
+      assert.strictEqual(report.message, "Pushed the work.");
+      assert.isFalse(report.answeredOperator);
     }).pipe(Effect.scoped),
   );
 
@@ -269,7 +288,7 @@ describe("event-driven coordinator operator input", () => {
         toChild(sessionId, AttemptChannel.Steer.make({ message: "Continue with the docs." })),
       );
       const resumed = yield* stored(database, attemptId);
-      yield* child.reply("Updated the docs.");
+      yield* workAndReply(child, "Updated the docs.");
       yield* Fiber.join(execution);
       yield* process.stop;
 
@@ -428,7 +447,7 @@ describe("event-driven coordinator operator input", () => {
       const child = yield* process.nextChild;
       const sessionId = child.request.session.id;
       yield* Fiber.join(waiting);
-      yield* child.reply("Done.");
+      yield* workAndReply(child, "Done.");
       // The child ended and the coordinator decides its report, so no child is live.
       yield* Deferred.await(deciding);
       yield* process.attempts.intervene(attemptId, toParent(steer));
@@ -673,8 +692,7 @@ describe("event-driven coordinator operator input", () => {
       );
       const refused = yield* stored(database, attemptId);
       // The child reads the input it queued before it refused it.
-      yield* child.readQueued;
-      yield* child.reply("Done.");
+      yield* workAndReply(child, "Done.");
       yield* Fiber.join(execution);
       yield* process.stop;
 
@@ -724,7 +742,7 @@ describe("event-driven coordinator operator input while a delegation ends", () =
       );
       yield* Deferred.await(applying);
       // While the Release holds the order, the child reads the steer and its delegation ends.
-      yield* child.reply("Ran the tests.");
+      yield* workAndReply(child, "Ran the tests.");
       yield* Deferred.await(ended);
       yield* Deferred.succeed(answer, undefined);
       yield* Fiber.join(releasing);
@@ -1060,7 +1078,7 @@ describe("event-driven coordinator operator input across restarts", () => {
       yield* Deferred.succeed(start, undefined);
       const resumed = yield* second.nextChild;
       yield* Fiber.join(warned);
-      yield* resumed.reply("Pushed the work.");
+      yield* workAndReply(resumed, "Pushed the work.");
       yield* Fiber.join(execution);
       const delivered = yield* resumed.interventions;
       yield* second.stop;
@@ -1484,7 +1502,7 @@ describe("event-driven coordinator operator input across restarts", () => {
         attemptId,
         toParent(AttemptChannel.Steer.make({ message: "Kept." })),
       );
-      yield* resumed.reply("Done.");
+      yield* workAndReply(resumed, "Done.");
       yield* Fiber.join(execution);
       yield* second.stop;
 

@@ -66,8 +66,9 @@ export interface StubChild {
   readonly emit: (event: AgentSessionEvent) => Effect.Effect<void>;
   /**
    * Reads the queued operator messages, then finishes with `message` as the report. Under a Hold,
-   * the report is delayed until release. The report answers the operator if the child read an
-   * operator message after its last emitted `ToolStarted`.
+   * the report is delayed until release. The report answers the operator if the child read operator
+   * input after its last emitted `ToolStarted`. Without a Hold, such a child doesn't finish: it
+   * goes on with its task, and the next `reply` ends that turn.
    */
   readonly reply: (message: string) => Effect.Effect<void>;
   /** Reads the queued operator messages, as a harness does at a turn boundary. */
@@ -174,7 +175,11 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
     readQueued.pipe(
       Effect.andThen(
         Effect.suspend(() => {
-          if (!held) return finish(message);
+          if (!held) {
+            if (!answering) return finish(message);
+            answering = false;
+            return emit(TextOutput.make({ session, text: message }));
+          }
           pending = Option.some(message);
           return emit(
             SessionIdle.make({

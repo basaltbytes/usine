@@ -121,6 +121,8 @@ const resume = async () => {
   say({ type: "text", text: "I check the checkout." });
   if (starts <= restarts) return;
   statSync("work.txt");
+  // Without a tool call, the answer would only reply to the operator, and usine asks for one more.
+  run("git push", false);
   git("add", "work.txt");
   git("commit", "-m", "Finish the work");
   git("push", "origin", "HEAD:refs/heads/restart-test");

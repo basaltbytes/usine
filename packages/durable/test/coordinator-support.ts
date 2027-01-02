@@ -10,6 +10,7 @@ import {
   HarnessSession,
   HarnessSessionId,
   SessionStarted,
+  ToolStarted,
 } from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
@@ -199,6 +200,17 @@ export const summary = (receipt: ReturnType<typeof receipts>[number]) =>
 /** The harness session that `saveSession` saves for `request`. */
 export const nativeSession = (request: AttemptRequest) =>
   HarnessSession.make({ id: HarnessSessionId.make("native-1"), cwd: request.cwd });
+
+/** Reads the queued input, uses a tool, and reports `message`, which then doesn't answer it. */
+export const workAndReply = (child: StubChild, message: string) =>
+  child.readQueued.pipe(
+    Effect.andThen(
+      child.emit(
+        ToolStarted.make({ session: child.request.session, callId: "1", tool: "git", input: null }),
+      ),
+    ),
+    Effect.andThen(child.reply(message)),
+  );
 
 /** Saves the child's harness session, as Claude and Codex children do, so a restart resumes it. */
 export const saveSession = (child: StubChild, request: AttemptRequest) =>

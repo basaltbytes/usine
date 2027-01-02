@@ -41,6 +41,7 @@ import {
   toChild,
   toParent,
   until,
+  workAndReply,
 } from "./coordinator-support.ts";
 import {
   assertAdmitted,
@@ -703,7 +704,7 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         attemptId,
         toParent(AttemptChannel.Steer.make({ message: "Continue with the docs." })),
       );
-      yield* resumed.reply("Finished the docs.");
+      yield* workAndReply(resumed, "Finished the docs.");
       const report = yield* Fiber.join(execution);
       const delivered = yield* resumed.interventions;
       yield* second.stop;
