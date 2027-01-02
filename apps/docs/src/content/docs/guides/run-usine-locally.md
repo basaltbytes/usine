@@ -94,7 +94,7 @@ To close the terminal while the instance runs, [start it detached](/guides/keep-
 To keep the server version inside the instance folder instead of installing globally, scaffold the folder with `create-usine`:
 
 ```sh
-npm create usine@next my-factory -- --template essential
+npm create --yes usine@next my-factory -- --template essential
 cd my-factory
 # Replace YOUR_ORG/YOUR_REPO in usine.yaml
 npm run usine -- up
