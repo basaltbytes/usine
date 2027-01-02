@@ -1,3 +1,4 @@
+// @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
 import { ReadyNavigationView } from "@usine/api/overview";
