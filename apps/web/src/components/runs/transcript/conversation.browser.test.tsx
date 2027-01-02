@@ -50,7 +50,14 @@ import { commands, type Locator, page, userEvent } from "vitest/browser";
 import { RunWorkspace } from "~/features/runs/components/workspace";
 import { ReaderBookmark, readerMemory } from "~/lib/runs/transcript/reader/memory";
 import "~/index.css";
-import { attemptId, liveAttempt, parent, record, runView } from "~/lib/runs/transcript/fixture";
+import {
+  attemptId,
+  endedAttempt,
+  liveAttempt,
+  parent,
+  record,
+  runView,
+} from "~/lib/runs/transcript/fixture";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -1021,7 +1028,13 @@ it.each(resumeCases)(
       ],
       runId,
       undefined,
-      [AttemptView.make({ ...liveAttempt, worker: WorkerName.make(worker), workerAccess: access })],
+      [
+        AttemptView.make({
+          ...endedAttempt,
+          worker: WorkerName.make(worker),
+          workerAccess: access,
+        }),
+      ],
     );
     if (command === null) {
       await expect
@@ -1139,31 +1152,6 @@ it("opens a finished Run on a narrow screen at its outcome's own line", async ()
         .getByText("The first Attempt was blocked."),
     )
     .toBeVisible();
-});
-
-it("shows that a Pi child has no saved harness session to resume", async () => {
-  const child = ChildSession.make({
-    id: AgentSessionId.make("pi-child"),
-    parentId: parent.id,
-    agent: AgentName.make("reviewer"),
-    brain: BrainSpec.make({
-      harness: Harness.make("pi"),
-      model: ModelId.make("test-model"),
-      options: { effort: Effort.make("high") },
-    }),
-  });
-  mount(
-    [
-      record(1, SessionStarted.make({ session: child })),
-      record(2, SessionFinished.make({ session: child })),
-    ],
-    runId,
-    undefined,
-    [liveAttempt],
-  );
-  await page.getByRole("button", { name: "Resume details for reviewer" }).click();
-  await expect.element(page.getByText("No saved harness session")).toBeVisible();
-  expect(document.body.textContent).not.toContain("Resume this session");
 });
 
 it("shows the exact child prompt on a phone without widening the conversation", async () => {

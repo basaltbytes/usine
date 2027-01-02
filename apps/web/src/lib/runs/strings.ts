@@ -285,6 +285,8 @@ export const childPromptLabel = (agent: string, sessionId: string): string =>
 
 export const resumeDetailsLoading = "Loading resume details…";
 
+export const resumeAfterAttempt = "Available after the attempt ends.";
+
 export const missingMemoryProcessesLine = (count: number): string =>
   `Process details unavailable for ${count} ${count === 1 ? "kill" : "kills"}.`;
 
