@@ -7,7 +7,7 @@ This page is generated from `contract.json`, `manifest.json`, and `ui.json` in `
 
 ## Contract version
 
-`0.7`
+`0.8`
 
 ## Fields
 

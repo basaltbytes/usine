@@ -26,7 +26,7 @@ use crate::ui::settings::editor::{
     EntityDocument, dispatch_entity_save, document_editable, entity_document,
 };
 
-pub(crate) use self::helpers::PreflightSummaryState;
+pub(crate) use self::helpers::{PreflightSummaryState, check_checked_at};
 pub(crate) use self::inspector::entries as inspector_entries;
 pub use self::list::list_view;
 pub(crate) use self::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};

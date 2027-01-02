@@ -2,11 +2,13 @@
 
 mod ages;
 mod budget;
+mod charts;
 mod contents;
 mod errors;
 pub(super) mod lists;
 mod nodes;
 mod registered;
+mod times;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -28,7 +30,7 @@ fn manifest(ids: &[&str]) -> Value {
         "id": "builds",
         "name": "Builds",
         "version": "0.1.0",
-        "contract": "0.7",
+        "contract": "0.8",
         "contributes": { "slots": { "overview": cards.collect::<Vec<_>>() } },
     })
 }
@@ -526,7 +528,7 @@ fn tags_draw_the_nodes_of_the_contract_and_the_engine_is_closed() {
             "id": "builds",
             "name": "Builds",
             "version": "0.1.0",
-            "contract": "0.7",
+            "contract": "0.8",
             "contributes": { "slots": { "overview": [{ "id": "a", "title": "Card a", "position": 1 }] } },
         });
         let place = Place::Plugin {

@@ -25,6 +25,13 @@ const ATTENTION_PLOT: Plot = Plot {
     height: 112.0,
     ..THROUGHPUT_PLOT
 };
+/// A chart without an axis, as high as the sparklines.
+const PLAIN_PLOT: Plot = Plot {
+    height: 34.0,
+    top: 0.0,
+    bottom: 0.0,
+};
+const PLAIN_W: f32 = 96.0;
 const THROUGHPUT_TIP_W: f32 = 224.0;
 const ATTENTION_TIP_W: f32 = 196.0;
 const BAR_TIP_H: f32 = 70.0;
@@ -342,7 +349,6 @@ pub(crate) fn needs_attention_chart(
         let base_canvas = canvas_with(move |[w, h], _| {
             let mut shape =
                 Shape::with_capacity(3 + base_slots.len()).view_box(w.max(1.0), h.max(1.0));
-            let plot_w = (w - 2.0 * BAR_PAD_X).max(1.0);
             let plot_h = (h - ATTENTION_PLOT.top - ATTENTION_PLOT.bottom).max(1.0);
 
             for (tick, _) in count_ticks(max_val) {
@@ -350,24 +356,12 @@ pub(crate) fn needs_attention_chart(
                 shape = shape.rect([0.0, y - 0.5, w, 1.0], grid_color);
             }
 
-            let n = base_slots.len().max(1);
-            let slot_w = plot_w / n as f32;
-            let bar_w = (slot_w * 0.62).clamp(3.0, 22.0);
-            let baseline = ATTENTION_PLOT.top + plot_h;
-
-            for (i, slot) in base_slots.iter().enumerate() {
-                let count = slot.approvals + slot.failures;
-                if count == 0 {
-                    continue;
+            let count = base_slots.len();
+            for (at, slot) in base_slots.iter().enumerate() {
+                let share = (slot.approvals + slot.failures) as f32 / max_val as f32;
+                if let Some(bar) = bar_rect([w, h], ATTENTION_PLOT, BAR_PAD_X, [at, count], share) {
+                    shape = push_bar(shape, bar, bar_color);
                 }
-                let x = BAR_PAD_X + (i as f32 + 0.5) * slot_w - bar_w * 0.5;
-                let bh = ((count as f32 / max_val as f32) * plot_h).max(2.5);
-                let top = (baseline - bh).max(ATTENTION_PLOT.top);
-                shape = shape.rounded_rect_corners(
-                    [x, top, bar_w, (baseline - top).max(1.0)],
-                    [3.0, 3.0, 0.0, 0.0],
-                    bar_color,
-                );
             }
             shape
         })
@@ -398,19 +392,9 @@ pub(crate) fn needs_attention_chart(
                 band_color,
             );
 
-            let count = slot.approvals + slot.failures;
-            if count > 0 {
-                let bar_w = (slot_w * 0.62).clamp(3.0, 22.0);
-                let bx = slot_x + (slot_w - bar_w) * 0.5;
-                let baseline = ATTENTION_PLOT.top + plot_h;
-                let bh = ((count as f32 / max_val as f32) * plot_h).max(2.5);
-                let top = (baseline - bh).max(ATTENTION_PLOT.top);
-                shape = push_bar_outline(
-                    shape,
-                    [bx, top, bar_w, (baseline - top).max(1.0)],
-                    1.2,
-                    bar_outline,
-                );
+            let share = (slot.approvals + slot.failures) as f32 / max_val as f32;
+            if let Some(bar) = bar_rect([w, h], ATTENTION_PLOT, BAR_PAD_X, [idx, n], share) {
+                shape = push_bar_outline(shape, bar, 1.2, bar_outline);
             }
             shape
         })
@@ -493,6 +477,50 @@ pub(crate) fn needs_attention_chart(
             .child(row().w_full().gap(AXIS_GAP).child(y_axis).child(plot_wrap))
             .child(x_axis)
     })
+}
+
+/// The bar `at` of `count`, as high as its `share` of the plot, or `None` for an empty one. Bars that
+/// have no room beside one another touch.
+fn bar_rect(
+    [w, h]: [f32; 2],
+    plot: Plot,
+    pad_x: f32,
+    [at, count]: [usize; 2],
+    share: f32,
+) -> Option<[f32; 4]> {
+    if share <= 0.0 {
+        return None;
+    }
+    let plot_w = (w - 2.0 * pad_x).max(1.0);
+    let plot_h = (h - plot.top - plot.bottom).max(1.0);
+    let slot_w = plot_w / count.max(1) as f32;
+    let bar_w = (slot_w * 0.62).clamp(3.0, 22.0).min(slot_w);
+    let x = pad_x + (at as f32 + 0.5) * slot_w - bar_w * 0.5;
+    let baseline = plot.top + plot_h;
+    let top = (baseline - (share * plot_h).max(2.5)).max(plot.top);
+    Some([x, top, bar_w, (baseline - top).max(1.0)])
+}
+
+fn push_bar(shape: Shape, bar: [f32; 4], color: Color) -> Shape {
+    shape.rounded_rect_corners(bar, [3.0, 3.0, 0.0, 0.0], color)
+}
+
+/// A bar for each number of a plain list, which has only finite ones. It doesn't answer to the
+/// pointer. A number below zero counts as zero.
+pub(crate) fn plain_bars(values: Vec<f64>, color: Color) -> El {
+    let most = values.iter().copied().fold(0.0, f64::max);
+    canvas_with(move |[w, h], _| {
+        let count = values.len();
+        let mut shape = Shape::with_capacity(count).view_box(w.max(1.0), h.max(1.0));
+        for (at, value) in values.iter().enumerate() {
+            let share = if most > 0.0 { value / most } else { 0.0 };
+            if let Some(bar) = bar_rect([w, h], PLAIN_PLOT, 0.0, [at, count], share as f32) {
+                shape = push_bar(shape, bar, color);
+            }
+        }
+        shape
+    })
+    .size(PLAIN_W, PLAIN_PLOT.height)
 }
 
 fn legend_swatch(label: &str, color: Color, theme: &UsineTheme) -> El {

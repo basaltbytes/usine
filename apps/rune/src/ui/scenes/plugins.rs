@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use chrono::DateTime;
 use rune::TextEdit;
 use serde_json::json;
 use usine_rune_core::plugins::{
@@ -86,7 +87,7 @@ pub(crate) fn plugin(
         "id": id,
         "name": name,
         "version": "0.1.0",
-        "contract": "0.7",
+        "contract": "0.8",
         "contributes": contributes,
     });
     plugin_from(PluginSource::Installed, id, &manifest, code)
@@ -560,6 +561,15 @@ const small = () => {
   ]);
 };
 
+const now = Date.parse("2026-12-10T18:00:00Z");
+const ago = (minutes) => now - minutes * 60_000;
+const load = [3, 5, 4, 8, 6, 9, 7, 12, 10, 14, 11, 16];
+const fact = (label, node) =>
+  ui.row({ align: "center", gap: 12 }, [
+    ui.text(label, { color: "text-muted", w: 128 }),
+    node,
+  ]);
+
 const workers = [
   ["eu-hetzner-1", 2, 6],
   ["a-worker-with-a-name-that-needs-more-room-than-its-column-has", 12, 24],
@@ -586,6 +596,20 @@ const large = () =>
         })),
       }),
     ]),
+    part("Charts", [
+      fact("2 of 6 slots", ui.meter({ value: 2, max: 6, label: "2 of 6 slots" })),
+      fact("No slot in use", ui.meter({ value: 0, max: 4 })),
+      fact("30 of 40 slots", ui.meter({ value: 30, max: 40 })),
+      fact("Runs", ui.sparkline(load, { label: "Runs for each hour" })),
+      fact("Failed runs", ui.sparkline([2, 2], { color: "run-failed" })),
+      fact("Tokens", ui.bars(load, { label: "Tokens for each hour" })),
+      ui.bars(load, { color: "chart-series-2", w: "full", h: 64 }),
+    ]),
+    part("Times", [
+      fact("Started", ui.relativeTime(ago(5))),
+      fact("Running for", ui.elapsed(ago(0.7))),
+      fact("Took", ui.elapsed(ago(90), { until: ago(26) })),
+    ]),
     part("Diff", [ui.diff(patch)]),
     part("Code", [ui.code(source, { language: "rust" }), ui.code("Plain text\nin two lines")]),
   ]);
@@ -601,6 +625,9 @@ pub(crate) fn nodes(state: &mut AppState) {
     let page = json!({ "id": "nodes", "title": "Nodes", "icon": "book" });
     let contributes = json!({ "pages": [page] });
     let scripts = vec![plugin("gallery", "Gallery", contributes, NODES)];
+    if let Some(now) = DateTime::from_timestamp_millis(SCENE_NOW_MS) {
+        state.desktop_plugins.stop_clock(now);
+    }
     seed(state, scripts, &[]);
     if let Ok(id) = "gallery.nodes".parse() {
         state.route = Route::PluginPage { id };

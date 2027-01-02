@@ -1,6 +1,7 @@
 //! The examples of the guides "Customize the desktop app" and "Write a desktop plugin", and the
 //! example `workers`.
 
+use usine_rune_core::api::types::PreflightCheckView;
 use usine_rune_core::plugins::{HttpError, HttpErrorCode, PluginResponse};
 
 use super::display::{Shown, in_details};
@@ -218,13 +219,25 @@ export default definePlugin({ pages: { runs: () => ui.text("No runs") } });"#;
 fn each_step_of_the_guide_changes_the_new_plugin() {
     let steps = blocks(WRITE);
     let files: Vec<&str> = steps.iter().map(|(file, _)| file.as_str()).collect();
-    assert_eq!(files, ["init.js", "plugin.json", "init.js", "init.js"]);
-    let [(_, card), (_, manifest), (_, sections), (_, table)] = &steps[..] else {
-        panic!("three steps and a table");
+    assert_eq!(
+        files,
+        ["init.js", "plugin.json", "init.js", "init.js", "init.js"]
+    );
+    let [
+        (_, card),
+        (_, manifest),
+        (_, sections),
+        (_, table),
+        (_, slots),
+    ] = &steps[..]
+    else {
+        panic!("three steps and two parts of the example");
     };
     let workers = include_str!("../../../../../examples/desktop-plugins/workers/init.js");
     let workers: Vec<&str> = workers.lines().map(str::trim).collect();
-    assert!(workers.join("\n").contains(table.trim()), "{table}");
+    for part in [table, slots] {
+        assert!(workers.join("\n").contains(part.trim()), "{part}");
+    }
     let created = include_str!("../../../../../examples/desktop-plugins/hello/plugin.json");
     let created = created.replace("\"hello\"", "\"ci-builds\"");
     let created = created.replace("\"Hello\"", "\"CI builds\"");
@@ -290,6 +303,9 @@ fn the_workers_example_opens_its_page_and_a_worker() {
             let mut worker = worker.clone();
             (worker.name, worker.paused) = (name.to_owned(), paused);
             (worker.slots.leased, worker.slots.capacity) = (used, 2);
+            worker.preflight = (!paused).then(|| PreflightCheckView::Passed {
+                checked_at: chrono::Utc::now().to_rfc3339(),
+            });
             worker
         })
         .to_vec();
@@ -301,17 +317,21 @@ fn the_workers_example_opens_its_page_and_a_worker() {
     };
     let table = [
         "Worker",
-        "Slots in use",
+        "Slots",
         "State",
+        "Last preflight",
         "idle",
-        "0 of 2",
+        "0 / 2",
         "Available",
+        "just now",
         "busy",
-        "2 of 2",
+        "2 / 2",
         "Full",
+        "just now",
         "off",
-        "0 of 2",
+        "0 / 2",
         "Paused",
+        "None",
     ];
     let texts = |shown: &[rune::ElementInfo]| -> Vec<String> {
         shown.iter().filter_map(|e| e.text.clone()).collect()
@@ -331,6 +351,10 @@ fn the_workers_example_opens_its_page_and_a_worker() {
     assert_eq!(page(&rt), "page.open:workers.all");
     let shown = inside(&rt, "/plugin-page");
     assert_eq!(texts(&shown)[1..], table);
+    let meters = rt.elements().into_iter();
+    let meters = meters.filter(|e| e.path.contains("/plugin-page") && e.role == "meter");
+    let meters: Vec<_> = meters.filter_map(|e| e.label).collect();
+    assert_eq!(meters, ["0 of 2 slots", "2 of 2 slots", "0 of 2 slots"]);
     let problems = (problem(&rt, "workers"), log(&rt, "workers"));
     assert_eq!(problems, (None, Vec::new()));
 

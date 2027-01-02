@@ -398,6 +398,7 @@ fn files(contract: &Contract) -> Result<Vec<(&'static str, String)>, String> {
         ("usine.d.ts", types::write(contract)?),
         ("usine.schema.json", schema::write(contract)?),
         ("src/generated.rs", names::write(contract)?),
+        ("src/generated/shapes.rs", names::shapes(contract)),
         (pages::MANIFEST, pages::manifest(contract)?),
         (pages::FUNCTIONS, pages::functions(contract)?),
         (pages::UI, pages::ui(contract)?),

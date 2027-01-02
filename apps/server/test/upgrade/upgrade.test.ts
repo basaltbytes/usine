@@ -63,6 +63,7 @@ const FIXTURE = fileURLToPath(new URL("../fixtures/instance.mjs", import.meta.ur
 // Publishes different releases on latest and next and records installs. An install writes the pinned
 // engine to a store path that names its version, keeps the previous one, and links
 // node_modules/@usine/server to it, as pnpm does. With fake-npm-stale, it leaves the link as it is.
+// Adds the lines of fake-npm-exclusions to pnpm-workspace.yaml, as pnpm 12 adds its exclusions.
 const FAKE_NPM = `#!/bin/sh
 if [ "$1" = view ]; then
   [ "$2" = "@usine/server@9.9.9" ] && exit 0
@@ -81,6 +82,7 @@ if [ "$1" = view ]; then
 fi
 if [ "$1" = install ]; then
   echo install >> fake-npm.log
+  [ -e fake-npm-exclusions ] && cat fake-npm-exclusions >> pnpm-workspace.yaml
   [ -e fake-npm-stale ] && exit 0
   version=$(sed -n 's/.*"@usine\\/server": "\\(.*\\)".*/\\1/p' package.json)
   store=".pnpm/@usine+server@$version/node_modules/@usine/server"
@@ -365,6 +367,40 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         assert.strictEqual(state.record.version, "2.0.0");
         yield* stop(directory, options).pipe(Effect.provide(services));
       }),
+  );
+
+  // Catches an upgrade that leaves the settings that pnpm wrote uncommitted, and one that commits
+  // an operator's own edit of them.
+  it.live("commits pnpm-workspace.yaml only when the install changed it", () =>
+    Effect.gen(function* () {
+      const { directory } = yield* pinnedInstance();
+      yield* stop(directory, options).pipe(Effect.provide(services));
+      const workspace = join(directory, "pnpm-workspace.yaml");
+      writeFileSync(workspace, "minimumReleaseAge: 1440\n");
+      git(directory, "add", "-A");
+      git(directory, "commit", "--quiet", "-m", "Set the release age");
+      const exclusions = join(directory, "fake-npm-exclusions");
+      writeFileSync(exclusions, "minimumReleaseAgeExclude:\n  - '@usine/server@1.5.0'\n");
+      const upgradeTo = (version: string) =>
+        upgrade(
+          directory,
+          UpgradeCommand.make({ ...implicit, version: Option.some(version) }),
+        ).pipe(Effect.provide(services));
+
+      yield* upgradeTo("1.5.0");
+
+      assert.include(readFileSync(workspace, "utf8"), "@usine/server@1.5.0");
+      assert.strictEqual(git(directory, "log", "-1", "--format=%s"), "Pin @usine/server to 1.5.0");
+      assert.strictEqual(git(directory, "status", "--porcelain"), "");
+
+      rmSync(exclusions);
+      writeFileSync(workspace, "minimumReleaseAge: 60\n");
+
+      yield* upgradeTo("latest");
+
+      assert.strictEqual(git(directory, "log", "-1", "--format=%s"), "Pin @usine/server to 2.0.0");
+      assert.strictEqual(git(directory, "status", "--porcelain"), "M pnpm-workspace.yaml");
+    }),
   );
 
   it.live("fails when a started engine without a record answers with the previous version", () =>

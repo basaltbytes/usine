@@ -29,7 +29,8 @@ use usine_rune_core::commands::AppCommand;
 #[cfg(test)]
 pub(crate) use crate::ui::statistics::charts::scatter_point_px;
 pub(crate) use crate::ui::statistics::charts::{
-    CachedScatterPlot, ScatterContextFingerprint, ScatterFingerprint, ScatterPlotData,
+    CachedScatterPlot, ScatterContextFingerprint, ScatterFingerprint, ScatterPlotData, plain_bars,
+    plain_sparkline,
 };
 pub use crate::ui::statistics::charts::{ChartHoverState, ShareBarHoverState};
 pub use agents::agent_models_section;

@@ -25,7 +25,7 @@ use crate::theme::UsineTheme;
 use crate::ui::components::overlay_surface;
 use crate::ui::statistics::utc_day_label;
 
-pub(crate) use self::bars::{needs_attention_chart, throughput_chart};
+pub(crate) use self::bars::{needs_attention_chart, plain_bars, throughput_chart};
 pub(crate) use self::scatter::{
     CachedScatterPlot, ScatterContextFingerprint, ScatterFingerprint, ScatterPlotData,
 };
@@ -34,8 +34,8 @@ pub(crate) use self::scatter::{ScatterPoint, scatter_point_px};
 #[allow(unused_imports)]
 pub(crate) use self::sparklines::{SharePart, SparkBucket};
 pub(crate) use self::sparklines::{
-    SparkReadoutKind, SparklineSpec, compute_spark_buckets, loop_share_parts, share_bar,
-    sparkline_canvas, waiting_share_part,
+    SparkReadoutKind, SparklineSpec, compute_spark_buckets, loop_share_parts, plain_sparkline,
+    share_bar, sparkline_canvas, waiting_share_part,
 };
 
 pub(crate) const MINUTE_MS: f64 = 60_000.0;

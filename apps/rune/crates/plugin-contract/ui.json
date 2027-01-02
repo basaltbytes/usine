@@ -665,6 +665,76 @@
         { "group": "flex" },
         { "group": "margin" }
       ]
+    },
+    {
+      "name": "MeterProps",
+      "fields": [
+        { "group": "identity" },
+        {
+          "name": "value",
+          "type": "number",
+          "doc": "How much is in use. More than `max` fills the meter."
+        },
+        {
+          "name": "max",
+          "type": "number",
+          "doc": "How much there is. The meter is empty when it's 0."
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "optional": true,
+          "doc": "What assistive technology reads, such as `2 of 6 slots`. The two numbers unless set."
+        },
+        { "group": "size" },
+        { "group": "flex" },
+        { "group": "margin" }
+      ]
+    },
+    {
+      "name": "ChartProps",
+      "fields": [
+        { "group": "identity" },
+        {
+          "name": "color",
+          "type": "Color",
+          "optional": true,
+          "doc": "The color of the line or the bars. `accent` unless set."
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "optional": true,
+          "doc": "What assistive technology reads. Without it, the chart is hidden from it."
+        },
+        { "group": "size" },
+        { "group": "flex" },
+        { "group": "margin" }
+      ]
+    },
+    {
+      "name": "ElapsedProps",
+      "fields": [
+        { "group": "identity" },
+        {
+          "name": "until",
+          "type": "number | string | null",
+          "optional": true,
+          "doc": "The end, in the formats of `since`. With it, the node shows the time between the two and doesn't count."
+        },
+        { "group": "size" },
+        { "group": "flex" },
+        { "group": "margin" }
+      ]
+    },
+    {
+      "name": "RelativeTimeProps",
+      "fields": [
+        { "group": "identity" },
+        { "group": "size" },
+        { "group": "flex" },
+        { "group": "margin" }
+      ]
     }
   ]
 }

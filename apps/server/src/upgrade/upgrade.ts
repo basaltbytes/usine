@@ -44,6 +44,9 @@ import {
 
 const GIT_TIMEOUT = "30 seconds";
 
+/** Settings that `pnpm install` can edit, such as the release-age exclusions of pnpm 12. */
+const PNPM_WORKSPACE = "pnpm-workspace.yaml";
+
 /** The running engine isn't installed in the instance's `node_modules`, so no pin selects it. */
 export class EngineOutsideInstanceError extends Schema.TaggedError<
   EngineOutsideInstanceError,
@@ -153,11 +156,33 @@ const commitPin = Effect.fn("Cli.commitPin")(function* (
   return stdout.trim();
 });
 
+/** Returns the text of the instance's `pnpm-workspace.yaml`, or `None` if it can't be read. */
+const readPnpmWorkspace = Effect.fn("Cli.readPnpmWorkspace")(function* (
+  directory: InstanceDirectory,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const file = path.join(directory, PNPM_WORKSPACE);
+  return yield* fileSystem.readFileString(file).pipe(
+    Effect.tapError((error) =>
+      error.reason._tag === "NotFound"
+        ? Effect.void
+        : Effect.logWarning("Could not read the pnpm settings of the instance", {
+            path: file,
+            message: error.message,
+          }),
+    ),
+    Effect.option,
+  );
+});
+
 /**
- * Reads the instance's lockfiles, and returns `restore`, which writes them and `package.json` back
- * as they are now. `restore` logs a file that it can't write, and doesn't fail.
+ * Reads the files that an install can change, as they are now. `restore` writes `package.json` and
+ * the lockfiles back; it logs a file that it can't write, and doesn't fail. `changedPaths` returns
+ * the paths to commit after the install: `package.json`, the lockfiles, and `pnpm-workspace.yaml`
+ * if its text changed.
  */
-const restorableFiles = Effect.fn("Cli.restorableFiles")(function* (
+const installFiles = Effect.fn("Cli.installFiles")(function* (
   directory: InstanceDirectory,
   manifest: InstanceManifest,
 ) {
@@ -172,6 +197,7 @@ const restorableFiles = Effect.fn("Cli.restorableFiles")(function* (
       }),
     );
   });
+  const workspace = yield* readPnpmWorkspace(directory);
   const restore = Effect.forEach(
     [[manifest.path, manifest.text] as const, ...lockfiles],
     ([file, text]) =>
@@ -186,7 +212,19 @@ const restorableFiles = Effect.fn("Cli.restorableFiles")(function* (
       ),
     { discard: true },
   );
-  return { restore };
+  const changedPaths = Effect.gen(function* () {
+    const installed = yield* readManifest(directory);
+    const installedWorkspace = yield* readPnpmWorkspace(directory);
+    const workspaceChanged =
+      Option.isSome(installedWorkspace) &&
+      installedWorkspace.value !== Option.getOrUndefined(workspace);
+    return [
+      "package.json",
+      ...Option.match(installed, { onNone: () => [], onSome: ({ lockfiles: present }) => present }),
+      ...(workspaceChanged ? [PNPM_WORKSPACE] : []),
+    ];
+  });
+  return { restore, changedPaths };
 });
 
 /**
@@ -200,7 +238,7 @@ const updateOverrides = Effect.fn("Cli.updatePluginOverrides")(function* (
   text: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const { restore } = yield* restorableFiles(directory, manifest);
+  const { restore, changedPaths } = yield* installFiles(directory, manifest);
   yield* Effect.logInfo("Updating the plugin overrides of the instance", {
     packageManager: manifest.packageManager,
   });
@@ -225,11 +263,7 @@ const updateOverrides = Effect.fn("Cli.updatePluginOverrides")(function* (
       ),
     ),
   );
-  const installed = yield* readManifest(directory);
-  const paths = [
-    "package.json",
-    ...Option.match(installed, { onNone: () => [], onSome: ({ lockfiles: present }) => present }),
-  ];
+  const paths = yield* changedPaths;
   yield* commitPin(
     directory,
     paths,
@@ -384,7 +418,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
     return;
   }
   const versions = yield* targetVersions(directory, manifest.value, target);
-  const { restore } = yield* restorableFiles(directory, manifest.value);
+  const { restore, changedPaths } = yield* installFiles(directory, manifest.value);
   const bumped = bumpPins(plugins.text, manifest.value.pins, versions);
   const rewritten = yield* parseManifest(manifest.value.path, bumped, manifest.value.lockfiles);
   if (!Option.exists(serverPin(rewritten), ({ spec: pinned }) => pinned === target)) {
@@ -471,11 +505,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
     ),
   );
 
-  const installed = yield* readManifest(directory);
-  const paths = [
-    "package.json",
-    ...Option.match(installed, { onNone: () => [], onSome: ({ lockfiles: present }) => present }),
-  ];
+  const paths = yield* changedPaths;
   const commit = yield* commitPin(directory, paths, `Pin ${SERVER_PACKAGE} to ${target}`).pipe(
     Effect.asSome,
     Effect.catchTag("CommandError", (error) =>

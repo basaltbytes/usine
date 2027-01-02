@@ -1,14 +1,19 @@
 //! The nodes of `@usine/desktop/ui` that the app draws with its own components. The engine draws the
 //! others.
 
+mod charts;
 mod controls;
 mod labels;
 mod look;
 mod table;
 mod texts;
+mod times;
+
+use std::rc::Rc;
 
 use rune::{El, Tx};
-use rune_psychoscript::{HostNode, NodeArgs, Prop};
+use rune_psychoscript::{Data, HostNode, NodeArgs, Prop};
+use serde::de::DeserializeOwned;
 use usine_rune_core::plugins::contract::{self, Shape};
 
 use super::draw;
@@ -16,10 +21,11 @@ use crate::slots::Tone;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 pub(super) use look::{Look, text_styles};
+pub(super) use times::{Clocks, card_clocks};
 
 type Build = fn(&NodeArgs, Vec<El>, &str, &UsineTheme) -> Result<El, String>;
 
-const NODES: [(&str, Build); 13] = [
+const NODES: [(&str, Build); 16] = [
     ("icon", labels::icon),
     ("pill", labels::pill),
     ("status", labels::status),
@@ -33,11 +39,26 @@ const NODES: [(&str, Build); 13] = [
     ("markdown", texts::markdown),
     ("code", texts::code),
     ("diff", texts::diff),
+    ("meter", charts::meter),
+    ("sparkline", charts::sparkline),
+    ("bars", charts::bars),
 ];
 
-/// The app's nodes in the current theme of `look`.
-pub(super) fn host_nodes(look: &Look) -> impl Iterator<Item = HostNode> {
-    NODES.into_iter().map(|(name, build)| {
+type BuildTime = fn(&NodeArgs, &Clocks, &UsineTheme) -> Result<El, String>;
+
+const TIMES: [(&str, BuildTime); 2] = [
+    ("elapsed", times::elapsed),
+    ("relativeTime", times::relative_time),
+];
+
+/// The app's nodes in the current theme of `look`. Those that count show `clocks`.
+pub(super) fn host_nodes(look: &Look, clocks: Clocks) -> impl Iterator<Item = HostNode> {
+    let clocks = Rc::new(clocks);
+    let times = TIMES.into_iter().map(move |(name, build)| {
+        let (look, clocks) = (look.clone(), Rc::clone(&clocks));
+        HostNode::new(name, move |args| build(args, &clocks, &look.theme())).props(|_| true)
+    });
+    let nodes = NODES.into_iter().map(|(name, build)| {
         let look = look.clone();
         // `ui.js` has left only the fields of the contract.
         HostNode::new(name, move |args| {
@@ -46,7 +67,8 @@ pub(super) fn host_nodes(look: &Look) -> impl Iterator<Item = HostNode> {
             build(args, children, &lead, &look.theme())
         })
         .props(|_| true)
-    })
+    });
+    nodes.chain(times)
 }
 
 /// The shapes of the properties of the nodes and of their parts.
@@ -54,6 +76,11 @@ pub(super) fn shapes() -> impl Iterator<Item = &'static Shape> {
     const PARTS: [&str; 3] = ["RichPart", "TableColumn", "TableRow"];
     let holds = |shape: &&Shape| shape.name.ends_with("Props") || PARTS.contains(&shape.name);
     contract::SHAPES.iter().filter(holds)
+}
+
+fn read<T: DeserializeOwned>(args: &NodeArgs, name: &str) -> Result<T, String> {
+    let data = args.data(name).unwrap_or(Data::Nil);
+    data.decode().map_err(|error| format!("{name}: {error}"))
 }
 
 fn text(args: &NodeArgs, name: &str) -> Result<Option<String>, String> {
@@ -115,6 +142,7 @@ mod tests {
             "virtualList",
         ];
         let of_app = ui.functions.iter().filter(|name| !of_engine.contains(name));
-        assert!(of_app.eq(NODES.iter().map(|(name, _)| name)));
+        let times = TIMES.iter().map(|(name, _)| name);
+        assert!(of_app.eq(NODES.iter().map(|(name, _)| name).chain(times)));
     }
 }

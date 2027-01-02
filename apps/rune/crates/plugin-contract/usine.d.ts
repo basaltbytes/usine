@@ -258,6 +258,8 @@ declare module "@usine/desktop" {
     capacity: number;
     /** Whether the worker is paused. */
     paused: boolean;
+    /** When the last preflight checked the worker, as an ISO 8601 time. `null` without one. */
+    preflightAt: string | null;
   }
 
   export interface Overview {
@@ -855,6 +857,30 @@ declare module "@usine/desktop" {
   export interface DiffProps extends IdentityProps, SizeProps, FlexProps, MarginProps {
   }
 
+  export interface MeterProps extends IdentityProps, SizeProps, FlexProps, MarginProps {
+    /** How much is in use. More than `max` fills the meter. */
+    value: number;
+    /** How much there is. The meter is empty when it's 0. */
+    max: number;
+    /** What assistive technology reads, such as `2 of 6 slots`. The two numbers unless set. */
+    label?: string;
+  }
+
+  export interface ChartProps extends IdentityProps, SizeProps, FlexProps, MarginProps {
+    /** The color of the line or the bars. `accent` unless set. */
+    color?: Color;
+    /** What assistive technology reads. Without it, the chart is hidden from it. */
+    label?: string;
+  }
+
+  export interface ElapsedProps extends IdentityProps, SizeProps, FlexProps, MarginProps {
+    /** The end, in the formats of `since`. With it, the node shows the time between the two and doesn't count. */
+    until?: number | string | null;
+  }
+
+  export interface RelativeTimeProps extends IdentityProps, SizeProps, FlexProps, MarginProps {
+  }
+
   /** Supplies the handlers of a plugin, one for each ID in its `plugin.json`. Export the result as the default export. */
   export function definePlugin(plugin: Plugin): Plugin;
   export const commands: {
@@ -895,7 +921,7 @@ declare module "@usine/desktop" {
 
 /** The parts of a card, an inspector section, or a page, for the function that draws it. */
 declare module "@usine/desktop/ui" {
-  import type { Icon, RunState, View, Child, Version, BoxProps, TextProps, RichPart, ListProps, IconProps, PillProps, StatusProps, HeadingProps, CalloutProps, EmptyProps, ButtonProps, IconButtonProps, LinkProps, TableProps, MarkdownProps, CodeProps, DiffProps } from "@usine/desktop";
+  import type { Icon, RunState, View, Child, Version, BoxProps, TextProps, RichPart, ListProps, IconProps, PillProps, StatusProps, HeadingProps, CalloutProps, EmptyProps, ButtonProps, IconButtonProps, LinkProps, TableProps, MarkdownProps, CodeProps, DiffProps, MeterProps, ChartProps, ElapsedProps, RelativeTimeProps } from "@usine/desktop";
 
   /** Puts its children side by side. */
   export function row(props?: BoxProps | readonly Child[] | null, children?: readonly Child[]): View;
@@ -939,6 +965,16 @@ declare module "@usine/desktop/ui" {
   export function code(text: string, props?: CodeProps | null): View;
   /** The changes in a unified diff, such as the output of `git diff`. The names of the files set the colors of the code. A text without a hunk shows as `code`. The lines scroll when they're higher than `h` or `maxH`, or than 384 points without these. The app cuts the text after 200,000 characters. */
   export function diff(patch: string, props?: DiffProps | null): View;
+  /** How much of a whole is in use, such as the slots of a worker. Whole numbers up to a `max` of 24 show as one bar for each unit, and others as a single bar with the share filled. */
+  export function meter(props: MeterProps): View;
+  /** A line from the first number to the last, between the lowest and the highest. Without a number, it draws nothing. It has at most 500 values. */
+  export function sparkline(values: readonly number[], props?: ChartProps | null): View;
+  /** A bar for each number, from zero to the highest. A number below zero counts as zero. Without a number, it draws nothing. It has at most 100 values. */
+  export function bars(values: readonly number[], props?: ChartProps | null): View;
+  /** The time since `since`, such as `25s` or `1 h 4 min`. The app counts on without a call into the script. `since` is a number of milliseconds since 1970, such as `Date.now()`, or an ISO 8601 time, such as the `startedAt` of a run. A time in the future shows `0s`. */
+  export function elapsed(since: number | string, props?: ElapsedProps | null): View;
+  /** The age of `at`, such as `5m ago`. The app keeps it current without a call into the script. From 30 days on, it's a date. `at` is a number of milliseconds since 1970 or an ISO 8601 time. A time in the future shows `just now`. */
+  export function relativeTime(at: number | string, props?: RelativeTimeProps | null): View;
 }
 
 /** For `init.js` only. A plugin declares its commands, entries, and pages in `plugin.json`. */

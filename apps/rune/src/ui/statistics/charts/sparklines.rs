@@ -301,10 +301,53 @@ fn spark_x(idx: usize, n: usize, w: f32) -> f32 {
     }
 }
 
-fn spark_y(val: f64, ceiling: f64, h: f32) -> f32 {
+/// The height of `val` between the lowest and the highest value of `range`, and in the middle when
+/// they are equal.
+fn spark_y(val: f64, [low, high]: [f64; 2], h: f32) -> f32 {
     let plot_h = (h - 2.0 * SPARK_INSET_Y).max(1.0);
-    let norm = (val / ceiling).clamp(0.0, 1.0) as f32;
+    // The whole span of two finite numbers can be infinite, and half of it can't.
+    let span = high / 2.0 - low / 2.0;
+    let norm = if span > 0.0 {
+        ((val / 2.0 - low / 2.0) / span).clamp(0.0, 1.0) as f32
+    } else {
+        0.5
+    };
     SPARK_INSET_Y + (1.0 - norm) * plot_h
+}
+
+/// The line of a sparkline through `pts`, and a dot on its end.
+fn push_spark_line(shape: Shape, pts: Vec<[f32; 2]>, [line, halo, dot]: [Color; 3]) -> Shape {
+    let Some(last) = pts.last().copied() else {
+        return shape;
+    };
+    let shape = if pts.len() >= 2 {
+        shape.stroke(pts, 1.5, line)
+    } else {
+        shape
+    };
+    let shape = push_dot(shape, last, 7.0, halo);
+    push_dot(shape, last, 4.8, dot)
+}
+
+/// A line through a plain list of finite numbers, from the lowest to the highest. It doesn't answer
+/// to the pointer. A single number draws a flat line.
+pub(crate) fn plain_sparkline(mut values: Vec<f64>, color: Color, theme: &UsineTheme) -> El {
+    if let [only] = values[..] {
+        values.push(only);
+    }
+    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let colors = [color, theme.colors.panel, color];
+    canvas_with(move |[w, h], _| {
+        let place = |(at, value): (usize, &f64)| {
+            let x = spark_x(at, values.len(), w);
+            [x, spark_y(*value, [low, high], h)]
+        };
+        let pts = values.iter().enumerate().map(place).collect();
+        let shape = Shape::with_capacity(3).view_box(w.max(1.0), h.max(1.0));
+        push_spark_line(shape, pts, colors)
+    })
+    .size(SPARK_W, SPARK_H)
 }
 
 fn spark_bucket_index(x: f32, w: f32, n: usize) -> Option<usize> {
@@ -344,10 +387,10 @@ pub(crate) fn sparkline_canvas(spec: SparklineSpec<'_>, theme: &UsineTheme) -> E
         sibling_hover,
     } = spec;
     let safe_key = sanitize_key_segment(key);
-    let safe_ceiling = if ceiling.is_finite() && ceiling > 0.0 {
-        ceiling
+    let range = if ceiling.is_finite() && ceiling > 0.0 {
+        [0.0, ceiling]
     } else {
-        1.0
+        [0.0, 1.0]
     };
     let bar_fill = accent.alpha(0.20);
     let line_color = theme.colors.text_secondary.alpha(0.85);
@@ -373,22 +416,14 @@ pub(crate) fn sparkline_canvas(spec: SparklineSpec<'_>, theme: &UsineTheme) -> E
         for (i, bucket) in base_buckets.iter().enumerate() {
             let x = spark_x(i, n, w);
             if let Some(v) = bucket.value {
-                let y = spark_y(v, safe_ceiling, h);
+                let y = spark_y(v, range, h);
                 let bh = (h - SPARK_INSET_Y - y).max(2.0);
                 shape = shape.rounded_rect([x - bar_w * 0.5, y, bar_w, bh], 1.5, bar_fill);
                 pts.push([x, y]);
             }
         }
 
-        let last_pt = pts.last().copied();
-        if pts.len() >= 2 {
-            shape = shape.stroke(pts, 1.5, line_color);
-        }
-        if let Some(last) = last_pt {
-            shape = push_dot(shape, last, 7.0, halo_color);
-            shape = push_dot(shape, last, 4.8, accent);
-        }
-        shape
+        push_spark_line(shape, pts, [line_color, halo_color, accent])
     })
     .key(format!("{safe_key}-canvas"))
     .absolute(0.0, 0.0)
@@ -409,7 +444,7 @@ pub(crate) fn sparkline_canvas(spec: SparklineSpec<'_>, theme: &UsineTheme) -> E
         let x = spark_x(idx, overlay_buckets.len(), w);
         shape = shape.rect([x - 0.5, 1.0, 1.0, (h - 2.0).max(1.0)], guide_color);
         if let Some(v) = bucket.value {
-            let y = spark_y(v, safe_ceiling, h);
+            let y = spark_y(v, range, h);
             shape = push_dot(shape, [x, y], 12.0, accent.alpha(0.28));
             shape = push_dot(shape, [x, y], 8.5, halo_color);
             shape = push_dot(shape, [x, y], 5.5, accent);
