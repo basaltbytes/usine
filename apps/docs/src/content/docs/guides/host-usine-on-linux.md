@@ -26,11 +26,11 @@ On an instance without a local worker, the [supervisor](/reference/configuration
    sudo -iu usine
    ```
 
-   Inside that `usine` login shell, install `@usine/server` without root access:
+   During the beta, usine is published as pre-releases, under the `next` tag on npm. Inside that `usine` login shell, install `@usine/server` without root access:
 
    ```sh
    npm config set prefix /home/usine/.local
-   npm install --global @usine/server
+   npm install --global @usine/server@next
    /home/usine/.local/bin/usine --version
    exit
    ```

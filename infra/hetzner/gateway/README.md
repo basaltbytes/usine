@@ -153,16 +153,16 @@ ORCHESTRATOR_CIDR=203.0.113.7/32 SSH_KEY=my-key ./gateway.sh create
 ssh root@<gateway> cloud-init status --wait
 ```
 
-`create` installs no service. After cloud-init, `install` puts `@usine/gateway` (the latest release, or one such as `@usine/gateway@0.1.0`) in `/opt/usine-gateway` and restarts the service. `-i` gives its `ssh` and `scp` a key, such as the one from [`../README.md`](../README.md), instead of your SSH agent and configuration:
+`create` installs no service. After cloud-init, `install` puts `@usine/gateway` (the newest pre-release under the `next` tag during the beta, or one release such as `@usine/gateway@0.1.0`) in `/opt/usine-gateway` and restarts the service. `-i` gives its `ssh` and `scp` a key, such as the one from [`../README.md`](../README.md), instead of your SSH agent and configuration:
 
 ```sh
-./gateway.sh install -i ~/.ssh/usine_worker @usine/gateway
+./gateway.sh install -i ~/.ssh/usine_worker @usine/gateway@next
 ```
 
 `apply`, `install`, and `tailnet-up` connect to root at the public address that `hcloud server ip` gives. `GATEWAY_SSH` sets another SSH destination, such as the gateway's `Host` alias once it uses the tailnet:
 
 ```sh
-GATEWAY_SSH=usine-gateway ./gateway.sh install @usine/gateway
+GATEWAY_SSH=usine-gateway ./gateway.sh install @usine/gateway@next
 ```
 
 For an unreleased build, pack it in a usine checkout with the `@usine/core` it depends on, whose published version can lag:
@@ -470,4 +470,4 @@ Delete the workers and the orchestrator's server on the network first, then:
 
 ## Boat workers over Tailscale
 
-The reverse proxy binds to `0.0.0.0`, with nftables accepting port 80 on the private network and `tailscale0`. Keep the public firewall closed to port 80, and restrict `tag:usine-attempt` to the gateway's TCP port 80 in the tailnet policy. The admin API stays on loopback; the forward proxy stays on the private address. Existing gateways must update `USINE_GATEWAY_PROXY_HOST` and the nftables rules before restarting the service. The [provisioned-worker guide](https://docs.usine.dev/guides/add-a-provisioned-worker/#gateway-subscriptions-over-tailscale) describes OAuth, snapshots, and policy grants.
+The reverse proxy binds to `0.0.0.0`, with nftables accepting port 80 on the private network and `tailscale0`. Keep the public firewall closed to port 80, and restrict `tag:usine-attempt` to the gateway's TCP port 80 in the tailnet policy. The admin API stays on loopback; the forward proxy stays on the private address. Existing gateways must update `USINE_GATEWAY_PROXY_HOST` and the nftables rules before restarting the service. [Connect Boat to a gateway](https://docs.usine.dev/guides/connect-boat-to-a-gateway/) describes OAuth, snapshots, and policy grants.

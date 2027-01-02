@@ -30,10 +30,10 @@ Deploy a gateway so real GitHub and model credentials stay off private SSH worke
 
    Complete the Tailscale login URL. Add an SSH alias `usine-gateway` using the gateway's tailnet IP, `User root`, your identity file, and `HostKeyAlias` set to the trusted public address. Verify `ssh usine-gateway true` before removing the public SSH firewall rule.
 
-3. Install the gateway package:
+3. Install the gateway package. During the beta, use the `next` tag, as for `@usine/server`:
 
    ```sh
-   GATEWAY_SSH=usine-gateway ./infra/hetzner/gateway/gateway.sh install @usine/gateway
+   GATEWAY_SSH=usine-gateway ./infra/hetzner/gateway/gateway.sh install @usine/gateway@next
    ```
 
 4. Install the pinned harnesses on the orchestrator so usine can run their login commands:

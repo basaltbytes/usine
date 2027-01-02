@@ -103,6 +103,7 @@ write_files:
       User=usine
       Group=usine
       WorkingDirectory=/home/usine/factory
+      Environment=PATH=/home/usine/.local/bin:/usr/local/bin:/usr/bin:/bin
       ExecStart=/home/usine/.local/bin/usine up
       KillMode=mixed
       KillSignal=SIGTERM
@@ -166,10 +167,11 @@ write_files:
       apt-get update
       DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs tailscale
       # A global install in usine's home, which usine upgrades with npm install --global and no root.
+      # During the beta, usine is published as pre-releases, under the next tag on npm.
       install -d -o usine -g usine -m 0755 /home/usine/.local /home/usine/.local/bin /home/usine/.local/lib
       printf 'prefix=/home/usine/.local\n' > /home/usine/.npmrc
       chown usine:usine /home/usine/.npmrc
-      runuser -l usine -c 'npm install --global @usine/server'
+      runuser -l usine -c 'npm install --global @usine/server@next'
       install -d -o usine -g usine -m 0700 /home/usine/factory /home/usine/.ssh
       # The docker group lets usine run the supervisor's containers. Its members control the Docker
       # daemon, which runs as root, so they can start a container that mounts any host path or

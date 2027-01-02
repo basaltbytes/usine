@@ -6,10 +6,10 @@ Requires Node.js 22.22 or later.
 
 ## Usage
 
-Create an instance folder with the starter essential-mode template using npm:
+During the beta, usine is published as pre-releases, under the `next` tag on npm. Create an instance folder with the starter essential-mode template using npm:
 
 ```sh
-npm create usine@latest my-factory -- --template essential
+npm create usine@next my-factory -- --template essential
 cd my-factory
 # Replace YOUR_ORG/YOUR_REPO in usine.yaml
 npm run usine -- up
@@ -18,7 +18,7 @@ npm run usine -- up
 Or with pnpm:
 
 ```sh
-pnpm create usine my-factory --template essential
+pnpm create usine@next my-factory --template essential
 cd my-factory
 # Replace YOUR_ORG/YOUR_REPO in usine.yaml
 pnpm usine up

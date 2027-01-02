@@ -1,6 +1,6 @@
 # Operator API
 
-`scripts/usine-api.sh <METHOD> <path> [json-body]` adds the base URL and the token. The architecture page `apps/docs/src/content/docs/architecture/operator-surfaces.mdx` in the usine repository documents every field; the router in `packages/orchestrator/src/operator/http.ts` is the source of truth when the two disagree.
+`scripts/usine-api.sh <METHOD> <path> [json-body]` adds the base URL and the token. The architecture page `docs/architecture/operator-surfaces.mdx` in the usine repository documents every field; the router in `packages/orchestrator/src/operator/http.ts` is the source of truth when the two disagree.
 
 ## Read
 

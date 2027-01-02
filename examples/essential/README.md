@@ -4,23 +4,29 @@ A minimal local usine instance configured in **essential mode** (`settings.web_p
 
 ## Use this example
 
-1. Copy the folder to persistent storage:
+1. Install the CLI. During the beta, usine is published as pre-releases, under the `next` tag on npm.
 
    ```sh
-   npx degit basaltbytes/usine/examples/essential ~/usine-instance
+   npm install --global @usine/server@next
+   ```
+
+2. Copy the folder to persistent storage:
+
+   ```sh
+   npx --yes degit basaltbytes/usine/examples/essential ~/usine-instance
    cd ~/usine-instance
    ```
 
-2. Edit `usine.yaml` and replace `YOUR_ORG/YOUR_REPO` with your GitHub repository.
-3. Optional: edit `agents/developer.md` if you use Codex or Pi instead of Claude Code.
-4. Sign GitHub CLI in to your GitHub account, and check that `gh auth status` shows it:
+3. Edit `usine.yaml` and replace `YOUR_ORG/YOUR_REPO` with your GitHub repository.
+4. Optional: edit `agents/developer.md` if you use Codex or Pi instead of Claude Code.
+5. Sign GitHub CLI in to your GitHub account, and check that `gh auth status` shows it:
 
    ```sh
    gh auth login
    gh auth status
    ```
 
-5. Start setup:
+6. Start setup:
 
    ```sh
    usine up

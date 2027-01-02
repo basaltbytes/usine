@@ -43,7 +43,7 @@ A loop on a stream of a plugin that the configuration has an entry for, or that 
 
 The same applies to a [supervisor rule](/guides/ask-the-supervisor/#start-turns-from-events) on such a stream: it stays as written, shows **Not loaded**, and starts no turn. It works again once the plugin loads, paused or active as before. You can save a rule on such a stream; usine checks its condition once the plugin loads. `usine config import` refuses a folder whose loops or rules listen to a plugin that isn't loaded.
 
-Only instance admins can change plugin entries. To change an entry, open the plugin's page under **Instance > Plugins**, or run `usine config edit plugin <name>`, such as `usine config edit plugin github`. On the page of a bundled plugin without an entry, **Save settings** or **Add entry** adds one. To add or remove a plugin with its entry, run `usine plugin add` or `usine plugin remove`. To add the entry of a plugin that is installed without one, run `usine config edit plugin <name>`.
+Only instance admins can change plugin entries. To change an entry, open the plugin's page under **Instance > Plugins**, or run `usine config edit plugin <name>`, such as `usine config edit plugin github`. On the page of a bundled plugin without an entry, **Save settings** or **Add entry** adds one. Until the instance has a `github` entry, `usine config edit plugin github` fails with `Unknown plugin github.`, so on the command line, add the entry with `usine config export` and `usine config import`. To add or remove a plugin with its entry, run `usine plugin add` or `usine plugin remove`. To add the entry of a plugin that is installed without one, run `usine config edit plugin <name>`.
 
 ### When a change applies
 

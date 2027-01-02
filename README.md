@@ -38,8 +38,10 @@ This repository is developed with usine. The screenshots on this page come from 
 
 You need macOS, Linux, or [Windows with WSL2](https://docs.usine.dev/guides/run-usine-on-windows/), Node.js 22.22 or later, Git, and a GitHub account that can create a GitHub App.
 
+During the beta, usine is published as pre-releases, under the `next` tag on npm.
+
 ```sh
-npm install --global @usine/server
+npm install --global @usine/server@next
 mkdir my-factory && cd my-factory
 usine up
 ```
@@ -48,7 +50,7 @@ usine up
 
 The [quickstart](https://docs.usine.dev/get-started/quickstart/) walks through starting a local instance in essential mode (or copying [`examples/essential`](examples/essential/)) up to approving your first pull request.
 
-To pin the server version in the instance folder instead of installing it globally, run `npm create usine@latest my-factory`.
+To pin the server version in the instance folder instead of installing it globally, run `npm create usine@next my-factory`.
 
 ## Loops
 

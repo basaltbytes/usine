@@ -8,7 +8,7 @@ Install a new usine release and verify the restarted instance.
 ## Prerequisites
 
 - Shell access to the instance machine and a recoverable backup
-- Completed GitHub App setup (the server refuses managed upgrades while in setup mode)
+- Completed setup (the server refuses managed upgrades while in setup mode)
 - One of these installation types: a global npm installation managed by systemd or launchd with the upgrade helper, an unmanaged global installation, or an instance-local package pin
 
 If your instance uses a gateway, upgrade the gateway first; see [Upgrade the gateway](/guides/configure-a-gateway/#upgrade-the-gateway).
@@ -17,7 +17,7 @@ If your instance uses a gateway, upgrade the gateway first; see [Upgrade the gat
 
 In a folder that installs the server itself, such as one from `create-usine`, run each `usine <command>` on this page as `npm run usine -- <command>` or `pnpm usine <command>`.
 
-1. Choose the npm channel for the instance.
+1. Choose the npm channel for the instance. During the beta, choose `next`: with `latest`, `usine upgrade` doesn't install newer pre-releases.
    - For an instance-local pin, run `usine config edit settings instance` in the instance folder. Set `upgrade_channel` under `settings` to `latest` (the default) or `next`.
    - For a managed server, open **Instance > Settings** to select the channel (**Stable** for `latest`, or **Pre-release** for `next`) and mode (`propose`, `automatic`, or `off`). Proposed upgrades appear there, and automatic upgrades install as soon as a check finds one.
 2. From the instance folder, check the running and available versions:
@@ -213,7 +213,7 @@ When you run `usine up` directly in a terminal (as in [Run usine locally](/guide
    usine stop
    ```
 
-3. Install the target release:
+3. Install the target release. During the beta, use `next` as the version to install the newest pre-release:
 
    ```sh
    npm install --global @usine/server@<version>
