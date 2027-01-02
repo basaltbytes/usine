@@ -73,6 +73,7 @@ Fields marked nullable can be `null` on a given item; see [Nullable fields](#nul
 | `baseRefOid` | string | yes | Target branch commit SHA (`null` on older stored payloads; check `item.baseRefOid != null`). |
 | `headRefName` | string | | Source branch name. |
 | `headRefOid` | string | | Head commit SHA (`github.pr` attempts start at this commit). |
+| `isCrossRepository` | bool | yes | `true` when the source branch is in a fork (`null` on older stored payloads; check `item.isCrossRepository != null`). |
 | `additions` | int | | Added lines. |
 | `deletions` | int | | Removed lines. |
 | `changedFiles` | int | | Changed file count. |
