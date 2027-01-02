@@ -38,12 +38,17 @@ The agent reads your message after its current step, answers it, and goes on wit
 
 To make the agent wait for you, select **Pause**.
 
-An agent shows **Waiting for you** if its turn ended after an [`OperatorMessage` from the API](#use-the-api), or after a message that you sent before an upgrade to this behavior. The run then waits:
+An agent shows **Waiting for you** if its turn ended in one of these cases:
+
+- An [`OperatorMessage` from the API](#use-the-api), or a message that you sent before an upgrade to this behavior, holds the agent.
+- The agent only answered you, and Claude Code or OpenCode dropped the input that starts the next turn.
+
+The run then waits:
 
 - To let the run go on, select **Resume**. If the agent finished its task, the run takes its report. If the agent only answered you, it continues its task first.
 - To ask for more, send another message. The agent answers it and goes on with its task.
 
-The time that the agent works on your message counts toward `max_attempt_minutes`. The time of a pause and the time that the run waits for you don't count.
+The time that the agent works on your message counts toward `max_attempt_minutes`. The time of a pause and of a hold doesn't count. The time that an agent waits for you without a hold, because the input for its next turn was dropped, counts.
 
 Pauses, waits, and unread messages survive a restart of the server. The attempt shows **Operator intervened**.
 
@@ -60,9 +65,9 @@ An attempt fails if its report only replies to you and the attempt produced no c
 
 `POST /api/runs/{runId}/intervene` takes these actions, among others:
 
-- `Steer` is the message that the box sends. If the agent only answers it, the agent goes on with its task in one more turn. The run doesn't wait.
-- `OperatorMessage` is a message that also holds the agent: when its turn ends, it shows **Waiting for you**, and the run waits for a `Release`.
-- `Release` ends the hold. If the agent's turn already ended, the run takes its last answer as the report, also when that answer only replies to you. To let the agent continue its task instead, send a `Steer` and then a `Release`, as the box does.
+- `Steer` is the message that the box sends. If the agent only answers it, the agent goes on with its task in one more turn. The run doesn't wait. With `release: true`, it also ends a hold, in one step.
+- `OperatorMessage` is a message that also holds the agent: when its turn ends, it shows **Waiting for you**, and the run waits for a `Release` or for a `Steer` with `release: true`.
+- `Release` ends the hold. If the agent's turn already ended, the run takes its last answer as the report, also when that answer only replies to you. To let the agent continue its task instead, send a `Steer` with `release: true`, as the box does. Don't send a `Steer` and then a `Release`: if the agent answers before the `Release` arrives, that answer is the report.
 
 See the [Operator HTTP API](/reference/operator-api/).
 

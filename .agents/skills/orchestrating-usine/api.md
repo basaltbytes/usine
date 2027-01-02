@@ -30,7 +30,7 @@
 | `POST /api/runs/<id>/run-again` | `{"task":"...","agent":"<name>"}` | New run on a closed one; `CycleBlocked` when the budget is used. |
 | `POST /api/runs/<id>/cancel` | `{}` | Salvages the worktree. |
 | `POST /api/runs/<id>/resolve-failure` | `{"attemptId":"<runId>/<step>/<n>"}` | Clears the Needs entry. |
-| `POST /api/runs/<id>/intervene` | `{"attemptId":"...","target":{"_tag":"Parent"},"action":{"_tag":"Steer","message":"..."}}` | The agent answers and goes on with its task. Also `Interrupt`, `Release`, and `OperatorMessage` (field `message`), which holds the parent: send `Release` after it answers or the attempt never ends. |
+| `POST /api/runs/<id>/intervene` | `{"attemptId":"...","target":{"_tag":"Parent"},"action":{"_tag":"Steer","message":"..."}}` | The agent answers and goes on with its task. Also `Interrupt`, `Release`, and `OperatorMessage` (field `message`), which holds the parent: after it answers, send `Release` to take that answer as the report, or a `Steer` with `"release":true` to let it go on. Otherwise the attempt never ends. |
 | `POST /api/cycle-budgets/reset` | `{"askId":"..."}` | `ask.id` of the `CycleBudgetNeed` entry. |
 | `POST /api/attention/dismiss` | `{"id":"<need id>","revision":"<the need's JSON>"}` | Hides a Needs entry; `revision` is the `needsYou` entry serialized as a string (`jq '{id:$n.id,revision:($n\|tojson)}'`). `/undo` with the same body brings it back. |
 | `POST /api/loops/<loop>/pause`, `/unpause` | none | |
