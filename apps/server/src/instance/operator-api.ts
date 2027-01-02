@@ -110,6 +110,11 @@ const Configuration = Schema.Struct({
   ),
 });
 
+/** The plugins of the instance, as `GET /api/configuration/plugins` lists them. */
+const Plugins = Schema.Struct({
+  plugins: Schema.Array(Schema.Struct({ name: Schema.String, load: Schema.String })),
+});
+
 /** The running instance's operator API didn't answer, or its answer didn't decode. */
 export class OperatorApiError extends Schema.TaggedError<
   OperatorApiError,
@@ -243,6 +248,19 @@ export const readGitHubAccess = Effect.fn("Instance.readGitHubAccess")(function*
     undecoded: decoded.length - problems.length,
   };
   return access;
+});
+
+/**
+ * Returns the names of the plugins that the instance that listens on `port` didn't load, with one
+ * `GET /api/configuration/plugins`, which needs the instance admin role. Fails with
+ * `OlderInstanceError` on an instance of an older release, which doesn't list its plugins.
+ */
+export const readUnloadedPlugins = Effect.fn("Instance.readUnloadedPlugins")(function* (
+  port: Port,
+  directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
+) {
+  const { plugins } = yield* getView(port, "/api/configuration/plugins", Plugins, directory);
+  return plugins.flatMap(({ name, load }) => (load === "Loaded" ? [] : [name]));
 });
 
 /**

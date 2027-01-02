@@ -11,7 +11,14 @@ import {
 } from "./command.ts";
 import { declarePlugin, entryTemplate } from "./entry.ts";
 import { readInstallation } from "./folder.ts";
-import { installCommand, type ListedPlugin, pluginName, readPlugins, sourceLabel } from "./list.ts";
+import {
+  installCommand,
+  type ListedPlugin,
+  pluginName,
+  readPlugins,
+  sourceLabel,
+  unloadedPlugins,
+} from "./list.ts";
 import { type InstalledPlugin, loadCandidate } from "./loader.ts";
 import { loaderInput, readDeclaredPlugins } from "./plugins.ts";
 import { removePlugin } from "./remove.ts";
@@ -101,14 +108,20 @@ const table = (rows: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string
 
 const list = Effect.fn("Cli.pluginList")(function* (directory: InstanceDirectory) {
   const plugins = yield* readPlugins(directory);
+  const unloaded = yield* unloadedPlugins(directory);
   const row = (plugin: ListedPlugin) => [
     plugin.name,
     plugin.package,
     Option.getOrElse(plugin.version, () => "-"),
     sourceLabel(plugin),
     plugin.declared ? "yes" : "no",
+    unloaded.has(plugin.name) ? "not loaded" : "",
   ];
-  const lines = table([["NAME", "PACKAGE", "VERSION", "SOURCE", "DECLARED"], ...plugins.map(row)]);
+  const lines = table([
+    // The last column, without a header, marks the plugins that aren't loaded.
+    ["NAME", "PACKAGE", "VERSION", "SOURCE", "DECLARED", ""],
+    ...plugins.map(row),
+  ]);
   const missing = plugins
     .filter(({ installed }) => !installed)
     .map((plugin) => `${plugin.name} isn't installed. Run ${installCommand(plugin)}.`);

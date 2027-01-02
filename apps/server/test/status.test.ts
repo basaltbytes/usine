@@ -80,16 +80,18 @@ const checkedNow: Answer = {
 };
 
 /**
- * Serves `GET /api/views/navigation` with `runs`, `GET /api/github` with `github`, and
- * `GET /api/github/access` with `access` on a free port, as a running instance would, and records
- * each requested path in `requested`. Without `runs`, it answers HTTP 404 for the view, as an
- * instance of a release from before the views does.
+ * Serves `GET /api/views/navigation` with `runs`, `GET /api/github` with `github`,
+ * `GET /api/github/access` with `access`, and `GET /api/configuration/plugins` with `plugins` on a
+ * free port, as a running instance would, and records each requested path in `requested`. Without
+ * `runs`, it answers HTTP 404 for the view and the plugins, as an instance of a release from before
+ * them does.
  */
 const fakeOperatorApi = (
   runs: ReadonlyArray<{ id: string; state: Schema.Json }> | null,
   github: Answer = appIdentity,
   access: Answer = checkedNow,
   requested: Array<string> = [],
+  plugins: Answer = { status: 200, body: { plugins: [] } },
 ) =>
   Effect.gen(function* () {
     const server = createServer((request, response) => {
@@ -99,7 +101,9 @@ const fakeOperatorApi = (
           ? github
           : request.url === "/api/github/access"
             ? access
-            : undefined;
+            : request.url === "/api/configuration/plugins" && runs !== null
+              ? plugins
+              : undefined;
       if (answer !== undefined) {
         response.writeHead(answer.status, { "content-type": "application/json" });
         response.end(jsonKey(answer.body));
@@ -342,6 +346,35 @@ describe("usine status", () => {
         const report = yield* statusWhileHeld(directory, port);
         assert.include(report.lines, "  runs      1 running, 1 queued");
       }),
+  );
+
+  // The status looked normal while a plugin's loops and rules started nothing.
+  it.live.each([
+    {
+      case: "one plugin",
+      loads: { github: "Loaded", sentry: "Refused" },
+      line: "sentry isn't loaded",
+    },
+    {
+      case: "two plugins",
+      loads: { github: "Loaded", sentry: "Refused", echo: "Failed" },
+      line: "sentry, echo aren't loaded",
+    },
+    { case: "no plugin", loads: { github: "Loaded", sentry: "Loaded" }, line: null },
+  ])("names the plugins that aren't loaded: $case", ({ loads, line }) =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const plugins: Answer = {
+        status: 200,
+        body: { plugins: Object.entries(loads).map(([name, load]) => ({ name, load })) },
+      };
+      const port = yield* fakeOperatorApi([], appIdentity, checkedNow, [], plugins);
+      const { lines } = yield* statusWhileHeld(directory, port);
+      assert.deepStrictEqual(
+        lines.filter((entry) => entry.startsWith("  plugins ")),
+        line === null ? [] : [`  plugins   ${line}`],
+      );
+    }),
   );
 
   it.live("says that the runs are unavailable when the operator API doesn't answer", () =>

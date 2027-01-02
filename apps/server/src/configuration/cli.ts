@@ -95,11 +95,15 @@ export const runConfigCommand = Effect.fn("Cli.config")(
         );
       });
     switch (command._tag) {
-      case "ConfigExportCommand":
+      case "ConfigExportCommand": {
         yield* folder.export(InstanceDirectory.make(path.resolve(command.folder)), instance);
-        return yield* Console.log(
-          `Exported revision ${number} to ${path.resolve(command.folder)}.`,
+        yield* Console.log(`Exported revision ${number} to ${path.resolve(command.folder)}.`);
+        const left = quarantinedEntities(instance).map(
+          ({ entity: { key } }) => `${key.kind} ${key.identifier}`,
         );
+        if (left.length > 0) yield* Console.log(`Not exported: ${left.join(", ")}.`);
+        return;
+      }
       case "ConfigImportCommand": {
         const imported = yield* folder.load(InstanceDirectory.make(path.resolve(command.folder)));
         const after = configurationEntities(imported);
