@@ -669,7 +669,7 @@ projects: [api]
     const applied = migrations();
     assert.match(
       undeclared.refused("plugin", "add", "usine-plugin-many", "--entry", entry),
-      /Nothing changed: the runtime store is from an older version\. Run usine up first\./u,
+      /The runtime store is from an older version\. Run usine up first\./u,
     );
     assert.equal(undeclared.listed("echo"), undefined);
     assert.equal(migrations(), applied);
